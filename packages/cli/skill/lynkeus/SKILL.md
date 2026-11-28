@@ -26,7 +26,7 @@ Read a section when the task reaches it, not up front: each answers one question
 
 - cases: [format](cases/format.md), [targets](cases/targets.md) (testIDs, text matching), [steps](cases/steps.md), [commands](cases/commands.md) (`qa.register`, `app.call`), [relaunch](cases/relaunch.md), [on-blocks](cases/on-blocks.md), [macros](cases/macros.md), [interruptions](cases/interruptions.md), [mocks](cases/mocks.md)
 - targets: [overview](targets/overview.md) (which target for a case), [project-targets](targets/project-targets.md) (`cases.targets`, `--on targets`), [on-all](targets/on-all.md), [headless](targets/headless.md), [device](targets/device.md), [fastsim](targets/fastsim.md), [one-run](targets/one-run.md) (`case status`, `case stop`)
-- evidence: [keep](evidence/keep.md) (`--out`, frames, film, traces), [share](evidence/share.md), [failure](evidence/failure.md), [slow-step](evidence/slow-step.md)
+- evidence: [keep](evidence/keep.md) (`--out`, frames, film, traces), [share](evidence/share.md), [reports](evidence/reports.md) (cloud reports: setup, push, history, flaky), [failure](evidence/failure.md), [slow-step](evidence/slow-step.md)
 - ci: [impact](ci/impact.md), [ci-job](ci/ci-job.md), [map-check](ci/map-check.md)
 - determinism: [launch-facts](determinism/launch-facts.md) (seed, locale, zone, epoch), [randomness](determinism/randomness.md), [frames](determinism/frames.md)
 - troubleshooting: [press](troubleshooting/press.md), [system-view](troubleshooting/system-view.md), [background](troubleshooting/background.md), [text-match](troubleshooting/text-match.md), [port](troubleshooting/port.md), [native-values](troubleshooting/native-values.md), [headless-start](troubleshooting/headless-start.md), [shared-state](troubleshooting/shared-state.md)

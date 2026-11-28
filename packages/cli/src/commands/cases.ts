@@ -13,7 +13,7 @@ import { type CasesConfig, type CaseReport, expandSteps, missingFixtures, NO_FIL
 import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
-import { configFile, DEFAULT_PORT, portFromEnv, readToken } from '../config.js';
+import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../config.js';
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
@@ -55,7 +55,8 @@ import {
 } from '../cases/staleBundle.js';
 import { fastsimCacheNote, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
 import { writeRunReport } from './localReport.js';
-import { describeChanges, type LiveRun, pushRun, service, startLiveRun } from './report.js';
+import { pushes, redact, reportProject, service, type Service } from '../reportsConfig.js';
+import { describeChanges, type LiveRun, pushRun, startLiveRun } from './report.js';
 import { TraceSink } from '../cases/traces.js';
 import { megabytes, sizeOf } from '../cases/runDirs.js';
 import { type NativeLogs, startNativeLogs } from '../cases/nativeLogs.js';
@@ -508,28 +509,39 @@ export const missingEvidence = (reports: CaseReport[], asked: { video: boolean; 
   ];
 };
 
+/** What became of a run that was to be uploaded: its report, or the one line that says why not and how to retry. */
+type Uploaded = { url?: string; refused?: string; lines: string[] };
+
+const quoted = (arg: string) => (/^[\w./@:=-]+$/.test(arg) ? arg : JSON.stringify(arg));
+
+// The tests ran whatever became of the upload: their results and exit code stand, and this says what is missing.
+const notUploaded = (reason: string, dir: string, project: unknown, partial?: string): Uploaded => ({
+  lines: [
+    `⚠ the report was not uploaded: ${reason.replace(/\s*\n\s*/g, ' ')}. The results above stand; retry with \`lynkeus report push ${quoted(dir)}${typeof project === 'string' ? ` --project ${quoted(project)}` : ''}\`${partial ? ` (the partial report ${partial} stays unfinished)` : ''}`,
+  ],
+});
+
 const pushed = async (
   dir: string,
-  to: Exclude<ReturnType<typeof service>, string>,
+  to: Service,
   project: string,
   err: (line: string) => void,
-  afterPush: 'keep' | 'delete' = 'keep',
+  afterPush: 'keep' | 'delete',
+  retry: unknown,
   live?: { run: LiveRun; manifest: unknown },
-) => {
+): Promise<Uploaded> => {
   try {
     const run = live
       ? await live.run.finish(live.manifest)
       : await pushRun(dir, { ...to, project, onReady: (url) => err(`report: ${url} (its frames are on their way)`), onProgress: err });
+    const refused = run.refused.length ? `not kept on this plan: ${run.refused.join(', ')}` : undefined;
     return {
       url: run.url,
-      text: [
-        `report: ${run.url}${run.refused.length ? ` (not kept on this plan: ${run.refused.join(', ')})` : ''}`,
-        ...describeChanges(run.changes),
-        keptOrDeleted(dir, afterPush, run.refused.length === 0),
-      ].join('\n'),
+      ...(refused ? { refused } : {}),
+      lines: [`report: ${run.url}${refused ? ` (${refused})` : ''}`, ...describeChanges(run.changes), keptOrDeleted(dir, afterPush, run.refused.length === 0)],
     };
   } catch (error) {
-    return { text: `the report was not uploaded: ${(error as Error).message}` };
+    return notUploaded(redact((error as Error).message, to.key), dir, retry, live?.run.url);
   }
 };
 
@@ -541,6 +553,14 @@ export const keptOrDeleted = (dir: string, afterPush: 'keep' | 'delete', complet
     return `run folder deleted after the push (${megabytes(bytes)})`;
   }
   return `run folder: ${megabytes(bytes)} on disk${afterPush === 'delete' ? ', kept because some files were not taken' : ''} · \`lynkeus report prune ${path.dirname(dir)} --older 7d\` frees old ones`;
+};
+
+/** A run the config pushes by itself is a run with --push, into a folder of its own when --out gave none. */
+const withConfiguredPush = (ctx: Ctx): Ctx => {
+  if (ctx.flags.push || ctx.flags['no-push'] || ctx.flags['dry-run'] || !pushes(ctx.config, 'caseRun')) return ctx;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+  const out = typeof ctx.flags.out === 'string' ? ctx.flags.out : path.join(runsDir(ctx.root), 'push', stamp);
+  return { ...ctx, flags: { ...ctx.flags, push: true, out } };
 };
 
 /** The case runs going in this process, for `case stop`: each stops with a reason and says when it has let go. */
@@ -621,15 +641,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : undefined;
   if ((ctx.flags.screenshots || ctx.flags.video) && !out)
     return { text: '--screenshots and --video keep what they take in the run directory: add --out <dir>', code: 2 };
-  // Checked before the run, so a missing key does not surface only after every case has run.
-  const reportsTo = ctx.flags.push && out ? service() : undefined;
   if (ctx.flags.push && !out) return { text: '--push uploads the run directory: add --out <dir>', code: 2 };
-  if (typeof reportsTo === 'string') return { text: reportsTo, code: 2 };
+  const reportsTo = ctx.flags.push && out ? service(ctx.root) : undefined;
+  // Said before the run, so a missing key does not surface only after every case has run; the cases run all the same.
+  if (typeof reportsTo === 'string') ctx.err(`this run will not be uploaded: ${reportsTo}`);
   const progressMode = typeof ctx.flags.progress === 'string' ? ctx.flags.progress : undefined;
   if (progressMode !== undefined && progressMode !== 'json' && progressMode !== 'none') return { text: `--progress ${progressMode}: json or none`, code: 2 };
   // Over MCP or in a session stdout is the protocol's: the events go to the caller's progress instead.
   const jsonProgress = progressMode === 'json' && !ctx.attached;
-  const project = typeof ctx.flags.project === 'string' ? ctx.flags.project : path.basename(ctx.root);
+  const project = reportProject(ctx.root, ctx.config, ctx.flags.project);
   const evidenceOf = (id: string, attempt: number) =>
     out && (ctx.flags.screenshots || ctx.flags.video)
       ? {
@@ -752,6 +772,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   };
   const now = () => new Date().toISOString();
   let liveRun: LiveRun | undefined;
+  // A line the report cannot take (a frame named outside the run folder) leaves the whole upload to the end, not the run.
+  const addLive = (line: Parameters<LiveRun['add']>[0]) => {
+    try {
+      liveRun?.add(line);
+    } catch (error) {
+      ctx.err(`report: ${(error as Error).message}`);
+      liveRun = undefined;
+    }
+  };
   // The hosts started for one case (--host-command), so a stopped run stops them too.
   const perCase = new Set<ChildProcess>();
   const stop = () => {
@@ -1005,13 +1034,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     if (!dry && !jsonProgress && progressMode !== 'none' && !ctx.attached && process.stderr.isTTY && !process.env.CI)
       live = new LiveLine(process.stderr, () => statusLine(state.status()));
     // The report is made now and filled case by case; a service that cannot gets the whole run at the end.
-    if (reportsTo && out)
+    if (typeof reportsTo === 'object' && out)
       try {
         liveRun = await startLiveRun(out.directory, { ...reportsTo, project, planned: cases.length, onError: ctx.err });
         emit({ type: 'report', at: now(), url: liveRun.url });
         ctx.err(`report: ${liveRun.url} (it fills as the cases run)`);
       } catch (error) {
-        ctx.err(`the report will be uploaded when the run ends: ${(error as Error).message}`);
+        ctx.err(`the report will be uploaded when the run ends: ${redact((error as Error).message, reportsTo.key)}`);
       }
     const limit = Number(ctx.flags.ahead ?? 0);
     const store: Store | undefined =
@@ -1223,7 +1252,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             });
             log(describe(report, { verbose }));
             const first = out?.add(c, { report, attempt: 1, startedAt });
-            if (first) liveRun?.add(first);
+            if (first) addLive(first);
             if (retry) {
               log(`  retrying ${c.id} once`);
               const again = await attempt(2);
@@ -1233,7 +1262,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
               const second = out?.add(c, { report, attempt: 2, startedAt });
-              if (second) liveRun?.add(second);
+              if (second) addLive(second);
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
@@ -1277,17 +1306,23 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const count = (result: CaseReport['result']) => reports.filter((r) => r.result === result).length;
   const unsupported = count('unsupported');
   // A stopped run's report is finished with what ran; one that was to be uploaded at the end is not.
+  const runDir = out ? path.resolve(ctx.flags.out as string) : '';
   const uploaded =
-    reportsTo && out && (!stoppedBy || liveRun)
-      ? await pushed(
-          path.resolve(ctx.flags.out as string),
-          reportsTo,
-          project,
-          ctx.err,
-          ctx.config.report?.afterPush === 'delete' ? 'delete' : 'keep',
-          liveRun ? { run: liveRun, manifest: out.current } : undefined,
-        )
-      : undefined;
+    !reportsTo || !out
+      ? undefined
+      : typeof reportsTo === 'string'
+        ? notUploaded(reportsTo, runDir, ctx.flags.project)
+        : stoppedBy && !liveRun
+          ? notUploaded('the run was stopped before its end', runDir, ctx.flags.project)
+          : await pushed(
+              runDir,
+              reportsTo,
+              project,
+              ctx.err,
+              ctx.config.report?.afterPush === 'delete' ? 'delete' : 'keep',
+              ctx.flags.project,
+              liveRun ? { run: liveRun, manifest: out.current } : undefined,
+            );
   emit({
     type: 'run-end',
     at: now(),
@@ -1341,8 +1376,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
-    ...(uploaded ? [uploaded.text] : []),
   ];
+  // The report's address goes on the count line; under it, only what more there is to say of the upload.
+  const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);
   const summary = [
     ...reports.map(
       (r) =>
@@ -1355,18 +1391,20 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             : '') +
         (dry ? `\n${expandSteps(cases.find((c) => c.id === r.id)!, config).join('\n')}` : ''),
     ),
-    `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}`,
+    `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     ...notes,
+    ...uploadedUnder,
   ].join('\n');
   ledger?.save();
   // A case this host cannot run is not a failure of the app; only a failed case fails the run.
   const code = fatal ? 1 : stoppedBy ? 130 : count('failed') === 0 ? 0 : 1;
   // stdout holds the events alone: the summary goes where the run's lines went.
+  const told = [...notes, ...(uploaded ? [uploaded.lines.join('\n')] : [])];
   if (jsonProgress) {
     ctx.err(summary);
-    return { code, reports, notes };
+    return { code, reports, notes: told };
   }
-  return { text: summary, json: reports, code, reports, notes };
+  return { text: summary, json: reports, code, reports, notes: told };
 };
 
 /** The folders fastsim-bundle made under the project's .lynkeus (each holds host.args), the last bundled first. */
@@ -1688,9 +1726,10 @@ export const caseCommands = [
       'traces-port': { type: 'number', help: 'where --traces listens', default: 4318, value: 'port' },
       push: {
         type: 'boolean',
-        help: 'with --out: upload the run to the reports service and print the report’s address; the report is made when the run starts and fills case by case',
+        help: 'with --out: upload the run to the reports service and print the report’s address; the report is made when the run starts and fills case by case. On by itself with report.push.caseRun (then --out defaults under .lynkeus/runs/push). An upload that fails changes neither the results nor the exit code',
       },
-      project: { type: 'string', help: 'with --push: the project the run is filed under (default: the app’s folder name)', value: 'name' },
+      'no-push': { type: 'boolean', help: 'do not upload this run, whatever report.push says' },
+      project: { type: 'string', help: 'the project the run is filed under (default: report.project, else the app’s folder name)', value: 'name' },
       'video-fps': { type: 'number', help: 'frames per second of the film', default: 30, value: 'n' },
       'video-scale': { type: 'number', help: 'pixels per point of the film, where the host takes one (FastSim: 1 to 3, 2 unless told)', value: 'n' },
       flakes: { type: 'string', help: 'the ledger of how each case did across runs (default .lynkeus/flakes.json)', value: 'file' },
@@ -1756,9 +1795,11 @@ export const caseCommands = [
       'project',
     ],
     mcpDetails:
-      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `host_command` without `keep_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
+      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. With report.push.caseRun it uploads without `push` (`no_push` skips); a failed upload is said and changes no result. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `host_command` without `keep_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
     run: async (ctx) => {
       // What `why` explains next is this run's last failed case, on whichever lane.
+      if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
+      ctx = withConfiguredPush(ctx);
       const ended = ctx.flags['dry-run'] ? () => undefined : noteRunStart();
       try {
         if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return await casesOnTargets(ctx);

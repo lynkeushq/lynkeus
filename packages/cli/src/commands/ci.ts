@@ -19,6 +19,7 @@ import { freePorts } from '../cases/portClaim.js';
 import { PROGRESS_FILE } from '../cases/progress.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { REPORT_FILE } from './localReport.js';
+import { pushes } from '../reportsConfig.js';
 import { changedSources, DiffError, reachOfChanges } from './map.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -71,6 +72,8 @@ export const suiteArgs = (o: {
   timeoutMs?: number;
   out: string;
   push: boolean;
+  /** Case runs push by themselves here and this job does not: said to the run. */
+  noPush?: boolean;
   extra?: string[];
 }): string[] => [
   'case',
@@ -89,8 +92,8 @@ export const suiteArgs = (o: {
   '--out',
   o.out,
   ...(o.ownHosts ? ['--screenshots'] : []),
-  ...(o.push ? ['--push'] : []),
-  ...(o.extra ?? []),
+  ...(o.push ? ['--push'] : o.noPush ? ['--no-push'] : []),
+  ...(o.extra ?? []).filter((arg) => arg !== '--push' && arg !== '--no-push'),
 ];
 
 /** One `case run` of a CI job: the cases one declared target takes, and the host command that target runs them on. */
@@ -162,16 +165,21 @@ export const runSuite = async (
   cwd: string,
   hostsFile: string,
   say: (line: string) => void,
-): Promise<{ code: number; signal?: NodeJS.Signals; report?: string }> => {
+): Promise<{ code: number; signal?: NodeJS.Signals; report?: string; notUploaded?: string }> => {
   fs.rmSync(hostsFile, { force: true });
   const child = spawn(node, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
   let report: string | undefined;
+  let notUploaded: string | undefined;
   let partial = '';
+  const read = (line: string) => {
+    report ??= /report: (https?:\/\/\S+)/.exec(line)?.[1];
+    if (line.startsWith('⚠ the report was not uploaded')) notUploaded ??= line;
+  };
   child.stdout.on('data', (chunk: Buffer) => {
     process.stdout.write(chunk);
     const lines = (partial + chunk.toString()).split('\n');
     partial = lines.pop() ?? '';
-    for (const line of lines) report ??= /report: (https?:\/\/\S+)/.exec(line)?.[1];
+    for (const line of lines) read(line);
   });
   let signal: NodeJS.Signals | undefined;
   const pass = (s: NodeJS.Signals) => () => {
@@ -195,10 +203,10 @@ export const runSuite = async (
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
   });
-  report ??= /report: (https?:\/\/\S+)/.exec(partial)?.[1];
+  read(partial);
   const left = await stopLeftHosts(hostsFile);
   if (left > 0) say(`stopped ${left} host(s) the run left running`);
-  return { code, ...(signal ? { signal } : {}), ...(report ? { report } : {}) };
+  return { code, ...(signal ? { signal } : {}), ...(report ? { report } : {}), ...(notUploaded ? { notUploaded } : {}) };
 };
 
 export const ciCommands = [
@@ -207,7 +215,7 @@ export const ciCommands = [
     group: 'runs',
     summary: 'Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down',
     details:
-      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push`, and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s.',
+      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s: an upload that fails is said there and changes nothing.',
     flags: {
       affected: { type: 'boolean', help: 'only the cases the changes against --base reach' },
       base: { type: 'string', help: 'git ref --affected diffs against', default: 'origin/main', value: 'ref' },
@@ -221,6 +229,8 @@ export const ciCommands = [
       out: { type: 'string', help: 'where the run goes', default: 'lynkeus-run', value: 'dir' },
       'keep-up': { type: 'boolean', help: 'leave the backend up afterwards (the hosts end with the run)' },
       'dry-run': { type: 'boolean', help: 'say what it would do and run nothing' },
+      push: { type: 'boolean', help: 'upload the runs (by itself with ci.push or report.push.ci)' },
+      'no-push': { type: 'boolean', help: 'upload nothing, whatever ci.push and report.push say' },
     },
     needs: 'nothing',
     session: false,
@@ -297,6 +307,8 @@ export const ciCommands = [
       if (typeof declared === 'string') return { text: declared, code: 2 };
       const hostCommand = ci.hosts?.command ?? headless;
       const lanes: CiLane[] = declared?.lanes ?? [{ target: 'headless', files, hostCommand, ownHosts: ci.hosts?.command !== undefined }];
+      if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
+      const push = !ctx.flags['no-push'] && !ci.run?.includes('--no-push') && (!!ctx.flags.push || !!ci.run?.includes('--push') || pushes(ctx.config, 'ci'));
       // One target keeps the run folder as it always was; several each get theirs, as `case run --on` does.
       const outOf = (lane: CiLane) => (lanes.length > 1 ? path.join(out, targetSlug(lane.target)) : out);
       const argsOf = (lane: CiLane) =>
@@ -308,7 +320,8 @@ export const ciCommands = [
           ownHosts: lane.ownHosts,
           timeoutMs: ci.hosts?.timeoutMs,
           out: outOf(lane),
-          push: !!ci.push,
+          push,
+          noPush: !push && (!!ctx.flags['no-push'] || pushes(ctx.config, 'caseRun')),
           extra: ci.run,
         });
       const notes = [
@@ -376,12 +389,12 @@ export const ciCommands = [
         if (moved) say(moved);
         notes.forEach(say);
         // One target after another: each brings up `jobs` hosts, and two targets' hosts at once would double the memory a runner needs.
-        const runs: { lane: CiLane; code: number; report?: string }[] = [];
+        const runs: { lane: CiLane; code: number; report?: string; notUploaded?: string }[] = [];
         for (const lane of lanes) {
           say(`running ${lane.files.length} case file(s)${declared ? ` on ${lane.target}` : ''} on ${jobs} host(s): ${lane.hostCommand}`);
           const run = await runSuite(process.execPath, [self, ...argsOf(lane)], ctx.root, hostsFileOf(path.join(outOf(lane), PROGRESS_FILE)), say);
           if (run.signal) return { text: `stopped by ${run.signal}`, code: run.signal === 'SIGINT' ? 130 : 143 };
-          runs.push({ lane, code: run.code, ...(run.report ? { report: run.report } : {}) });
+          runs.push({ lane, code: run.code, ...(run.report ? { report: run.report } : {}), ...(run.notUploaded ? { notUploaded: run.notUploaded } : {}) });
         }
         const several = runs.length > 1;
         const results = runs.flatMap(({ lane }) => resultsOf(outOf(lane)).map((r) => (several ? { ...r, id: `${r.id} (${lane.target})` } : r)));
@@ -389,7 +402,8 @@ export const ciCommands = [
         const local = runs
           .filter(({ lane }) => fs.existsSync(path.join(outOf(lane), REPORT_FILE)))
           .map(({ lane }) => path.relative(out, path.join(outOf(lane), REPORT_FILE)) || REPORT_FILE);
-        const summary = summaryOf(results, reports, [picked, ...notes].join('\n\n'), local.length ? local.join('`, `') : undefined);
+        const missed = runs.flatMap((r) => (r.notUploaded ? [several ? `${r.lane.target}: ${r.notUploaded}` : r.notUploaded] : []));
+        const summary = summaryOf(results, reports, [picked, ...notes, ...missed].join('\n\n'), local.length ? local.join('`, `') : undefined);
         if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
         const code = runs.find((r) => r.code !== 0)?.code ?? (declared?.missing.length ? 1 : 0);
         return { text: summary, code };
