@@ -1,3 +1,4 @@
+import type { RunEventChange } from 'lynkeus-protocol';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -7,12 +8,13 @@ import { keyFile, keysPage, pushesSaid, redact, reportProject, service, setupRep
 import { execute } from '../runtime.js';
 import { ageOf, megabytes, pruneRuns } from '../cases/runDirs.js';
 import { keptOrDeleted } from './cases.js';
+import { describeEventChanges } from '../knowledge/eventChanges.js';
 import type { SetupCheck } from './init.js';
 import { writeRunReport } from './localReport.js';
 
 type Fetch = typeof fetch;
 
-export type Pushed = { url: string; files: number; refused: string[]; changes?: { newFailures: string[]; fixed: string[] } };
+export type Pushed = { url: string; files: number; refused: string[]; changes?: { newFailures: string[]; fixed: string[]; events?: RunEventChange[] } };
 
 /** What a run changed against the one before, in a line or two for a terminal or a pull request comment. */
 export const describeChanges = (changes: Pushed['changes']): string[] =>
@@ -20,6 +22,7 @@ export const describeChanges = (changes: Pushed['changes']): string[] =>
     ? [
         ...(changes.newFailures.length ? [`newly failing (${changes.newFailures.length}): ${changes.newFailures.join(', ')}`] : []),
         ...(changes.fixed.length ? [`fixed since the run before (${changes.fixed.length}): ${changes.fixed.join(', ')}`] : []),
+        ...describeEventChanges(changes.events ?? []),
       ]
     : [];
 
@@ -366,7 +369,15 @@ type Service = Target;
 const ask = async (o: Service, method: string, route: string, doing: string) =>
   answer(await (o.fetch ?? fetch)(`${serviceBase(o.url)}${route}`, { method, redirect: 'manual', headers: { authorization: `Bearer ${o.key}` } }), doing);
 
-export type ListedRun = { project: string; platform: string | null; target?: string | null; totals: Record<string, number>; createdAt: string; url: string };
+export type ListedRun = {
+  project: string;
+  platform: string | null;
+  target?: string | null;
+  changes?: Pushed['changes'];
+  totals: Record<string, number>;
+  createdAt: string;
+  url: string;
+};
 
 export const listRuns = async (o: Service & { limit?: number; project?: string }) =>
   (await ask(o, 'GET', `/v1/runs?limit=${o.limit ?? 20}${o.project ? `&project=${encodeURIComponent(o.project)}` : ''}`, 'listing the runs'))
@@ -492,7 +503,7 @@ export const reportCommands = [
     session: false,
     mcp: 'core',
     mcpDetails:
-      'The organization’s test reports (lynkeus.io). setup: writes the config and an empty key file and says what the person must do; ask them which runs should push (push_on). The key is the person’s: never ask for it, never read or print .lynkeus/reports.env. list, history (what: case id), flaky, push (what: a run folder `case_run` with `out` wrote). status says whether the key works.',
+      'The organization’s test reports (lynkeus.io). setup: writes the config and an empty key file and says what the person must do; ask them which runs should push (push_on). The key is the person’s: never ask for it, never read or print .lynkeus/reports.env. list (each run says what its passing cases stopped sending, and new errors), history (what: case id), flaky, push (what: a run folder `case_run` with `out` wrote). status says whether the key works.',
     run: async (ctx) => {
       const [action, what] = ctx.args;
       if (!ACTIONS.includes(action ?? '')) return { text: `reports takes ${ACTIONS.join(', ')}`, code: 2 };
@@ -623,7 +634,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'List the organization’s reports, newest first',
     details:
-      'Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address.',
+      'Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address; under it, the passing cases that stopped sending an event or met new errors.',
     flags: {
       limit: { type: 'string', help: 'how many runs (default 20, at most 100)', value: 'n' },
       project: { type: 'string', help: 'only this project’s runs', value: 'name' },
@@ -641,9 +652,11 @@ export const reportCommands = [
           ...(typeof ctx.flags.project === 'string' ? { project: ctx.flags.project } : {}),
         });
         if (runs.length === 0) return { text: 'no reports yet: `lynkeus report push <dir>` uploads one', json: runs };
-        const lines = runs.map(
-          (r) =>
+        const lines = runs.map((r) =>
+          [
             `${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.project}${r.target || r.platform ? ` ${r.target || r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}`,
+            ...describeEventChanges(r.changes?.events ?? [], 3).map((l) => `    ${l}`),
+          ].join('\n'),
         );
         return { text: lines.join('\n'), json: runs };
       } catch (error) {

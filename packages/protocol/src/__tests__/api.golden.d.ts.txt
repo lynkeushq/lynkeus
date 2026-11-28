@@ -468,6 +468,17 @@ export type RunLogLine = {
     text: string;
     stack?: string;
 };
+export type RunEventChange = {
+    id: string;
+    lost: string[];
+    added: string[];
+    errors: string[];
+    against: {
+        at: string;
+        commit?: string;
+        url?: string;
+    };
+};
 export type RunCase = {
     id: string;
     title?: string;
@@ -543,4 +554,5 @@ export type RunManifest = {
         unsupported: number;
         retried: number;
     };
+    eventChanges?: RunEventChange[];
 };

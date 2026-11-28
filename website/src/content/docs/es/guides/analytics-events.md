@@ -168,6 +168,17 @@ Los problemas posibles son cuatro:
 
 Sin `--run`, `funnel check` usa la ejecución más reciente que haya guardado eventos (`last`).
 
+## Cuando un evento deja de enviarse
+
+Una ejecución que pasa puede estar mandando menos que antes. Cada vez que un caso pasa en una ejecución con `--out`, Lynkeus compara sus eventos de analítica (a quién fueron y cómo se llaman) y los errores que encontró con su última pasada en el mismo destino, y dice qué cambió:
+
+```text
+⚠ sign-in no longer sends mixpanel: Login Succeeded (compared with its pass of 2026-11-27 18:04 UTC at 4f2a9c1)
+⚠ checkout new errors: GET /feed/* failed: * (compared with its pass of 2026-11-27 18:04 UTC at 4f2a9c1)
+```
+
+Cuentan como errores los pedidos que fallan, las líneas de error en los logs de la app, las caídas y los errores enviados a los SDK, y los spans del backend que fallaron. Los ids, fechas, hashes y números largos de un nombre se leen como `*`, así un nombre que los lleva sigue siendo el mismo evento. Solo se comparan los casos que pasaron las dos veces: un fallo ya cuenta lo suyo. La ejecución lo dice en su resumen, en `run.json` (`eventChanges`) y en `report.html`; en tu máquina las últimas pasadas quedan en `.lynkeus/events-baseline.json`. Las ejecuciones subidas las compara el servicio con su última pasada de cada caso en el mismo proyecto y destino: así una ejecución de CI, que no tiene historia propia, lo dice en el comentario del pull request. Con `--no-app-events` no se guardan eventos y no se compara nada.
+
 ## 6. Compara dos builds
 
 Para saber qué cambió una rama en la analítica, ejecuta lo mismo en `main` y en la rama, y compara:
