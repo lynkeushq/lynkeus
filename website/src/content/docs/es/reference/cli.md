@@ -1232,6 +1232,8 @@ Corre los casos guardando todo lo que una persona revisa (una captura después d
 
 Por debajo es `case run --out <carpeta> --screenshots --video`, en los destinos que diga `--on` (igual que en [`case run`](#lynkeus-case-run)), en la app conectada, o sin pantalla con `--host`. La corrida queda en `.lynkeus/runs/evidence/<hora>` salvo que `--out` diga otra cosa, y ahí mismo se guarda la respuesta completa de la corrida en `answer.txt`.
 
+Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas reducidas y numeradas por paso, lo bastante liviana para que un agente la lea en lugar de las capturas (requiere `sharp`, que se instala por defecto donde compila).
+
 | Opción | Qué hace |
 |---|---|
 | `--on <destinos>` | Como en `case run --on`. Sin ella, la app conectada. |
@@ -1334,6 +1336,8 @@ Cruza las pantallas que toca o importa el diff contra `--base` (las mismas que e
 Si lo que cambió es una tabla de textos (un archivo de objetos literales de textos, como las traducciones), solo cuentan los casos cuyos pasos (o las macros que llaman) nombran un texto cambiado, el viejo o el nuevo, o un testID escrito en el elemento que muestra una clave cambiada. Los demás casos de las pantallas que lo muestran no aparecen, y una de esas pantallas por la que no pase ninguno de esos casos figura como alcanzada y sin caso que la toque. Cuando ninguna fuente escribe entera una clave cambiada, cuentan todos los que importan el archivo y una línea explica por qué. Si en un archivo solo cambiaron testIDs, etiquetas de accesibilidad, comentarios o formato, no alcanza ninguna pantalla: alcanza los casos cuyos pasos (o macros) nombran un testID cambiado, viejo o nuevo, o el texto de una etiqueta cambiada. `map check`, `map impact` y `ci --affected` hacen lo mismo.
 
 Si git no puede hacer el diff (porque `--base` no es una referencia de ese checkout, o porque el checkout es superficial y no tiene el punto donde la rama se separó de la base), `case impact`, `map check` y `ci --affected` fallan con código de salida 1. El error trae el mensaje de git y cómo resolverlo: `git fetch origin <rama>`, `git fetch --unshallow`, o `fetch-depth: 0` en `actions/checkout`. Por MCP, `case_impact` responde con ese error. Nunca informan que no cambió nada, porque eso daría por buena una rama que nadie probó.
+
+También corren los casos que el diff toca directamente, cubran las pantallas que cubran: los archivos de casos cambiados o nuevos, los que llaman a una macro cuyos pasos cambiaron en `lynkeus.config.json`, y todos cuando ese archivo cambia con qué corren (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` y similares) o cambia el servidor de fixtures o la entrada del host sin pantalla. Lo que solo usan los reportes (`report`, `ci`, `device`) no cambia nada. `lynkeus ci --affected` hace lo mismo.
 
 | Opción | Qué hace |
 |---|---|
