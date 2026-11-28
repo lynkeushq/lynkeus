@@ -296,10 +296,13 @@ Letter case never matters, and spaces around a text do not count. A target that 
 | `answered` | boolean | `true` | With `request`: `false` accepts a request that was only sent, answered or not. |
 | `event` | string | | The app must have reported this analytics event. |
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. |
+| `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. While the app reports that it is busy, the step keeps waiting a little longer, up to 12 seconds in total. |
 
-On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it.
+On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`.
+
+There, what a person cannot see does not count: an element something is over (`covered`), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. `absent` still asks only whether the app lists it.
 
 ### `app.nav`
 

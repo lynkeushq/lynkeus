@@ -273,13 +273,15 @@ Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al 
 | `event` | texto | ninguno | La app envió un evento de analítica con ese nombre. |
 | `props` | objeto | ninguno | Con `event`: el evento lleva estas propiedades con estos valores. |
 | `layer` | booleano o texto | ninguno | `true`: hay una capa abierta sobre la pantalla (un modal, una hoja). `false`: no hay ninguna. Un texto: hay una capa abierta cuyo `testID` lo contiene. |
+| `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
 | `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. |
 
 Dos comportamientos que conviene conocer:
 
 - Mientras la app tiene peticiones en curso, `app.see` sigue esperando más allá de `timeoutMs`, hasta un tope de 12 segundos. Una pantalla que todavía está cargando no es una pantalla equivocada.
-- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Nunca hace un desplazamiento que cerraría una hoja.
+- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Nunca hace un desplazamiento que cerraría una hoja. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`.
+- Ahí no cuenta lo que una persona no puede ver: un elemento con algo encima (`covered`) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
 
 ### `app.nav`
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `app.see` on a device or FastSim no longer passes for what a person cannot see: a covered element, or one under a tab bar. It scrolls to bring it out and fails if it cannot. `app.see: { scroll: false }` checks only what is already in the window, and the docs now say that `app.see` scrolls by itself. Unit tests.
 - `case impact` and `ci --affected` never select fewer cases on a fresh checkout: a case with no record in `.lynkeus/seen` (it reaches screens by pressing, which its source does not say) runs whenever the change reaches a screen, and the answer says how many. The workflows `ci setup` and `map ci --cases` write cache that folder, and a case that never navigates now records the screen it passed on. Unit tests.
 - `ci setup` and `map ci --cases` ask the registry CI will use (the project's `.npmrc`, else public npm), not this machine's npm settings, for the last release and for the Lynkeus versions `package.json` asks for. A version that registry lacks (a local dev build) or a localhost registry is said first, and no workflow is written (`--force` overrides). Unit tests.
 - `why` judges each request by its latest answer: one that failed and was then asked again with success (a retry after `app.mock`) is no longer blamed, and when the target is still missing `why` says what that route answered, with the item count when the body was kept. Unit test.

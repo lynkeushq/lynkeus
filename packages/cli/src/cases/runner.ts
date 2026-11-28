@@ -485,6 +485,33 @@ type Trail = { startedMs: number; scrolls: RunScroll[]; scrollsTotal: number; se
 
 const NOT_IN_TREE = 'not in the tree';
 
+/**
+ * The top of a tab bar drawn over the page, when the screen has one: equal buttons side by side across the window's
+ * bottom. Text has no hit test of its own, and the bar also covers the safe area under its buttons.
+ */
+const tabBarOver = (screen: Screen, el: Element): number | undefined => {
+  const { w, h } = screen.window;
+  const inside = (e: Element, of: Set<number>): boolean => of.has(e.i) || (e.parent !== undefined && inside(screen.elements[e.parent]!, of));
+  const low = screen.elements.filter((e) => e.i > el.i && e.kind === 'button' && !e.hidden && e.frame.y >= h * 0.8);
+  for (const first of low) {
+    const row = low.filter((e) => Math.abs(e.frame.y - first.frame.y) <= 4 && Math.abs(e.frame.w - first.frame.w) <= 4);
+    if (row.length < 2 || row.reduce((sum, e) => sum + e.frame.w, 0) < w * 0.9) continue;
+    return inside(el, new Set(row.map((e) => e.i))) ? undefined : first.frame.y;
+  }
+  return undefined;
+};
+
+/** Why a listed element is not one a person sees, on a host that draws: something over it, or (`scroll: false`) its middle out of the window. */
+const unseenBecause = (screen: Screen, el: Element, here: boolean): string | undefined => {
+  if (el.covered) return 'covered: something is over it';
+  const x = el.frame.x + el.frame.w / 2;
+  const y = el.frame.y + el.frame.h / 2;
+  const bar = tabBarOver(screen, el);
+  if (bar !== undefined && y >= bar) return 'under the tab bar';
+  if (here && (el.offscreen || x < 0 || y < 0 || x > screen.window.w || y > screen.window.h)) return 'outside the window';
+  return undefined;
+};
+
 /** Where a found element stands: in the window, outside it, hidden for a reason, covered or inert. */
 const stateOf = (found: Element | null, window: { w: number; h: number }): string => {
   if (!found) return NOT_IN_TREE;
@@ -989,18 +1016,31 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     const target = targetIn(params);
     const text = typeof params.text === 'string' ? params.text : undefined;
+    // An `absent` check is about what the app lists; a positive one about what a person sees, where the host draws.
+    const drawn = params.absent !== true && !!d.server.hello?.native;
+    const unseen = (e: Element) => (drawn ? unseenBecause(screen, e, params.scroll === false) : undefined);
     if (target && params.contains === true && 'text' in target) {
       const found = await containing(screen, target);
       note(found, screen.window);
       if (!found) return `not on screen: ${JSON.stringify(target)} (inside any text)`;
+      const why = unseen(found);
+      if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
     } else if (target) {
       const found = (await d.server.call('find', target)) as Element | null;
       note(found ?? hiddenMatch(screen, target), screen.window);
       if (!found || (found.hidden && found.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
+      // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
+      const listed = elements.find((e) => (found.tag !== undefined ? e.tag === found.tag : e.i === found.i)) ?? found;
+      const why = unseen(listed);
+      if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (text !== undefined && !says(found, text) && !elements.some((e) => e.parent === found.i && says(e, text))) {
         return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}`;
       }
-    } else if (text !== undefined && !elements.some((e) => says(e, text))) return `not on screen: ${JSON.stringify(text)}`;
+    } else if (text !== undefined) {
+      const said = elements.filter((e) => says(e, text));
+      const why = said.length ? unseen(said[0]!) : undefined;
+      if (!said.length || (why && said.every((e) => unseen(e)))) return `not on screen: ${JSON.stringify(text)}${why ? ` (${why})` : ''}`;
+    }
     if (typeof params.request === 'string') {
       const status = typeof params.status === 'number' ? params.status : undefined;
       const made = (await requestsSinceMark()).filter((e) => requestMatches(e, params.request as string, status));
@@ -1121,7 +1161,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         };
         if (looks === 1) await arriving(given ? Math.min(1500, Math.max(0, deadline - Date.now())) : 1500);
         else if (looks === 2) {
-          if (await scrollTo(async () => (await seen(params)) === undefined, false, given ? deadline : undefined)) return;
+          if (params.scroll !== false && (await scrollTo(async () => (await seen(params)) === undefined, false, given ? deadline : undefined))) return;
         } else {
           // A step that names its own timeout gets no more than what is left of it; one that does not may
           // wait for a carousel to come round.

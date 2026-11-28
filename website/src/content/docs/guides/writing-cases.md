@@ -141,7 +141,7 @@ A few behaviors are worth knowing before you write many cases:
 - `app.press` waits for the control to be there and enabled. With `optional: true` it presses only if the control is on screen, which suits a one-time prompt.
 - `app.type` with a target taps that field first, once the field is there. A field that mounts a moment after its screen is given 5 seconds to arrive; `timeoutMs` changes that. `app.swipe` has no `timeoutMs`.
 - `app.see` is an assertion. Everything it names must hold at once. It waits up to 3 seconds by default; `timeoutMs` changes that.
-- `app.see` and `app.press` scroll to what they look for. You do not need a swipe before each element below the fold.
+- `app.see` and `app.press` scroll to what they look for. You do not need a swipe before each element below the fold. `app.see` does not count what something covers, such as a row under the tab bar; `scroll: false` checks only what is already in view.
 - `app.wait: { request: "POST /v1/orders" }` waits for the app to make that request and get a 2xx answer. Add `status` to expect another code.
 - `app.call` runs a command the app registered with `qa.register`. `expect` checks fields of its answer.
 
