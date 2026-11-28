@@ -92,7 +92,8 @@ test('an absent check of something still in a list is unsupported headless, wher
     config: {},
   });
   assert.equal(alone.result, 'failed');
-  assert.match(alone.steps[0]?.error ?? '', /^still on screen/);
+  assert.match(alone.steps[0]?.error ?? '', /^still on screen: .*\(headless renders every item of a list: see why\)/);
+  assert.match(alone.evidence?.why ?? alone.diagnosis?.join('\n') ?? '', /headless lays out everything and scrolls nothing/);
 });
 
 test("a failed case's why reads only what the app logged during that case, not an earlier case's lines in the same app log", async () => {

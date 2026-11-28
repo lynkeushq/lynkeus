@@ -10,6 +10,8 @@ import path from 'node:path';
 import { REPORT_FILE } from './localReport.js';
 import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
+import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
+import { caseArtifactId } from '../cases/format.js';
 import { type CaseReport, FRAME_MOVING, FRAME_NOT_APP, NO_FILM } from '../cases/runner.js';
 import { targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
@@ -61,7 +63,9 @@ export const filmLine = (runs: TargetRun[]): string | undefined => {
   const all = runs.flatMap((run) => run.reports.map((c) => ({ label: run.label, c })));
   if (all.length === 0) return undefined;
   const without = all.filter(({ c }) => !c.video);
-  if (without.length === 0) return `film: every case has one (${all.length})`;
+  const cut = all.filter(({ c }) => c.videoParts?.length).length;
+  if (without.length === 0)
+    return `film: every case has one (${all.length})${cut ? `; ${cut} in parts, cut where a relaunch started the host again (report.html shows them; ffmpeg would join them)` : ''}`;
   const why = without.flatMap(({ c }) => c.warnings ?? []).find((w) => w.startsWith(NO_FILM));
   const names = without.slice(0, 5).map(({ label, c }) => (runs.length > 1 ? `${c.id} (${label})` : c.id));
   return `⚠ film missing for ${without.length} of ${all.length} case(s): ${names.join(', ')}${without.length > 5 ? ', …' : ''}${why ? ` — ${why.slice(NO_FILM.length + 2)}` : ' — the host or device does not film'}`;
@@ -83,6 +87,24 @@ export const caseResults = (runs: TargetRun[]): string[] => {
   });
 };
 
+/** A contact sheet per case beside its frames, and the line that points at them. */
+const contactSheets = async (runs: TargetRun[]): Promise<{ files: string[]; line?: string }> => {
+  const made: { file: string; bytes: number; failed: boolean }[] = [];
+  for (const run of runs)
+    for (const report of run.reports) {
+      const sheet = await contactSheet(report, path.join(run.dir, caseArtifactId(report.id)));
+      if (sheet) made.push({ file: sheet.file, bytes: sheet.bytes, failed: report.result === 'failed' });
+    }
+  if (!made.length) return { files: [] };
+  const kb = Math.round(made.reduce((n, s) => n + s.bytes, 0) / made.length / 1024);
+  const failed = made.filter((s) => s.failed).slice(0, 3);
+  const shown = failed.length ? failed : made.slice(0, 1);
+  return {
+    files: made.map((s) => s.file),
+    line: `contact sheets: ${made.length}, about ${kb} KB each, a case's frames numbered by step: read one instead of opening frames or making your own — ${shown.map((s) => s.file).join(', ')}${made.length > shown.length ? ` (the rest: <run>/<case>/${CONTACT_SHEET})` : ''}`,
+  };
+};
+
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
 
 export const evidenceCommands = [
@@ -91,7 +113,7 @@ export const evidenceCommands = [
     group: 'runs',
     summary: 'Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong',
     details:
-      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved. The run's whole answer is in answer.txt beside the report.",
+      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
     positionals: [{ name: 'files', help: 'case files (default: every case in cases.dir)', rest: true }],
     flags: {
       on: { type: 'string', help: 'as case run --on (default: the attached app)', value: 'targets' },
@@ -107,7 +129,7 @@ export const evidenceCommands = [
     mcp: 'core',
     mcpDefaults: { budget: 1500 },
     mcpDetails:
-      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, and frames that look wrong (an action that changed nothing on screen, a system view in front).',
+      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action that changed nothing on screen, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames.',
     run: async (ctx) => {
       const out = path.resolve(ctx.root, typeof ctx.flags.out === 'string' ? ctx.flags.out : path.join(runsDir(ctx.root), 'evidence', stamp()));
       const on = typeof ctx.flags.on === 'string' ? ctx.flags.on : undefined;
@@ -146,6 +168,7 @@ export const evidenceCommands = [
         .filter(({ file }) => fs.existsSync(file))
         .map(({ run, file }) => `report${on ? ` ${run.label}` : ''}: ${file}`);
       const suspects = suspectFrames(runs);
+      const sheets = await contactSheets(runs.filter((run) => !run.unavailable));
       const pushed = (r.text ?? '')
         .split('\n')
         .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
@@ -156,6 +179,7 @@ export const evidenceCommands = [
         ...caseResults(runs.filter((run) => !run.unavailable)),
         ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
         ...(ctx.flags['no-video'] ? [] : [filmLine(runs.filter((run) => !run.unavailable))].filter((line): line is string => !!line)),
+        ...(sheets.line ? [sheets.line] : []),
         ...(suspects.length
           ? [
               `frames that look wrong (${suspects.length}):`,
@@ -167,7 +191,7 @@ export const evidenceCommands = [
       ];
       // A recorder that ran and left nothing that plays makes the evidence incomplete, however the cases did.
       const filmFailed = runs.some((run) => run.reports.some((c) => !c.video && c.warnings?.some((w) => w.startsWith(NO_FILM))));
-      return { text: lines.join('\n'), json: { out, reports, suspects }, code: r.code || (filmFailed ? 1 : 0) };
+      return { text: lines.join('\n'), json: { out, reports, suspects, contactSheets: sheets.files }, code: r.code || (filmFailed ? 1 : 0) };
     },
   }),
 ];

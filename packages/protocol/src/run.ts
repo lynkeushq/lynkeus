@@ -134,6 +134,8 @@ export type RunCase = {
   evidence?: { screen?: string; requests?: string[]; why?: string };
   /** The case's film, relative to the run directory. */
   video?: string;
+  /** Earlier parts of the film, cut where the host was started again (a relaunch) and not joined; `video` holds what came after. */
+  videoParts?: { file: string; fromStep: number }[];
   /** What the run noticed that did not change the result: a teardown step that failed, a mock rule nothing matched, a relaunch before the first step. */
   warnings?: string[];
 };

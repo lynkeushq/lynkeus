@@ -1,3 +1,4 @@
+import type { ChangedCases } from './changedCases.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -11,26 +12,29 @@ const ROUTE = /^[A-Z][\w.]+$/;
 /** Where `case run` keeps what each passing case went through, unless --seen says where. */
 export const SEEN_DIR = '.lynkeus/seen';
 
-/** A step names a route when it goes there, waits for it or checks it is on screen. */
-export const routeOf = (step: Step): string | undefined => {
+/**
+ * A step names a route when it goes there, waits for it or checks it is on screen. With `known` (the app's routes), a
+ * capitalized `target:` that is none of them is a text, as the runner reads it.
+ */
+export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undefined => {
   const v = step.value;
   const named = (x: unknown) => (typeof x === 'string' && ROUTE.test(x) ? x : undefined);
-  if (step.verb === 'app.nav' || step.verb === 'app.wait')
-    return (
-      named(v) ??
-      (v && typeof v === 'object' && !Array.isArray(v)
-        ? named((v as Record<string, unknown>).route ?? (v as Record<string, unknown>).what ?? (v as Record<string, unknown>).target)
-        : undefined)
-    );
+  if (step.verb === 'app.nav' || step.verb === 'app.wait') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return named(v);
+    const params = v as Record<string, unknown>;
+    if (params.route !== undefined || params.what !== undefined) return named(params.route ?? params.what);
+    const target = named(params.target);
+    return target && (!known || known.has(target)) ? target : undefined;
+  }
   if (step.verb === 'app.see') return v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route) : undefined;
   return undefined;
 };
 
 /** The routes a case names in its steps, and in the steps of the macros they call (with what the case passes them). */
-export const routesNamed = (c: Case, macros: Record<string, unknown[]> = {}): string[] => [
+export const routesNamed = (c: Case, macros: Record<string, unknown[]> = {}, known?: ReadonlySet<string>): string[] => [
   ...new Set(
     expandMacros([...c.setup, ...c.steps], macros)
-      .map(routeOf)
+      .map((s) => routeOf(s, known))
       .filter((r): r is string => !!r),
   ),
 ];
@@ -91,9 +95,11 @@ export const coverageOf = (
     byRoute[route] ??= [];
     if (!byRoute[route].includes(id)) byRoute[route].push(id);
   };
+  // A screen a passing run went through is a route even when the source graph does not name it.
+  const routes = new Set([...graphRoutes, ...Object.values(seen).flat()]);
   for (const c of cases) {
     files[c.id] = c.file;
-    for (const r of routesNamed(c, o.macros)) add(r, c.id);
+    for (const r of routesNamed(c, o.macros, routes)) add(r, c.id);
     for (const r of seen[c.id] ?? []) add(r, c.id);
   }
   const known = new Set(graphRoutes);
@@ -146,6 +152,15 @@ export const impactOf = (affected: Affected[], coverage: Coverage, everything?: 
     }
   }
   return { cases: [...byCase.values()].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)), untested: untested.sort() };
+};
+
+/** The impact, with the cases the change edits itself (`changedCases`): their files, their macros, what they run with. */
+export const withChangedCases = (impact: Impact, changed: ChangedCases, coverage: Coverage): Impact => {
+  if (impact.reason) return impact;
+  if (changed.everything) return impactOf([], coverage, changed.everything);
+  const routes = (id: string) => Object.keys(coverage.byRoute).filter((r) => coverage.byRoute[r]!.includes(id));
+  const added = new Map(changed.cases.map((c) => [c.id, { id: c.id, file: c.file, routes: routes(c.id), distance: 0, via: c.via }]));
+  return { ...impact, cases: [...added.values(), ...impact.cases.filter((c) => !added.has(c.id))] };
 };
 
 /** Screens reached only by a changed string that no case among those to run is on: listed as reached, untested. */

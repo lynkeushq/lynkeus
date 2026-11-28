@@ -75,7 +75,7 @@ const kept = (file: string) => (fs.statSync(file, { throwIfNoEntry: false })?.si
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Joins films into one with ffmpeg's concat demuxer, without encoding again; false when ffmpeg is not there or fails. */
-const ffmpegJoin = async (parts: string[], destination: string): Promise<boolean> => {
+export const ffmpegJoin = async (parts: string[], destination: string): Promise<boolean> => {
   const list = `${destination}.parts.txt`;
   fs.writeFileSync(list, parts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'));
   try {

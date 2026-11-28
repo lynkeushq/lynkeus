@@ -184,7 +184,7 @@ export const repeatedOpening = (cases: Case[], macros: Record<string, unknown[]>
     walk(root, []);
   }
   if (!best) return undefined;
-  const reached = best.steps.map(routeOf).filter((r): r is string => !!r);
+  const reached = best.steps.map((s) => routeOf(s)).filter((r): r is string => !!r);
   const macro = reached.length ? `app.goTo${reached.at(-1)!.replace(/[^A-Za-z0-9]/g, '')}` : 'app.openCase';
   const wanted = best.steps.map(keyOf).join('\n');
   const declared = Object.entries(macros).find(([, items]) => {
