@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 
 import { commentOf } from '../commands/ciComment.js';
 import { ciCheck, detectCi, planCi, setupCi, WORKFLOW, workflowOf } from '../commands/ciSetup.js';
+import { ciInstall } from '../commands/init.js';
 import { registry } from '../commands/map.js';
 
 const published = registry.published;
@@ -155,4 +156,33 @@ test('the comment names each failure with its step, picture and report, and ping
   const unpushed = commentOf({ lanes: [{ dir }], picked: 'x', artifact: true });
   assert.match(unpushed, /artifact holds each run/);
   assert.doesNotMatch(unpushed, /<img/);
+});
+
+test('an app that depends on lynkeus runs what it installed, an unpublished tarball too', () => {
+  const { root, config } = repo();
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'shop', dependencies: { 'react-native': '0.81.0' }, devDependencies: { lynkeus: 'file:vendor/lynkeus-0.7.7-dev.tgz' } }),
+  );
+  registry.published = () => {
+    throw new Error('npm is not asked');
+  };
+  try {
+    const workflow = workflowOf(planCi(root, config) as Exclude<ReturnType<typeof planCi>, string>);
+    assert.match(workflow, /run: npx --no-install lynkeus ci --affected/);
+    assert.doesNotMatch(workflow, /npx --yes 'lynkeus/);
+  } finally {
+    registry.published = () => ({ matches: true });
+  }
+});
+
+test('a pnpm project with no packageManager installs in CI with the pnpm that wrote its lockfile', () => {
+  const { root } = repo();
+  fs.writeFileSync(path.join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+  assert.equal(ciInstall(root), 'npx --yes pnpm@9 install --frozen-lockfile');
+  fs.mkdirSync(path.join(root, 'node_modules'));
+  fs.writeFileSync(path.join(root, 'node_modules', '.modules.yaml'), 'packageManager: pnpm@9.15.9\n');
+  assert.equal(ciInstall(root), 'npx --yes pnpm@9.15.9 install --frozen-lockfile');
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'shop', packageManager: 'pnpm@10.1.0' }));
+  assert.equal(ciInstall(root), 'corepack enable && pnpm install --frozen-lockfile');
 });
