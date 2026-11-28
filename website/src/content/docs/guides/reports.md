@@ -82,7 +82,7 @@ Each step says:
 | `error` | Why it failed, when it did |
 | `events` | The analytics events the app sent while it ran |
 | `screenshot` | The frame after it, relative to the run directory. A failed step has one even without `--screenshots`, where the host can take it |
-| `noShot` | On a failed step without a frame, why there is none, such as `the headless host draws no screen` |
+| `noShot` | On a step that should have a frame and has none, why: a failed step (such as `the headless host draws no screen`), or any step of a run with `--screenshots` the host left without one. The run warns `no frame at step(s) …` and `evidence` lists it |
 | `videoS` | The second of the video at which it began |
 | `backend` | What the backend did for it, with `--traces` |
 | `requests` | The requests the app sent while it ran, with their headers and bodies. A request that one of the case's mocks answered carries `mocked: true`. |

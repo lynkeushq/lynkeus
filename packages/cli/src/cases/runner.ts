@@ -278,6 +278,20 @@ export const FRAME_NOT_APP = 'frame not of the app';
 /** How a case's warnings start for a frame taken while the host's screen still moved after the step; `evidence` lists them. */
 export const FRAME_MOVING = 'frame of a moving screen';
 /** How a case's warnings start when it was asked for a film and kept none that plays. */
+export const FRAME_MISSING = 'no frame at step(s)';
+
+/** `[4, 6, 7, 8]` as `4, 6-8`. */
+const ranges = (numbers: number[]): string =>
+  numbers
+    .reduce<[number, number][]>((out, n) => {
+      const last = out.at(-1);
+      if (last && n === last[1] + 1) last[1] = n;
+      else out.push([n, n]);
+      return out;
+    }, [])
+    .map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`))
+    .join(', ');
+
 export const NO_FILM = 'no film';
 
 // Below this a step's time needs no explaining in the console; the run's files keep its phases either way.
@@ -1824,6 +1838,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
     }
   };
+  // The steps a frame was asked for, so the ones left without say so.
+  const framed = new Set<StepReport>();
   // Frames the host is still encoding: the case waits for them before it says it is done.
   const encoding: string[] = [];
   // Frames a simulator or emulator gave as PNG, being encoded again as AVIF while the case goes on.
@@ -1880,6 +1896,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       });
       if (server.length > 0) report.sent = [...(report.sent ?? []), ...server];
     }
+    if (evidence?.screenshots) framed.add(report);
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || away || unreachable(d.server)) return;
     if (capturing) {
@@ -2284,8 +2301,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       log(`  ${outcome === 'skipped' ? '⏭️' : '✅'} ${text}  (${Date.now() - t0}ms${phaseNote(done)})`);
       ended(done.status);
       if ((keeping || capturing) && outcome !== 'skipped' && (step.verb.startsWith('app.') || config.macros?.[step.verb])) {
-        if (held && step.verb === 'app.see') held.looks.push(done);
-        else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], commit: commitBefore };
+        if (held && step.verb === 'app.see') {
+          held.looks.push(done);
+          if (evidence?.screenshots) framed.add(done);
+        } else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], commit: commitBefore };
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {
@@ -2365,6 +2384,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     while (encoding.some((f) => !fs.existsSync(f)) && Date.now() < until) await sleep(25);
     // A frame that never arrived is not offered to a report.
     for (const s of steps) if (s.screenshot && encoding.includes(s.screenshot) && !fs.existsSync(s.screenshot)) delete s.screenshot;
+  }
+  // A run that asked for frames and kept some says which steps it has none for, never leaving a gap to be found by eye
+  // (trial run 15: FastSim dropped frames after a relaunch). A host that kept none at all is said by the run.
+  if (steps.some((s) => s.screenshot)) {
+    const missing = steps.flatMap((s, n) => (framed.has(s) && !s.screenshot ? [n + 1] : []));
+    for (const n of missing) steps[n - 1]!.noShot ??= 'no frame was kept for this step';
+    if (missing.length) warn(`${FRAME_MISSING} ${ranges(missing)}: --screenshots asked for one and none was kept`);
   }
   if (tracing && options.traces) {
     await (await device().catch(() => undefined))?.command('traceContext', { traceparent: null }).catch(() => undefined);
