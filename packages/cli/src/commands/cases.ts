@@ -608,6 +608,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
+  // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
+  const usual = resolveLaunch({}, ctx.config);
+  const overridden =
+    (['seed', 'locale', 'timeZone', 'epoch'] as const)
+      .filter((fact) => launch?.[fact] !== undefined && (typeof usual === 'string' || launch[fact] !== usual?.[fact]))
+      .map((fact) => `${fact}=${launch![fact]}`)
+      .join(' ') || undefined;
   const startsHost = !!ctx.flags.host || typeof ctx.flags['host-command'] === 'string';
   const hostCommandFlag = typeof ctx.flags['host-command'] === 'string' ? ctx.flags['host-command'] : undefined;
   const hostIgnores = ignoredByHost(startsFastsim(hostCommandFlag), kitCapabilities(hostCommandFlag, ctx.root));
@@ -1243,7 +1250,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
-            if (hello) ledger?.note(report, new Date(), caseVersion(c, config.macros), { where: whereOf(hello), app: stamp });
+            if (hello) ledger?.note(report, new Date(), caseVersion(c, config.macros), { where: whereOf(hello), app: stamp, launch: overridden });
             if (typeof ctx.flags.events === 'string' && report.events) {
               const dir = path.resolve(ctx.flags.events as string, caseArtifactId(c.id));
               fs.mkdirSync(dir, { recursive: true });
