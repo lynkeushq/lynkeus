@@ -190,7 +190,10 @@ test('a pnpm project with no packageManager installs in CI with the pnpm that wr
 test('ci setup does not write a workflow whose install the CI registry cannot serve, and asks that registry, not this machine’s', () => {
   const { top, root, config } = repo();
   const dev = '0.7.7-dev.20261128182530';
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'shop', dependencies: { 'lynkeus-agent': dev, 'lynkeus-headless': 'file:../h.tgz' } }));
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'shop', dependencies: { 'lynkeus-agent': dev, 'lynkeus-headless': 'file:../h.tgz' } }),
+  );
   const asked: string[] = [];
   registry.published = (range, o) => {
     asked.push(`${o?.name ?? 'lynkeus'}@${range} ${o?.registry}`);

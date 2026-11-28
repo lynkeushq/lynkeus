@@ -363,7 +363,10 @@ export const mapCommands = [
         return { text: 'cases.targets has no target a CI job can start (headless, fastsim:ios, fastsim:android): --cases would run nothing', code: 2 };
       const blocked = ctx.flags.cases ? uninstallable(ctx.root) : undefined;
       if (blocked && !ctx.flags.force)
-        return { text: `not written: the cases job would fail at install. ${blocked}: publish it, or depend on a published release (--force writes it anyway)`, code: 1 };
+        return {
+          text: `not written: the cases job would fail at install. ${blocked}: publish it, or depend on a published release (--force writes it anyway)`,
+          code: 1,
+        };
       const cases = ctx.flags.cases ? { install: ciInstall(ctx.root), ...job } : undefined;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, mapCheckWorkflow(ctx.flags.depth as number, version.range, cases));
@@ -504,7 +507,11 @@ export type Published = (range: string, o?: { name?: string; registry?: string }
 const npmPublished: Published = (range, { name = 'lynkeus', registry: from = PUBLIC_REGISTRY } = {}) => {
   const ask = (spec: string): string | undefined => {
     try {
-      return execFileSync('npm', ['view', spec, 'version', '--json', `--registry=${from}`], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      return execFileSync('npm', ['view', spec, 'version', '--json', `--registry=${from}`], {
+        encoding: 'utf8',
+        timeout: 15_000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
     } catch (error) {
       // npm exits non-zero with E404 when nothing matches: an answer, not an outage.
       const out = String((error as { stdout?: unknown }).stdout ?? '');

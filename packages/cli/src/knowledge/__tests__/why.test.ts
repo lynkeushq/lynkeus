@@ -281,6 +281,14 @@ test('a request is judged by its latest answer: a failure asked again with succe
     '#episode-1 is not on screen; GET /v1/api.json failed earlier and was then answered (mocked) 200 with 0 item(s): what the screen shows comes from that answer, not from the failure',
   );
   // The other order still blames it.
-  const later = explain({ screen: s, requests: [{ ...mocked, startedAt: 1 }, { ...req(500, url), startedAt: 2 }], inFlight: 0, target: { testId: 'x' } });
+  const later = explain({
+    screen: s,
+    requests: [
+      { ...mocked, startedAt: 1 },
+      { ...req(500, url), startedAt: 2 },
+    ],
+    inFlight: 0,
+    target: { testId: 'x' },
+  });
   assert.ok(rules(later).includes('request-failed') && rules(later).includes('backend-error'));
 });

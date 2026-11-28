@@ -454,10 +454,8 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     // Expo opens the app after installing it, and with another Simulator booted that step can fail on a build that
     // is on this one (trial run 16): setup opens it itself.
     const simulator = platform === 'ios' && device.type === 'simulator';
-    const unopened =
-      code !== 0 && simulator && fs.readFileSync(log, 'utf8').includes('Build Succeeded') && (await installed(deps, device, appId));
-    if (code !== 0 && !unopened)
-      return fail(`${platform} build`, `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}`, log);
+    const unopened = code !== 0 && simulator && fs.readFileSync(log, 'utf8').includes('Build Succeeded') && (await installed(deps, device, appId));
+    if (code !== 0 && !unopened) return fail(`${platform} build`, `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}`, log);
     fs.writeFileSync(stampFile, JSON.stringify({ key, at: new Date().toISOString(), device: device.id, command: argv }));
     done(
       `${platform} build`,
