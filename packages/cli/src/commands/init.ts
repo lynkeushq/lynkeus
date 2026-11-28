@@ -307,7 +307,7 @@ const AGENT = 'lynkeus-agent';
 type Manager = 'bun' | 'pnpm' | 'yarn' | 'npm';
 
 /** The package manager whose lockfile is in the app's folder or above it (an app in a monorepo has it at the top), and that folder. */
-const lockfileOf = (root: string): { manager: Manager; dir: string } => {
+export const lockfileOf = (root: string): { manager: Manager; dir: string } => {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, 'bun.lockb')) || fs.existsSync(path.join(dir, 'bun.lock'))) return { manager: 'bun', dir };
     if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) return { manager: 'pnpm', dir };
@@ -331,7 +331,7 @@ export const pnpmThatInstalled = (root: string): string | undefined => {
   }
 };
 
-const declaresManager = (root: string): boolean =>
+export const declaresManager = (root: string): boolean =>
   [root, lockfileOf(root).dir].some((dir) => {
     try {
       return !!(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { packageManager?: string }).packageManager;
@@ -563,4 +563,23 @@ export const installHeadless = (root: string): string => {
   if (plain.length) lines.push(install(root, devInstallCommand(root, headlessSpecs(root, plain)), plain));
   if (byExpo) lines.push(install(root, ['npx', 'expo', 'install', JEST_EXPO, '--', '--save-dev'], [JEST_EXPO]));
   return lines.join('\n');
+};
+
+/**
+ * How a CI job installs the app. A pnpm project that declares no packageManager gets the pnpm that installed it here (else
+ * the one its lockfile was written by): corepack's default is the latest major, which refuses a lockfile whose settings
+ * an older one kept in package.json (pnpm 12 ignores `pnpm.overrides` and stops a frozen install).
+ */
+export const ciInstall = (root: string): string => {
+  const { manager, dir } = lockfileOf(root);
+  if (manager === 'npm') return 'npm ci';
+  if (manager === 'yarn') return 'corepack enable && yarn install';
+  if (manager === 'bun') return 'npx --yes bun install --frozen-lockfile';
+  if (declaresManager(root)) return 'corepack enable && pnpm install --frozen-lockfile';
+  let lock = '';
+  try {
+    lock = /^lockfileVersion:\s*'?(\d+)/m.exec(fs.readFileSync(path.join(dir, 'pnpm-lock.yaml'), 'utf8'))?.[1] ?? '';
+  } catch {}
+  const version = pnpmThatInstalled(root) ?? ({ '5': '7', '6': '8', '9': '9' } as Record<string, string>)[lock] ?? '9';
+  return `npx --yes pnpm@${version} install --frozen-lockfile`;
 };

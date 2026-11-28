@@ -87,7 +87,7 @@ export type RunStep = {
   logs?: RunLogLine[];
   /** On a failed `app.see` or `app.wait` for a target: what the step saw of the screen and of its target. */
   looked?: RunLooked;
-  /** On a failed step with no `screenshot`: why the screen at the failure could not be kept. */
+  /** On a step that should have a `screenshot` and has none (a failed one, or any when frames were asked for): why. */
   noShot?: string;
 };
 
@@ -134,6 +134,8 @@ export type RunCase = {
   evidence?: { screen?: string; requests?: string[]; why?: string };
   /** The case's film, relative to the run directory. */
   video?: string;
+  /** Earlier parts of the film, cut where the host was started again (a relaunch) and not joined; `video` holds what came after. */
+  videoParts?: { file: string; fromStep: number }[];
   /** What the run noticed that did not change the result: a teardown step that failed, a mock rule nothing matched, a relaunch before the first step. */
   warnings?: string[];
 };

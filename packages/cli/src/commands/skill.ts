@@ -18,7 +18,7 @@ export const AGENTS_DIR = path.join('.claude', 'agents');
 
 type Marker = { version: string; files: Record<string, string> };
 
-export const GUIDE_TOPICS = ['cases', 'targets', 'evidence', 'ci', 'determinism', 'troubleshooting'] as const;
+export const GUIDE_TOPICS = ['capabilities', 'cases', 'targets', 'evidence', 'ci', 'determinism', 'troubleshooting'] as const;
 
 /** Every markdown file under `dir`, as forward-slash paths relative to it. */
 const markdownUnder = (dir: string, prefix = ''): string[] =>
@@ -172,7 +172,9 @@ export const guideSections = (topic: string): string[] => {
  */
 export const guideText = (topic?: string, section?: string): string => {
   if (!topic) return body(path.join(SOURCE, 'SKILL.md')).replace(linkToSection, (_, id: string) => `\`${id}\``);
-  if (section) return body(path.join(SOURCE, topic, `${section}.md`));
+  // A topic with one section is that section: asking which is a second call for nothing.
+  const only = section ?? (guideSections(topic).length === 1 ? guideSections(topic)[0] : undefined);
+  if (only) return body(path.join(SOURCE, topic, `${only}.md`));
   const lines = guideSections(topic).map((id) => {
     const heading = fs
       .readFileSync(path.join(SOURCE, topic, `${id}.md`), 'utf8')

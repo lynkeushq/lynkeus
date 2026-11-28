@@ -21,7 +21,7 @@ import { runtimeAt } from '../runtimes/index.js';
 import { changedAppEntry } from './appEntry.js';
 import { pushes } from '../reportsConfig.js';
 import { describeGraphDiff, diffGraphs } from './check.js';
-import { managerOf } from './init.js';
+import { ciInstall } from './init.js';
 
 /** The cases whose last passing run went through each route, as `case run` keeps them in .lynkeus/seen. */
 const casesThrough = (root: string): Map<string, string[]> => {
@@ -361,7 +361,7 @@ export const mapCommands = [
       if (typeof job === 'string') return { text: job, code: 2 };
       if (ctx.flags.cases && job.declared && job.targets.length === 0)
         return { text: 'cases.targets has no target a CI job can start (headless, fastsim:ios, fastsim:android): --cases would run nothing', code: 2 };
-      const cases = ctx.flags.cases ? { manager: managerOf(ctx.root), ...job } : undefined;
+      const cases = ctx.flags.cases ? { install: ciInstall(ctx.root), ...job } : undefined;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, mapCheckWorkflow(ctx.flags.depth as number, version.range, cases));
       const secrets = (o: CasesJobPlan) => o.secrets.join(', ');
@@ -515,7 +515,7 @@ const wantedVersion = (root: string, cli: string): { range: string; note?: strin
 };
 
 // A range the project depends on, never "latest": an unpinned npx takes whatever is out the day CI runs, which can read the map differently.
-type CasesJobPlan = {
+export type CasesJobPlan = {
   /** Whether the project declares cases.targets; without, `lynkeus ci` runs on ci.hosts.command or headless. */
   declared: boolean;
   /** The declared targets a CI job can start. */
@@ -541,21 +541,13 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
   };
 };
 
-const INSTALL: Record<string, string> = {
-  pnpm: 'corepack enable && pnpm install --frozen-lockfile',
-  yarn: 'corepack enable && yarn install',
-  bun: 'npx --yes bun install --frozen-lockfile',
-  npm: 'npm ci',
-};
-
 /**
- * The job that runs the cases a pull request reaches. FastSim's bundles live in the git-ignored .lynkeus, so the job
- * installs the kit of each declared platform and bundles the app before `lynkeus ci` looks for them.
+ * The steps that put FastSim's kit and the app's bundle in place, per declared FastSim platform: the bundles live in the
+ * git-ignored .lynkeus, so a job makes them before `lynkeus ci` looks for them.
  */
-const casesJob = (version: string, o: CasesJobPlan & { manager: string }): string => {
-  const npx = `npx --yes 'lynkeus@${version}'`;
-  const bundles = (['ios', 'android'] as const)
-    .filter((p) => o.targets.includes(`fastsim:${p}`))
+export const bundleSteps = (npx: string, targets: TargetName[]): string => {
+  return (['ios', 'android'] as const)
+    .filter((p) => targets.includes(`fastsim:${p}`))
     .map(
       (p) => `      - name: Install Lynkeus FastSim for ${p} and bundle the app
         # The bundle carries the token its agent proves to the run: .env.local is not in the checkout.
@@ -567,6 +559,12 @@ const casesJob = (version: string, o: CasesJobPlan & { manager: string }): strin
 `,
     )
     .join('');
+};
+
+/** The job that runs the cases a pull request reaches. */
+const casesJob = (version: string, o: CasesJobPlan & { install: string }): string => {
+  const npx = `npx --yes 'lynkeus@${version}'`;
+  const bundles = bundleSteps(npx, o.targets);
   // FastSim draws iOS as the Simulator does only on a Mac (Apple Silicon); Android and headless run anywhere.
   const runner = o.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest';
   return `
@@ -581,13 +579,13 @@ ${o.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: ${INSTALL[o.manager] ?? INSTALL.npm}
+      - run: ${o.install}
 ${bundles}      - name: Run the cases this diff reaches
         run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
 `;
 };
 
-export const mapCheckWorkflow = (depth: number, version: string, cases?: CasesJobPlan & { manager: string }): string => `name: lynkeus map check
+export const mapCheckWorkflow = (depth: number, version: string, cases?: CasesJobPlan & { install: string }): string => `name: lynkeus map check
 on:
   pull_request:
 

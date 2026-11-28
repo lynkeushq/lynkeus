@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { coverageOf, impactOf, routesNamed } from '../coverage.js';
+import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
 const c = (id: string, steps: Case['steps']): Case => ({ file: `${id}.md`, id, meta: {}, setup: [], teardown: [], steps });
@@ -94,4 +95,14 @@ test('a navigator is neither covered nor uncovered, and a change reaching it lis
     impact.cases.map((x) => x.id),
     ['a'],
   );
+});
+
+test('a capitalized target: that is no route is a text, not a screen the app lacks', () => {
+  const k = parseCase(
+    '---\nid: demos\n---\nsteps:\n  - app.wait: { target: "Button", scroll: true }\n  - app.wait: { target: Welcome }\n  - app.wait: Podcasts\n',
+    'demos.md',
+  );
+  const cov = coverageOf([k], ['Welcome'], {});
+  assert.deepEqual(cov.unknown, ['Podcasts']);
+  assert.deepEqual(cov.covered, ['Welcome']);
 });

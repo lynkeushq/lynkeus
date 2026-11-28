@@ -25,8 +25,8 @@ import type {
 
 import { lynkeusDir } from '../config.js';
 import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
-import type { Recording } from '../device/platform.js';
-import { checkFilm, clearFilmLeftovers, settledFilm } from './film.js';
+import { ffmpegJoin, type Recording } from '../device/platform.js';
+import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm } from './film.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { leafOf } from '../knowledge/nesting.js';
@@ -154,6 +154,8 @@ export type CaseReport = {
   nativeValues?: RunNativeValue[];
   /** The case's film, an absolute path, where the host films. */
   video?: string;
+  /** Parts of the film from before a relaunch, when they could not be joined into `video`. */
+  videoParts?: { file: string; fromStep: number }[];
   /** Every screen the app went through while the case ran, when the run asked for them (`routes`). */
   routes?: string[];
   /** Why it failed, read as rules from the screen, the requests and the trace (`lynkeus why`). */
@@ -214,6 +216,8 @@ export type RunOptions = {
   ownHost?: boolean;
   /** Where a failed step keeps a picture of the screen when no frame was taken for it: the case's folder of the run. */
   failureShot?: string;
+  /** Joins the parts of a film a relaunch cut; ffmpeg unless a test says otherwise. */
+  joinFilms?: (parts: string[], destination: string) => Promise<boolean>;
   /** Aborted when the run is stopped: no step after it starts, and the case ends without its teardown. */
   signal?: AbortSignal;
   /**
@@ -274,6 +278,20 @@ export const FRAME_NOT_APP = 'frame not of the app';
 /** How a case's warnings start for a frame taken while the host's screen still moved after the step; `evidence` lists them. */
 export const FRAME_MOVING = 'frame of a moving screen';
 /** How a case's warnings start when it was asked for a film and kept none that plays. */
+export const FRAME_MISSING = 'no frame at step(s)';
+
+/** `[4, 6, 7, 8]` as `4, 6-8`. */
+const ranges = (numbers: number[]): string =>
+  numbers
+    .reduce<[number, number][]>((out, n) => {
+      const last = out.at(-1);
+      if (last && n === last[1] + 1) last[1] = n;
+      else out.push([n, n]);
+      return out;
+    }, [])
+    .map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`))
+    .join(', ');
+
 export const NO_FILM = 'no film';
 
 // Below this a step's time needs no explaining in the console; the run's files keep its phases either way.
@@ -751,8 +769,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     log(`  ⚠ ${line}`);
   };
   // A host's film: a host started again for a relaunch is a new process, so the film so far is finished first (kept as
-  // video.<n>.mp4) and a new one begins in video.mp4. `from` is the first step the film in video.mp4 holds.
-  const hostFilm: { file?: string; on: boolean; from?: number; parts: string[]; start?: () => Promise<boolean> } = { on: false, parts: [] };
+  // video.<n>.mp4) and a new one begins in video.mp4. `from` is the first step the film in video.mp4 holds; each part
+  // holds the steps from `from` to before `to`. At the case's end the parts are joined into one film where ffmpeg can.
+  type Part = { file: string; from: number; to: number };
+  const hostFilm: { file?: string; on: boolean; from?: number; parts: Part[]; start?: () => Promise<boolean> } = { on: false, parts: [] };
   let mark: number | undefined;
   // Where the trace stood as the last action began: a screen it led to that closes itself (a success screen) can
   // come and go while that step's frame settles or a wait for a request runs, and a wait for it still counts it.
@@ -1106,6 +1126,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             'window',
             `headless renders every item of a list and scrolls none, so ${named} cannot leave the window here; check it on a device or FastSim`,
           );
+        }
+        // The agent lists a scroll container only when it has a testID or a label, so a list without one goes unseen
+        // above: say what headless does, or the reader is left with nothing that explains it (trial run 15).
+        if ((await device()).server.hello?.native === false) {
+          why = `  • headless lays out everything and scrolls nothing: a list item a device would leave below the window is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
+          throw new Error(`still on screen: ${named} (headless renders every item of a list: see why)`);
         }
         throw new Error(`still on screen: ${named}`);
       }
@@ -1484,7 +1510,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if ('seconds' in checked && steps.length > 0) {
           const part = file.replace(/\.mp4$/, `.${hostFilm.parts.length + 1}.mp4`);
           fs.renameSync(file, part);
-          hostFilm.parts.push(part);
+          hostFilm.parts.push({ file: part, from: hostFilm.from ?? 0, to: steps.length });
         } else fs.rmSync(file, { force: true });
         hostFilm.on = false;
         hostFilm.from = steps.length;
@@ -1518,6 +1544,36 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   /** A host's film once stopped: fetched when the host is on another machine, then whether it plays (a warning when not). */
+  /** The parts of a film a relaunch cut, joined into `film` with each step's second moved along; false when it cannot be. */
+  const joinParts = async (film: string, segments: Part[]): Promise<boolean> => {
+    const lengths = segments.map((p) => filmSeconds(p.file));
+    const together = `${film.replace(/\.mp4$/, '')}.joined.mp4`;
+    if (
+      lengths.some((l) => l === undefined) ||
+      !(await (options.joinFilms ?? ffmpegJoin)(
+        segments.map((p) => p.file),
+        together,
+      ))
+    )
+      return false;
+    if ('missing' in checkFilm(together)) {
+      fs.rmSync(together, { force: true });
+      return false;
+    }
+    for (const p of segments) fs.rmSync(p.file, { force: true });
+    fs.renameSync(together, film);
+    const startsAt = segments.map((_, i) => lengths.slice(0, i).reduce<number>((sum, l) => sum + l!, 0));
+    steps.forEach((step, n) => {
+      if (step.videoS === undefined) return;
+      const i = segments.findIndex((p) => n >= p.from && (n < p.to || p === segments.at(-1)));
+      // A step whose part did not play has no second in the film; the step that relaunched goes on at its part's start.
+      if (i < 0) delete step.videoS;
+      else step.videoS = Math.round((startsAt[i]! + (n === segments[i]!.from && n > 0 ? 0 : step.videoS)) * 100) / 100;
+    });
+    report.video = film;
+    return true;
+  };
+
   const finishHostFilm = async (d: Device, file: string, stopped: { bytes?: unknown } | undefined): Promise<boolean> => {
     if (!fs.existsSync(file) && typeof stopped?.bytes === 'number' && stopped.bytes > 0) await fetchFilm(d, file, stopped.bytes);
     return keepFilm(file, checkFilm(file));
@@ -1825,6 +1881,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
     }
   };
+  // The steps a frame was asked for, so the ones left without say so.
+  const framed = new Set<StepReport>();
   // Frames the host is still encoding: the case waits for them before it says it is done.
   const encoding: string[] = [];
   // Frames a simulator or emulator gave as PNG, being encoded again as AVIF while the case goes on.
@@ -1883,6 +1941,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       });
       if (server.length > 0) report.sent = [...(report.sent ?? []), ...server];
     }
+    if (evidence?.screenshots) framed.add(report);
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || away || unreachable(d.server)) return;
     if (capturing) {
@@ -2286,8 +2345,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       log(`  ${outcome === 'skipped' ? '⏭️' : '✅'} ${text}  (${Date.now() - t0}ms${phaseNote(done)})`);
       ended(done.status);
       if ((keeping || capturing) && outcome !== 'skipped' && (step.verb.startsWith('app.') || config.macros?.[step.verb])) {
-        if (held && step.verb === 'app.see') held.looks.push(done);
-        else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], commit: commitBefore };
+        if (held && step.verb === 'app.see') {
+          held.looks.push(done);
+          if (evidence?.screenshots) framed.add(done);
+        } else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], commit: commitBefore };
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {
@@ -2368,6 +2429,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A frame that never arrived is not offered to a report.
     for (const s of steps) if (s.screenshot && encoding.includes(s.screenshot) && !fs.existsSync(s.screenshot)) delete s.screenshot;
   }
+  // A run that asked for frames and kept some says which steps it has none for, never leaving a gap to be found by eye
+  // (trial run 15: FastSim dropped frames after a relaunch). A host that kept none at all is said by the run.
+  if (steps.some((s) => s.screenshot)) {
+    const missing = steps.flatMap((s, n) => (framed.has(s) && !s.screenshot ? [n + 1] : []));
+    for (const n of missing) steps[n - 1]!.noShot ??= 'no frame was kept for this step';
+    if (missing.length) warn(`${FRAME_MISSING} ${ranges(missing)}: --screenshots asked for one and none was kept`);
+  }
   if (tracing && options.traces) {
     await (await device().catch(() => undefined))?.command('traceContext', { traceparent: null }).catch(() => undefined);
     // A backend exports in batches, a moment after the requests it served.
@@ -2415,15 +2483,20 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const stopped = (await d.command('record', { stop: true }).catch(() => undefined)) as { bytes?: unknown } | undefined;
     if (await finishHostFilm(d, film, stopped)) report.video = film;
   }
-  if (hostFilm.from !== undefined) {
-    // A step's second counts in video.mp4: those before the relaunch are not in it, and the step that relaunched goes on at its start.
+  if (hostFilm.from !== undefined && film) {
     const from = hostFilm.from;
-    for (const step of steps.slice(0, from)) delete step.videoS;
-    if (steps[from]?.videoS !== undefined) steps[from]!.videoS = 0;
-    if (from > 0)
-      warn(
-        `the film ${report.video ? `in ${path.basename(film!)} starts during step ${from + 1}` : 'after the relaunch is missing'}: the host was started again there (a relaunch), and what it filmed before ${hostFilm.parts.length ? `is in ${hostFilm.parts.map((f) => path.basename(f)).join(', ')}` : 'did not play and was not kept'}`,
-      );
+    const segments = [...hostFilm.parts, ...(report.video ? [{ file: film, from, to: steps.length }] : [])];
+    const joined = segments.length > 1 && (await joinParts(film, segments));
+    if (!joined) {
+      // A step's second counts in video.mp4: those before the relaunch are not in it, and the step that relaunched goes on at its start.
+      for (const step of steps.slice(0, from)) delete step.videoS;
+      if (steps[from]?.videoS !== undefined) steps[from]!.videoS = 0;
+      if (hostFilm.parts.length) report.videoParts = hostFilm.parts.map((p) => ({ file: p.file, fromStep: p.from + 1 }));
+      if (from > 0)
+        warn(
+          `the film ${report.video ? `in ${path.basename(film)} starts during step ${from + 1}` : 'after the relaunch is missing'}: the host was started again there (a relaunch), and what it filmed before ${hostFilm.parts.length ? `is in ${hostFilm.parts.map((p) => path.basename(p.file)).join(', ')}, shown beside it in report.html (with ffmpeg installed they are joined into one)` : 'did not play and was not kept'}`,
+        );
+    }
   }
   if (osFilm) {
     await osFilm.stop().catch(() => false);

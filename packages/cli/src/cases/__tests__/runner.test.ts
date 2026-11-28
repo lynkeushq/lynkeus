@@ -1673,6 +1673,7 @@ test('a host started again for a relaunch finishes the film so far first, then f
     relaunch: async () => {
       relaunched++;
     },
+    joinFilms: async () => false,
   });
   assert.equal(relaunched, 1);
   assert.deepEqual(
@@ -1687,10 +1688,43 @@ test('a host started again for a relaunch finishes the film so far first, then f
   assert.equal(typeof report.steps[2]!.videoS, 'number');
   assert.ok(
     report.warnings?.some((w) =>
-      /^the film in video\.mp4 starts during step 2: the host was started again there \(a relaunch\), and what it filmed before is in video\.1\.mp4$/.test(w),
+      /^the film in video\.mp4 starts during step 2: the host was started again there \(a relaunch\), and what it filmed before is in video\.1\.mp4, shown beside it/.test(
+        w,
+      ),
     ),
     JSON.stringify(report.warnings),
   );
+});
+
+test('the parts of a film a relaunch cut are joined into one, with each step at its second of the whole', async () => {
+  let n = 0;
+  const host = filmingHost((file) => fs.writeFileSync(file, mp4Of(++n)));
+  await host.install();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-film-'));
+  const c = parseCase('---\nid: film\n---\nsteps:\n  - app.press: "#refresh"\n  - app.relaunch\n  - app.press: "#refresh"\n', 'film.md');
+  const joined: string[][] = [];
+  const report = await runCase(c, {
+    base: host.base,
+    config,
+    fixtures,
+    evidence: { dir, video: { fps: 30 } },
+    ownHost: true,
+    relaunch: async () => undefined,
+    joinFilms: async (parts, destination) => {
+      joined.push(parts.map((p) => path.basename(p)));
+      fs.writeFileSync(destination, mp4Of(3));
+      return true;
+    },
+  });
+  assert.deepEqual(joined, [['video.1.mp4', 'video.mp4']]);
+  assert.equal(report.video, path.join(dir, 'video.mp4'));
+  assert.equal(filmSecondsOf(path.join(dir, 'video.mp4')), 3);
+  assert.equal(fs.existsSync(path.join(dir, 'video.1.mp4')), false);
+  assert.equal(typeof report.steps[0]!.videoS, 'number', 'the step before the relaunch keeps its second');
+  assert.equal(report.steps[1]!.videoS, 1, 'the relaunch starts where the first part ends');
+  assert.ok(report.steps[2]!.videoS! >= 1);
+  assert.equal(report.videoParts, undefined);
+  assert.ok(!report.warnings?.some((w) => w.includes('relaunch')), JSON.stringify(report.warnings));
 });
 
 test('a relaunch in the first step keeps no film of the screen the case began on, and says nothing of it', async () => {
@@ -1878,4 +1912,31 @@ test("a press's timeoutMs bounds every wait for its target, the scrolls included
 test('a step that spends more than a few seconds finding its target is warned about', () => {
   assert.equal(slowTargetNote({ step: 'app.press #go', phases: { target: 2900 } }), undefined);
   assert.match(slowTargetNote({ step: 'app.press 390,450', phases: { target: 20937, action: 282 } }) ?? '', /^app\.press 390,450: 20\.9 s finding its target/);
+});
+
+test('a run that asked for frames says which steps the host left without one', async () => {
+  const c = parseCase(
+    '---\nid: gaps\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n',
+    'gaps.md',
+  );
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['screenshot'] };
+  let taken = 0;
+  (device as unknown as { command: unknown }).command = async (name: string, params: Record<string, unknown>) => {
+    if (name !== 'screenshot') return {};
+    // The second and third pictures never get written, as when a host is restarted before its encoder ran.
+    taken += 1;
+    if (taken === 2 || taken === 3) return {};
+    fs.writeFileSync(String(params.path), 'frame');
+    return { path: params.path };
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-gaps-'));
+  const report = await runCase(c, { base, config, fixtures, ownHost: true, evidence: { dir, screenshots: true, frames: 'png' } });
+  assert.equal(report.result, 'passed');
+  assert.deepEqual(
+    report.steps.map((s) => s.noShot ?? 'frame'),
+    ['frame', 'no frame was kept for this step', 'no frame was kept for this step', 'frame'],
+  );
+  assert.ok(report.warnings?.includes('no frame at step(s) 2-3: --screenshots asked for one and none was kept'), JSON.stringify(report.warnings));
 });

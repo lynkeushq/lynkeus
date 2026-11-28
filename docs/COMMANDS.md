@@ -266,7 +266,7 @@ Does what connecting an app takes: `init` when the agent is not set up; for each
 
 How to work with Lynkeus, one short section per call: the Lynkeus skill's text, for what the MCP instructions leave out
 
-A topic alone lists its sections; a topic and a section answer that section only. Neither gives the index. Topics: cases, targets, evidence, ci, determinism, troubleshooting.
+A topic alone lists its sections; a topic and a section answer that section only. Neither gives the index. Topics: capabilities, cases, targets, evidence, ci, determinism, troubleshooting.
 
 | Argument | |
 |---|---|
@@ -801,7 +801,7 @@ Write an example case, the reference of the format and a fixtures server to star
 
 Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong
 
-The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved. The run's whole answer is in answer.txt beside the report.
+The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.
 
 | Argument | |
 |---|---|
@@ -832,7 +832,7 @@ A screen counts as touched when a case, or a macro it calls, goes to it (`app.na
 
 The cases a branch’s changes reach, to run only those, and the reached screens no case covers
 
-The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.
+The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.
 
 | Flag | |
 |---|---|
@@ -878,7 +878,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s: an upload that fails is said there and changes nothing.
+Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -891,6 +891,17 @@ Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’
 | `--dry-run` | say what it would do and run nothing |
 | `--push` | upload the runs (by itself with ci.push or report.push.ci) |
 | `--no-push` | upload nothing, whatever ci.push and report.push say |
+
+### `lynkeus ci setup [--write] [--force]`
+
+Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees
+
+Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the screens the diff reaches, the run kept as an artifact, and one pull request comment, updated each push, with the failed cases, their step, their picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).
+
+| Flag | |
+|---|---|
+| `--write` | write the workflow, once the person agreed to the plan |
+| `--force` | overwrite the workflow, or write it beside another that runs Lynkeus |
 
 ### `lynkeus fixtures describe [--fresh]`
 

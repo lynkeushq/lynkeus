@@ -492,6 +492,10 @@ export type RunCase = {
         why?: string;
     };
     video?: string;
+    videoParts?: {
+        file: string;
+        fromStep: number;
+    }[];
     warnings?: string[];
 };
 export type RunLaunchFact = 'seed' | 'locale' | 'timeZone' | 'epoch';

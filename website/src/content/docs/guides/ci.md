@@ -5,7 +5,19 @@ description: What a CI job needs to run Lynkeus cases, which host to choose, and
 
 Tests earn their keep when they run on every change without anyone asking. This guide explains what a CI job needs in order to run your cases, how to choose where the app runs, and how to leave a report on each pull request.
 
-Lynkeus does not ship a ready-made action for running cases. A job runs the same commands you run locally. `lynkeus ci` runs the whole suite the way a job does, bringing your backend and several hosts up around it: it is covered after the plain workflow. The one workflow Lynkeus writes for you, `map ci`, is covered at the end: it needs no app at all.
+Lynkeus does not ship a ready-made action for running cases. A job runs the same commands you run locally. `lynkeus ci` runs the whole suite the way a job does, bringing your backend and several hosts up around it: it is covered after the plain workflow. `lynkeus ci setup` can write that job for you on GitHub Actions; `map ci`, covered at the end, writes one that needs no app at all.
+
+## Let `ci setup` write the workflow
+
+```bash
+npx lynkeus ci setup
+```
+
+It looks at the repository and answers a plan without writing anything: the CI it found, the package manager, what each pull request would run and on which targets, the runner, about how long it takes (from your last local runs), whether the app needs a backend, and the secrets the job reads, each with the command that sets it. With `gh` signed in, the secrets already set are marked. No value is asked for, read or printed.
+
+When the plan is right, `npx lynkeus ci setup --write` writes `.github/workflows/lynkeus.yml` at the top of the repository (an app in a folder of it runs there). On each pull request the job runs `lynkeus ci --affected`, lists the screens the diff reaches, keeps the run as an artifact and posts one comment, which later pushes update: the cases that failed, with the step they broke on, a link to each in the report and the screen at the failure when the runs are pushed (`report.push.ci`; headless draws no screen). The job installs with your package manager (a pnpm project with no `packageManager` gets the pnpm that installed it, as corepack's latest major can refuse its lockfile) and runs your `lynkeus` dependency when you have one, else `npx lynkeus@<your version>`. An existing workflow is never overwritten, and when another one already runs Lynkeus, `ci setup` says so instead of running the cases twice (`--force` overrides both).
+
+GitLab CI, CircleCI, Bitrise and EAS Workflows are detected and told what to run; their files are not written. Over MCP the tool is `ci_setup`, and the agent writes only after you agree. `npx lynkeus status` says whether CI runs the cases and, with `gh`, how the last run ended.
 
 ## What every job needs
 

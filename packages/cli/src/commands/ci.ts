@@ -2,14 +2,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeen, withIdCases, withTextCases } from '../cases/coverage.js';
+import { coverageOf, impactOf, readSeen, withIdCases, withChangedCases, withTextCases } from '../cases/coverage.js';
 import { readCases } from '../cases/format.js';
 import { readJson } from '../files.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { DEFAULT_PORT, portFromEnv } from '../config.js';
 import { define } from '../registry.js';
-import { changedAppEntry, entryReason } from './appEntry.js';
+import { changedAppEntry, entryReason, headlessEntryOf } from './appEntry.js';
 import { caseFiles, fastsimHostCommand } from './cases.js';
 import { CI_TARGETS, DEVICE_TARGETS, declaredTargets, TARGETS, type TargetName, targetSlug } from '../cases/onTargets.js';
 import { fastsimBundleDir, startsFastsim } from '../cases/staleBundle.js';
@@ -19,7 +19,9 @@ import { freePorts } from '../cases/portClaim.js';
 import { PROGRESS_FILE } from '../cases/progress.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { REPORT_FILE } from './localReport.js';
+import { changedCases } from '../cases/changedCases.js';
 import { pushes } from '../reportsConfig.js';
+import { COMMENT_FILE, commentOf } from './ciComment.js';
 import { changedSources, DiffError, reachOfChanges } from './map.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -215,7 +217,7 @@ export const ciCommands = [
     group: 'runs',
     summary: 'Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down',
     details:
-      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s: an upload that fails is said there and changes nothing.',
+      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.',
     flags: {
       affected: { type: 'boolean', help: 'only the cases the changes against --base reach' },
       base: { type: 'string', help: 'git ref --affected diffs against', default: 'origin/main', value: 'ref' },
@@ -243,6 +245,12 @@ export const ciCommands = [
       const say = (line: string) => ctx.err(`▸ ${line}`);
       const jobs = Math.max(1, Number(ctx.flags.jobs ?? ci.hosts?.count ?? 2));
       const out = path.resolve(ctx.root, String(ctx.flags.out));
+      // The pull request comment, beside the run, whatever becomes of the job: an old one must not stand for this one.
+      const comment = (o: Omit<Parameters<typeof commentOf>[0], 'picked'> & { picked: string }) => {
+        fs.mkdirSync(out, { recursive: true });
+        fs.writeFileSync(path.join(out, COMMENT_FILE), commentOf({ ...o, artifact: true }));
+      };
+      fs.rmSync(path.join(out, COMMENT_FILE), { force: true });
 
       // Which cases: all, or the ones the branch's changes reach.
       const all = caseFiles([], home, config.dir);
@@ -267,6 +275,7 @@ export const ciCommands = [
           if (onDiffError === 'fail') {
             const text = `${error.message}\n--affected ran no case: fix the base, or pass --on-diff-error all to run every case when the diff fails`;
             if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: the diff failed\n\n${text}\n`);
+            comment({ lanes: [], headline: 'lynkeus: the diff failed', picked: text });
             return { text, code: 1 };
           }
           say(`${error.message.split('\n')[0]}; --on-diff-error all: running every case`);
@@ -282,17 +291,22 @@ export const ciCommands = [
         });
         const runtime = await runtimeAt(ctx.root);
         const reach = await reachOfChanges(ctx.root, graph, changed, { base: String(ctx.flags.base), runtime, relative: runtime.sources.relative });
-        const impact = withIdCases(
+        const reached = withIdCases(
           withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros),
           cases,
           reach.ids,
           config.macros,
         );
+        const own = changedCases(ctx.root, String(ctx.flags.base), ctx.config, cases, headlessEntryOf(ctx.root, ctx.config));
+        const impact = withChangedCases(reached, own, coverage);
         if (!impact.reason) reach.notes.forEach(say);
         files = [...new Set(impact.cases.map((c) => c.file))];
-        picked = `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach.`;
+        picked = impact.reason
+          ? `All ${files.length} case files: ${impact.reason}.`
+          : `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach${own.cases.length ? `, and ${own.cases.length} the diff edits (case files or macros)` : ''}.`;
         if (files.length === 0) {
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: no case to run\n\n${picked}\n`);
+          comment({ lanes: [], headline: 'lynkeus: no case to run', picked });
           return { text: `no case to run: ${picked}`, json: { files } };
         }
       }
@@ -333,6 +347,7 @@ export const ciCommands = [
       if (declared && lanes.length === 0) {
         const text = [picked, ...notes, 'no declared target CI can run (headless, fastsim:ios, fastsim:android)'].join('\n');
         if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: no target to run\n\n${text}\n`);
+        comment({ lanes: [], headline: 'lynkeus: no target to run', picked: text });
         return { text, code: declared.missing.length ? 1 : 0 };
       }
       if (ctx.flags['dry-run']) {
@@ -405,6 +420,11 @@ export const ciCommands = [
         const missed = runs.flatMap((r) => (r.notUploaded ? [several ? `${r.lane.target}: ${r.notUploaded}` : r.notUploaded] : []));
         const summary = summaryOf(results, reports, [picked, ...notes, ...missed].join('\n\n'), local.length ? local.join('`, `') : undefined);
         if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+        comment({
+          lanes: runs.map(({ lane, report }) => ({ dir: outOf(lane), target: targetSlug(lane.target), ...(report ? { report } : {}) })),
+          picked,
+          notes: [...notes, ...missed],
+        });
         const code = runs.find((r) => r.code !== 0)?.code ?? (declared?.missing.length ? 1 : 0);
         return { text: summary, code };
       } finally {

@@ -154,7 +154,14 @@ ${about ? `<dl class="about">${(['description', 'why', 'given', 'expected', 'tic
 ${c.diagnosis?.length ? `<div class="diag"><b>Why it failed</b><ul>${c.diagnosis.map((d) => `<li>${esc(d)}</li>`).join('')}</ul></div>` : ''}
 ${c.evidence?.why ? `<div class="diag"><b>Evidence</b><pre>${esc(c.evidence.why)}</pre></div>` : ''}
 ${c.evidence?.screen ? `<details class="more"><summary>screen at the failure</summary><pre>${esc(c.evidence.screen)}</pre></details>` : ''}
-${video ? `<video controls preload="metadata" src="${video}"></video>` : ''}
+${(c.videoParts ?? [])
+  .map((p) => {
+    const part = source(dir, p.file, embed.film);
+    return part
+      ? `<figure><figcaption class="meta">from step ${p.fromStep}, before a relaunch</figcaption><video controls preload="metadata" src="${part}"></video></figure>`
+      : '';
+  })
+  .join('')}${video ? `<video controls preload="metadata" src="${video}"></video>` : ''}
 <ol class="steps">${rows}</ol>
 </section>`;
 };
@@ -191,7 +198,7 @@ video{max-width:100%;max-height:480px;margin:8px 0;border-radius:8px;background:
 const SCRIPT = `
 const show=(r)=>{document.querySelectorAll('.case').forEach(c=>{c.hidden=r!=='all'&&c.dataset.result!==r});document.querySelectorAll('.summary button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.show===r)))};
 document.querySelectorAll('.summary button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.show)));
-document.querySelectorAll('.seek').forEach(b=>b.addEventListener('click',()=>{const v=b.closest('.case').querySelector('video');if(v){v.currentTime=Number(b.dataset.at);v.play();v.scrollIntoView({block:'nearest'})}}));
+document.querySelectorAll('.seek').forEach(b=>b.addEventListener('click',()=>{const v=b.closest('.case').querySelector(':scope>video');if(v){v.currentTime=Number(b.dataset.at);v.play();v.scrollIntoView({block:'nearest'})}}));
 const d=document.querySelector('dialog');document.querySelectorAll('[data-zoom]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();d.querySelector('img').src=a.getAttribute('href');d.showModal()}));d.addEventListener('click',()=>d.close());
 `;
 

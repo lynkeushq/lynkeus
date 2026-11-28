@@ -15,6 +15,7 @@ import { evidenceCommands } from './commands/evidence.js';
 import { mapCommands } from './commands/map.js';
 import { osCommands } from './commands/os.js';
 import { ciCommands } from './commands/ci.js';
+import { ciSetupCommands } from './commands/ciSetup.js';
 import { coverageCommands } from './commands/coverage.js';
 import { fixturesCommands } from './commands/fixtures.js';
 import { reportCommands } from './commands/report.js';
@@ -42,6 +43,7 @@ register([
   ...evidenceCommands,
   ...coverageCommands,
   ...ciCommands,
+  ...ciSetupCommands,
   ...fixturesCommands,
   ...reportCommands,
   ...relayCommands,

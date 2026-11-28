@@ -72,6 +72,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     ...(report.diagnosis ? { diagnosis: report.diagnosis } : {}),
     ...(report.evidence ? { evidence: report.evidence } : {}),
     ...(video ? { video } : {}),
+    ...(report.videoParts?.length ? { videoParts: report.videoParts.map((p) => ({ file: within(dir, p.file)!, fromStep: p.fromStep })) } : {}),
     ...(report.warnings?.length ? { warnings: report.warnings } : {}),
   };
 };
