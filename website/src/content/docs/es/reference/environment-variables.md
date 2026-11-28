@@ -188,7 +188,7 @@ Solo el valor exacto `1` la activa. Lo grabado es lo que después lee `lynkeus m
 
 ### `LYNKEUS_REPORTS_URL` y `LYNKEUS_REPORTS_KEY`
 
-La dirección del servicio de reportes y la clave de API de la organización. Las leen `lynkeus case run --push` y todos los comandos `lynkeus report`. La clave es obligatoria; la dirección es `https://lynkeus.io` si no defines otra.
+La dirección del servicio de reportes y la clave de API de la organización. Las leen las ejecuciones que se suben (`case run`, `evidence` y `ci`), `status`, `lynkeus reports` y los comandos `lynkeus report` que hablan con el servicio. Sin la variable, la CLI lee la clave de `.lynkeus/reports.env`, que crea `lynkeus reports setup` y git ignora. La dirección es `https://lynkeus.io` si no defines otra.
 
 ```bash
 export LYNKEUS_REPORTS_KEY=lk_…
@@ -197,7 +197,7 @@ npx lynkeus case run --out run --screenshots --push
 
 La dirección tiene que ser HTTPS; solo se admite otra cosa si apunta a loopback (`localhost`, `127.0.0.1`, `::1`), para un servicio en tu propia máquina. Tampoco puede llevar usuario y clave incrustados. La subida no sigue redirecciones, de modo que un servicio que se mudó no puede desviar tu clave a otro sitio: si un push falla con `the reports service must use HTTPS outside loopback`, pon en `LYNKEUS_REPORTS_URL` la dirección que responde directamente. Si dentro de la carpeta de la ejecución hay un enlace simbólico, o un enlace duro a un archivo de afuera, se rechaza (`file path escapes the run directory`) y no se envía lo que señala.
 
-Si falta la clave, el comando termina con `set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service`.
+Sin clave, los comandos `report` terminan con `set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys), or run `lynkeus reports setup` for a key file; …`. Una ejecución que se iba a subir corre igual y avisa que no se subió.
 
 La clave se crea en el servicio, en la sección de claves de API, y se muestra una sola vez. Es un secreto: en CI va en los secretos del repositorio, nunca en el archivo del workflow.
 

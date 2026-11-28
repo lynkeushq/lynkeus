@@ -414,7 +414,7 @@ Por último deja el skill de Lynkeus en `.claude/skills/lynkeus` y dos subagente
 lynkeus status [--offline]
 ```
 
-Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y la clave del servicio de reportes. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla.
+Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué: la rechaza, o el plan Free ya guarda otro proyecto. Nunca imprime la clave. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla.
 
 | Opción | Qué hace |
 |---|---|
@@ -1110,8 +1110,9 @@ Opciones para el reporte y las trazas del backend:
 
 | Opción | Qué hace |
 |---|---|
-| `--push` | Con `--out`: sube la ejecución al servicio de reportes e imprime la dirección del reporte. El reporte se crea al empezar la ejecución y se va llenando caso por caso, así que su dirección funciona desde el primer caso. Si un envío falla, se reintenta al final. Un servicio de reportes anterior a esto recibe la ejecución entera al terminar, como antes. |
-| `--project <name>` | Con `--push`: el proyecto bajo el que se archiva. Por defecto, el nombre de la carpeta de la app. |
+| `--push` | Con `--out`: sube la ejecución al servicio de reportes e imprime la dirección del reporte. El reporte se crea al empezar la ejecución y se va llenando caso por caso, así que su dirección funciona desde el primer caso. Si un envío falla, se reintenta al final. Un servicio de reportes anterior a esto recibe la ejecución entera al terminar, como antes. Se activa solo con `report.push.caseRun`; entonces `--out` es, si no lo das, una carpeta en `.lynkeus/runs/push/`. Una subida que falla, o una clave que falta, no cambia los resultados ni el código de salida, y una línea dice cómo reintentar. |
+| `--no-push` | No sube esta ejecución, diga lo que diga `report.push`. |
+| `--project <name>` | El proyecto bajo el que se archiva al subirla. Por defecto, `report.project` y, si no, el nombre de la carpeta de la app. |
 | `--traces` | Escucha las trazas de OpenTelemetry del backend (OTLP sobre HTTP) y guarda, bajo cada paso, lo que el backend hizo por él. El backend tiene que exportar a `http://localhost:<traces-port>` con `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | `--traces-port <port>` | El puerto donde escucha `--traces`. Por defecto `4318`. |
 
@@ -1220,7 +1221,7 @@ Con `--jobs` y `--host-command` sin `--keep-hosts`, cada caso ya tiene un host n
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push]
+lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push]
 ```
 
 Corre los casos guardando todo lo que una persona revisa (una captura después de cada paso, un video por caso y `report.html`) y en la respuesta pone solo lo necesario para encontrarlo:
@@ -1237,7 +1238,8 @@ Por debajo es `case run --out <carpeta> --screenshots --video`, en los destinos 
 | `--host` | Levanta la app en Node para la corrida. No va con `--on`. |
 | `--out <carpeta>` | Dónde guardar la corrida. |
 | `--no-video` | Solo capturas, sin video. |
-| `--push` | Sube la corrida al servicio de reportes y muestra su dirección. |
+| `--push` | Sube la corrida al servicio de reportes y muestra su dirección. Se activa solo con `report.push.evidence`. |
+| `--no-push` | No sube nada, diga lo que diga `report.push`. |
 
 ### `lynkeus case status`
 
@@ -1390,7 +1392,7 @@ Lee la pantalla de la app conectada y escribe un caso que llega hasta ahí igual
 ### `lynkeus ci`
 
 ```bash
-lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run]
+lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run] [--push] [--no-push]
 ```
 
 Ejecuta la suite como lo hace un job de CI: levanta el backend y N hosts, reparte los casos entre ellos, genera el reporte y lo desmonta todo. El código de salida es el de la suite.
@@ -1406,6 +1408,8 @@ Lee la clave `ci` de `lynkeus.config.json` ([Configuración](/es/reference/confi
 | `--out <dir>` | Dónde queda la ejecución. Por defecto `lynkeus-run`. |
 | `--keep-up` | Deja el backend levantado al terminar. Los hosts terminan con la ejecución. |
 | `--dry-run` | Dice lo que haría y no ejecuta nada. |
+
+`--push` sube las ejecuciones (también se activa con `ci.push` o `report.push.ci`) y `--no-push` no sube nada. Una subida que falla queda dicha en el resumen del job, con cómo reintentar, y no cambia el código de salida.
 
 Cuando existe `$GITHUB_STEP_SUMMARY`, escribe allí el resumen del job: cuántos casos pasaron, cuáles fallaron y el enlace al reporte. La guía de [CI](/es/guides/ci/#lynkeus-ci-todo-en-un-comando) lo muestra completo.
 
@@ -1452,6 +1456,30 @@ Mira la carpeta que le des, o cada carpeta que cuelga directamente de ella, y bo
 
 Si prefieres no acumular carpetas, la clave `report.afterPush: "delete"` de [`lynkeus.config.json`](/es/reference/configuration/#report) borra la carpeta de la ejecución en cuanto el servicio tiene todos sus archivos.
 
+### `lynkeus reports`
+
+```bash
+lynkeus reports <setup|list|history|flaky|push> [what] [--project <name>] [--push-on <list>] [--runs <n>]
+```
+
+Un solo comando para el servicio de reportes, que por MCP es la herramienta `reports`.
+
+| Acción | Qué hace |
+|---|---|
+| `setup` | Escribe `report` en `lynkeus.config.json` y crea un archivo vacío para la clave, `.lynkeus/reports.env`, fuera de git; después dice dónde crear la clave y pegarla. Si el archivo ya existe, no lo reescribe. |
+| `list` | Como `report list`. |
+| `history <caso>` | Como `report history`. |
+| `flaky` | Como `report flakes`. |
+| `push <carpeta>` | Como `report push`. |
+
+Ningún argumento recibe la clave y nada la imprime. El plan y los pagos no están acá: ver `report plan`.
+
+| Opción | Qué es |
+|---|---|
+| `--project <name>` | El proyecto (por defecto, `report.project` o el nombre de la carpeta de la app; en `list`, sin esta opción salen todos). |
+| `--push-on <list>` | En `setup`: qué ejecuciones se suben solas, `case-run`, `evidence`, `ci` separadas por coma, o `none`. Por defecto, lo que ya tenga `report.push` y, si no hay nada, `evidence,ci`. |
+| `--runs <n>` | En `list`, `history` y `flaky`: cuántas ejecuciones leer. |
+
 ### `lynkeus report push`
 
 ```bash
@@ -1460,7 +1488,7 @@ lynkeus report push <dir> [--project <name>]
 
 Sube una ejecución al servicio de reportes e imprime la dirección del reporte.
 
-Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada captura y video que nombran. La dirección del servicio y la clave de la organización se leen de `LYNKEUS_REPORTS_URL` y `LYNKEUS_REPORTS_KEY`. La dirección debe ser HTTPS (loopback se admite), la subida no sigue redirecciones y se rechaza todo enlace simbólico o duro de la carpeta que señale hacia afuera. Un video que el plan de la organización no conserva queda fuera, y el comando lo avisa con `not kept on this plan: …`.
+Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada captura y video que nombran. La dirección del servicio se lee de `LYNKEUS_REPORTS_URL`, y la clave de la organización, de `LYNKEUS_REPORTS_KEY` o de `.lynkeus/reports.env`. La dirección debe ser HTTPS (loopback se admite), la subida no sigue redirecciones y se rechaza todo enlace simbólico o duro de la carpeta que señale hacia afuera. Un video que el plan de la organización no conserva queda fuera, y el comando lo avisa con `not kept on this plan: …`.
 
 | Argumento | Qué es |
 |---|---|
@@ -1468,12 +1496,12 @@ Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada ca
 
 | Opción | Qué hace |
 |---|---|
-| `--project <name>` | El proyecto bajo el que se archiva. Por defecto, el nombre de la carpeta de la app. |
+| `--project <name>` | El proyecto bajo el que se archiva. Por defecto, `report.project` y, si no, el nombre de la carpeta de la app. |
 
 ### `lynkeus report list`
 
 ```bash
-lynkeus report list [--limit <n>]
+lynkeus report list [--limit <n>] [--project <name>]
 ```
 
 Lista los reportes de la organización, del más nuevo al más viejo. Cada línea muestra cuándo empezó la ejecución, su proyecto y plataforma, cuántos casos pasaron y la dirección del reporte.
@@ -1481,6 +1509,7 @@ Lista los reportes de la organización, del más nuevo al más viejo. Cada líne
 | Opción | Qué hace |
 |---|---|
 | `--limit <n>` | Cuántas ejecuciones. Por defecto `20`, como máximo `100`. |
+| `--project <name>` | Solo las de un proyecto. Por defecto, todas. |
 
 ### `lynkeus report plan`
 
@@ -1509,7 +1538,7 @@ Los ordena del menos confiable al más confiable. Cada línea muestra las ejecuc
 
 | Opción | Qué hace |
 |---|---|
-| `--project <name>` | El proyecto. Por defecto, el nombre de la carpeta de la app. |
+| `--project <name>` | El proyecto. Por defecto, `report.project` o el nombre de la carpeta de la app. |
 | `--runs <n>` | Cuántas de las últimas ejecuciones leer. Por defecto `30`. |
 
 ### `lynkeus report history`
@@ -1526,7 +1555,7 @@ Muestra cómo le fue a un caso en cada una de las últimas ejecuciones del proye
 
 | Opción | Qué hace |
 |---|---|
-| `--project <name>` | El proyecto. Por defecto, el nombre de la carpeta de la app. |
+| `--project <name>` | El proyecto. Por defecto, `report.project` o el nombre de la carpeta de la app. |
 | `--runs <n>` | Cuántas de las últimas ejecuciones leer. Por defecto `50`. |
 
 ### `lynkeus relay`
@@ -1722,7 +1751,7 @@ No todos los comandos están disponibles dentro de una sesión. Quedan fuera los
 
 ### `lynkeus mcp`
 
-Sirve los comandos como herramientas MCP por la entrada y salida estándar, para que un agente de IA maneje la app. Por defecto ofrece los que hacen falta en cada turno: `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan` y `crawl`; para preparar y ejecutar casos, `init`, `status`, `headless init`, `headless doctor`, `fixtures describe`, `fixtures check`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `case run` y `case status`.
+Sirve los comandos como herramientas MCP por la entrada y salida estándar, para que un agente de IA maneje la app. Por defecto ofrece los que hacen falta en cada turno: `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan` y `crawl`; para preparar y ejecutar casos, `init`, `status`, `headless init`, `headless doctor`, `fixtures describe`, `fixtures check`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `case run`, `case status` y `reports`.
 
 | Opción | Qué hace |
 |---|---|

@@ -56,7 +56,7 @@ For a value that can come from three places, flags win over the environment, and
     "close": ["^close-button$"],
     "back": ["^header-back$"]
   },
-  "report": { "afterPush": "keep" },
+  "report": { "project": "shop", "push": { "evidence": true, "ci": true }, "afterPush": "keep" },
   "ci": {
     "backend": { "up": "docker compose up -d", "down": "docker compose down", "ready": "http://127.0.0.1:3000/up" },
     "hosts": { "count": 2 },
@@ -181,6 +181,10 @@ The three `crawl` lists are regular expressions matched, without regard to case,
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `report.project` | string | the app folder's name | The project runs are filed under on the reports service. `--project` overrides it for one command. |
+| `report.push.caseRun` | boolean | `false` | Upload every `case run` without `--push`. Without `--out` its folder is kept under `.lynkeus/runs/push/`. `--no-push` skips one run. |
+| `report.push.evidence` | boolean | `false` | Upload every `evidence` run. |
+| `report.push.ci` | boolean | `false` | Upload what `lynkeus ci` runs. `ci.push`, when set, wins. |
 | `report.afterPush` | `"keep"` or `"delete"` | `"keep"` | What happens to the local run folder once `case run --push` or `report push` has uploaded it. `"delete"` removes it, but only when the service took every file; a folder with a film the plan does not keep stays. `lynkeus report prune` deletes old run folders either way. |
 
 ## CI
@@ -196,7 +200,7 @@ Everything under `ci` configures [`lynkeus ci`](/reference/cli/#lynkeus-ci), whi
 | `ci.hosts.count` | number | `2` | How many hosts, and so how many cases run at once. `--jobs` overrides it. |
 | `ci.hosts.command` | string | a headless host | The shell command that starts one host. With `cases.targets`, it is used for the FastSim target of its bundle's platform, or for `headless` when it does not start FastSim. `{port}` is replaced by the port it must dial: the first is `LYNKEUS_PORT` or `port` (8123 unless told), the next one more, and so on. |
 | `ci.hosts.timeoutMs` | number (ms) | `600000` | How long a host may take to attach, passed to `case run` as `--host-timeout`. A host builds the app first, which is the slow part. |
-| `ci.push` | boolean | `false` | Upload the run to the report service. Needs `LYNKEUS_REPORTS_KEY`. |
+| `ci.push` | boolean | `report.push.ci` | Upload the run to the report service. Needs a key: `LYNKEUS_REPORTS_KEY` or `.lynkeus/reports.env`. A failed upload is said in the job summary and leaves the exit code to the suite. |
 | `ci.run` | string[] | none | More `case run` flags, as on the command line: `["--video", "--once"]`. |
 
 `lynkeus ci` always runs `case run` with `--jobs`, `--ports`, `--host-command`, `--keep-hosts`, `--out` and `--screenshots`; `ci.run` adds to them.

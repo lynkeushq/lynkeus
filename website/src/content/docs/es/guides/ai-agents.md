@@ -110,6 +110,7 @@ Las herramientas básicas son:
 | `case_new` | Arma el borrador de un caso para una pantalla: cómo llegar (el camino de un caso que ya llega, si lo hay), qué preparar, qué falta verificar. |
 | `case_coverage` | A qué pantallas llegan los casos, a cuáles ninguno, cuáles nombra un caso aunque la app ya no las tenga, y qué pasos repiten varios casos y convendría reunir en una macro. |
 | `case_impact` | Qué casos alcanza el cambio de una rama, para correr solo esos. |
+| `reports` | Configura la subida a lynkeus.io (`setup`: la configuración y un archivo vacío donde pegas la clave), sube una carpeta de ejecución y lee los reportes del proyecto (`list`, `history`, `flaky`). La clave nunca pasa por el agente. Mira [reportes](/es/guides/reports/#con-un-agente-de-ia). |
 | `fixtures_describe` | Qué puede preparar y leer el servidor de fixtures del proyecto, con los parámetros de cada comando. |
 | `fixtures_check` | Si el servidor de fixtures cumple el protocolo. |
 | `screen` | Lee la pantalla: ruta y elementos. |
@@ -233,7 +234,7 @@ Tanto la sesión como el servidor MCP pueden tener conectadas varias apps a la v
 
 ## Leer los reportes desde un agente
 
-Lo anterior es un agente que maneja la app. Hay otro uso, independiente: un agente que lee los resultados. El servicio de reportes ofrece su propio servidor MCP, solo de lectura, en `https://lynkeus.io/mcp`. Sus herramientas son `list_runs`, `get_run`, `get_case`, `get_step`, `get_frame`, `case_history` y `flaky_cases`. `get_case` dice qué prueba el caso y qué espera, y por cada paso los eventos de analítica que disparó, con el servicio al que fue cada uno (distinguiendo los de la app de los del backend), y las peticiones que mandó la app. `get_step` trae un paso completo: cada evento con sus propiedades, y cada petición con sus encabezados y cuerpos y lo que volvió, con los secretos ya ocultos. `get_frame` devuelve como imagen la pantalla que dejó un paso, por defecto el que falló, para que el cliente vea qué mostraba la app. Una ejecución guarda capturas cuando se hizo con `--screenshots`. Está descrito en [reportes](/es/guides/reports/).
+Lo anterior es un agente que maneja la app; con su herramienta `reports` y la clave del proyecto, también lista reportes, la historia de un caso y los casos intermitentes. Hay otro uso, independiente: un agente que lee ejecuciones enteras. El servicio de reportes ofrece su propio servidor MCP, solo de lectura, en `https://lynkeus.io/mcp`. Sus herramientas son `list_runs`, `get_run`, `get_case`, `get_step`, `get_frame`, `case_history` y `flaky_cases`. `get_case` dice qué prueba el caso y qué espera, y por cada paso los eventos de analítica que disparó, con el servicio al que fue cada uno (distinguiendo los de la app de los del backend), y las peticiones que mandó la app. `get_step` trae un paso completo: cada evento con sus propiedades, y cada petición con sus encabezados y cuerpos y lo que volvió, con los secretos ya ocultos. `get_frame` devuelve como imagen la pantalla que dejó un paso, por defecto el que falló, para que el cliente vea qué mostraba la app. Una ejecución guarda capturas cuando se hizo con `--screenshots`. Está descrito en [reportes](/es/guides/reports/).
 
 ## Límites y cuidados
 

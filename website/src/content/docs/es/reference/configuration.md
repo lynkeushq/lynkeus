@@ -49,7 +49,7 @@ Este ejemplo usa todas las claves. En un proyecto real casi nunca hacen falta to
   "live": ["^countdown-", "^clock$"],
   "errorCopy": ["algo salió mal", "inténtalo de nuevo"],
 
-  "report": { "afterPush": "keep" },
+  "report": { "project": "tienda", "push": { "evidence": true, "ci": true }, "afterPush": "keep" },
 
   "ci": {
     "backend": { "up": "docker compose up -d", "down": "docker compose down", "ready": "http://127.0.0.1:3000/health" },
@@ -133,6 +133,10 @@ Las expresiones de `live` se unen en una sola y distinguen mayúsculas de minús
 
 | Clave | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
+| `report.project` | texto | el nombre de la carpeta de la app | El proyecto bajo el que se archivan las ejecuciones en el servicio de reportes. `--project` lo cambia para un comando. |
+| `report.push.caseRun` | booleano | `false` | Sube cada `case run` sin `--push`. Sin `--out`, su carpeta queda en `.lynkeus/runs/push/`. `--no-push` saltea una ejecución. |
+| `report.push.evidence` | booleano | `false` | Sube cada ejecución de `evidence`. |
+| `report.push.ci` | booleano | `false` | Sube lo que ejecuta `lynkeus ci`. Si está `ci.push`, gana ese. |
 | `report.afterPush` | `"keep"` o `"delete"` | `"keep"` | Qué pasa con la carpeta de una ejecución (`case run --out`) cuando se sube. Con `"delete"`, se borra en cuanto el servicio tiene todos sus archivos; si alguno no se subió, la carpeta se conserva y lo dice. Con `"keep"` queda en disco, y [`lynkeus report prune`](/es/reference/cli/#lynkeus-report-prune) libera las viejas. |
 
 ## CI (`ci`)
@@ -148,7 +152,7 @@ Lo lee [`lynkeus ci`](/es/reference/cli/#lynkeus-ci), que levanta el backend y l
 | `ci.hosts.count` | número | `2` | Cuántos hosts y jobs. `--jobs` lo reemplaza. |
 | `ci.hosts.command` | texto | un host sin pantalla | El comando que arranca un host. Con `cases.targets`, se usa para el destino de FastSim de la plataforma de su bundle, o para `headless` si no arranca FastSim. `{port}` es el puerto donde se conecta; el primero sale de `LYNKEUS_PORT` o de `port` (`8123` si no hay ninguno) y los demás lo siguen. Por defecto, `headless start` con ese puerto. |
 | `ci.hosts.timeoutMs` | número (ms) | `600000` | Cuánto puede tardar cada host en conectarse; compilar la app es lo lento. Se pasa a `case run` como `--host-timeout`. |
-| `ci.push` | booleano | `false` | Sube la ejecución al servicio de reportes. Necesita `LYNKEUS_REPORTS_KEY`. |
+| `ci.push` | booleano | `report.push.ci` | Sube la ejecución al servicio de reportes. Necesita una clave: `LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`. Si la subida falla, el resumen del job lo dice y el código de salida sigue siendo el de la suite. |
 | `ci.run` | lista de textos | ninguno | Opciones extra de `case run`, tal como las escribirías en la línea de comandos. |
 
 ## Arranque
@@ -360,6 +364,6 @@ Solo se detectan las propiedades leídas directamente del módulo. Lo que la app
 ## Lo que no va en este archivo
 
 - **El token.** Es un secreto. `lynkeus init` lo crea en `.lynkeus/token`, fuera de git, y el CLI, el servidor MCP y el plugin `lynkeus-agent/babel` lo leen de ahí; `LYNKEUS_TOKEN` en el entorno gana sobre ese archivo. No lo pongas en `lynkeus.config.json`, que se sube al repositorio.
-- **La dirección y la clave del servicio de reportes.** Van en `LYNKEUS_REPORTS_URL` y `LYNKEUS_REPORTS_KEY`.
+- **La dirección y la clave del servicio de reportes.** La dirección va en `LYNKEUS_REPORTS_URL`; la clave, en `LYNKEUS_REPORTS_KEY` o en `.lynkeus/reports.env`, que crea `lynkeus reports setup` y git ignora.
 
 Las dos están en [Variables de entorno](/es/reference/environment-variables/).

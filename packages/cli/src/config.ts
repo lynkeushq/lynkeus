@@ -106,8 +106,12 @@ export type LynkeusConfig = {
   avd?: string;
   /** Bundle id or application id. */
   app?: string;
-  /** What a pushed run's local folder becomes: kept (the default), or deleted once the service has every file. */
-  report?: { afterPush?: 'keep' | 'delete' };
+  /**
+   * The reports service: the project runs are filed under (default: the app's folder name), which runs are pushed
+   * without `--push`, and what a pushed run's local folder becomes: kept (the default), or deleted once the service
+   * has every file. The key is never here: LYNKEUS_REPORTS_KEY or `.lynkeus/reports.env`.
+   */
+  report?: { project?: string; push?: { caseRun?: boolean; evidence?: boolean; ci?: boolean }; afterPush?: 'keep' | 'delete' };
   /**
    * The language this app speaks, passed on and never interpreted: `os
    * language` defaults to it, the headless entry mocks this locale, and an MCP
@@ -211,7 +215,7 @@ export type CiConfig = {
   backend?: { up: string; down?: string; ready?: string; timeoutMs?: number };
   /** How many hosts of the app, and the command that starts one (`{port}` is where it dials). Default: headless. */
   hosts?: { count?: number; command?: string; timeoutMs?: number };
-  /** Upload the run (needs LYNKEUS_REPORTS_KEY). */
+  /** Upload the run (needs a reports key); wins over `report.push.ci`. */
   push?: boolean;
   /** Extra `case run` flags, as on the command line. */
   run?: string[];

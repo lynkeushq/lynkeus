@@ -19,6 +19,7 @@ import { define } from '../registry.js';
 import type { RuntimeAdapter } from '../runtimes/index.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { changedAppEntry } from './appEntry.js';
+import { pushes } from '../reportsConfig.js';
 import { describeGraphDiff, diffGraphs } from './check.js';
 import { managerOf } from './init.js';
 
@@ -342,7 +343,7 @@ export const mapCommands = [
     group: 'map',
     summary: 'Write a GitHub workflow that comments on each pull request which screens its diff reaches',
     details:
-      "Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs the kit and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.",
+      "Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs the kit and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push or report.push.ci in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.",
     flags: {
       force: { type: 'boolean', help: 'overwrite the workflow if it exists' },
       depth: { type: 'number', help: 'how many imports away the check looks (as `case impact`)', default: IMPACT_DEPTH, value: 'n' },
@@ -535,7 +536,7 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
     declared: declared !== undefined,
     targets,
     // The token is per machine and kept out of git: the job's hosts and driver need the same one.
-    secrets: ['LYNKEUS_TOKEN', ...(fastsim ? ['LYNKEUS_CLOUD_KEY'] : []), ...(config.ci?.push ? ['LYNKEUS_REPORTS_KEY'] : [])],
+    secrets: ['LYNKEUS_TOKEN', ...(fastsim ? ['LYNKEUS_CLOUD_KEY'] : []), ...(pushes(config, 'ci') ? ['LYNKEUS_REPORTS_KEY'] : [])],
     backend: config.ci?.backend !== undefined,
   };
 };
