@@ -11,4 +11,4 @@ A run keeps evidence only with `--out <dir>`: `run.json` (the run, launch facts,
 | What the backend did for each step | `--traces`: point the backend's `OTEL_EXPORTER_OTLP_ENDPOINT` at `http://localhost:4318` |
 | A link to share | `--push` with a reports key, or by itself ([reports](reports.md)) |
 
-In one call with a short answer: `evidence` (frames, film and report.html; the report path, each case per target and the frames that look wrong). By hand: `case run --out <dir> --screenshots --video --traces` (and `--push`). The run warns about evidence it could not keep (a film that does not play, none on this host, no analytics), and `evidence` fails when a film is missing: tell the person.
+In one call: `evidence` (report path, results, frames that look wrong, and a small `<case>/contact.jpg` per case: read that, not the frames, and build no sheet of your own). By hand: `case run --out <dir> --screenshots --video --traces` (`--push`). The run warns about evidence it could not keep (a broken or missing film, no analytics); `evidence` fails without a film: tell the person.
