@@ -1504,7 +1504,7 @@ Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada ca
 lynkeus report list [--limit <n>] [--project <name>]
 ```
 
-Lista los reportes de la organización, del más nuevo al más viejo. Cada línea muestra cuándo empezó la ejecución, su proyecto y plataforma, cuántos casos pasaron y la dirección del reporte.
+Lista los reportes de la organización, del más nuevo al más viejo. Cada línea muestra cuándo empezó la ejecución, su proyecto y destino, cuántos casos pasaron y la dirección del reporte.
 
 | Opción | Qué hace |
 |---|---|
