@@ -515,7 +515,7 @@ const wantedVersion = (root: string, cli: string): { range: string; note?: strin
 };
 
 // A range the project depends on, never "latest": an unpinned npx takes whatever is out the day CI runs, which can read the map differently.
-type CasesJobPlan = {
+export type CasesJobPlan = {
   /** Whether the project declares cases.targets; without, `lynkeus ci` runs on ci.hosts.command or headless. */
   declared: boolean;
   /** The declared targets a CI job can start. */
@@ -541,7 +541,7 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
   };
 };
 
-const INSTALL: Record<string, string> = {
+export const INSTALL: Record<string, string> = {
   pnpm: 'corepack enable && pnpm install --frozen-lockfile',
   yarn: 'corepack enable && yarn install',
   bun: 'npx --yes bun install --frozen-lockfile',
@@ -549,13 +549,13 @@ const INSTALL: Record<string, string> = {
 };
 
 /**
- * The job that runs the cases a pull request reaches. FastSim's bundles live in the git-ignored .lynkeus, so the job
- * installs the kit of each declared platform and bundles the app before `lynkeus ci` looks for them.
+ * The steps that put FastSim's kit and the app's bundle in place, per declared FastSim platform: the bundles live in the
+ * git-ignored .lynkeus, so a job makes them before `lynkeus ci` looks for them.
  */
-const casesJob = (version: string, o: CasesJobPlan & { manager: string }): string => {
+export const bundleSteps = (version: string, targets: TargetName[]): string => {
   const npx = `npx --yes 'lynkeus@${version}'`;
-  const bundles = (['ios', 'android'] as const)
-    .filter((p) => o.targets.includes(`fastsim:${p}`))
+  return (['ios', 'android'] as const)
+    .filter((p) => targets.includes(`fastsim:${p}`))
     .map(
       (p) => `      - name: Install Lynkeus FastSim for ${p} and bundle the app
         # The bundle carries the token its agent proves to the run: .env.local is not in the checkout.
@@ -567,6 +567,12 @@ const casesJob = (version: string, o: CasesJobPlan & { manager: string }): strin
 `,
     )
     .join('');
+};
+
+/** The job that runs the cases a pull request reaches. */
+const casesJob = (version: string, o: CasesJobPlan & { manager: string }): string => {
+  const npx = `npx --yes 'lynkeus@${version}'`;
+  const bundles = bundleSteps(version, o.targets);
   // FastSim draws iOS as the Simulator does only on a Mac (Apple Silicon); Android and headless run anywhere.
   const runner = o.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest';
   return `

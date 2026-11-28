@@ -1,0 +1,349 @@
+/**
+ * `ci setup`: what the repository's CI is, what Lynkeus would run on each pull request, and the GitHub workflow that
+ * does it, written only when asked (`--write`, after the person agreed). Secrets are named with the commands the person
+ * runs; no value is ever asked for, read or printed.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { Flakes } from '../cases/flakes.js';
+import { readCases } from '../cases/format.js';
+import { targetSlug, type TargetName } from '../cases/onTargets.js';
+import { gitOf } from '../cases/runfile.js';
+import type { LynkeusConfig } from '../config.js';
+import { define } from '../registry.js';
+import { pushes } from '../reportsConfig.js';
+import { detectApiEnv } from './appEnv.js';
+import { caseFiles } from './cases.js';
+import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
+import { managerOf } from './init.js';
+import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, INSTALL } from './map.js';
+
+export const WORKFLOW = path.join('.github', 'workflows', 'lynkeus.yml');
+
+/** The top of the checkout, where CI reads its configuration; the app may sit in a folder of it. */
+const repoTop = (root: string): string => {
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return root;
+  }
+};
+
+const read = (file: string): string => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+const yamlIn = (dir: string): string[] => {
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => /\.ya?ml$/.test(f))
+      .map((f) => path.join(dir, f));
+  } catch {
+    return [];
+  }
+};
+
+export type Provider = 'github' | 'gitlab' | 'circleci' | 'bitrise' | 'eas';
+
+const PROVIDERS: Record<Provider, string> = {
+  github: 'GitHub Actions',
+  gitlab: 'GitLab CI',
+  circleci: 'CircleCI',
+  bitrise: 'Bitrise',
+  eas: 'EAS Workflows',
+};
+
+/** The CI configurations the repository holds (or its remote suggests), and the files of each that already run Lynkeus. */
+export const detectCi = (root: string): { providers: Provider[]; wired: string[]; easBuild: boolean } => {
+  const top = repoTop(root);
+  const remote = gitOf(root)?.remote ?? '';
+  const files: Record<Provider, string[]> = {
+    github: yamlIn(path.join(top, '.github', 'workflows')),
+    gitlab: [path.join(top, '.gitlab-ci.yml')].filter((f) => fs.existsSync(f)),
+    circleci: [path.join(top, '.circleci', 'config.yml')].filter((f) => fs.existsSync(f)),
+    bitrise: [path.join(top, 'bitrise.yml')].filter((f) => fs.existsSync(f)),
+    eas: [...yamlIn(path.join(root, '.eas', 'workflows')), ...(root === top ? [] : yamlIn(path.join(top, '.eas', 'workflows')))],
+  };
+  const hinted: Partial<Record<Provider, boolean>> = { github: /\/\/github\.com\//.test(remote), gitlab: /\/\/[^/]*gitlab/.test(remote) };
+  const providers = (Object.keys(PROVIDERS) as Provider[]).filter((p) => files[p].length > 0 || hinted[p]);
+  // A job that runs cases, not one that only reads the map (`map ci` without --cases).
+  const wired = Object.values(files)
+    .flat()
+    .filter((f) => /lynkeus(@[^'"\s]*)?['"]?\s+(ci\b|case run|evidence)/.test(read(f)))
+    .map((f) => path.relative(top, f));
+  return { providers, wired, easBuild: fs.existsSync(path.join(root, 'eas.json')) };
+};
+
+/** About how long the cases take on each CI target, from what they took on this machine's last passing runs. */
+const caseSeconds = (root: string, config: LynkeusConfig, targets: TargetName[]): { cases: number; seconds?: number } => {
+  const files = caseFiles([], config.cases?.base ?? root, config.cases?.dir);
+  if (typeof files === 'string') return { cases: 0 };
+  const ids = files.flatMap(readCases).map((c) => c.id);
+  let ms = 0;
+  let timed = false;
+  for (const target of targets.length ? targets : (['headless'] as TargetName[])) {
+    const ledger = new Flakes(path.join(root, '.lynkeus', `flakes.${targetSlug(target)}.json`));
+    const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+    for (const id of ids) {
+      const took = ledger.lastMs(id) ?? plain.lastMs(id);
+      if (took === undefined) continue;
+      timed = true;
+      ms += took;
+    }
+  }
+  return { cases: ids.length, ...(timed ? { seconds: Math.round(ms / 1000) } : {}) };
+};
+
+export type CiPlan = {
+  version: { range: string; note?: string };
+  manager: string;
+  job: CasesJobPlan;
+  /** The app's folder from the repository's top; empty at the top. */
+  dir: string;
+  runner: string;
+};
+
+export const planCi = (root: string, config: LynkeusConfig): CiPlan | string => {
+  const job = casesJobPlan(config);
+  if (typeof job === 'string') return job;
+  const top = repoTop(root);
+  const dir = path.relative(fs.realpathSync(top), fs.realpathSync(root)).split(path.sep).join('/');
+  return {
+    version: ciVersion(root),
+    manager: managerOf(root),
+    job,
+    dir,
+    runner: job.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest',
+  };
+};
+
+export const workflowOf = (plan: CiPlan): string => {
+  const npx = `npx --yes 'lynkeus@${plan.version.range}'`;
+  const at = plan.dir ? `${plan.dir}/` : '';
+  return `name: lynkeus
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: lynkeus-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cases:
+    runs-on: ${plan.runner}
+${plan.dir ? `    defaults:\n      run:\n        working-directory: ${plan.dir}\n` : ''}    env:
+${plan.job.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: ${INSTALL[plan.manager] ?? INSTALL.npm}
+${bundleSteps(plan.version.range, plan.job.targets)}      - name: Run the cases this diff reaches
+        run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
+      - name: Screens this diff reaches
+        if: always()
+        continue-on-error: true
+        run: |
+          ${npx} map build > /dev/null
+          ${npx} map check --base origin/\${{ github.base_ref }} > map-check.txt
+      - name: Keep the run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lynkeus-run
+          path: ${at}lynkeus-run
+          if-no-files-found: ignore
+      - name: Comment on the pull request
+        if: always()
+        # A pull request from a fork has a read-only token: the job summary still has the results.
+        continue-on-error: true
+        env:
+          GH_TOKEN: \${{ github.token }}
+          PR: \${{ github.event.pull_request.number }}
+        run: |
+          body="$RUNNER_TEMP/lynkeus-comment.md"
+          if [ -f lynkeus-run/${COMMENT_FILE} ]; then cp lynkeus-run/${COMMENT_FILE} "$body"
+          else printf '%s\\n### lynkeus did not finish: see the job log\\n' '${COMMENT_MARKER}' > "$body"; fi
+          if [ -s map-check.txt ]; then
+            { printf '\\n<details><summary>Screens this diff reaches</summary>\\n\\n\\140\\140\\140\\n'; cat map-check.txt; printf '\\140\\140\\140\\n</details>\\n'; } >> "$body"
+          fi
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("${COMMENT_MARKER}")) | .id' | head -n 1)
+          if [ -n "$id" ]; then gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+          else gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$body"; fi
+`;
+};
+
+/** A \`gh\` answer, or undefined when gh is not there, not signed in, or the repository has no GitHub remote. */
+export const gh = (root: string, args: string[]): string | undefined => {
+  try {
+    return execFileSync('gh', args, { cwd: root, encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return undefined;
+  }
+};
+
+/** The repository's secret names, as gh lists them (never a value); undefined when it cannot. */
+const secretNames = (root: string): string[] | undefined => {
+  const out = gh(root, ['secret', 'list', '--json', 'name']);
+  if (out === undefined) return undefined;
+  try {
+    return (JSON.parse(out) as { name: string }[]).map((s) => s.name);
+  } catch {
+    return undefined;
+  }
+};
+
+const SECRET_SAID: Record<string, (dir: string) => string> = {
+  LYNKEUS_TOKEN: (dir) => `gh secret set LYNKEUS_TOKEN < ${dir ? `${dir}/` : ''}.lynkeus/token`,
+  LYNKEUS_CLOUD_KEY: () => "gh secret set LYNKEUS_CLOUD_KEY   (paste an owner's key with “May download Lynkeus FastSim”, from lynkeus.io)",
+  LYNKEUS_REPORTS_KEY: () => 'gh secret set LYNKEUS_REPORTS_KEY   (paste an API key of your organization, from lynkeus.io)',
+};
+
+const secretLines = (root: string, plan: CiPlan): string[] => {
+  const set = secretNames(root);
+  return [
+    `secrets the job reads (the person sets them; never ask for a value)${set ? '' : ', with gh signed in to this repository'}:`,
+    ...plan.job.secrets.map((name) => {
+      const how = SECRET_SAID[name]?.(plan.dir) ?? `gh secret set ${name}`;
+      if (set?.includes(name)) return `  ✓ ${name} is set`;
+      return `  ${set ? '✗' : '·'} ${name}: ${how}`;
+    }),
+  ];
+};
+
+const elsewhere = (p: Provider, plan: CiPlan): string => {
+  const base = {
+    github: 'origin/$GITHUB_BASE_REF',
+    gitlab: 'origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME',
+    circleci: 'origin/main',
+    bitrise: 'origin/$BITRISEIO_GIT_BRANCH_DEST',
+    eas: 'origin/main',
+  }[p];
+  return `${PROVIDERS[p]}: not written by this command. Add a job on ${plan.runner.startsWith('macos') ? 'an Apple Silicon Mac' : 'Linux'} with Node 22 and full git history that installs, then runs \`npx --yes 'lynkeus@${plan.version.range}' ci --affected --base ${base}\` with ${plan.job.secrets.join(', ')} set; it leaves lynkeus-run/ (report.html, ${COMMENT_FILE}) to keep and post`;
+};
+
+/** What `ci setup` answers: the detection, the plan, the secrets and what was or was not written. */
+export const setupCi = (root: string, config: LynkeusConfig, o: { write?: boolean; force?: boolean } = {}): { ok: boolean; lines: string[] } => {
+  const plan = planCi(root, config);
+  if (typeof plan === 'string') return { ok: false, lines: [plan] };
+  const found = detectCi(root);
+  const others = found.providers.filter((p) => p !== 'github');
+  const github = found.providers.includes('github') || found.providers.length === 0;
+  const targets = plan.job.declared ? plan.job.targets : [];
+  const time = caseSeconds(root, config, targets);
+  const jobs = Math.max(1, config.ci?.hosts?.count ?? 2);
+  const fastsim = targets.filter((t) => t.startsWith('fastsim')).length;
+  const api = config.apiEnv ?? detectApiEnv(root);
+  const lines = [
+    `CI: ${found.providers.length ? found.providers.map((p) => PROVIDERS[p]).join(', ') : 'none found (GitHub Actions is written)'}${found.easBuild && !found.providers.includes('eas') ? '; eas.json is EAS Build, not a pull request job' : ''}`,
+    ...(found.wired.length ? [`already runs Lynkeus: ${found.wired.join(', ')}`] : []),
+    `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
+    `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, the screens it reaches, and one comment with the results`,
+    `runner: ${plan.runner}${plan.runner.startsWith('macos') ? ' (FastSim iOS needs Apple Silicon)' : ''}`,
+    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (from this machine's runs; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}`,
+    config.ci?.backend
+      ? `backend: \`${config.ci.backend.up}\` (ci.backend)`
+      : api
+        ? `backend: the app reads ${api} and no ci.backend is declared: declare one ({ up, down, ready }) unless the cases mock every request`
+        : 'backend: none needed as far as the source says',
+    pushes(config, 'ci')
+      ? 'reports: pushed, so the comment links each failed case and shows its screen'
+      : 'reports: not pushed: the comment lists failures; report.push.ci (or `reports setup`) adds report links and pictures',
+    ...(targets.some((t) => t === 'headless') || !targets.length ? ['headless draws no screen: its failures carry no picture'] : []),
+    ...(plan.job.declared && !plan.job.targets.length ? ['cases.targets has only device targets: a CI job would run nothing; add headless or FastSim'] : []),
+    ...secretLines(root, plan),
+    ...others.map((p) => elsewhere(p, plan)),
+    ...(plan.version.note ? [plan.version.note] : []),
+  ];
+  if (!github) return { ok: true, lines: [...lines, 'nothing written: this repository does not use GitHub Actions'] };
+  const top = repoTop(root);
+  const file = path.join(top, WORKFLOW);
+  const old = path.join(top, '.github', 'workflows', 'lynkeus-map-check.yml');
+  if (!o.write) return { ok: true, lines: [...lines, `nothing written: once the person agrees, \`ci setup --write\` writes ${WORKFLOW}`] };
+  if (fs.existsSync(file) && !o.force) return { ok: false, lines: [...lines, `${WORKFLOW} exists: left as it is (--force overwrites it)`] };
+  const running = found.wired.filter((f) => path.join(top, f) !== file);
+  if (running.length && !o.force)
+    return {
+      ok: false,
+      lines: [...lines, `not written: ${running.join(', ')} already runs Lynkeus, and the cases would run twice (--force writes it anyway)`],
+    };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, workflowOf(plan));
+  return {
+    ok: true,
+    lines: [
+      ...lines,
+      `wrote ${WORKFLOW}: commit it on a branch and open a pull request to see it run`,
+      ...(fs.existsSync(old) ? ['lynkeus-map-check.yml now repeats the screens part: delete it if one comment is enough (left as it is)'] : []),
+    ],
+  };
+};
+
+/** The `status` line: whether CI runs the cases, and how its last run ended when gh can say. */
+export const ciCheck = (root: string, o: { offline?: boolean } = {}): { what: string; ok: boolean; optional?: boolean; fix?: string } => {
+  const found = detectCi(root);
+  if (!found.wired.length)
+    return {
+      what: 'CI runs the cases on pull requests',
+      ok: false,
+      optional: true,
+      fix: '`lynkeus ci setup` proposes a workflow; it writes nothing without --write',
+    };
+  const wired = `CI runs the cases (${found.wired.join(', ')})`;
+  const workflow = found.wired.find((f) => f.startsWith('.github'));
+  const out =
+    !o.offline && workflow
+      ? gh(root, ['run', 'list', '--workflow', path.basename(workflow), '--limit', '1', '--json', 'conclusion,status,headBranch,url,createdAt'])
+      : undefined;
+  let last: { conclusion?: string; status?: string; headBranch?: string; url?: string; createdAt?: string } | undefined;
+  try {
+    last = out ? (JSON.parse(out) as (typeof last)[])[0] : undefined;
+  } catch {
+    last = undefined;
+  }
+  if (!last) return { what: wired, ok: true };
+  const result = last.conclusion || last.status || 'unknown';
+  return {
+    what: `${wired}; last run: ${result} on ${last.headBranch ?? '?'}, ${last.createdAt?.slice(0, 16).replace('T', ' ') ?? '?'} UTC ${last.url ?? ''}`.trimEnd(),
+    ok: result !== 'failure',
+    optional: true,
+    ...(result === 'failure' ? { fix: 'open that run: its summary and comment say what failed' } : {}),
+  };
+};
+
+export const ciSetupCommands = [
+  define({
+    name: 'ci setup',
+    group: 'runs',
+    summary: 'Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees',
+    details:
+      'Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the screens the diff reaches, the run kept as an artifact, and one pull request comment, updated each push, with the failed cases, their step, their picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).',
+    flags: {
+      write: { type: 'boolean', help: 'write the workflow, once the person agreed to the plan' },
+      force: { type: 'boolean', help: 'overwrite the workflow, or write it beside another that runs Lynkeus' },
+    },
+    needs: 'nothing',
+    session: false,
+    mcp: 'core',
+    mcpDetails:
+      'Answers the plan for running the cases in CI on each pull request (detected CI, targets, runner, time, backend, secrets). Show it to the person; call again with write: true only after they agree. Secrets: give them the commands; never ask for a value.',
+    run: async (ctx) => {
+      const done = setupCi(ctx.root, ctx.config, { write: !!ctx.flags.write, force: !!ctx.flags.force });
+      return { text: done.lines.join('\n'), json: done, ...(done.ok ? {} : { code: 1 }) };
+    },
+  }),
+];
