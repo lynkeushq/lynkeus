@@ -1,7 +1,8 @@
 // What the app tells its analytics, crash and attribution SDKs, kept per SDK. In Node an SDK's native half
 // does not exist, so its calls land here instead: nothing is sent anywhere, and the `analytics` command hands
-// them to the driver, which files each under the step that caused it. The same module names as fastsim's.
-import { qa } from 'lynkeus-agent';
+// them to the driver, which files each under the step that caused it. Calls are read as the agent reads them on
+// a device (lynkeus-agent's SDK_MODULES), so a case asserts the same event name on every host.
+import { asCall, qa, redactValue, SDK_MODULES, sdkReader, type SdkEvents } from 'lynkeus-agent';
 
 import { onReset } from '../runtime.js';
 
@@ -11,66 +12,145 @@ const sent: SentEvent[] = [];
 const KEEP = 5000;
 
 export const noteEvent = (sdk: string, name: unknown, properties?: unknown): void => {
+  // React's act() warnings are the test renderer's: an SDK that reports console errors would file each as the app's.
+  if (typeof name !== 'string' || !name || name.includes('inside a test was not wrapped in act')) return;
   sent.push({
     sdk,
-    name: String(name),
-    ...(properties && typeof properties === 'object' && !Array.isArray(properties) ? { properties: properties as Record<string, unknown> } : {}),
+    name,
+    ...(properties && typeof properties === 'object' && !Array.isArray(properties) ? { properties: redactValue(properties) as Record<string, unknown> } : {}),
   });
   if (sent.length > KEEP) sent.shift();
 };
 
 type Calls = Record<string | symbol, unknown>;
 
-/**
- * A native module whose every call is an event: the method, with its first text argument when it has one,
- * and its last plain object as the properties. Promises resolve, so an SDK that awaits its native side goes on.
- */
-const recorded = (sdk: string): Calls =>
-  new Proxy({} as Calls, {
+const note = (sdk: string, read: SdkEvents | undefined, args: unknown[]) => {
+  try {
+    for (const [name, properties] of read?.(args) ?? []) noteEvent(sdk, name, properties);
+  } catch {}
+};
+
+// What an SDK's JavaScript awaits from its native side, where an empty answer would stop it.
+const ANSWERS: Record<string, unknown> = {
+  'RNAppsFlyer.executeRpc': '{"success":true,"data":null}',
+  'RNSentry.initNativeSdk': true,
+};
+
+/** A native module standing in for its SDK: each call is read as the agent reads it, and promises resolve. */
+const recorded = (sdk: string, module?: string): Calls => {
+  const spec = module ? SDK_MODULES[module] : undefined;
+  return new Proxy({} as Calls, {
     get: (_target, method) => {
       if (typeof method !== 'string' || method === 'then' || method === '$$typeof') return undefined;
       if (method === 'getConstants') return () => ({});
       if (method === 'addListener' || method === 'removeListeners') return () => undefined;
+      const read = spec ? sdkReader(spec, method) : asCall(method);
       return (...args: unknown[]) => {
-        const text = args.find((a): a is string => typeof a === 'string');
-        const properties = [...args].reverse().find((a) => a && typeof a === 'object' && !Array.isArray(a));
-        noteEvent(sdk, text === undefined ? method : `${method}: ${text.slice(0, 120)}`, properties);
-        return Promise.resolve();
+        note(sdk, read, args);
+        return Promise.resolve(ANSWERS[`${module}.${method}`]);
       };
     },
   });
+};
 
-// The SDKs whose first argument is not the event: Mixpanel passes its token first, AppsFlyer the name.
-const mixpanel = (): Calls => {
-  const calls: Calls = {
-    track: (_token: string, name: string, properties?: unknown) => noteEvent('mixpanel', name, properties),
-    trackWithGroups: (_token: string, name: string, properties?: unknown) => noteEvent('mixpanel', name, properties),
-    identify: (_token: string, id: string) => {
-      noteEvent('mixpanel', '$identify', { distinct_id: id });
-      return Promise.resolve();
-    },
-    reset: () => noteEvent('mixpanel', '$reset'),
+// React Native Firebase copies its modules' methods with `for in`, which finds none on a proxy: a plain object
+// with the spec's methods.
+const listed = (sdk: string, module: string, methods: string[], constants: Record<string, unknown> = {}): Calls => {
+  const spec = SDK_MODULES[module];
+  return {
+    getConstants: () => constants,
+    ...Object.fromEntries(
+      methods.map((method) => [
+        method,
+        (...args: unknown[]) => {
+          note(sdk, spec && sdkReader(spec, method), args);
+          return Promise.resolve(null);
+        },
+      ]),
+    ),
   };
-  return new Proxy(calls, { get: (target, key) => target[key] ?? (typeof key === 'string' && key !== 'then' ? () => Promise.resolve() : undefined) });
 };
 
-const appsFlyer = (): Calls => {
-  const calls: Calls = { logEvent: (name: string, values?: unknown) => noteEvent('appsflyer', name, values) };
-  return new Proxy(calls, { get: (target, key) => target[key] ?? (typeof key === 'string' && key !== 'then' ? () => Promise.resolve() : undefined) });
-};
+const firebaseApp = (): Calls =>
+  listed(
+    'firebase',
+    'NativeRNFBTurboApp',
+    [
+      'initializeApp',
+      'setAutomaticDataCollectionEnabled',
+      'deleteApp',
+      'eventsNotifyReady',
+      'eventsGetListeners',
+      'eventsPing',
+      'eventsAddListener',
+      'eventsRemoveListener',
+      'addListener',
+      'removeListeners',
+      'metaGetAll',
+      'jsonGetAll',
+      'preferencesSetBool',
+      'preferencesSetString',
+      'preferencesGetAll',
+      'preferencesClearAll',
+      'setLogLevel',
+    ],
+    {
+      NATIVE_FIREBASE_APPS: [{ appConfig: { name: '[DEFAULT]' }, options: { apiKey: 'hosted', appId: 'hosted', projectId: 'hosted', messagingSenderId: '0' } }],
+      FIREBASE_RAW_JSON: '{}',
+    },
+  );
+
+const FIREBASE_ANALYTICS = [
+  'logEvent',
+  'setAnalyticsCollectionEnabled',
+  'setSessionTimeoutDuration',
+  'getAppInstanceId',
+  'getSessionId',
+  'setUserId',
+  'setUserProperty',
+  'setUserProperties',
+  'resetAnalyticsData',
+  'setDefaultEventParameters',
+  'setConsent',
+  'logTransaction',
+];
+
+const CRASHLYTICS = [
+  'checkForUnsentReports',
+  'crash',
+  'crashWithStackPromise',
+  'deleteUnsentReports',
+  'didCrashOnPreviousExecution',
+  'log',
+  'logPromise',
+  'sendUnsentReports',
+  'setAttribute',
+  'setAttributes',
+  'setUserId',
+  'recordError',
+  'recordErrorPromise',
+  'setCrashlyticsCollectionEnabled',
+];
+
+const mixpanel = (): Calls => recorded('mixpanel', 'MixpanelReactNative');
 
 /** Native module name → what stands in for it. A module the app or the preset already provides is left alone. */
 export const ANALYTICS_MODULES: Record<string, () => Calls> = {
   MixpanelReactNative: mixpanel,
-  RNAppsFlyer: appsFlyer,
-  IntercomModule: () => recorded('intercom'),
-  RNSentry: () => recorded('sentry'),
-  DdSdk: () => recorded('datadog'),
-  DdRum: () => recorded('datadog'),
-  DdLogs: () => recorded('datadog'),
-  DdTrace: () => recorded('datadog'),
-  RNFBAnalyticsModule: () => recorded('firebase'),
-  RNFBCrashlyticsModule: () => recorded('crashlytics'),
+  RNAppsFlyer: () => recorded('appsflyer', 'RNAppsFlyer'),
+  IntercomModule: () => recorded('intercom', 'IntercomModule'),
+  RNSentry: () => recorded('sentry', 'RNSentry'),
+  DdSdk: () => recorded('datadog', 'DdSdk'),
+  DdRum: () => recorded('datadog', 'DdRum'),
+  DdLogs: () => recorded('datadog', 'DdLogs'),
+  DdTrace: () => recorded('datadog', 'DdTrace'),
+  DdFlags: () => recorded('datadog'),
+  RNFBAnalyticsModule: () => recorded('firebase', 'RNFBAnalyticsModule'),
+  RNFBCrashlyticsModule: () => recorded('crashlytics', 'RNFBCrashlyticsModule'),
+  NativeRNFBTurboApp: firebaseApp,
+  NativeRNFBTurboUtils: () => listed('firebase', 'NativeRNFBTurboUtils', ['androidGetPlayServicesStatus']),
+  NativeRNFBTurboAnalytics: () => listed('firebase', 'NativeRNFBTurboAnalytics', FIREBASE_ANALYTICS),
+  NativeRNFBTurboCrashlytics: () => listed('crashlytics', 'NativeRNFBTurboCrashlytics', CRASHLYTICS, { isCrashlyticsCollectionEnabled: true }),
   AmplitudeReactNative: () => recorded('amplitude'),
   BrazeReactBridge: () => recorded('braze'),
   RNBranch: () => recorded('branch'),

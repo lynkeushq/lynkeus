@@ -95,7 +95,10 @@ export class FetchXMLHttpRequest {
 
   send(body?: unknown): void {
     if (this.readyState !== 1) throw new Error('InvalidStateError: open() before send()');
-    const fetchImpl = (globalThis as { fetch?: (url: string, init: object) => Promise<FetchResponse> }).fetch;
+    type Fetch = (url: string, init: object) => Promise<FetchResponse>;
+    const g = globalThis as { fetch?: Fetch; __lynkeusUntrackedFetch?: Fetch };
+    // The agent counts this request as an XMLHttpRequest; its fetch tracking would count it twice.
+    const fetchImpl = g.__lynkeusUntrackedFetch ?? g.fetch;
     const controller = new AbortController();
     this.controller = controller;
     let timedOut = false;

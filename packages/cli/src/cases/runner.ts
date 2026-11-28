@@ -838,6 +838,34 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (requests.length === 0 && requestsAfter && (await lastRequest(d)) < requestsAfter) requestsAfter = 0;
     return requests;
   };
+  // What `app.event` looks through besides the app's own `events`: the SDK calls already taken from the app, and,
+  // for an SDK written in JavaScript, the requests the case sent (from the id it began at).
+  let told: (AppEvent & { sdk: string })[] = [];
+  let eventsFrom: number | undefined;
+  const sdkAnswer = async (d: Device, take: boolean): Promise<(AppEvent & { sdk: string })[]> => {
+    if (!d.server.hello?.commands?.includes('analytics')) return [];
+    const raw = (await d.command('analytics', take ? { take: true } : {}).catch(() => [])) as {
+      sdk?: string;
+      name?: string;
+      properties?: Record<string, unknown>;
+    }[];
+    return (Array.isArray(raw) ? raw : []).flatMap((e) =>
+      e?.name ? [{ sdk: String(e.sdk ?? 'unknown'), name: String(e.name), ...(e.properties ? { props: e.properties } : {}) }] : [],
+    );
+  };
+  const appEvents = async (d: Device): Promise<(AppEvent & { sdk?: string })[]> => {
+    const listed = normalizeEvents(await d.command('events').catch(() => []));
+    const pending = await sdkAnswer(d, false);
+    const made =
+      eventsFrom === undefined
+        ? []
+        : await d.requests(eventsFrom).then(
+            (r) => r.requests,
+            () => [],
+          );
+    const traffic = trafficEvents(made).map((e) => ({ sdk: e.provider, name: e.name, ...(e.props ? { props: e.props } : {}) }));
+    return [...listed, ...told, ...pending, ...traffic];
+  };
   const cli = async (argv: string[], waited = false) => {
     const outcome = await execute(argv, waited ? { ...base, waited } : base);
     if (outcome.error || outcome.code !== 0) {
@@ -970,9 +998,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     if (typeof params.event === 'string') {
       const wanted = (params.props ?? params.properties ?? {}) as Record<string, unknown>;
-      const events = normalizeEvents(await d.command('events'));
+      const sdk = typeof params.sdk === 'string' ? params.sdk : undefined;
+      const events = (await appEvents(d)).filter((e) => !sdk || e.sdk === sdk);
       const hit = events.some((e) => e.name === params.event && Object.entries(wanted).every(([k, v]) => String(e.props?.[k]) === String(v)));
-      if (!hit) return `no ${params.event} event${Object.keys(wanted).length ? ` with ${JSON.stringify(wanted)}` : ''}`;
+      if (!hit) {
+        const names = [...new Set(events.map((e) => (e.sdk ? `${e.sdk} ${e.name}` : e.name)))].slice(-12);
+        return `no ${params.event} event${sdk ? ` to ${sdk}` : ''}${Object.keys(wanted).length ? ` with ${JSON.stringify(wanted)}` : ''}; the case saw ${names.length ? names.join(', ') : 'none'}`;
+      }
     }
     return undefined;
   };
@@ -1415,6 +1447,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await collect(steps.length + 1);
         await d.command('events', { clear: true });
         buffer = [];
+        await sdkAnswer(d, true);
+        told = [];
+        if (eventsFrom !== undefined) eventsFrom = await lastRequest(d).catch(() => eventsFrom);
         return undefined;
       case 'event':
         await see({ ...(params ?? {}), event: typeof value === 'string' ? value : params?.name, name: undefined } as StepValue);
@@ -1814,7 +1849,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     hostFilm.on = await hostFilm.start();
   }
   // What the app sent before the case began is not the case's.
-  if (capturing) await (await device()).command('analytics', { take: true }).catch(() => undefined);
+  // Only a case that checks events (its own steps or a macro's) pays for keeping request bodies and ids.
+  const checksEvents = /app\.event\b|"event":/.test(JSON.stringify([...c.setup, ...c.steps].map((step) => [step, config.macros?.[step.verb]])));
+  if (!options.dry && (capturing || checksEvents)) {
+    const d = await device().catch(() => undefined);
+    if (d?.server.connected) {
+      await sdkAnswer(d, true);
+      eventsFrom = await lastRequest(d).catch(() => undefined);
+    }
+  }
   // The same for what it printed.
   const logging = keeping && (await offers('logs'));
   if (logging) await (await device()).command('logs', { take: true }).catch(() => undefined);
@@ -1844,13 +1887,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const encoding: string[] = [];
   // Frames a simulator or emulator gave as PNG, being encoded again as AVIF while the case goes on.
   const compacting: Promise<void>[] = [];
-  if (keeping && (await offers('networkBodies'))) {
+  // A JavaScript SDK's events are read from its requests' bodies, which the app keeps only when asked.
+  if ((keeping || checksEvents) && (await offers('networkBodies'))) {
     const d = await device();
     await d.command('networkBodies', { on: true }).catch(() => undefined);
-    requestsSeen = await d.requests().then(
-      (r) => r.requests.at(-1)?.id ?? 0,
-      () => undefined,
-    );
+    if (keeping)
+      requestsSeen = await d.requests().then(
+        (r) => r.requests.at(-1)?.id ?? 0,
+        () => undefined,
+      );
   }
   const frameAt = async (): Promise<number | undefined> => {
     if (osFilm) return Math.max(0, Math.round((Date.now() - osFilm.startedAt) / 10) / 100);
@@ -1900,10 +1945,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || away || unreachable(d.server)) return;
     if (capturing) {
-      const raw = (await d.command('analytics', { take: true }).catch(() => [])) as { sdk?: string; name?: string; properties?: Record<string, unknown> }[];
-      const sent = (Array.isArray(raw) ? raw : []).flatMap((e) =>
-        e?.name ? [{ provider: String(e.sdk ?? 'unknown'), name: String(e.name), ...(e.properties ? { props: e.properties } : {}), via: 'sdk' as const }] : [],
-      );
+      const taken = await sdkAnswer(d, true);
+      told.push(...taken);
+      const sent = taken.map((e) => ({ provider: e.sdk, name: e.name, ...(e.props ? { props: e.props } : {}), via: 'sdk' as const }));
       // Added to what the backend told its analytics, read above for the same step, not in its place.
       if (sent.length > 0) report.sent = [...(report.sent ?? []), ...sent];
     }

@@ -59,6 +59,7 @@ type Manifest = {
   type?: string;
   main?: unknown;
   module?: string;
+  exports?: unknown;
   'react-native'?: unknown;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -75,11 +76,28 @@ const readJson = (file: string): Manifest | undefined => {
 const ESM = /^\s*(import\s[^(]|export\s)/m;
 const FLOW_OR_JSX = /@flow\b|<[A-Z][\w.]*[\s/>]/;
 
+// The first condition of an export that React Native's jest environment takes, in the package's own order.
+const JEST_CONDITIONS = new Set(['react-native', 'require', 'default']);
+
+const exportTarget = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return exportTarget(value[0]);
+  if (!value || typeof value !== 'object') return undefined;
+  const found = Object.entries(value).find(([key]) => JEST_CONDITIONS.has(key));
+  return found && exportTarget(found[1]);
+};
+
+const mainExport = (exports: unknown): string | undefined =>
+  exports && typeof exports === 'object' && '.' in exports ? exportTarget((exports as Record<string, unknown>)['.']) : exportTarget(exports);
+
 /** Whether the file jest would load from the package is something only a transform makes runnable. */
 const needsTransform = (dir: string, manifest: Manifest): boolean => {
   if (manifest.type === 'module') return true;
   const rn = manifest['react-native'];
-  const entry = typeof rn === 'string' ? rn : typeof manifest.main === 'string' ? manifest.main : 'index.js';
+  // `exports` wins over the fields: @sentry/core's main is CommonJS while its react-native export is ES modules.
+  const exported = mainExport(manifest.exports);
+  if (exported?.endsWith('.mjs')) return true;
+  const entry = exported ?? (typeof rn === 'string' ? rn : typeof manifest.main === 'string' ? manifest.main : 'index.js');
   for (const candidate of [entry, `${entry}.js`, path.join(entry, 'index.js')]) {
     try {
       const text = fs.readFileSync(path.join(dir, candidate), 'utf8').slice(0, 20000);

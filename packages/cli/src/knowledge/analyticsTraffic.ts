@@ -116,6 +116,15 @@ const parse = (text: string | undefined): unknown => {
   }
 };
 
+// A self-hosted or proxied service (a reverse proxy, a local sink) sends to a host of its own: the body still says which SDK wrote it.
+const OWN_HOST: { provider: string; is: (body: unknown) => boolean; read: Reader }[] = [
+  // The agent's redaction has replaced the keys' values: their presence and the events' shape tell the SDK.
+  { provider: 'posthog', is: (b) => !!plain(b)?.api_key && list(plain(b)?.batch).some((e) => !!plain(e)?.event && !!plain(e)?.distinct_id), read: posthog },
+  { provider: 'segment', is: (b) => !!plain(b)?.writeKey && Array.isArray(plain(b)?.batch), read: segment },
+  { provider: 'amplitude', is: (b) => !!plain(b)?.api_key && list(plain(b)?.events).some((e) => !!plain(e)?.event_type), read: amplitude },
+  { provider: 'mixpanel', is: (b) => list(b).some((e) => !!plain(e)?.event && !!plain(plain(e)?.properties)?.token), read: mixpanel },
+];
+
 /** The service a request went to, when it is one of the known ones. */
 export const serviceOf = (url: string): string | undefined => {
   try {
@@ -136,7 +145,12 @@ export const trafficEvents = (requests: RequestRecord[]): TrafficEvent[] =>
       return [];
     }
     const service = SERVICES.find((s) => s.host.test(url.hostname.toLowerCase()));
-    if (!service) return [];
+    if (!service) {
+      if (r.method !== 'POST') return [];
+      const body = parse(r.request?.body);
+      const known = OWN_HOST.find((s) => s.is(body));
+      return known?.read(body, url.pathname, known.provider) ?? [];
+    }
     const events = service.read?.(parse(r.request?.body), url.pathname, service.provider);
     return events?.length ? events : [{ provider: service.provider, name: `${r.method} ${url.pathname}` }];
   });

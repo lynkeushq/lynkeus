@@ -349,6 +349,7 @@ const installRealNetwork = (hosts: string[]) => {
   const native = outer('fetch');
   if (typeof native === 'function') {
     g.fetch = fencedFetch(native as Fetch, hosts);
+    g.__lynkeusDirectFetch = true;
     for (const name of ['Headers', 'Request', 'Response', 'FormData']) {
       const value = outer(name);
       if (typeof value === 'function') g[name] = value;
@@ -362,6 +363,7 @@ const installRealNetwork = (hosts: string[]) => {
   }
   const nodeFetch = require('node-fetch');
   g.fetch = fencedFetch(nodeFetch.default ?? nodeFetch, hosts);
+  g.__lynkeusDirectFetch = true;
   g.Headers ??= nodeFetch.Headers;
   g.Request ??= nodeFetch.Request;
   g.Response ??= nodeFetch.Response;
