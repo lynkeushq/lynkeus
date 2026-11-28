@@ -190,7 +190,8 @@ const redactPathSecrets = (value: string): string =>
     .split('/')
     .map((part, index, parts) => {
       if (index === 0) return part;
-      const [secret = '', suffix = ''] = part.match(/^([^?#]*)(.*)$/)!.slice(1);
+      // A part of multi-line text has newlines, which `.` would not match: the secret ends at the first space too.
+      const [secret = '', suffix = ''] = part.match(/^([^?#\s]*)([\s\S]*)$/)!.slice(1);
       let name: string;
       try {
         name = decodeURIComponent(parts[index - 1]!).toLowerCase();

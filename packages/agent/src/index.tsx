@@ -18,6 +18,8 @@ export type { NavigationAdapter, RouteInfo } from './navigation';
 export { PROTOCOL_VERSION } from './protocol';
 export { record as traceRecord } from './trace';
 export { requestsHeld, requestsInFlight } from './requests';
+export { asCall, SDK_MODULES, sdkReader, type SdkEvents, type SdkModule } from './sdkReaders';
+export { redactValue } from './redact';
 export { countHeldFrom } from './netmock';
 export type { HostControls } from './hostControls';
 export type {

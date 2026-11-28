@@ -61,7 +61,12 @@ export const setNetworkBodies = (params: unknown): { bodies: boolean } => {
 export const redactBody = (body: unknown): (Exchange['body'] & {}) | undefined => {
   if (body === undefined || body === null || body === '') return undefined;
   if (typeof body !== 'string') return `[${(body as object).constructor?.name ?? typeof body}]`;
-  return redactText(body);
+  // Called from the app's own request listeners: an error here would surface as the app's.
+  try {
+    return redactText(body);
+  } catch {
+    return '[unreadable body removed]';
+  }
 };
 
 export const redactHeaders = (headers: Record<string, string>): Record<string, string> =>
@@ -87,11 +92,15 @@ const parseHeaderBlock = (block: string): Record<string, string> =>
       }),
   );
 
+// A development build asks Metro to symbolicate its errors (React Native's LogBox, Sentry): the tooling's requests,
+// not the app's.
+const DEV_TOOLING = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?\/(symbolicate|__sentry\/)/;
+
 // Method, URL, status and duration; headers and bodies only while a driver asked for them.
 const track = (method: string, url: string) => {
   const record: RequestRecord = { id: nextId++, method, url: redactUrl(url), startedAt: Date.now() };
   inFlight += 1;
-  records.push(record);
+  if (!DEV_TOOLING.test(url)) records.push(record);
   if (records.length > KEEP) records.shift();
   const finish = (status: number, error?: unknown) => {
     inFlight -= 1;
@@ -117,7 +126,7 @@ const trackFetch = (): void => {
   const g = globalThis as { fetch?: typeof fetch };
   const original = g.fetch;
   if (typeof original !== 'function') return;
-  g.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const tracked = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     const { record, finish } = track(method.toUpperCase(), url);
@@ -160,6 +169,9 @@ const trackFetch = (): void => {
       throw error;
     }
   }) as typeof fetch;
+  g.fetch = tracked;
+  // What a Node host's fetch-backed XMLHttpRequest sends through: its requests are already counted.
+  (g as { __lynkeusUntrackedFetch?: typeof fetch }).__lynkeusUntrackedFetch = original;
 };
 
 // In React Native every request, fetch included, goes through XMLHttpRequest.
@@ -237,8 +249,10 @@ export const trackRequests = (): void => {
   if (installed) return;
   installed = true;
   installNetmock();
-  if (typeof XMLHttpRequest === 'undefined') trackFetch();
-  else trackXhr();
+  if (typeof XMLHttpRequest === 'undefined') return trackFetch();
+  trackXhr();
+  // A host whose fetch is not built on XMLHttpRequest (headless, on Node's own) says so: it is counted apart.
+  if ((globalThis as { __lynkeusDirectFetch?: boolean }).__lynkeusDirectFetch) trackFetch();
 };
 
 export const recentRequests = (since?: number): RequestRecord[] => (since === undefined ? [...records] : records.filter((r) => r.id > since));

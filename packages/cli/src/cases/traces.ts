@@ -271,7 +271,18 @@ export class TraceSink {
       }
       return undefined;
     };
-    for (const span of [...spans].sort((a, b) => (a.startNs < b.startNs ? -1 : 1))) {
+    const byStart = (a: Span, b: Span) => (a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0);
+    // Each request's spans as a tree, parents first: an instrumentation's clocks can start a child a moment before its
+    // parent, and a report reads the list in order, a child under the line above it.
+    const children = new Map<string, Span[]>();
+    for (const span of spans) if (span.parentSpanId) children.set(span.parentSpanId, [...(children.get(span.parentSpanId) ?? []), span]);
+    const inOrder: Span[] = [];
+    const visit = (span: Span) => {
+      inOrder.push(span);
+      for (const child of (children.get(span.spanId) ?? []).sort(byStart)) visit(child);
+    };
+    for (const root of spans.filter((s) => s.parentSpanId && steps.has(s.parentSpanId)).sort(byStart)) visit(root);
+    for (const span of inOrder) {
       // A database query never leaves the machine: its statement names the backend's tables and columns.
       if (span.attributes['db.system'] !== undefined) continue;
       const where = place(span);

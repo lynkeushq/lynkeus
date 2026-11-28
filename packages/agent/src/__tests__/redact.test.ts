@@ -209,3 +209,11 @@ describe('request helpers', () => {
     expect(redactUrl('https://a/x?passed=1&keyword=k&token=t')).toBe('https://a/x?passed=1&keyword=k&token=…');
   });
 });
+
+describe('multi-line text', () => {
+  it('is redacted rather than crashing the request it came from', () => {
+    const body = JSON.stringify({ stack: 'at Screen (app/screen.tsx:4)\n  at node_modules/react/index.js:9' });
+    expect(() => redactText(body)).not.toThrow();
+    expect(redactValue({ note: 'see /reset-password/abcdefghijklmnop\nnext line' })).toEqual({ note: 'see /reset-password/…\nnext line' });
+  });
+});
