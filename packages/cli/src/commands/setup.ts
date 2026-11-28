@@ -237,8 +237,11 @@ const installed = async (deps: SetupDeps, device: BuildDevice, appId: string | u
   return said.code === 0 && (device.platform === 'ios' || said.stdout.includes('package:'));
 };
 
-const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metroPort: number): Promise<Ran> => {
-  if (device.platform === 'ios') return deps.exec('xcrun', iosLaunchArgv(device.id, appId, true));
+// expo-dev-client opens its launcher unless told what to load; on a Simulator it takes that as a launch argument,
+// with none of the "Open in …?" prompt a deep link brings.
+const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metroPort: number, devClient: boolean): Promise<Ran> => {
+  if (device.platform === 'ios')
+    return deps.exec('xcrun', [...iosLaunchArgv(device.id, appId, true), ...(devClient ? ['--initialUrl', `http://localhost:${metroPort}`] : [])]);
   // The app reaches Metro and the driver at its own localhost on a phone; an emulator reaches them either way.
   await deps.exec('adb', ['-s', device.id, 'reverse', `tcp:${metroPort}`, `tcp:${metroPort}`]);
   await deps.exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
@@ -333,6 +336,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
   const appIds = appIdsOf(ctx.root, ctx.config.app);
   const metroPort = Number(process.env.RCT_METRO_PORT ?? 8081);
   const driverPort = portFromEnv(ctx.config) ?? DEFAULT_PORT;
+  const devClient = usesDevClient(ctx.root);
   let metroChecked = false;
   const ensureMetro = async (): Promise<boolean> => {
     if (metroChecked) return true;
@@ -417,13 +421,17 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     if (!o.rebuild && !changed && stamp === key && appId && (await installed(deps, device, appId))) {
       say(`${platform}: the build setup made is installed; launching it`);
       if (device.type !== 'physical') await deps.devMenu?.(device).catch(() => undefined);
-      await launch(deps, device, appId, metroPort);
+      await launch(deps, device, appId, metroPort, devClient);
       const hello = await attached(60_000);
       if (hello) {
         done(`${platform} app`, `build already installed, launched, attached: ${said(hello)}`);
         continue;
       }
-      say(`${platform}: the installed build did not attach; building again`);
+      return fail(
+        `${platform} app`,
+        `the build setup made is installed and was launched, but it did not attach on port ${driverPort}: Metro's log says whether the bundle loaded (rebuild: true builds it again)`,
+        path.join(dir, 'metro.log'),
+      );
     }
 
     const argv = runtime.devBuild(ctx.root, device);
@@ -443,15 +451,30 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
         say(`${platform} build ${seconds(deps.now() - started)}: ${clean.slice(0, 160)}`);
       },
     });
-    if (code !== 0) return fail(`${platform} build`, `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}`, log);
+    // Expo opens the app after installing it, and with another Simulator booted that step can fail on a build that
+    // is on this one (trial run 16): setup opens it itself.
+    const simulator = platform === 'ios' && device.type === 'simulator';
+    const unopened =
+      code !== 0 && simulator && fs.readFileSync(log, 'utf8').includes('Build Succeeded') && (await installed(deps, device, appId));
+    if (code !== 0 && !unopened)
+      return fail(`${platform} build`, `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}`, log);
     fs.writeFileSync(stampFile, JSON.stringify({ key, at: new Date().toISOString(), device: device.id, command: argv }));
-    done(`${platform} build`, `${argv.join(' ')}, ${seconds(deps.now() - started)} (log ${rel(ctx.root, log)})`);
+    done(
+      `${platform} build`,
+      `${argv.join(' ')}, ${seconds(deps.now() - started)}${unopened ? `; built and installed, though Expo's own step to open it failed (exit ${code}), so setup opens it` : ''} (log ${rel(ctx.root, log)})`,
+    );
 
-    // The build opens the app; its first bundle can take a while. One that does not dial in is launched once more.
+    // On a Simulator setup opens a dev client itself, on the device it built for; otherwise the build opened the app.
+    // Its first bundle can take a while, and an app that does not dial in is launched once more.
+    const opens = simulator && !!appId && (devClient || unopened);
+    if (opens) {
+      await deps.devMenu?.(device).catch(() => undefined);
+      await launch(deps, device, appId!, metroPort, devClient);
+    }
     let hello = await attached(o.attachMs ?? 120_000);
     if (!hello && appId) {
       say(`${platform}: no app attached after the build; launching it once more`);
-      await launch(deps, device, appId, metroPort);
+      await launch(deps, device, appId, metroPort, devClient);
       hello = await attached(60_000);
     }
     if (!hello)
@@ -462,8 +485,8 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       );
     // A new development build opens Expo's dev-menu onboarding sheet over the app on its first launch, a native view
     // the agent cannot read or press (trial run 10). Marked seen now, the app is launched once more without it.
-    if (appId && device.type !== 'physical' && deps.devMenu && (await deps.devMenu(device).catch(() => undefined)) === 'done') {
-      await launch(deps, device, appId, metroPort);
+    if (!opens && appId && device.type !== 'physical' && deps.devMenu && (await deps.devMenu(device).catch(() => undefined)) === 'done') {
+      await launch(deps, device, appId, metroPort, devClient);
       hello = (await attached(60_000)) ?? hello;
       done(`${platform} app`, `attached: ${said(hello)}; Expo's dev-menu onboarding sheet marked seen and the app launched again without it`);
       continue;
@@ -580,7 +603,7 @@ export const setupCommands = [
     group: 'drive',
     summary: 'From a fresh app to an attached one, in one call: init, the device, Metro, the development build, launch, attach, status',
     details:
-      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`), unless the build it made last is installed and attaches; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path. It never wipes a device, and boots only one the project or `--device` names.",
+      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`), unless the build it made last is installed (then it only launches it; `--rebuild` builds again); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path. It never wipes a device, and boots only one the project or `--device` names.",
     flags: {
       platform: { type: 'list', help: "ios, android or both (default: those in cases.targets, else the app's)", value: 'name' },
       device: { type: 'string', help: 'with one platform: Simulator name or udid, AVD name, or adb serial; one not up is booted', value: 'name' },

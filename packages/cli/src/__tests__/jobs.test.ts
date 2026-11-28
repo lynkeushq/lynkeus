@@ -290,6 +290,40 @@ test("a new Expo development build's dev-menu onboarding sheet is marked seen af
   assert.equal(seen.calls.filter((c) => c.startsWith('xcrun simctl launch')).length, 0);
 });
 
+test('setup opens a dev client itself on the Simulator it built for, when Expo’s open step fails, and does not build again', async () => {
+  const root = readyApp();
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies?: object };
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, 'expo-dev-client': '~55.0.0' } }));
+  fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify({ expo: { ios: { bundleIdentifier: 'com.shop' } } }));
+  let opened = false;
+  const answer = (a: string[]) => {
+    if (a.includes('launch')) opened = true;
+    return a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined;
+  };
+  const deps = fakeDeps({
+    answer,
+    metro: () => true,
+    attach: () => (opened ? hello : undefined),
+    build: (log) => {
+      fs.appendFileSync(log, '› Build Succeeded\nCommandError: No development build (com.shop) for this project is installed.\n');
+      return 1;
+    },
+  });
+  const result = await runSetup(ctxFor(root, []), {}, deps);
+  assert.equal(result.ok, true, JSON.stringify(result.lines));
+  assert.match(result.lines.find((l) => l.step === 'ios build')!.text, /built and installed, though Expo's own step to open it failed \(exit 1\)/);
+  assert.deepEqual(
+    deps.calls.filter((c) => c.startsWith('xcrun simctl launch')),
+    [`xcrun simctl launch --terminate-running-process ${UDID} com.shop --initialUrl http://localhost:8081`],
+  );
+  // Installed and not attaching: said, not built again.
+  const silent = fakeDeps({ answer, metro: () => true, attach: () => undefined });
+  const again = await runSetup(ctxFor(root, []), {}, silent);
+  assert.equal(again.ok, false);
+  assert.deepEqual(silent.streamed, []);
+  assert.match(again.lines.at(-1)!.text, /installed and was launched, but it did not attach.*rebuild: true/);
+});
+
 test('a failed build answers with its step, the log lines that say why and the log path', async () => {
   const root = readyApp();
   const deps = fakeDeps({
