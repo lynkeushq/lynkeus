@@ -321,6 +321,9 @@ export const runsCommands = [
       const memory = ctx.flags.fresh ? undefined : frontier.open(frontierFile(ctx.root));
       const graph = loadGraph(ctx.root);
       const rules = ctx.config.crawl;
+      // One app for the whole walk: with two dialing the port, the other's screens would be recorded as where a press
+      // led (trial run 14: an Android crawl went on, on iOS, after a press opened the browser).
+      const unpin = device.server.pin?.();
       try {
         // The crawl records its own transitions, from screens it reads itself; the connection learning too would count each twice.
         const { transitions, states, gate, signedOutOnly } = await device.unlearned(() =>
@@ -402,6 +405,7 @@ export const runsCommands = [
           code: bad.length ? 1 : 0,
         };
       } finally {
+        unpin?.();
         known.compact();
         memory?.compact();
       }

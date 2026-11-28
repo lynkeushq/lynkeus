@@ -95,6 +95,9 @@ const identity = (hello: HelloEvent): string =>
     '|',
   );
 
+/** The device an app runs on, as far as its hello says: a platform's Simulator or emulator, a host, Node. */
+const deviceOf = (hello: HelloEvent): string => identity(hello).split('|').slice(0, 3).join('|');
+
 const ORDER = { this: 0, other: 1, none: 2 } as const;
 
 /** An app on a driver's port, as `apps()` lists it. */
@@ -160,6 +163,10 @@ export class AgentServer extends EventEmitter {
   #socket: WebSocket | null = null;
   #pending = new Map<number, Pending>();
   #hello: HelloEvent | null = null;
+  /** The last app attached, kept while it is gone. */
+  #lastHello: HelloEvent | null = null;
+  /** The identity `pin` keeps this server on. */
+  #pinned: string | undefined;
   #graceTimer: ReturnType<typeof setTimeout> | null = null;
   #reconnectGraceMs: number;
   #goneMs: number;
@@ -217,6 +224,21 @@ export class AgentServer extends EventEmitter {
   /** An app was attached and has disconnected without dialing back in: it crashed, was closed, or is reloading. */
   get gone(): boolean {
     return this.#goneSince !== null && !this.connected;
+  }
+
+  /**
+   * Keeps this server on the app it drives now (or drove last) until the function returned is called: another app
+   * dialing the port is turned away, even while this one is in the background or restarting. For a walk that must not
+   * mix two apps' screens (a crawl). Does nothing before any app attached.
+   */
+  pin(): () => void {
+    const hello = this.#hello ?? this.#lastHello;
+    if (!hello) return () => undefined;
+    const before = this.#pinned;
+    this.#pinned = identity(hello);
+    return () => {
+      this.#pinned = before;
+    };
   }
 
   /**
@@ -508,8 +530,17 @@ export class AgentServer extends EventEmitter {
           // one attached: they would take turns, each redialing, and the commands would drive both by turns. It is told
           // why after the token is proven both ways, so it redials quietly instead of reporting a refused token.
           const hello = safe as HelloEvent;
+          // Pinned (a crawl), only the pinned app is taken, whatever happens to it. Coming back from a relaunch Lynkeus
+          // made, only the same device is: the other device's app redials in the gap and would take its place.
           const turnedAway =
-            !found.#accepts && found.connected && found.#socket !== socket && found.#appState !== 'background' && identity(found.#hello!) !== identity(hello);
+            found.#socket !== socket &&
+            ((!found.#accepts && found.connected && found.#appState !== 'background' && identity(found.#hello!) !== identity(hello)) ||
+              (found.#pinned !== undefined && identity(hello) !== found.#pinned) ||
+              (!found.#accepts &&
+                found.#backBy !== null &&
+                Date.now() < found.#backBy &&
+                found.#lastHello !== null &&
+                deviceOf(hello) !== deviceOf(found.#lastHello)));
           this.#hub?.seen.set(identity(hello), { hello, at: Date.now(), turnedAway });
           if (turnedAway) {
             if (this.#token !== undefined && typeof nonce === 'string')
@@ -524,6 +555,7 @@ export class AgentServer extends EventEmitter {
           if (previous && previous !== socket) closeSocket(previous);
           owner.#cancelGrace();
           owner.#hello = safe as HelloEvent;
+          owner.#lastHello = owner.#hello;
           owner.#unanswered = false;
           owner.#refused = 0;
           owner.#goneSince = null;
