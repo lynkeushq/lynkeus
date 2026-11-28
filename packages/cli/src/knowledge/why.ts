@@ -242,10 +242,28 @@ const isLocal = (url: string): boolean => {
 
 const describeRequest = (r: RequestRecord) => `${r.method} ${pathOf(r.url)} ${r.status ? r.status : (r.error ?? 'failed')}${r.mocked ? ' (mocked)' : ''}`;
 
+const routeOfRequest = (r: RequestRecord) => `${r.method} ${pathOf(r.url)}`;
+const isBad = (r: RequestRecord) => (r.status ?? 0) >= 400 || !!r.error;
+
+/** ` with N item(s)`, where the run kept the answer's body and it is a list, or holds one. */
+const itemsIn = (r: RequestRecord): string => {
+  try {
+    const body: unknown = JSON.parse(r.response?.body ?? '');
+    const lists = Array.isArray(body) ? [body] : Object.values(body ?? {}).filter(Array.isArray);
+    return lists.length === 1 ? ` with ${lists[0]!.length} item(s)` : '';
+  } catch {
+    return '';
+  }
+};
+
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   const els = e.screen.elements;
-  const done = e.requests.filter((r) => r.status !== undefined || r.error);
+  const replied = e.requests.filter((r) => r.status !== undefined || r.error);
+  // A route is judged by its latest answer: a failure asked again with success says nothing about the screen now.
+  const latest = new Map([...replied].sort((a, b) => a.startedAt - b.startedAt).map((r) => [routeOfRequest(r), r]));
+  const recovered = replied.filter((r) => isBad(r) && !isBad(latest.get(routeOfRequest(r))!));
+  const done = replied.filter((r) => !recovered.includes(r));
   // An answer the case mocked (`app.mock`) is the case's doing: only what the server answered speaks for the backend.
   const served = done.filter((r) => !r.mocked);
   const status = (n: number) => served.filter((r) => r.status === n);
@@ -391,6 +409,14 @@ export const explain = (e: Evidence): Finding[] => {
     // that request's doing, whoever answered it.
     if (missing && target) {
       const failed = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      const again = [...new Set(recovered.map(routeOfRequest))].slice(-3).map((route) => latest.get(route)!);
+      if (!failed.length && !offline.length && again.length)
+        out.push({
+          rule: 'request-recovered',
+          message: `${target} is not on screen; ${again
+            .map((r) => `${routeOfRequest(r)} failed earlier and was then answered${r.mocked ? ' (mocked)' : ''} ${r.status}${itemsIn(r)}`)
+            .join(', ')}: what the screen shows comes from that answer, not from the failure`,
+        });
       if (failed.length)
         out.push({
           rule: 'request-failed',
