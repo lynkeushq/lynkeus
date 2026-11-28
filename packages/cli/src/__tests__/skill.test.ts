@@ -5,10 +5,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { caseCommands } from '../commands/cases.js';
+import { ciCommands } from '../commands/ci.js';
+import { ciSetupCommands } from '../commands/ciSetup.js';
+import { coverageCommands } from '../commands/coverage.js';
+import { driveCommands } from '../commands/drive.js';
+import { evidenceCommands } from '../commands/evidence.js';
+import { fastsimCommands } from '../commands/fastsim.js';
+import { fixturesCommands } from '../commands/fixtures.js';
+import { mapCommands } from '../commands/map.js';
+import { osCommands } from '../commands/os.js';
+import { reportCommands } from '../commands/report.js';
+import { runsCommands } from '../commands/runs.js';
+import { setupCommands } from '../commands/setup.js';
 import { headlessCommands } from '../commands/headless.js';
 import { AGENTS_DIR, GUIDE_TOPICS, guideSections, guideText, installSkill, SKILL_DIR, shippedAgents, skillCommands } from '../commands/skill.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { schemaFor } from '../mcp/server.js';
+import { overMcp } from '../registry.js';
 import type { Ctx } from '../registry.js';
 
 const tmpApp = () => {
@@ -160,9 +174,11 @@ test('guide answers a topic with its section list and a section alone, and refus
   const skill = fs.readFileSync(new URL('../../skill/lynkeus/SKILL.md', import.meta.url), 'utf8');
   for (const topic of GUIDE_TOPICS) {
     const list = guideText(topic);
-    assert.ok(list.length < 700, `${topic} list is ${list.length} bytes`);
+    const single = guideSections(topic).length === 1;
+    if (single) assert.equal(list, guideText(topic, guideSections(topic)[0]));
+    else assert.ok(list.length < 700, `${topic} list is ${list.length} bytes`);
     for (const id of guideSections(topic)) {
-      assert.match(list, new RegExp(`^- ${id}: `, 'm'));
+      if (!single) assert.match(list, new RegExp(`^- ${id}: `, 'm'));
       assert.ok(skill.includes(`](${topic}/${id}.md)`), `SKILL.md routes to ${topic}/${id}`);
       const section = guideText(topic, id);
       assert.match(section, /^# /, `${topic}/${id}`);
@@ -184,4 +200,54 @@ test('guide answers a topic with its section list and a section alone, and refus
   const missing = (await guide.run({ ...ctxFor(tmpApp(), {}), args: ['cases', '../SKILL'] })) as { code: number; text: string };
   assert.equal(missing.code, 2);
   assert.match(missing.text, /- mocks: /);
+});
+
+test('the capabilities section names real tools and commands, and leaves no core tool unsaid by accident', () => {
+  const text = guideText('capabilities');
+  const all = [
+    skillCommands,
+    headlessCommands,
+    driveCommands,
+    osCommands,
+    mapCommands,
+    runsCommands,
+    caseCommands,
+    evidenceCommands,
+    coverageCommands,
+    ciCommands,
+    ciSetupCommands,
+    fixturesCommands,
+    reportCommands,
+    fastsimCommands,
+    setupCommands,
+  ].flat();
+  const tool = (name: string) => name.replace(/[^a-z0-9]+/gi, '_');
+  const served = new Set(all.filter((c) => overMcp(c, true)).map((c) => tool(c.name)));
+  const cli = new Set(all.map((c) => c.name));
+  // Words in backticks that are a tool, a command or one of a tool's arguments.
+  for (const [, word] of text.matchAll(/`([^`]+)`/g)) {
+    if (word!.startsWith('lynkeus ')) assert.ok(cli.has(word!.slice(8)), `${word} is not a command`);
+    else if (word !== 'lynkeus-agent' && word !== 'traces') assert.ok(served.has(word!), `${word} is not an MCP tool`);
+  }
+  // Each core tool is said, or is a step of one that is: a new one lands in the section or here on purpose.
+  const part = new Set([
+    'init',
+    'status',
+    'swipe',
+    'back',
+    'wait',
+    'map_show',
+    'case_status',
+    'case_stop',
+    'case_init',
+    'fixtures_describe',
+    'fixtures_check',
+    'headless_doctor',
+    'fastsim_stop',
+    'guide',
+  ]);
+  for (const c of all.filter((c) => c.mcp === 'core')) {
+    const name = tool(c.name);
+    assert.ok(text.includes(`\`${name}\``) || part.has(name), `${name} is not in guide capabilities`);
+  }
 });

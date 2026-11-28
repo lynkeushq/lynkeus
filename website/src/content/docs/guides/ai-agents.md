@@ -107,6 +107,8 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `case_here` | Drafts a case from the screen the app shows now, with checks that pass as it is. |
 | `case_new` | Drafts a case for a screen: the way there (an existing case's, when one reaches it), the setup to pick from, the checks left to write. |
 | `case_coverage` | Which screens the cases reach, which none does, which a case names that the app no longer has, and steps several cases repeat that belong in a macro. |
+| `ci_setup` | Proposes how CI runs the cases on each pull request and, once you agree, writes the GitHub workflow that posts one comment with the results. See [Running on CI](/guides/ci/#let-ci-setup-write-the-workflow). |
+| `guide` with `capabilities` | What Lynkeus can do, with which tool and what it needs, for when you ask "can it…?". |
 | `case_impact` | The cases a branch's changes reach, to run only those. |
 | `reports` | Sets up pushing runs to lynkeus.io (`setup`: the config and an empty key file you paste the key into), pushes a run folder, and reads the project's reports (`list`, `history`, `flaky`). The key never passes through the agent. See [Reports](/guides/reports/#with-an-ai-agent). |
 | `fixtures_describe` | What the project's fixtures server can prepare and read, with each command's parameters. |

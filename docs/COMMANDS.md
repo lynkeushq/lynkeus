@@ -266,7 +266,7 @@ Does what connecting an app takes: `init` when the agent is not set up; for each
 
 How to work with Lynkeus, one short section per call: the Lynkeus skill's text, for what the MCP instructions leave out
 
-A topic alone lists its sections; a topic and a section answer that section only. Neither gives the index. Topics: cases, targets, evidence, ci, determinism, troubleshooting.
+A topic alone lists its sections; a topic and a section answer that section only. Neither gives the index. Topics: capabilities, cases, targets, evidence, ci, determinism, troubleshooting.
 
 | Argument | |
 |---|---|
@@ -878,7 +878,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s: an upload that fails is said there and changes nothing.
+Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -891,6 +891,17 @@ Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’
 | `--dry-run` | say what it would do and run nothing |
 | `--push` | upload the runs (by itself with ci.push or report.push.ci) |
 | `--no-push` | upload nothing, whatever ci.push and report.push say |
+
+### `lynkeus ci setup [--write] [--force]`
+
+Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees
+
+Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the screens the diff reaches, the run kept as an artifact, and one pull request comment, updated each push, with the failed cases, their step, their picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).
+
+| Flag | |
+|---|---|
+| `--write` | write the workflow, once the person agreed to the plan |
+| `--force` | overwrite the workflow, or write it beside another that runs Lynkeus |
 
 ### `lynkeus fixtures describe [--fresh]`
 
