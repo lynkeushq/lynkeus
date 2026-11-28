@@ -1479,7 +1479,7 @@ The service's address comes from `LYNKEUS_REPORTS_URL`, and the organization's k
 lynkeus report list [--limit <n>] [--project <name>]
 ```
 
-Lists the organization's reports, newest first. Each line shows when the run started, its project and platform, how many cases passed, and the report's address.
+Lists the organization's reports, newest first. Each line shows when the run started, its project and target, how many cases passed, and the report's address.
 
 | Flag | Default | Meaning |
 |---|---|---|

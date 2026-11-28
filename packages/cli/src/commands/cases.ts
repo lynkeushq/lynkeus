@@ -17,7 +17,7 @@ import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../co
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
-import { appStamp, caseVersion, Flakes, whereOf } from '../cases/flakes.js';
+import { appStamp, caseVersion, Flakes, runTargetOf, whereOf } from '../cases/flakes.js';
 import { headlessEntryOf } from './appEntry.js';
 import { SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
@@ -1149,6 +1149,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   dry,
                   events,
                   evidence: evidenceOf(c.id, n),
+                  // A failed step keeps a picture of the screen in the run folder, frames asked for or not.
+                  ...(out ? { failureShot: out.evidenceDir(c.id, n) } : {}),
                   keep: out !== undefined,
                   log,
                   prepared,
@@ -1282,7 +1284,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (own !== fixtures) own?.close();
       }
     };
-    let seen: { platform?: string; native?: boolean } | undefined;
+    let seen: { platform?: string; native?: boolean; commands?: string[] } | undefined;
     // A stop does not wait for the case on the app to reach the end of its step: the hosts and ports are let go
     // now, and that case ends on its own, starting no other step.
     const halted = new Promise<void>((resolve) => {
@@ -1291,7 +1293,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     });
     await Promise.race([Promise.all(Array.from({ length: jobs }, (_, i) => job(i))), halted]);
     if (!halt.signal.aborted) await preparing;
-    if (out) out.finish({ platform: seen?.platform, native: seen?.native, nativeValues: mergeNativeValues(reports.map((r) => r.nativeValues)) });
+    if (out)
+      out.finish({
+        platform: seen?.platform,
+        native: seen?.native,
+        target: runTargetOf(seen),
+        nativeValues: mergeNativeValues(reports.map((r) => r.nativeValues)),
+      });
     native?.stop();
     if (out) localReport = writeRunReport(out.directory, { project });
   } finally {
@@ -1693,7 +1701,7 @@ export const caseCommands = [
         type: 'boolean',
         help: "with --out: leave the app's own event list unread. Reading it can turn on the app's tracking debug, which may draw on the screen; frames two runs compare should not have it",
       },
-      screenshots: { type: 'boolean', help: 'with --out: a frame of the screen after every step of the app' },
+      screenshots: { type: 'boolean', help: 'with --out: a frame of the screen after every step of the app (a step that fails keeps one without it)' },
       settle: {
         type: 'number',
         help: 'with --screenshots: how long the screen must stay still before a frame, in ms; 700 for frames two runs can be compared by',

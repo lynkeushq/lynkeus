@@ -49,6 +49,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
       ...(events.length > 0 ? { events } : {}),
       ...(screenshot ? { screenshot } : {}),
       ...(s.videoS !== undefined ? { videoS: s.videoS } : {}),
+      ...(s.noShot ? { noShot: s.noShot } : {}),
       ...(s.backend?.length ? { backend: s.backend } : {}),
       ...(s.requests?.length ? { requests: s.requests } : {}),
       ...(s.logs?.length ? { logs: s.logs } : {}),
@@ -191,11 +192,12 @@ export class RunFile {
     return this.dir;
   }
 
-  finish(app: { platform?: string; native?: boolean; nativeValues?: RunNativeValue[] } = {}, finishedAt = new Date()): void {
+  finish(app: { platform?: string; native?: boolean; target?: string; nativeValues?: RunNativeValue[] } = {}, finishedAt = new Date()): void {
     const cases = [...this.last.values()];
     this.manifest.finishedAt = finishedAt.toISOString();
     if (app.platform) this.manifest.platform = app.platform;
     if (app.native !== undefined) this.manifest.native = app.native;
+    if (app.target) this.manifest.target = app.target;
     if (app.nativeValues?.length) this.manifest.nativeValues = app.nativeValues;
     this.manifest.totals = {
       cases: cases.length,

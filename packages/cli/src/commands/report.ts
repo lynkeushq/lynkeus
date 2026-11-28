@@ -366,7 +366,7 @@ type Service = Target;
 const ask = async (o: Service, method: string, route: string, doing: string) =>
   answer(await (o.fetch ?? fetch)(`${serviceBase(o.url)}${route}`, { method, redirect: 'manual', headers: { authorization: `Bearer ${o.key}` } }), doing);
 
-export type ListedRun = { project: string; platform: string | null; totals: Record<string, number>; createdAt: string; url: string };
+export type ListedRun = { project: string; platform: string | null; target?: string | null; totals: Record<string, number>; createdAt: string; url: string };
 
 export const listRuns = async (o: Service & { limit?: number; project?: string }) =>
   (await ask(o, 'GET', `/v1/runs?limit=${o.limit ?? 20}${o.project ? `&project=${encodeURIComponent(o.project)}` : ''}`, 'listing the runs'))
@@ -374,6 +374,8 @@ export const listRuns = async (o: Service & { limit?: number; project?: string }
 
 export type Flaky = {
   id: string;
+  /** The service ranks a case on each target apart; one from before targets says none. */
+  target?: string | null;
   title: string;
   runs: number;
   firstTryRate: number;
@@ -388,7 +390,15 @@ export const flakes = async (o: Service & { project: string; runs?: number }) =>
     cases: Flaky[];
   };
 
-export type CaseRun = { at: string; outcome: 'passed' | 'retried' | 'failed'; ms: number | null; branch?: string | null; commit?: string | null; url: string };
+export type CaseRun = {
+  at: string;
+  target?: string | null;
+  outcome: 'passed' | 'retried' | 'failed';
+  ms: number | null;
+  branch?: string | null;
+  commit?: string | null;
+  url: string;
+};
 
 export const caseHistory = async (o: Service & { project: string; id: string; runs?: number }) =>
   (await ask(
@@ -612,7 +622,8 @@ export const reportCommands = [
     name: 'report list',
     group: 'runs',
     summary: 'List the organization’s reports, newest first',
-    details: 'Each line is when the run started, its project and platform, how many cases passed, and the report’s address.',
+    details:
+      'Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address.',
     flags: {
       limit: { type: 'string', help: 'how many runs (default 20, at most 100)', value: 'n' },
       project: { type: 'string', help: 'only this project’s runs', value: 'name' },
@@ -632,7 +643,7 @@ export const reportCommands = [
         if (runs.length === 0) return { text: 'no reports yet: `lynkeus report push <dir>` uploads one', json: runs };
         const lines = runs.map(
           (r) =>
-            `${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.project}${r.platform ? ` ${r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}`,
+            `${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.project}${r.target || r.platform ? ` ${r.target || r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}`,
         );
         return { text: lines.join('\n'), json: runs };
       } catch (error) {
@@ -671,7 +682,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'List the cases that do not always pass at the first try, across the project’s last runs',
     details:
-      'Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.',
+      'Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.',
     flags: {
       project: { type: 'string', help: 'the project (default: the app’s folder name)', value: 'name' },
       runs: { type: 'string', help: 'how many of the latest runs to read (default 30)', value: 'n' },
@@ -691,7 +702,7 @@ export const reportCommands = [
           (c) =>
             `${c.state === 'broken' ? 'broken' : 'flaky '}  ${Math.round(c.firstTryRate * 100)
               .toString()
-              .padStart(3)}%  ${c.recent.map((r) => mark[r]).join('')}  ${c.id}${c.lastFailure ? `  ${c.lastFailure}` : ''}`,
+              .padStart(3)}%  ${c.recent.map((r) => mark[r]).join('')}  ${c.id}${c.target ? ` (${c.target})` : ''}${c.lastFailure ? `  ${c.lastFailure}` : ''}`,
         );
         return { text: [`${project}: ${found.runs} runs`, ...lines].join('\n'), json: found };
       } catch (error) {
@@ -704,7 +715,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'Show how one case came out in each of the project’s last runs',
     details:
-      'Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.',
+      'Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, on which target, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.',
     positionals: [{ name: 'case', help: 'the case id', required: true }],
     flags: {
       project: { type: 'string', help: 'the project (default: the app’s folder name)', value: 'name' },
@@ -723,7 +734,7 @@ export const reportCommands = [
         const mark = { passed: '✓', retried: '↻', failed: '✗' } as const;
         const lines = found.runs.map(
           (r) =>
-            `${mark[r.outcome]}  ${r.at.slice(0, 16).replace('T', ' ')}  ${(r.ms === null ? '—' : `${(r.ms / 1000).toFixed(1)}s`).padStart(6)}  ${[r.branch, r.commit].filter(Boolean).join(' @ ') || '—'}  ${r.url}`,
+            `${mark[r.outcome]}  ${r.at.slice(0, 16).replace('T', ' ')}  ${(r.ms === null ? '—' : `${(r.ms / 1000).toFixed(1)}s`).padStart(6)}  ${r.target ? `${r.target.padEnd(15)}  ` : ''}${[r.branch, r.commit].filter(Boolean).join(' @ ') || '—'}  ${r.url}`,
         );
         return { text: [`${found.title} (${project})`, ...lines].join('\n'), json: found };
       } catch (error) {

@@ -126,7 +126,7 @@ const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean;
       const head = group !== heading ? `<li class="group">${esc(group)}</li>` : '';
       heading = group;
       return `${head}<li class="step ${esc(s.status)}"${s.videoS !== undefined ? ` data-at="${s.videoS}"` : ''}>
-  <div class="frame">${frame ? `<a href="${frame}" data-zoom><img loading="lazy" src="${frame}" alt="frame after step ${i + 1}"></a>` : '<span class="none">no frame</span>'}</div>
+  <div class="frame">${frame ? `<a href="${frame}" data-zoom><img loading="lazy" src="${frame}" alt="frame after step ${i + 1}"></a>` : `<span class="none">no frame${s.noShot ? `: ${esc(s.noShot)}` : ''}</span>`}</div>
   <div class="what"><span class="mark">${status(s.status)}</span> <span class="n">${i + 1}</span> <code>${esc(s.step)}</code> <span class="ms"${phaseTitle(s)}>${seconds(s.ms)}</span>${phaseText(s)}${s.videoS !== undefined && video ? ` <button class="seek" data-at="${s.videoS}">▶ ${s.videoS.toFixed(1)} s</button>` : ''}
   ${s.error ? `<pre class="err">${esc(s.error)}</pre>` : ''}${stepExtras(s)}</div>
 </li>`;
@@ -181,6 +181,20 @@ document.querySelectorAll('.seek').forEach(b=>b.addEventListener('click',()=>{co
 const d=document.querySelector('dialog');document.querySelectorAll('[data-zoom]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();d.querySelector('img').src=a.getAttribute('href');d.showModal()}));d.addEventListener('click',()=>d.close());
 `;
 
+const TARGET_SAID: Record<string, string> = {
+  ios: 'iOS Simulator or iPhone',
+  android: 'Android emulator or phone',
+  'fastsim-ios': 'Lynkeus FastSim, iOS',
+  'fastsim-android': 'Lynkeus FastSim, Android',
+  headless: 'headless, in Node',
+};
+
+// A run from before `target` was recorded says only its platform: `ios` there was a Simulator or FastSim alike.
+const ranOn = ({ target, platform, native }: RunRead['manifest']) => {
+  if (target) return esc(TARGET_SAID[target] ?? target);
+  return platform ? `${esc(platform)}${native === false ? ', hosted' : ''}` : undefined;
+};
+
 /** The page for a run: its cases by their last attempt, in the order they ran, each with its steps and what they kept. */
 export const renderRunReport = (dir: string, run: RunRead, o: { project?: string; embed?: boolean; embedFilm?: boolean } = {}): string => {
   const { manifest } = run;
@@ -199,7 +213,7 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
   const started = new Date(manifest.startedAt);
   const took = manifest.finishedAt ? new Date(manifest.finishedAt).getTime() - started.getTime() : undefined;
   const facts = [
-    manifest.platform ? `${esc(manifest.platform)}${manifest.native === false ? ', hosted' : manifest.native ? ', on a simulator or device' : ''}` : undefined,
+    ranOn(manifest),
     git?.branch ? `branch ${esc(git.branch)}` : undefined,
     commit ? `commit ${commit}${git?.changedCount ? ` + ${git.changedCount} uncommitted change(s)` : ''}` : undefined,
     took !== undefined ? seconds(took) : manifest.finishedAt ? undefined : 'cut short',
