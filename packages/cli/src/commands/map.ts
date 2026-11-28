@@ -6,6 +6,7 @@ import { CI_TARGETS, declaredTargets, type TargetName } from '../cases/onTargets
 import { edgesFile, graphFile, type LynkeusConfig, lynkeusDir, saveGraph } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { readJson, writeJson } from '../files.js';
+import { currentEdges } from '../knowledge/currentIds.js';
 import * as edges from '../knowledge/edges.js';
 import { describePlan, plan } from '../knowledge/plan.js';
 import { type Affected, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
@@ -241,7 +242,7 @@ export const mapCommands = [
     positionals: [{ name: 'route', help: 'e.g. Checkout.Confirm', required: true }],
     needs: 'graph',
     run: async (ctx) => {
-      const list = pathsTo(ctx.graph(), ctx.args[0]!, edges.load(edgesFile(ctx.root)));
+      const list = pathsTo(ctx.graph(), ctx.args[0]!, currentEdges(ctx.root, ctx.graph(), edges.load(edgesFile(ctx.root))));
       const text = list.map((a) => `  ${a.source.padEnd(8)} ${a.via.padEnd(40)} from ${a.from}${a.seen ? `  (seen ${a.seen}×)` : ''}`).join('\n');
       return { text: text || '(nothing known)', json: list };
     },
@@ -261,7 +262,7 @@ export const mapCommands = [
       const from = ctx.flags.from as string | undefined;
       const to = ctx.flags.to as string | undefined;
       if (!from || !to) throw new Error('map plan needs --from <Route> --to <Route>');
-      const steps = plan(ctx.graph(), from, to, edges.load(edgesFile(ctx.root)));
+      const steps = plan(ctx.graph(), from, to, currentEdges(ctx.root, ctx.graph(), edges.load(edgesFile(ctx.root))));
       if (!steps) return { text: `No known path from ${from} to ${to}. Crawl to learn more edges.`, code: 1 };
       return { text: steps.length ? describePlan(steps) : 'Already there.', json: steps };
     },

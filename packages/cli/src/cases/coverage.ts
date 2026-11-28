@@ -18,7 +18,9 @@ export const routeOf = (step: Step): string | undefined => {
   if (step.verb === 'app.nav' || step.verb === 'app.wait')
     return (
       named(v) ??
-      (v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route ?? (v as Record<string, unknown>).what) : undefined)
+      (v && typeof v === 'object' && !Array.isArray(v)
+        ? named((v as Record<string, unknown>).route ?? (v as Record<string, unknown>).what ?? (v as Record<string, unknown>).target)
+        : undefined)
     );
   if (step.verb === 'app.see') return v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route) : undefined;
   return undefined;

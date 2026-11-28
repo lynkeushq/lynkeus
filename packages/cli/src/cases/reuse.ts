@@ -4,6 +4,7 @@
  */
 import { stringify } from 'yaml';
 
+import type { PlanStep } from '../knowledge/plan.js';
 import { routeOf, type Seen } from './coverage.js';
 import { type Case, type Step, stepOf } from './format.js';
 import { label } from './runner.js';
@@ -59,6 +60,54 @@ export const wayTo = (cases: Case[], seen: Record<string, Seen>, to: string, o: 
   }
   const length = (w: Way) => w.setup.length + w.steps.length;
   return ways.sort((a, b) => length(a) - length(b) || (a.how === b.how ? 0 : a.how === 'ran' ? -1 : 1) || a.source.localeCompare(b.source))[0];
+};
+
+// A macro that can start from anywhere: its first step puts the app somewhere itself.
+const SELF_STARTING = /^app\.(call|relaunch|launch|nav|deeplink)$|^(?!app\.)/;
+
+/** The route a macro leaves the app on, and whether it can start from anywhere; nothing for one that takes parameters. */
+export const macroLanding = (name: string, macros: Record<string, unknown[]>, seen: Set<string> = new Set()): { lands?: string; starts?: string } => {
+  if (seen.has(name) || JSON.stringify(macros[name] ?? []).includes('{{param.')) return {};
+  seen.add(name);
+  let lands: string | undefined;
+  let starts: string | undefined;
+  for (const raw of macros[name] ?? []) {
+    let step: Step;
+    try {
+      step = stepOf(raw);
+    } catch {
+      continue;
+    }
+    if (macros[step.verb]) {
+      const inner = macroLanding(step.verb, macros, seen);
+      starts ??= inner.starts;
+      lands = inner.lands ?? lands;
+      continue;
+    }
+    starts ??= step.verb;
+    lands = routeOf(step) ?? lands;
+  }
+  return { ...(lands ? { lands } : {}), ...(starts ? { starts } : {}) };
+};
+
+/**
+ * The macro that gets closest to `to` when it can start from anywhere: the one whose landing route needs the fewest
+ * presses from there, if that is no longer than the way without it.
+ */
+export const macroWay = (
+  macros: Record<string, unknown[]>,
+  to: string,
+  planFrom: (route: string) => PlanStep[] | null | undefined,
+  without: PlanStep[] | undefined,
+): { macro: string; lands: string; path: PlanStep[] } | undefined => {
+  const ways = Object.keys(macros).flatMap((macro) => {
+    const { lands, starts } = macroLanding(macro, macros);
+    if (!lands || !starts || !SELF_STARTING.test(starts)) return [];
+    const path = lands === to ? [] : planFrom(lands);
+    return path ? [{ macro, lands, path }] : [];
+  });
+  const best = ways.sort((a, b) => a.path.length - b.path.length || a.macro.localeCompare(b.macro))[0];
+  return best && (!without || best.path.length + 1 <= without.length) ? best : undefined;
 };
 
 const flow = (value: unknown) => stringify(value, { collectionStyle: 'flow', lineWidth: 0 }).trimEnd();

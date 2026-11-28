@@ -244,8 +244,8 @@
     "now": "e1a7c172e16ce733"
   },
   "surface/help/case new": {
-    "why": "case new offers the way an existing case takes to the screen (from the steps case run now keeps in .lynkeus/seen by default), and case coverage names steps three or more cases open with, as a macro to declare. case new begins, without --from or cases.start, at the screen the attached app shows or the first screen declared, and names the fixtures in one comment (none for the example server case init writes). Without --from, a start with no known way gives way to cases.start, then the first declared screen (a trial began on DemoShowroom and found no way to About that map plan knew from Welcome); a draft for a screen no case reaches lists what its source and runs know is on it.",
-    "now": "a9941cd847d6ccd4"
+    "why": "case new offers the way an existing case takes to the screen (from the steps case run now keeps in .lynkeus/seen by default), and case coverage names steps three or more cases open with, as a macro to declare. case new begins, without --from or cases.start, at the screen the attached app shows or the first screen declared, and names the fixtures in one comment (none for the example server case init writes). Without --from, a start with no known way gives way to cases.start, then the first declared screen (a trial began on DemoShowroom and found no way to About that map plan knew from Welcome); a draft for a screen no case reaches lists what its source and runs know is on it. case new prefers a project macro that gets to the screen and never drafts a testID the source no longer writes (trial run 14: a draft pressed the renamed #login-button and ignored app.signedIn).",
+    "now": "8f1991da9e47bd86"
   },
   "surface/mcp/tool/case_coverage": {
     "why": "case coverage reads the screens case run now keeps by default, and hints at a macro for steps three or more cases open with. A screen counts as covered when a macro the case calls goes to it, waits for it or checks it, so a CI checkout without .lynkeus/seen still covers screens reached only inside macros (a trial missed showroom-demos).",
@@ -256,8 +256,8 @@
     "now": "a67d942684f17ec3"
   },
   "surface/mcp/tool/case_new": {
-    "why": "case new offers the way an existing case takes to the screen (from the steps case run now keeps in .lynkeus/seen by default), and case coverage names steps three or more cases open with, as a macro to declare. case new begins, without --from or cases.start, at the screen the attached app shows or the first screen declared, and names the fixtures in one comment (none for the example server case init writes). Without --from, a start with no known way gives way to cases.start, then the first declared screen (a trial began on DemoShowroom and found no way to About that map plan knew from Welcome); a draft for a screen no case reaches lists what its source and runs know is on it.",
-    "now": "b19c4255cad9a053"
+    "why": "case new offers the way an existing case takes to the screen (from the steps case run now keeps in .lynkeus/seen by default), and case coverage names steps three or more cases open with, as a macro to declare. case new begins, without --from or cases.start, at the screen the attached app shows or the first screen declared, and names the fixtures in one comment (none for the example server case init writes). Without --from, a start with no known way gives way to cases.start, then the first declared screen (a trial began on DemoShowroom and found no way to About that map plan knew from Welcome); a draft for a screen no case reaches lists what its source and runs know is on it. case new prefers a project macro that gets to the screen and never drafts a testID the source no longer writes (trial run 14: a draft pressed the renamed #login-button and ignored app.signedIn).",
+    "now": "5b0923a54b50d83d"
   },
   "surface/help/os appearance": {
     "why": "the os commands that act on a simulator or emulator take --device (udid, name or adb serial), so over MCP and in a session the device is chosen when both platforms are up; os language also sets the app locale on Android (API 33+).",
