@@ -49,6 +49,8 @@ Antes de guardar una película, Lynkeus revisa que se pueda reproducir: el archi
 
 Si el host que filma está en otra máquina (Lynkeus FastSim en una VM de Linux o en un servidor), la película se hace allá, en una ruta que no existe en la tuya. Al terminar el caso, el CLI le pide al host cuánto pesa la película y se la trae en trozos al directorio de la ejecución, de modo que el reporte la tiene. Si la película no llega, el caso no falla: simplemente queda fuera del reporte.
 
+Si una ejecución con `--screenshots` guarda capturas pero le falta la de algún paso, no lo deja pasar en silencio: el caso avisa `no frame at step(s) …`, cada uno de esos pasos lleva `noShot` y `evidence` lo lista.
+
 Si un caso falla y se reintenta, el segundo intento deja su evidencia en una carpeta aparte con el sufijo `.2`.
 
 ## 2. Lee lo que quedó

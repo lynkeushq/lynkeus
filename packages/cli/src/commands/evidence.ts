@@ -12,7 +12,7 @@ import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
-import { type CaseReport, FRAME_MOVING, FRAME_NOT_APP, NO_FILM } from '../cases/runner.js';
+import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, NO_FILM } from '../cases/runner.js';
 import { targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
 import { execute } from '../runtime.js';
@@ -50,7 +50,8 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
           );
         if (now) before = now;
       });
-      for (const w of report.warnings ?? []) if (w.startsWith(FRAME_NOT_APP) || w.startsWith(FRAME_MOVING)) out.push(`${run.label} ${report.id}: ${w}`);
+      for (const w of report.warnings ?? [])
+        if (w.startsWith(FRAME_NOT_APP) || w.startsWith(FRAME_MOVING) || w.startsWith(FRAME_MISSING)) out.push(`${run.label} ${report.id}: ${w}`);
     }
   return out;
 };
@@ -186,7 +187,9 @@ export const evidenceCommands = [
               ...suspects.slice(0, MAX_SUSPECTS).map((s) => `  ${s}`),
               ...(suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more`] : []),
             ]
-          : ['frames: none looks wrong (no action left the screen unchanged, none shows a system view, none was taken while the screen moved)']),
+          : [
+              'frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view, none was taken while the screen moved)',
+            ]),
         `whole answer: ${answer}`,
       ];
       // A recorder that ran and left nothing that plays makes the evidence incomplete, however the cases did.

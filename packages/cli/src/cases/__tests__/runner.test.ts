@@ -1913,3 +1913,30 @@ test('a step that spends more than a few seconds finding its target is warned ab
   assert.equal(slowTargetNote({ step: 'app.press #go', phases: { target: 2900 } }), undefined);
   assert.match(slowTargetNote({ step: 'app.press 390,450', phases: { target: 20937, action: 282 } }) ?? '', /^app\.press 390,450: 20\.9 s finding its target/);
 });
+
+test('a run that asked for frames says which steps the host left without one', async () => {
+  const c = parseCase(
+    '---\nid: gaps\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n',
+    'gaps.md',
+  );
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['screenshot'] };
+  let taken = 0;
+  (device as unknown as { command: unknown }).command = async (name: string, params: Record<string, unknown>) => {
+    if (name !== 'screenshot') return {};
+    // The second and third pictures never get written, as when a host is restarted before its encoder ran.
+    taken += 1;
+    if (taken === 2 || taken === 3) return {};
+    fs.writeFileSync(String(params.path), 'frame');
+    return { path: params.path };
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-gaps-'));
+  const report = await runCase(c, { base, config, fixtures, ownHost: true, evidence: { dir, screenshots: true, frames: 'png' } });
+  assert.equal(report.result, 'passed');
+  assert.deepEqual(
+    report.steps.map((s) => s.noShot ?? 'frame'),
+    ['frame', 'no frame was kept for this step', 'no frame was kept for this step', 'frame'],
+  );
+  assert.ok(report.warnings?.includes('no frame at step(s) 2-3: --screenshots asked for one and none was kept'), JSON.stringify(report.warnings));
+});
