@@ -116,23 +116,45 @@ npx lynkeus report html run --embed
 
 `--embed` puts the frames inside the page exactly as stored (AVIF or PNG, never re-encoded) and leaves the film as a file beside it, so send the folder if you want the film. `--embed-film` inlines the film too, which makes the page much larger. The command prints the size and warns above 10 MB. Over MCP the tool is `report_html`.
 
-## Step 3: Get a key for the hosted service
-
-1. Sign in at lynkeus.io with Google or GitHub. You get an organization of your own, or join the one that invited you.
-2. Under **API keys**, create a key. It is shown once.
-3. Export the key. The CLI talks to `https://lynkeus.io` unless `LYNKEUS_REPORTS_URL` names another service:
+## Step 3: Set up reports and give Lynkeus a key
 
 ```bash
-export LYNKEUS_REPORTS_KEY=lk_…
+npx lynkeus reports setup
 ```
+
+It writes `report` in `lynkeus.config.json`, makes an empty key file, `.lynkeus/reports.env`, that git ignores, and says what is left for you:
+
+1. Sign in at [lynkeus.io](https://lynkeus.io/#keys) with Google or GitHub. You get an organization of your own, or join the one that invited you.
+2. Under **API keys**, create a key (an owner of the organization does). It is shown once.
+3. Paste it after `LYNKEUS_REPORTS_KEY=` in `.lynkeus/reports.env` and save.
+
+`LYNKEUS_REPORTS_KEY` in the environment wins over the file, which is how CI gets it from its secrets. The CLI talks to `https://lynkeus.io` unless `LYNKEUS_REPORTS_URL` names another service.
+
+`npx lynkeus status` then says whether the key works, with one call that reads your plan, and why reports would not work: no key, a key the service refuses, or the Free plan already keeping another project. It never prints the key.
+
+### What `report` sets
+
+```json title="lynkeus.config.json"
+{
+  "report": { "project": "shop", "push": { "caseRun": false, "evidence": true, "ci": true } }
+}
+```
+
+`project` is the project the runs are filed under (the app folder's name without it). `push` says which runs upload by themselves: `case run`, `evidence` and `lynkeus ci`. `reports setup` turns on `evidence` and `ci` and leaves `case run` off, since writing a case runs it many times and each run would count against the plan's daily runs. `--push-on case-run,evidence,ci` (or `none`) chooses, and `--project` names the project. For one run, `--push` uploads and `--no-push` does not.
+
+### With an AI agent
+
+An agent connected over MCP does the same with the `reports` tool: `setup`, then `list`, `history`, `flaky` and `push`. The key never passes through it: no argument takes it, nothing prints it, and the server's instructions tell the agent not to open the key file. You paste the key yourself. Plans and billing are not in the tool; they stay with `report plan` in your terminal.
 
 ## Step 4: Push the run
 
-Add `--push` to upload the run when it ends:
+A run that `report.push` covers uploads on its own. For any other, add `--push`:
 
 ```bash
 npx lynkeus case run --out run --screenshots --push
 ```
+
+A case run that uploads by itself and was given no `--out` keeps its folder under `.lynkeus/runs/push/`.
 
 The report is made when the run starts and fills case by case, so its address works from the first case. It is printed as soon as the run has it:
 
@@ -143,12 +165,11 @@ report: https://lynkeus.io/r/… (it fills as the cases run)
 If the service cannot make the report ahead (a reports service older than this CLI), or a send fails along the way, the whole run is uploaded when it ends, as before. You should see the report's address again at the end of the summary:
 
 ```text
-11/12 passed
-report: https://lynkeus.io/r/…
+11/12 passed · report: https://lynkeus.io/r/…
 newly failing (1): checkout-declined-card
 ```
 
-The lines after the address compare this run to the one before it: `newly failing (n): …` and `fixed since the run before (n): …`. They appear only when there is something to say.
+The lines after it compare this run to the one before it: `newly failing (n): …` and `fixed since the run before (n): …`. They appear only when there is something to say.
 
 A run you already have on disk goes up with `report push`:
 
@@ -156,11 +177,16 @@ A run you already have on disk goes up with `report push`:
 npx lynkeus report push run --project myapp
 ```
 
-`--project <name>` is the project the run is filed under. It defaults to the name of the app's folder.
+`--project <name>` is the project the run is filed under. It defaults to `report.project`, then to the name of the app's folder.
 
 The upload is strict about where it goes and what it reads. The service address must be HTTPS (a loopback address is allowed for a service on your own machine) and carry no credentials, and no redirect is followed, so your key only ever goes to the address you set. A symlink in the run folder, or a hard link to a file outside it, is refused instead of its target being sent.
 
-`--push` checks for the key before the run starts, so a missing key stops the command at once instead of after every case has run. If the upload itself fails, the run still counts: the summary says `the report was not uploaded: …` and the exit code reflects the cases.
+An upload never decides how the run went. Without a usable key the run says so before it starts and runs all the same. Whether the key was missing or the upload failed, the results and the exit code are the cases' own, the count line ends with `⚠ report not uploaded`, and a line says why and how to try again:
+
+```text
+11/12 passed · ⚠ report not uploaded
+⚠ the report was not uploaded: creating the run: the service refused the key (revoked or mistyped). The results above stand; retry with `lynkeus report push /path/to/run`
+```
 
 After a push the output ends with a line such as `run folder: 48 MB on disk` and the `report prune` command that frees old ones. What happens to the run folder afterward is up to `report.afterPush` in `lynkeus.config.json`: `"keep"` (the default) leaves it, `"delete"` removes it once the service took every file. `npx lynkeus report prune <dir> --older 7d` deletes old run folders either way.
 
@@ -195,7 +221,7 @@ npx lynkeus report history checkout-declined-card    # how one case came out, ru
 npx lynkeus report flakes --project myapp            # cases that do not always pass at the first try (Team)
 ```
 
-`report list` prints one line per run: when it started, its project and platform, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100).
+`report list` prints one line per run: when it started, its project and platform, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100), and `--project <name>` lists one project's.
 
 `report history` and `report flakes` are explained in [Flaky tests](/guides/flaky-tests/).
 
@@ -262,7 +288,11 @@ The run directory is the only thing the service reads. It does not connect to yo
 
 **`--push uploads the run directory: add --out <dir>`.** Same cause.
 
-**`set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service`.** The key is not set in this shell.
+**`set LYNKEUS_REPORTS_KEY to an API key of your organization …, or run `lynkeus reports setup` for a key file`.** No key in the environment and no key file. Run `reports setup`, or export the variable.
+
+**`no reports key: … the person pastes one after LYNKEUS_REPORTS_KEY= in …`.** The key file is there and still empty.
+
+**`the service refused the key (revoked or mistyped)`.** Make a new key under API keys and paste it over the old one.
 
 **``run: no cases.jsonl; pass the directory `case run --out` wrote``.** `report push` was given a directory that is not a run.
 
