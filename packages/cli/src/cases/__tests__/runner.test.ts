@@ -1379,6 +1379,114 @@ test('a phone covered by a view the app did not draw is relaunched before the fi
   assert.match(report.warnings?.[0] ?? '', /did not draw covered it before the first step.*relaunched the app/);
 });
 
+test('a system view that appears inside a case, before it touched the app, relaunches it, runs the setup again and retries', async () => {
+  const c = parseCase(
+    '---\nid: savepw\n---\nsteps:\n  - app.call: { command: reset }\n  - app.press: "#refresh"\n  - app.see: { text: "25 points" }\n',
+    'savepw.md',
+  );
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  (device.server as unknown as { hello: unknown }).hello = { native: true, commands: ['reset'] };
+  // The sheet comes up after the reset, over the first press; a relaunch takes it away.
+  let system = false;
+  const commands: string[] = [];
+  const command = device.command.bind(device);
+  (device as unknown as { command: typeof device.command }).command = (async (name: string, params?: never) => {
+    commands.push(name);
+    if (name === 'reset') system = true;
+    return command(name as never, params);
+  }) as typeof device.command;
+  const screen = device.screen;
+  device.screen = async () => ({ ...(await screen()), ...(system ? { system: { frame: { x: 0, y: 0, w: 390, h: 844 } } } : {}) });
+  const press = device.press.bind(device);
+  (device as unknown as { press: typeof press }).press = async (params) => {
+    if (system) throw new Error('{"testId":"refresh"} is under a view the app did not draw (a system alert or prompt): another process draws it');
+    return press(params);
+  };
+  let relaunched = 0;
+  (device as unknown as { relaunch: unknown }).relaunch = async () => {
+    relaunched += 1;
+    system = false;
+    // The relaunched app has run nothing of this case yet.
+  };
+  // The reset the second time leaves no sheet: no password field was typed into since the relaunch.
+  const resetAgain = device.command;
+  let resets = 0;
+  (device as unknown as { command: typeof device.command }).command = (async (name: string, params?: never) => {
+    const r = await resetAgain(name as never, params);
+    if (name === 'reset' && ++resets > 1) system = false;
+    return r;
+  }) as typeof device.command;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  assert.equal(relaunched, 1);
+  assert.equal(commands.filter((n) => n === 'reset').length, 2, commands.join(','));
+  assert.ok(calls.some((c) => c.method === 'press'));
+  assert.match(
+    report.warnings?.join('\n') ?? '',
+    /did not draw, which another process draws .*covered app\.press #refresh before the case had touched the app: relaunched the app, ran the 1 step\(s\) before it again and ran the step again/,
+  );
+});
+
+test('a password prompt with a Not Now button is answered and the step run again; after the case touched the app, another view is left', async () => {
+  const c = parseCase('---\nid: notnow\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n', 'notnow.md');
+  for (const words of [['Save Password?', 'Not Now'], []]) {
+    const { base } = fakeApp();
+    const device = await base.device();
+    (device.server as unknown as { hello: unknown }).hello = { native: true, commands: [] };
+    let system = false;
+    let presses = 0;
+    const screen = device.screen;
+    device.screen = async () => {
+      const sc = await screen();
+      return system
+        ? {
+            ...sc,
+            system: { frame: { x: 0, y: 0, w: 390, h: 844 } },
+            elements: [
+              ...sc.elements,
+              ...words.map(
+                (text, i) =>
+                  ({
+                    i: 10 + i,
+                    kind: text === 'Not Now' ? 'button' : 'text',
+                    text,
+                    enabled: true,
+                    depth: 0,
+                    system: true,
+                    frame: { x: 0, y: 0, w: 10, h: 10 },
+                  }) as never,
+              ),
+            ],
+          }
+        : sc;
+    };
+    const press = device.press.bind(device);
+    (device as unknown as { press: typeof press }).press = async (params) => {
+      if ((params as { text?: string }).text === 'Not Now') {
+        system = false;
+        return { x: 0, y: 0, mode: 'native' };
+      }
+      presses += 1;
+      // The prompt comes up after the first press and covers the second.
+      if (presses === 2) system = true;
+      if (system) throw new Error('{"testId":"refresh"} is under a view the app did not draw (a system alert or prompt)');
+      return press(params);
+    };
+    let relaunched = 0;
+    (device as unknown as { relaunch: unknown }).relaunch = async () => {
+      relaunched += 1;
+      system = false;
+    };
+    const report = await runCase(c, { base, config, fixtures });
+    assert.equal(relaunched, 0);
+    if (words.length) {
+      assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+      assert.match(report.warnings?.join('\n') ?? '', /prompt to save a password covered app\.press #refresh: pressed "Not Now"/);
+    } else assert.equal(report.result, 'failed');
+  }
+});
+
 test('a dry run lists every step, each macro opened into its own', () => {
   const c = parseCase('---\nid: dry\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.login: { as: u, wait: Home }\n  - app.tap: "#x"\n', 'dry.md');
   const macros = {
