@@ -1673,6 +1673,7 @@ test('a host started again for a relaunch finishes the film so far first, then f
     relaunch: async () => {
       relaunched++;
     },
+    joinFilms: async () => false,
   });
   assert.equal(relaunched, 1);
   assert.deepEqual(
@@ -1687,10 +1688,43 @@ test('a host started again for a relaunch finishes the film so far first, then f
   assert.equal(typeof report.steps[2]!.videoS, 'number');
   assert.ok(
     report.warnings?.some((w) =>
-      /^the film in video\.mp4 starts during step 2: the host was started again there \(a relaunch\), and what it filmed before is in video\.1\.mp4$/.test(w),
+      /^the film in video\.mp4 starts during step 2: the host was started again there \(a relaunch\), and what it filmed before is in video\.1\.mp4, shown beside it/.test(
+        w,
+      ),
     ),
     JSON.stringify(report.warnings),
   );
+});
+
+test('the parts of a film a relaunch cut are joined into one, with each step at its second of the whole', async () => {
+  let n = 0;
+  const host = filmingHost((file) => fs.writeFileSync(file, mp4Of(++n)));
+  await host.install();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-film-'));
+  const c = parseCase('---\nid: film\n---\nsteps:\n  - app.press: "#refresh"\n  - app.relaunch\n  - app.press: "#refresh"\n', 'film.md');
+  const joined: string[][] = [];
+  const report = await runCase(c, {
+    base: host.base,
+    config,
+    fixtures,
+    evidence: { dir, video: { fps: 30 } },
+    ownHost: true,
+    relaunch: async () => undefined,
+    joinFilms: async (parts, destination) => {
+      joined.push(parts.map((p) => path.basename(p)));
+      fs.writeFileSync(destination, mp4Of(3));
+      return true;
+    },
+  });
+  assert.deepEqual(joined, [['video.1.mp4', 'video.mp4']]);
+  assert.equal(report.video, path.join(dir, 'video.mp4'));
+  assert.equal(filmSecondsOf(path.join(dir, 'video.mp4')), 3);
+  assert.equal(fs.existsSync(path.join(dir, 'video.1.mp4')), false);
+  assert.equal(typeof report.steps[0]!.videoS, 'number', 'the step before the relaunch keeps its second');
+  assert.equal(report.steps[1]!.videoS, 1, 'the relaunch starts where the first part ends');
+  assert.ok(report.steps[2]!.videoS! >= 1);
+  assert.equal(report.videoParts, undefined);
+  assert.ok(!report.warnings?.some((w) => w.includes('relaunch')), JSON.stringify(report.warnings));
 });
 
 test('a relaunch in the first step keeps no film of the screen the case began on, and says nothing of it', async () => {
