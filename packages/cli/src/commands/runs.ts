@@ -18,8 +18,10 @@ import * as frontier from '../knowledge/frontier.js';
 import { checkFunnel, describeEventsDiff, describeFunnel, diffEvents, funnelCoverage, listFunnels, loadFunnel } from '../knowledge/funnels.js';
 import { plan } from '../knowledge/plan.js';
 import { describeTreeDiff, diffTrees, screenTree } from '../knowledge/tree.js';
-import { type Ctx, define } from '../registry.js';
-import { execute } from '../runtime.js';
+import { type Ctx, define, type Result } from '../registry.js';
+import { recordedCase, Recorder } from '../flow/recorder.js';
+import { execute, onPhone } from '../runtime.js';
+import { wayHere, writeCase } from './coverage.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { parseTarget } from '../targets.js';
 import { stepOf } from '../cases/format.js';
@@ -83,6 +85,72 @@ const indent = (text: string, by: string) =>
     .split('\n')
     .map((l) => `${by}${l}`)
     .join('\n');
+
+const SMOKE_SHOWN = 15;
+
+/** The recording going in this process (an MCP server or a session), between `record start` and `record stop`. */
+let recording: { recorder: Recorder; root: string; lane: string } | undefined;
+
+const startRecording = async (ctx: Ctx): Promise<Result> => {
+  if (!ctx.attached)
+    return {
+      text: '`record start` keeps watching between calls: use it over MCP or in `lynkeus session`; in a terminal, `lynkeus record` and Ctrl-C',
+      code: 2,
+    };
+  if (recording) return { text: `already recording on ${recording.lane}: \`record stop\` ends it`, code: 1 };
+  const device = await ctx.device();
+  if (!onPhone(device.server)) {
+    const host = device.server.hello?.native ? 'Lynkeus FastSim' : 'the headless host';
+    return {
+      text: `${host} traces no touches, so nothing a person does there can be recorded. Record on a Simulator or emulator development build mounted with auto() (\`lynkeus init\` does that), or drive with press and type and draft with case_here.`,
+      code: 1,
+    };
+  }
+  const recorder = new Recorder(device);
+  await recorder.start();
+  const lane = ctx.lane?.() ?? String(device.server.hello?.platform ?? 'the app');
+  recording = { recorder, root: ctx.root, lane };
+  return {
+    text: `recording on ${lane}, from ${recorder.startRoute ?? 'the screen shown'}. Ask the person to use the app now; \`record stop\` drafts the case. Presses made with other tools meanwhile are recorded too.`,
+    json: { recording: true, from: recorder.startRoute },
+  };
+};
+
+const stopRecording = async (ctx: Ctx, id: string | undefined): Promise<Result> => {
+  if (!recording || recording.root !== ctx.root) return { text: 'nothing is being recorded: `record start` first', code: 1 };
+  const { recorder } = recording;
+  recording = undefined;
+  await recorder.stop();
+  if (!recorder.touches)
+    return {
+      text: 'no touch was traced. Touches are traced in development builds mounted with auto() (`lynkeus init` mounts it): check that, and that the person used the app this session drives.',
+      code: 1,
+    };
+  const name =
+    id ??
+    `recorded-${stamp()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')}`;
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) return { text: `${name}: an id is lower case letters, digits, dots, dashes and underscores`, code: 2 };
+  const text = recordedCase({
+    id: name,
+    title: ctx.flags.title as string | undefined,
+    startRoute: recorder.startRoute,
+    recorded: recorder.recorded,
+    end: recorder.last,
+    setup: wayHere(ctx, recorder.startRoute),
+  });
+  const kept = path.join(runsDir(ctx.root), 'record', `${name}.md`);
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  fs.writeFileSync(kept, text);
+  const saved = ctx.flags.write ? writeCase(ctx, name, text) : undefined;
+  const where = saved ? saved.text : `draft kept in ${kept}; write: true saves it in the cases folder`;
+  return {
+    text: `${text}\n${where}. Run it with case_run to verify it before relying on it, and fill its TODOs.`,
+    json: { id: name, draft: kept, touches: recorder.touches, case: text },
+    ...(saved && 'code' in saved ? { code: saved.code } : {}),
+  };
+};
 
 export const runsCommands = [
   define({
@@ -242,6 +310,12 @@ export const runsCommands = [
     name: 'smoke',
     group: 'runs',
     summary: 'Open every parameter-free route (or the prefixes given) and record what renders',
+    details:
+      'Jumps to each route that takes no parameters (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
+    mcp: 'core',
+    mcpOmit: ['params', ...Object.keys(OVERLAY_FLAGS)],
+    mcpDetails:
+      'Opens every parameter-free route (or the prefixes given) and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it.',
     positionals: [{ name: 'Route.Prefix', help: 'only routes under these prefixes', rest: true }],
     flags: {
       params: { type: 'string', help: 'route params type map, relative to the app', value: 'file' },
@@ -274,9 +348,27 @@ export const runsCommands = [
           ),
       });
       const bad = results.filter((r) => !r.ok);
+      const skipped = Object.keys(graph.screens).filter((r) => !ctx.args.length || ctx.args.some((o) => r === o || r.startsWith(o))).length - results.length;
+      // Asked by an agent, the answer carries what failed: it saw none of the progress lines.
+      const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${r.problems.join('; ').slice(0, 200)}`) : [];
       return {
-        text: `\n  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s\n  artifacts: ${outDir}\n`,
-        json: results,
+        text: [
+          '',
+          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped > 0 ? `; ${skipped} route(s) take parameters and were not opened` : ''}`,
+          ...shown,
+          ...(ctx.attached && bad.length > SMOKE_SHOWN ? [`  … ${bad.length - SMOKE_SHOWN} more in summary.json`] : []),
+          `  artifacts: ${outDir}`,
+          '',
+        ].join('\n'),
+        json: ctx.attached
+          ? {
+              clean: results.length - bad.length,
+              opened: results.length,
+              skipped,
+              problems: bad.map((r) => ({ route: r.route, problems: r.problems })),
+              dir: outDir,
+            }
+          : results,
         code: bad.length ? 1 : 0,
       };
     },
@@ -416,16 +508,29 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Watch what a person does in the app; Ctrl-C writes a flow with what each step caused',
     details:
-      'Touches are traced on device builds mounted with auto(); a host records routes and requests only. Lines typed on stdin run as commands meanwhile.',
+      'Touches are traced on Simulator and emulator development builds mounted with auto(). In a terminal, `record` watches until Ctrl-C and writes a flow (a host records routes and requests only); lines typed on stdin run as commands meanwhile. Over MCP or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop` drafts a case from it: each touch as a step on its testID or text (with nth when several match), what was typed into a field, the screens it led to and the writes it sent, the way to where it began, and checks of where it ended to keep or drop. Hosts that trace no touches (headless, Lynkeus FastSim) refuse to start.',
+    positionals: [
+      { name: 'action', help: 'start or stop (MCP and session)', choices: ['start', 'stop'] },
+      { name: 'id', help: 'stop: the case id (default recorded-<time>)' },
+    ],
     flags: {
+      write: { type: 'boolean', help: 'stop: save the drafted case in the cases folder' },
+      title: { type: 'string', help: 'stop: what the case shows', value: 'text' },
       out: { type: 'string', help: 'where to write the flow', value: 'flow.json' },
       'so-far': { type: 'boolean', help: 'draft from the trace as it stands and stop' },
       screenshots: { type: 'boolean', help: 'one capture per touch, listed in <out>.strip.md' },
     },
     needs: 'app',
-    session: false,
-    mcp: false,
+    session: true,
+    mcp: 'core',
+    mcpOmit: ['out', 'so-far', 'screenshots'],
+    mcpDetails:
+      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses meanwhile are recorded too.',
     run: async (ctx) => {
+      const [action, id] = ctx.args;
+      if (action === 'start') return startRecording(ctx);
+      if (action === 'stop') return stopRecording(ctx, id);
+      if (ctx.attached) return { text: 'record takes an action here: start, then stop', code: 2 };
       const device = await ctx.device();
       const out = (ctx.flags.out as string | undefined) ?? path.join(runsDir(ctx.root), 'record', `${stamp()}.json`);
       const events: TraceEvent[] = [];
