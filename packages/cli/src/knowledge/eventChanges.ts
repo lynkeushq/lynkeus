@@ -48,8 +48,9 @@ export const keysOf = (c: Pick<RunCase, 'steps'>): EventKeys => {
     }
     for (const l of step.logs ?? []) if (l.level === 'error') errors.add(`log: ${steady(l.text)}`);
     for (const r of step.requests ?? []) {
-      const failed = r.error ?? ((r.status ?? 0) >= 400 ? String(r.status) : undefined);
-      if (failed) errors.add(`${r.method} ${steady(pathOf(r.url))} failed: ${steady(failed)}`);
+      // The status says which failure it is: kept as it is, unlike the numbers of a path or a message.
+      const failed = r.error ? steady(r.error) : (r.status ?? 0) >= 400 ? String(r.status) : undefined;
+      if (failed) errors.add(`${r.method} ${steady(pathOf(r.url))} failed: ${failed}`);
     }
     for (const b of step.backend ?? []) if (b.error) errors.add(`backend: ${steady(b.name)}`);
   }

@@ -57,7 +57,7 @@ test('a case is compared by who heard what and by the errors it met', () => {
     id: 'sign-in',
     lost: ['mixpanel: Login Succeeded'],
     added: ['mixpanel: Signed In'],
-    errors: ['GET /feed/* failed: *', 'log: Failed request *', 'sentry: error: TypeError *'],
+    errors: ['GET /feed/* failed: 503', 'log: Failed request *', 'sentry: error: TypeError *'],
     against: { at: '2026-11-28T10:00:00Z', commit: 'abc' },
   });
   assert.equal(changesFrom('x', { ...before, at: 'x' }, before), undefined);
