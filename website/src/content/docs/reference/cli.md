@@ -1018,7 +1018,7 @@ lynkeus flake flows/login.json --times 10
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Opens every route that needs no params (or only the routes under the prefixes given) and records what renders.
+Opens every route that needs no params (or only the routes under the prefixes given) and records what renders. It jumps with `app.nav`, so sign in first for the screens behind it. Each screen is written under `.lynkeus/runs/smoke/<time>`, with `summary.json`. Over MCP it is the `smoke` tool: it answers how many screens are clean, the ones with problems and where the files are.
 
 | Argument | Meaning |
 |---|---|
@@ -1076,12 +1076,16 @@ Over MCP, `crawl` is one of the default tools. A call there stops after one leve
 ### `lynkeus record`
 
 ```bash
-lynkeus record [--out <flow.json>] [--so-far] [--screenshots]
+lynkeus record [start|stop] [id] [--write] [--title <text>] [--out <flow.json>] [--so-far] [--screenshots]
 ```
 
-Watches what a person does in the app. Ctrl-C writes a flow with each step and what it caused.
+Watches what a person does in the app.
 
-Touches are traced on device builds mounted with `auto()`. A headless host records routes and requests only. Lines typed on stdin run as commands meanwhile.
+In a terminal, Ctrl-C writes a flow with each step and what it caused; lines typed on stdin run as commands meanwhile.
+
+Over MCP (the `record` tool) or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop [id]` drafts a case: a step per touch on its testID or text (with `nth` when several match), what was typed into the focused field (a masked one is left to fill), `app.wait` for each screen it led to and each write the app sent, the way to where the recording began, and a few `app.see` of where it ended. A touch that scrolled a list, or landed on nothing with a testID or text, is kept as a comment. `--write` saves it in the cases folder; run it with `case run` before relying on it. Commands other tools run meanwhile are recorded too.
+
+Touches are traced on Simulator and emulator development builds mounted with `auto()`. A headless host records routes and requests only; `record start` refuses it, and Lynkeus FastSim, saying so.
 
 | Flag | Meaning |
 |---|---|

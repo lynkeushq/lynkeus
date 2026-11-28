@@ -314,7 +314,7 @@ export const coverageCommands = [
  * presses from cases.start (or the first declared screen). A jump (`app.nav`) only works where the route is mounted
  * (trial run 10: `app.nav: Welcome` from a signed-out app). Undefined without a route or a route map.
  */
-const wayHere = (ctx: Base, route: string | undefined): string[] | undefined => {
+export const wayHere = (ctx: Base, route: string | undefined): string[] | undefined => {
   if (!route) return undefined;
   let graph: ScreenGraph;
   try {
@@ -342,7 +342,7 @@ const stepIds = (steps: { value: unknown }[]): string[] =>
   [...JSON.stringify(steps.map((s) => s.value)).matchAll(/"#([\w.:-]+)"|"testId":"([\w.:-]+)"/g)].map((m) => (m[1] ?? m[2])!);
 
 /** Saves a drafted case in the cases folder, never over a file that is there. */
-const writeCase = (ctx: Base, id: string, text: string) => {
+export const writeCase = (ctx: Base, id: string, text: string) => {
   const config = ctx.config.cases ?? {};
   const dir = path.resolve(config.base ?? ctx.root, config.dir ?? 'cases');
   const file = path.join(dir, `${id}.md`);

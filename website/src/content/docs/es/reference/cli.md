@@ -964,7 +964,7 @@ Ejecuta el mismo flow varias veces y dice cuántas pasó, y en qué paso y con q
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Abre todas las rutas que no necesitan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una.
+Abre todas las rutas que no necesitan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos.
 
 | Argumento | Qué es |
 |---|---|
@@ -1020,10 +1020,12 @@ Por defecto, el recorrido es de solo lectura. En cuanto una pulsación hace que 
 ### `lynkeus record`
 
 ```bash
-lynkeus record [--out <flow.json>] [--so-far] [--screenshots]
+lynkeus record [start|stop] [id] [--write] [--title <text>] [--out <flow.json>] [--so-far] [--screenshots]
 ```
 
-Observa lo que una persona hace en la app. Al pulsar Ctrl-C escribe un flow con cada paso y lo que causó.
+Observa lo que una persona hace en la app. En una terminal, al pulsar Ctrl-C escribe un flow con cada paso y lo que causó.
+
+Por MCP (la herramienta `record`) o en `lynkeus session`, `record start` empieza a observar y responde enseguida, y `record stop [id]` arma el borrador de un caso: un paso por toque sobre su `testID` o su texto (con `nth` si hay varios iguales), lo escrito en el campo con foco (si está enmascarado, queda por completar), un `app.wait` por cada pantalla a la que llevó y por cada escritura que mandó la app, el camino hasta donde empezó la grabación y algunos `app.see` de donde terminó. Un toque que desplazó una lista, o que no cayó sobre nada con `testID` o texto, queda como comentario. `--write` lo guarda en la carpeta de casos; córrelo con `case run` antes de confiar en él. Lo que hagan otras herramientas mientras tanto también queda grabado. En headless y en Lynkeus FastSim `record start` se niega y lo dice.
 
 Los toques solo se registran en builds de dispositivo montados con `auto()`; un host sin pantalla registra únicamente rutas y peticiones. Mientras graba, las líneas que escribas por la entrada estándar se ejecutan como comandos.
 

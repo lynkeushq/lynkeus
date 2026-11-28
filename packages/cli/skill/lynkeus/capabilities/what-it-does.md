@@ -7,7 +7,7 @@ Free except Lynkeus FastSim and cloud reports past the Free plan. Needs the app 
 | Write e2e cases | `case_new`, `case_here`, `case_init` | |
 | Run them, read failures | `case_run`, `why` | |
 | Explore the app | `screen`, `press`, `type`, `crawl`, `map_plan` | |
-| Smoke every screen; record a person | `lynkeus smoke`, `lynkeus record` | |
+| Smoke every screen; a person's taps into a case | `smoke`, `record` | record: Simulator or emulator |
 | Evidence, offline report | `evidence`, `report_html` | film: device or FastSim |
 | Share reports, history, flaky | `reports` | a key. Free: 1 project, frames 7 days. Team: films, 90 days, flaky |
 | CI on pull requests, with a comment | `ci_setup` | GitHub Actions; others are told how |

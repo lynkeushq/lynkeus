@@ -632,6 +632,8 @@ The same flow n times: how often it passes, and the step and error it dies on
 
 Open every parameter-free route (or the prefixes given) and record what renders
 
+Jumps to each route that takes no parameters (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.
+
 | Argument | |
 |---|---|
 | `Route.Prefix` | only routes under these prefixes (optional) |
@@ -667,14 +669,21 @@ Finishes a screen before it goes anywhere, so the controls that matter are not l
 | `--press-anything` | keep exploring past a press that wrote (a disposable environment only) |
 | `--verbose` | print every recovery and decision |
 
-### `lynkeus record [--out <flow.json>] [--so-far] [--screenshots]`
+### `lynkeus record [action] [id] [--write] [--title <text>] [--out <flow.json>] [--so-far] [--screenshots]`
 
 Watch what a person does in the app; Ctrl-C writes a flow with what each step caused
 
-Touches are traced on device builds mounted with auto(); a host records routes and requests only. Lines typed on stdin run as commands meanwhile.
+Touches are traced on Simulator and emulator development builds mounted with auto(). In a terminal, `record` watches until Ctrl-C and writes a flow (a host records routes and requests only); lines typed on stdin run as commands meanwhile. Over MCP or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop` drafts a case from it: each touch as a step on its testID or text (with nth when several match), what was typed into a field, the screens it led to and the writes it sent, the way to where it began, and checks of where it ended to keep or drop. Hosts that trace no touches (headless, Lynkeus FastSim) refuse to start.
+
+| Argument | |
+|---|---|
+| `action` | start or stop (MCP and session) (optional) |
+| `id` | stop: the case id (default recorded-<time>) (optional) |
 
 | Flag | |
 |---|---|
+| `--write` | stop: save the drafted case in the cases folder |
+| `--title <text>` | stop: what the case shows |
 | `--out <flow.json>` | where to write the flow |
 | `--so-far` | draft from the trace as it stands and stop |
 | `--screenshots` | one capture per touch, listed in <out>.strip.md |
