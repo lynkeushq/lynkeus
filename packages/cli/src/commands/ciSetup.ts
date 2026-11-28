@@ -18,7 +18,7 @@ import { detectApiEnv } from './appEnv.js';
 import { caseFiles } from './cases.js';
 import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
 import { ciInstall, managerOf } from './init.js';
-import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion } from './map.js';
+import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, seenCache, uninstallable } from './map.js';
 
 export const WORKFLOW = path.join('.github', 'workflows', 'lynkeus.yml');
 
@@ -161,7 +161,7 @@ ${plan.job.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
         with:
           node-version: 22
       - run: ${plan.install}
-${bundleSteps(plan.cli, plan.job.targets)}      - name: Run the cases this diff reaches
+${bundleSteps(plan.cli, plan.job.targets)}${seenCache(at)}      - name: Run the cases this diff reaches
         run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
       - name: Screens this diff reaches
         if: always()
@@ -266,7 +266,9 @@ export const setupCi = (root: string, config: LynkeusConfig, o: { write?: boolea
   const jobs = Math.max(1, config.ci?.hosts?.count ?? 2);
   const fastsim = targets.filter((t) => t.startsWith('fastsim')).length;
   const api = config.apiEnv ?? detectApiEnv(root);
+  const blocked = uninstallable(root);
   const lines = [
+    ...(blocked ? [`⚠ this workflow would fail at install: ${blocked}. Publish it first, or depend on a published release`] : []),
     `CI: ${found.providers.length ? found.providers.map((p) => PROVIDERS[p]).join(', ') : 'none found (GitHub Actions is written)'}${found.easBuild && !found.providers.includes('eas') ? '; eas.json is EAS Build, not a pull request job' : ''}`,
     ...(found.wired.length ? [`already runs Lynkeus: ${found.wired.join(', ')}`] : []),
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
@@ -294,6 +296,7 @@ export const setupCi = (root: string, config: LynkeusConfig, o: { write?: boolea
   if (!o.write) return { ok: true, lines: [...lines, `nothing written: once the person agrees, \`ci setup --write\` writes ${WORKFLOW}`] };
   if (fs.existsSync(file) && !o.force) return { ok: false, lines: [...lines, `${WORKFLOW} exists: left as it is (--force overwrites it)`] };
   const running = found.wired.filter((f) => path.join(top, f) !== file);
+  if (blocked && !o.force) return { ok: false, lines: [...lines, 'not written: it would fail at install as the project stands (--force writes it anyway)'] };
   if (running.length && !o.force)
     return {
       ok: false,

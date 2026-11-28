@@ -432,6 +432,94 @@ test('why with no target explains the last failed case of the last run on its ow
   assert.doesNotMatch(after.text ?? '', /podcast/);
 });
 
+test('a call to a command the app never registered fails and lists what it has; a host command it lacks is unsupported', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const { noteRunStart } = await import('../runtime.js');
+  const app = {
+    server: { connected: true, hello: { platform: 'android', native: true, commands: ['seed'] }, port: nextPort++, call: async () => null },
+    info: { type: 'emulator' },
+    attachedAt: 0,
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async (name: string) => {
+      if (name === 'ping') return { commands: ['events', 'seed'] };
+      throw new Error(`Unknown method ${name}`);
+    },
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = (command: string) =>
+    runCase(parseCase(`---\nid: ${command}\n---\nsteps:\n  - app.call: { command: ${command} }\n`, `${command}.md`), { base, config: {} });
+  const typo = await run('noSuchCommand');
+  assert.equal(typo.result, 'failed');
+  assert.match(typo.steps[0]?.error ?? '', /^the app registered no command noSuchCommand; registered: events, seed\./);
+  const ended = noteRunStart();
+  assert.equal((await run('clock')).result, 'unsupported');
+  ended();
+  const why = await execute(['why', '--on', 'android'], { ...base });
+  assert.match(why.text ?? '', /^no case of the last run failed on android .*1 could not run there \(unsupported\)/);
+  assert.match(why.text ?? '', /• clock: .*this host has no clock/);
+});
+
+test('see does not count what the tab bar or another view covers, and scroll: false takes only what is in the window', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const el = (i: number, kind: string, text: string, x: number, y: number, w: number, more: object = {}) => ({
+    i,
+    kind,
+    text,
+    frame: { x, y, w, h: 40 },
+    enabled: true,
+    depth: 1,
+    tag: i + 1,
+    ...more,
+  });
+  const screen = {
+    route: 'Showroom',
+    path: ['Showroom'],
+    commit: 1,
+    busy: false,
+    costMs: 1,
+    window: { w: 400, h: 874 },
+    elements: [
+      el(0, 'text', 'Shown', 0, 100, 200),
+      el(1, 'text', 'Description', 0, 841, 300),
+      el(2, 'text', 'Peeking', 0, 860, 300),
+      el(3, 'button', 'Save', 0, 300, 100, { covered: true }),
+      el(4, 'button', 'Components', 0, 795, 200),
+      el(5, 'button', 'Profile', 200, 795, 200),
+    ],
+  };
+  const app = {
+    server: {
+      connected: true,
+      hello: { platform: 'ios', native: true, commands: [] },
+      port: nextPort++,
+      call: async (_: string, t: { text?: string }) => screen.elements.find((e) => e.text === t.text) ?? null,
+    },
+    info: { type: 'simulator' },
+    screen: async () => screen,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const see = async (params: string) =>
+    (await runCase(parseCase(`---\nid: see\n---\nsteps:\n  - app.see: { ${params}, scroll: false, timeoutMs: 20 }\n`, 'see.md'), { base, config: {} }))
+      .steps[0]!;
+  for (const ok of ['text: Shown', 'text: Profile', 'target: Components']) assert.equal((await see(ok)).status, 'passed', ok);
+  assert.match((await see('text: Description')).error ?? '', /not on screen: "Description" \(under the tab bar\)/);
+  assert.match((await see('target: Save')).error ?? '', /\(covered: something is over it\)/);
+  screen.elements.splice(4);
+  assert.equal((await see('text: Description')).status, 'passed');
+  assert.match((await see('text: Peeking')).error ?? '', /\(outside the window\)/);
+});
+
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {
   const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'ShopTrial' } });
   const devices = [

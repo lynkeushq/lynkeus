@@ -186,3 +186,27 @@ test('a pnpm project with no packageManager installs in CI with the pnpm that wr
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'shop', packageManager: 'pnpm@10.1.0' }));
   assert.equal(ciInstall(root), 'corepack enable && pnpm install --frozen-lockfile');
 });
+
+test('ci setup does not write a workflow whose install the CI registry cannot serve, and asks that registry, not this machine’s', () => {
+  const { top, root, config } = repo();
+  const dev = '0.7.7-dev.20261128182530';
+  fs.writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({ name: 'shop', dependencies: { 'lynkeus-agent': dev, 'lynkeus-headless': 'file:../h.tgz' } }),
+  );
+  const asked: string[] = [];
+  registry.published = (range, o) => {
+    asked.push(`${o?.name ?? 'lynkeus'}@${range} ${o?.registry}`);
+    return { matches: false, latest: '0.7.6' };
+  };
+  const refused = setupCi(root, config, { write: true });
+  assert.equal(refused.ok, false);
+  assert.match(refused.lines[0]!, /would fail at install: https:\/\/registry\.npmjs\.org\/ has no lynkeus-agent@0\.7\.7-dev\.20261128182530, which/);
+  assert.match(refused.lines.join('\n'), /runs lynkeus@\^0\.7\.6, the last release[\s\S]*not written/);
+  assert.ok(!fs.existsSync(path.join(top, WORKFLOW)));
+  assert.deepEqual(asked.sort(), [`lynkeus-agent@${dev} https://registry.npmjs.org/`, 'lynkeus@^0.7.7 https://registry.npmjs.org/']);
+  assert.equal(setupCi(root, config, { write: true, force: true }).ok, true);
+  fs.writeFileSync(path.join(top, '.npmrc'), 'node-linker=hoisted\nregistry=http://localhost:4873/\n');
+  assert.match(setupCi(root, config).lines[0]!, /installs from http:\/\/localhost:4873\/, which CI cannot reach/);
+  registry.published = () => ({ matches: true });
+});

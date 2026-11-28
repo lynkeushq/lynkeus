@@ -361,6 +361,12 @@ export const mapCommands = [
       if (typeof job === 'string') return { text: job, code: 2 };
       if (ctx.flags.cases && job.declared && job.targets.length === 0)
         return { text: 'cases.targets has no target a CI job can start (headless, fastsim:ios, fastsim:android): --cases would run nothing', code: 2 };
+      const blocked = ctx.flags.cases ? uninstallable(ctx.root) : undefined;
+      if (blocked && !ctx.flags.force)
+        return {
+          text: `not written: the cases job would fail at install. ${blocked}: publish it, or depend on a published release (--force writes it anyway)`,
+          code: 1,
+        };
       const cases = ctx.flags.cases ? { install: ciInstall(ctx.root), ...job } : undefined;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, mapCheckWorkflow(ctx.flags.depth as number, version.range, cases));
@@ -446,7 +452,7 @@ export const ciVersion = (root: string, cli = CLI_VERSION, published: Published 
   const wanted = wantedVersion(root, cli);
   // A range nothing published satisfies yet (a release still in development) would fail every CI run: the last
   // release is run instead, and the note says to move it on once that release is out (trial run 10: ^0.7.7).
-  const answer = published(wanted.range);
+  const answer = published(wanted.range, { registry: ciRegistry(root) });
   if (answer === undefined)
     return {
       ...wanted,
@@ -461,23 +467,61 @@ export const ciVersion = (root: string, cli = CLI_VERSION, published: Published 
   };
 };
 
-/** Whether npm has a lynkeus in `range`, and its latest release; undefined when npm cannot be asked. */
-export type Published = (range: string) => { matches: boolean; latest?: string } | undefined;
+const PUBLIC_REGISTRY = 'https://registry.npmjs.org/';
 
-const npmPublished: Published = (range) => {
+/** The registry an install in CI asks: the project's own .npmrc (or the checkout's), never this machine's settings. */
+export const ciRegistry = (root: string): string => {
+  for (let dir = root; ; dir = path.dirname(dir)) {
+    try {
+      const set = /^\s*registry\s*=\s*"?([^\s"]+)/m.exec(fs.readFileSync(path.join(dir, '.npmrc'), 'utf8'))?.[1];
+      if (set) return set;
+    } catch {
+      // No .npmrc here.
+    }
+    if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return PUBLIC_REGISTRY;
+  }
+};
+
+/** Why the job's install would fail on Lynkeus's packages: a version package.json asks for that CI's registry does not have. */
+export const uninstallable = (root: string, published: Published = registry.published): string | undefined => {
+  const from = ciRegistry(root);
+  let pkg: Partial<Record<(typeof DEPENDENCIES)[number], Record<string, string>>> = {};
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(from)) return `the project's .npmrc installs from ${from}, which CI cannot reach`;
+  const missing = ['lynkeus', 'lynkeus-agent', 'lynkeus-headless'].flatMap((name) => {
+    const spec = DEPENDENCIES.map((d) => pkg[d]?.[name]).find((v) => typeof v === 'string');
+    // A path, a tarball or a git address is not the registry's to have.
+    if (!spec || /[:/]/.test(spec)) return [];
+    return published(spec, { name, registry: from })?.matches === false ? [`${name}@${spec}`] : [];
+  });
+  return missing.length ? `${from} has no ${missing.join(', ')}, which package.json asks for` : undefined;
+};
+
+/** Whether the registry has `name` in `range`, and its latest release; undefined when it cannot be asked. */
+export type Published = (range: string, o?: { name?: string; registry?: string }) => { matches: boolean; latest?: string } | undefined;
+
+const npmPublished: Published = (range, { name = 'lynkeus', registry: from = PUBLIC_REGISTRY } = {}) => {
   const ask = (spec: string): string | undefined => {
     try {
-      return execFileSync('npm', ['view', spec, 'version', '--json'], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      return execFileSync('npm', ['view', spec, 'version', '--json', `--registry=${from}`], {
+        encoding: 'utf8',
+        timeout: 15_000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
     } catch (error) {
       // npm exits non-zero with E404 when nothing matches: an answer, not an outage.
       const out = String((error as { stdout?: unknown }).stdout ?? '');
       return /E404|"code":\s*"E404"/.test(out) ? '' : undefined;
     }
   };
-  const matching = ask(`lynkeus@${range}`);
+  const matching = ask(`${name}@${range}`);
   if (matching === undefined) return undefined;
   if (matching !== '' && matching !== '[]') return { matches: true };
-  const latest = ask('lynkeus');
+  const latest = ask(name);
   const version = latest ? (JSON.parse(latest) as string) : undefined;
   return { matches: false, ...(typeof version === 'string' ? { latest: version } : {}) };
 };
@@ -561,6 +605,15 @@ export const bundleSteps = (npx: string, targets: TargetName[]): string => {
     .join('');
 };
 
+/** Keeps `.lynkeus/seen` between jobs: without a record of a case's screens, `ci --affected` runs it. */
+export const seenCache = (at = ''): string => `      - name: Keep which screens each case passes
+        uses: actions/cache@v4
+        with:
+          path: ${at}.lynkeus/seen
+          key: lynkeus-seen-\${{ github.run_id }}
+          restore-keys: lynkeus-seen-
+`;
+
 /** The job that runs the cases a pull request reaches. */
 const casesJob = (version: string, o: CasesJobPlan & { install: string }): string => {
   const npx = `npx --yes 'lynkeus@${version}'`;
@@ -580,7 +633,7 @@ ${o.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
         with:
           node-version: 22
       - run: ${o.install}
-${bundles}      - name: Run the cases this diff reaches
+${bundles}${seenCache()}      - name: Run the cases this diff reaches
         run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
 `;
 };

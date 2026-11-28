@@ -99,7 +99,7 @@ A step has one of four results:
 | `passed` | It did what it says. |
 | `failed` | It did not. The case fails. |
 | `skipped` | It was not run: an `on:` condition did not hold, an `optional` press found nothing, or an earlier step failed. |
-| `unsupported` | The host has no way to do it: it answers `Unknown method` for the command, as a simulator does for `app.network` or `app.clock`, which only the headless host has. The case stops there with result `unsupported`. It is not retried and does not fail the run. |
+| `unsupported` | The host has no way to do it: it lacks a command of Lynkeus's own, as a simulator does for `app.network` or `app.clock`, which only the headless host has. The case stops there with result `unsupported`. It is not retried and does not fail the run. A command your app was meant to register is not this: it fails. |
 
 ## Targets
 
@@ -296,10 +296,13 @@ Letter case never matters, and spaces around a text do not count. A target that 
 | `answered` | boolean | `true` | With `request`: `false` accepts a request that was only sent, answered or not. |
 | `event` | string | | The app must have reported this analytics event. |
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. |
+| `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. While the app reports that it is busy, the step keeps waiting a little longer, up to 12 seconds in total. |
 
-On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it.
+On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`.
+
+There, what a person cannot see does not count: an element something is over (`covered`), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. `absent` still asks only whether the app lists it.
 
 ### `app.nav`
 
@@ -358,7 +361,9 @@ Runs a command the app registered with `qa.register`. See the [Agent API](/refer
 | `as` | string | | Keep the answer under this alias, for [references](#references). |
 | `timeoutMs` | number (ms) | `3000` | How long `expect` has to become true. |
 
-An app registers its commands as it starts. Within 5 seconds of the app attaching (a launch, a relaunch), a command it has not registered yet is asked for again until it is there; after that, or in a release bundle that never registers it, the step is `unsupported` at once.
+An app registers its commands as it starts. Within 5 seconds of the app attaching (a launch, a relaunch), a command it has not registered yet is asked for again until it is there; after that, or in a release bundle that never registers it, the step fails at once and lists the commands the app did register. So a misspelled or removed command cannot pass a run. A command only one platform registers goes in an `on:` block (`has:<command>`).
+
+The exception is a command of Lynkeus's own called through `app.call` (`clock`, `netmock`, `record`, `screenshot` and the like) on a host without it: that is `unsupported`.
 
 ### `app.relaunch`
 

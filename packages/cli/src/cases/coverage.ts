@@ -163,6 +163,25 @@ export const withChangedCases = (impact: Impact, changed: ChangedCases, coverage
   return { ...impact, cases: [...added.values(), ...impact.cases.filter((c) => !added.has(c.id))] };
 };
 
+/**
+ * The impact, with the cases nothing places: none named here and no record of a passing run (a fresh checkout has
+ * none), so a reached screen may be on their way by a press alone.
+ */
+export const withUnrecorded = (impact: Impact, coverage: Coverage, seen: Record<string, unknown>, reached: boolean): Impact & { unrecorded: string[] } => {
+  if (impact.reason || !reached) return { ...impact, unrecorded: [] };
+  const running = new Set(impact.cases.map((c) => c.id));
+  const added = Object.entries(coverage.files)
+    .filter(([id]) => !running.has(id) && !(id in seen))
+    .map(([id, file]) => ({ id, file, routes: [], distance: 0, via: UNRECORDED }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return { ...impact, cases: [...impact.cases, ...added], unrecorded: added.map((c) => c.id) };
+};
+
+export const UNRECORDED = 'no record of the screens it passes';
+
+export const unrecordedNote = (count: number): string =>
+  `${count} of them run only because .lynkeus/seen has no record of the screens they pass (\`case run\` writes it when a case passes; cache that folder in CI)`;
+
 /** Screens reached only by a changed string that no case among those to run is on: listed as reached, untested. */
 export const withTextScreens = (impact: Impact, affected: Affected[], code: Affected[], coverage: Coverage): Impact => {
   if (impact.reason) return impact;

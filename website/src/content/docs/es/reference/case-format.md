@@ -273,13 +273,15 @@ Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al 
 | `event` | texto | ninguno | La app envió un evento de analítica con ese nombre. |
 | `props` | objeto | ninguno | Con `event`: el evento lleva estas propiedades con estos valores. |
 | `layer` | booleano o texto | ninguno | `true`: hay una capa abierta sobre la pantalla (un modal, una hoja). `false`: no hay ninguna. Un texto: hay una capa abierta cuyo `testID` lo contiene. |
+| `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
 | `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. |
 
 Dos comportamientos que conviene conocer:
 
 - Mientras la app tiene peticiones en curso, `app.see` sigue esperando más allá de `timeoutMs`, hasta un tope de 12 segundos. Una pantalla que todavía está cargando no es una pantalla equivocada.
-- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Nunca hace un desplazamiento que cerraría una hoja.
+- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Nunca hace un desplazamiento que cerraría una hoja. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`.
+- Ahí no cuenta lo que una persona no puede ver: un elemento con algo encima (`covered`) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
 
 ### `app.nav`
 
@@ -318,7 +320,9 @@ Ejecuta un comando que la app registró con `qa.register`. La [API del agente](/
 | `expect` | objeto | ninguno | Comprueba campos de la respuesta: cada clave es una ruta con puntos y cada valor lo que debe valer. `null` exige que el campo no exista. |
 | `timeoutMs` | número (ms) | `3000` | Con `expect`: cuánto seguir reintentando hasta que la respuesta coincida. |
 
-La app registra sus comandos mientras arranca. Si el paso llega en los 5 segundos que siguen a que la app se conectó (después de abrirla o de relanzarla) y el comando todavía no existe, lo vuelve a pedir hasta que aparezca. Pasado ese tiempo, o en un bundle de release que nunca lo registra, el paso queda `unsupported` sin esperar.
+La app registra sus comandos mientras arranca. Si el paso llega en los 5 segundos que siguen a que la app se conectó (después de abrirla o de relanzarla) y el comando todavía no existe, lo vuelve a pedir hasta que aparezca. Pasado ese tiempo, o en un bundle de release que nunca lo registra, el paso falla sin esperar y lista los comandos que la app sí registró, así que un nombre mal escrito o un comando que se borró no puede dar por buena una ejecución. Si un comando existe solo en una plataforma, ponlo en un bloque `on:` con `has:<comando>`.
+
+La excepción es un comando propio de Lynkeus llamado con `app.call` (`clock`, `netmock`, `record`, `screenshot` y similares) en un host que no lo tiene: ahí queda `unsupported`.
 
 ### `app.relaunch`
 
@@ -682,7 +686,7 @@ Cada paso termina en uno de cuatro estados:
 | `skipped` | No se ejecutó: su condición `on:` no se cumplía, era un `app.press` opcional sin nada que pulsar, o un paso anterior ya había fallado. |
 | `unsupported` | El host donde corre el caso no puede hacerlo. |
 
-Un paso queda `unsupported` cuando pide algo que ese host no tiene: un comando del host sin pantalla (`app.network`, `app.clock`, `app.scan`) en un simulador, o un comando que la app no registra en ese build. En el reporte se lee `this host has no <comando>`. No es un fallo de la app. El caso se detiene ahí, cuenta como uno que no puede ejecutarse en este host y no hace fallar la ejecución.
+Un paso queda `unsupported` cuando pide algo que ese host no tiene: un comando del host sin pantalla (`app.network`, `app.clock`, `app.scan`) en un simulador. En el reporte se lee `this host has no <comando>`. No es un fallo de la app. Un comando que tu app debía registrar y no está no cuenta como esto: el paso falla. El caso se detiene ahí, cuenta como uno que no puede ejecutarse en este host y no hace fallar la ejecución.
 
 Un caso termina como `passed`, `failed` o `unsupported`. Uno que falla se ejecuta una vez más antes de darse por fallido; si pasa en el segundo intento, el reporte lo marca como aprobado al reintentar. La opción `--once` desactiva ese segundo intento.
 

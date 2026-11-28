@@ -1237,13 +1237,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                     why: [report.evidence?.why, `  • during this case the host ${lost}`].filter(Boolean).join('\n'),
                   };
                 }
-                if (seenDir && report.result === 'passed' && report.routes?.length) {
+                if (seenDir && report.result === 'passed' && report.routes) {
                   fs.mkdirSync(seenDir, { recursive: true });
                   const walked = report.steps.map((s) => (s.route ? { step: s.step, route: s.route } : { step: s.step }));
-                  fs.writeFileSync(
-                    path.join(seenDir, `${caseArtifactId(c.id)}.json`),
-                    `${JSON.stringify({ id: c.id, routes: report.routes, steps: walked }, null, 2)}\n`,
-                  );
+                  // A case that never navigates still passed on a screen, and a record says where it was.
+                  const routes = [...new Set([...report.routes, ...report.steps.flatMap((s) => s.route ?? [])])].sort();
+                  fs.writeFileSync(path.join(seenDir, `${caseArtifactId(c.id)}.json`), `${JSON.stringify({ id: c.id, routes, steps: walked }, null, 2)}\n`);
                 }
                 return { report, startedAt, hello: (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined };
               } finally {

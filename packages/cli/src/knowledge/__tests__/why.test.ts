@@ -268,3 +268,27 @@ test('a missing control names the nearest ones on screen, so why needs no verbos
   const none = explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'zzz' } });
   assert.equal(none.find((f) => f.rule === 'on-screen')?.message, '#zzz is not on screen; its controls are: "Log Out" (button), "Settings" (button)');
 });
+
+test('a request is judged by its latest answer: a failure asked again with success is not blamed', () => {
+  const s = screen([el({ kind: 'text', text: 'Podcast' }, 0)], 'Podcast');
+  const url = 'https://api.example.com/v1/api.json';
+  const offline = { ...req(0, url, 'Network request failed'), startedAt: 1 };
+  const mocked = { ...req(200, url), startedAt: 2, mocked: true, response: { body: '{"status":"ok","items":[]}' } };
+  const found = explain({ screen: s, requests: [offline, mocked], inFlight: 0, noNetwork: true, target: { testId: 'episode-1' } });
+  assert.ok(!rules(found).includes('host-offline') && !rules(found).includes('request-failed'), rules(found).join());
+  assert.equal(
+    found.find((f) => f.rule === 'request-recovered')?.message,
+    '#episode-1 is not on screen; GET /v1/api.json failed earlier and was then answered (mocked) 200 with 0 item(s): what the screen shows comes from that answer, not from the failure',
+  );
+  // The other order still blames it.
+  const later = explain({
+    screen: s,
+    requests: [
+      { ...mocked, startedAt: 1 },
+      { ...req(500, url), startedAt: 2 },
+    ],
+    inFlight: 0,
+    target: { testId: 'x' },
+  });
+  assert.ok(rules(later).includes('request-failed') && rules(later).includes('backend-error'));
+});

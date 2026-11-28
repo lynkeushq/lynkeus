@@ -3,6 +3,7 @@
 `ci_setup` (CLI `lynkeus ci setup`) answers a plan: the CI it found, what each pull request would run, the runner, about how long, whether a backend is needed, and the secrets with the commands that set them. Show it to the person; call it with `write: true` only after they agree.
 
 - Writes `.github/workflows/lynkeus.yml`: `lynkeus ci --affected`, the screens the diff reaches, the run as an artifact, and one comment updated per push. Existing files are left alone.
+- A plan that starts with `⚠ … would fail at install` names a version CI's registry lacks; `write` refuses until it is published or the app depends on one that is.
 - Other CIs (GitLab, CircleCI, Bitrise, EAS): it says what to add; adding it is theirs.
 - Secrets: give the person the commands. Never ask for, read or print a value.
 - Report links and failure pictures in the comment need runs pushed (`reports` setup, `report.push.ci`).

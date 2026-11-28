@@ -1,7 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeenRuns, SEEN_DIR, withIdCases, withChangedCases, withTextCases, withTextScreens } from '../cases/coverage.js';
+import {
+  coverageOf,
+  impactOf,
+  readSeenRuns,
+  SEEN_DIR,
+  unrecordedNote,
+  withChangedCases,
+  withIdCases,
+  withTextCases,
+  withTextScreens,
+  withUnrecorded,
+} from '../cases/coverage.js';
 import { type DraftInput, draftCase, hereCase, wayLines } from '../cases/draft.js';
 import { Fixtures } from '../cases/fixtures.js';
 import { FIXTURES } from '../cases/templates.js';
@@ -140,7 +151,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'The cases a branch’s changes reach, to run only those, and the reached screens no case covers',
     details:
-      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
+      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
     flags: {
       base: { type: 'string', help: 'git ref to diff against', default: 'main', value: 'ref' },
       depth: { type: 'number', help: 'how many imports away a change still reaches a screen', default: IMPACT_DEPTH, value: 'n' },
@@ -169,13 +180,18 @@ export const coverageCommands = [
         ctx.config.cases?.macros,
       );
       const own = changedCases(ctx.root, base, ctx.config, read.cases, headlessEntryOf(ctx.root, ctx.config));
-      const told = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
+      const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
+      const told = withUnrecorded(placed, read.coverage, read.seen, code.length > 0);
       if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes } };
       const lines = [
         `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
         ...(told.cases.length
-          ? [`cases to run (${told.cases.length}):`, ...told.cases.map((c) => `  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`)]
+          ? [
+              `cases to run (${told.cases.length}):`,
+              ...told.cases.map((c) => `  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`),
+              ...(told.unrecorded.length ? [unrecordedNote(told.unrecorded.length)] : []),
+            ]
           : ['no case touches them, and no case, macro or setting of theirs changed']),
         ...(told.untested.length ? [`reached, and touched by no case (${told.untested.length}):`, ...told.untested.map((r) => `  ${r}`)] : []),
       ];

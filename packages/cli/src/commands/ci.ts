@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeen, withIdCases, withChangedCases, withTextCases } from '../cases/coverage.js';
+import { coverageOf, impactOf, readSeen, SEEN_DIR, unrecordedNote, withChangedCases, withIdCases, withTextCases, withUnrecorded } from '../cases/coverage.js';
 import { readCases } from '../cases/format.js';
 import { readJson } from '../files.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
@@ -285,7 +285,8 @@ export const ciCommands = [
       if (changed !== undefined) {
         const cases = all.flatMap(readCases);
         const graph = ctx.graph();
-        const coverage = coverageOf(cases, Object.keys(graph.screens).sort(), readSeen(path.join(ctx.root, '.lynkeus', 'seen')), {
+        const seen = readSeen(path.join(ctx.root, SEEN_DIR));
+        const coverage = coverageOf(cases, Object.keys(graph.screens).sort(), seen, {
           macros: config.macros,
           navigators: navigatorRoutes(graph),
         });
@@ -298,12 +299,13 @@ export const ciCommands = [
           config.macros,
         );
         const own = changedCases(ctx.root, String(ctx.flags.base), ctx.config, cases, headlessEntryOf(ctx.root, ctx.config));
-        const impact = withChangedCases(reached, own, coverage);
+        const impact = withUnrecorded(withChangedCases(reached, own, coverage), coverage, seen, reach.code.length > 0);
         if (!impact.reason) reach.notes.forEach(say);
         files = [...new Set(impact.cases.map((c) => c.file))];
         picked = impact.reason
           ? `All ${files.length} case files: ${impact.reason}.`
           : `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach${own.cases.length ? `, and ${own.cases.length} the diff edits (case files or macros)` : ''}.`;
+        if (!impact.reason && impact.unrecorded.length) picked += ` ${unrecordedNote(impact.unrecorded.length)}.`;
         if (files.length === 0) {
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: no case to run\n\n${picked}\n`);
           comment({ lanes: [], headline: 'lynkeus: no case to run', picked });
