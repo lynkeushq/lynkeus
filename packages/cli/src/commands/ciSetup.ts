@@ -18,7 +18,7 @@ import { detectApiEnv } from './appEnv.js';
 import { caseFiles } from './cases.js';
 import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
 import { ciInstall, managerOf } from './init.js';
-import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, uninstallable } from './map.js';
+import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, seenCache, uninstallable } from './map.js';
 
 export const WORKFLOW = path.join('.github', 'workflows', 'lynkeus.yml');
 
@@ -161,7 +161,7 @@ ${plan.job.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
         with:
           node-version: 22
       - run: ${plan.install}
-${bundleSteps(plan.cli, plan.job.targets)}      - name: Run the cases this diff reaches
+${bundleSteps(plan.cli, plan.job.targets)}${seenCache(at)}      - name: Run the cases this diff reaches
         run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
       - name: Screens this diff reaches
         if: always()

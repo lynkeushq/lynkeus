@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { coverageOf, impactOf, routesNamed } from '../coverage.js';
+import { coverageOf, impactOf, routesNamed, UNRECORDED, withUnrecorded } from '../coverage.js';
 import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
@@ -105,4 +105,25 @@ test('a capitalized target: that is no route is a text, not a screen the app lac
   const cov = coverageOf([k], ['Welcome'], {});
   assert.deepEqual(cov.unknown, ['Podcasts']);
   assert.deepEqual(cov.covered, ['Welcome']);
+});
+
+test('a case with no record of its screens runs when the change reaches one: a press alone can lead there', () => {
+  const cases = [
+    c('named', [{ verb: 'app.nav', value: 'List' }]),
+    c('pressed', [{ verb: 'app.press', value: 'Podcast' }]),
+    c('recorded', [{ verb: 'app.press', value: 'x' }]),
+  ];
+  const seen = { recorded: ['Home'] };
+  const coverage = coverageOf(cases, ['Home', 'List'], seen);
+  const impact = impactOf([{ route: 'List', distance: 0, via: 'List.tsx', through: [] }], coverage);
+  const told = withUnrecorded(impact, coverage, seen, true);
+  assert.deepEqual(
+    told.cases.map((x) => [x.id, x.via]),
+    [
+      ['named', 'List.tsx'],
+      ['pressed', UNRECORDED],
+    ],
+  );
+  assert.deepEqual(told.unrecorded, ['pressed']);
+  assert.deepEqual(withUnrecorded(impactOf([], coverage), coverage, seen, false).cases, []);
 });

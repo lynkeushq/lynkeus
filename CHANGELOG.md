@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `case impact` and `ci --affected` never select fewer cases on a fresh checkout: a case with no record in `.lynkeus/seen` (it reaches screens by pressing, which its source does not say) runs whenever the change reaches a screen, and the answer says how many. The workflows `ci setup` and `map ci --cases` write cache that folder, and a case that never navigates now records the screen it passed on. Unit tests.
 - `ci setup` and `map ci --cases` ask the registry CI will use (the project's `.npmrc`, else public npm), not this machine's npm settings, for the last release and for the Lynkeus versions `package.json` asks for. A version that registry lacks (a local dev build) or a localhost registry is said first, and no workflow is written (`--force` overrides). Unit tests.
 - `why` judges each request by its latest answer: one that failed and was then asked again with success (a retry after `app.mock`) is no longer blamed, and when the target is still missing `why` says what that route answered, with the item count when the body was kept. Unit test.
 - `app.call` of a command the app never registered fails the case and lists the registered ones; it was reported `unsupported`, so a typo passed the run. A host without one of Lynkeus's own commands is still `unsupported`. `why` names the cases a run could not do on a lane instead of only saying nothing failed. Unit tests.

@@ -598,6 +598,15 @@ export const bundleSteps = (npx: string, targets: TargetName[]): string => {
     .join('');
 };
 
+/** Keeps `.lynkeus/seen` between jobs: without a record of a case's screens, `ci --affected` runs it. */
+export const seenCache = (at = ''): string => `      - name: Keep which screens each case passes
+        uses: actions/cache@v4
+        with:
+          path: ${at}.lynkeus/seen
+          key: lynkeus-seen-\${{ github.run_id }}
+          restore-keys: lynkeus-seen-
+`;
+
 /** The job that runs the cases a pull request reaches. */
 const casesJob = (version: string, o: CasesJobPlan & { install: string }): string => {
   const npx = `npx --yes 'lynkeus@${version}'`;
@@ -617,7 +626,7 @@ ${o.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
         with:
           node-version: 22
       - run: ${o.install}
-${bundles}      - name: Run the cases this diff reaches
+${bundles}${seenCache()}      - name: Run the cases this diff reaches
         run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
 `;
 };
