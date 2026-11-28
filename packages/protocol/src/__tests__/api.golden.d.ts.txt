@@ -432,6 +432,7 @@ export type RunStep = {
     requests?: RequestRecord[];
     logs?: RunLogLine[];
     looked?: RunLooked;
+    noShot?: string;
 };
 export type RunLooked = {
     listing: string;
@@ -516,6 +517,7 @@ export type RunManifest = {
     finishedAt?: string;
     platform?: string;
     native?: boolean;
+    target?: string;
     git?: {
         branch?: string;
         localBranch?: string;

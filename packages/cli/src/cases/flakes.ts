@@ -38,6 +38,12 @@ export const whereOf = (hello: { platform?: string; native?: boolean; commands?:
   return hello.commands?.includes('clock') ? `fastsim:${hello.platform}` : hello.platform;
 };
 
+/** The target a run file records (`RunManifest.target`), from the same hello. */
+export const runTargetOf = (hello: Parameters<typeof whereOf>[0]): string | undefined => {
+  const where = whereOf(hello);
+  return where?.startsWith('host:') ? 'headless' : where?.replace(':', '-');
+};
+
 /**
  * The app's source as a short hash: the commit and what the working tree changed on top of it, leaving out `excluded`
  * (the cases and Lynkeus's own files, which `caseVersion` already follows). Undefined outside git.

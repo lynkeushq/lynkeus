@@ -723,7 +723,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--events <dir>` | keep what the app told its analytics, per case, as <dir>/<case id>/events.jsonl |
 | `--out <dir>` | write the run as a directory a report can read: run.json and cases.jsonl, a line per attempt |
 | `--no-app-events` | with --out: leave the app's own event list unread. Reading it can turn on the app's tracking debug, which may draw on the screen; frames two runs compare should not have it |
-| `--screenshots` | with --out: a frame of the screen after every step of the app |
+| `--screenshots` | with --out: a frame of the screen after every step of the app (a step that fails keeps one without it) |
 | `--settle <ms>` | with --screenshots: how long the screen must stay still before a frame, in ms; 700 for frames two runs can be compared by (default `150`) |
 | `--frames-on-change` | with --screenshots: a step that only looks (app.see, app.wait) on an unchanged screen shares the last frame |
 | `--still <ms>` | with --screenshots, on a simulator or emulator: take each frame again until two in a row match, this many ms apart (a native transition the agent cannot see) |
@@ -974,7 +974,7 @@ Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame a
 
 List the organization’s reports, newest first
 
-Each line is when the run started, its project and platform, how many cases passed, and the report’s address.
+Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address.
 
 | Flag | |
 |---|---|
@@ -996,7 +996,7 @@ Free keeps frames for 7 days and one project; Team keeps films too, for 90 days,
 
 List the cases that do not always pass at the first try, across the project’s last runs
 
-Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.
+Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.
 
 | Flag | |
 |---|---|
@@ -1007,7 +1007,7 @@ Reads the reports pushed for the project and ranks its cases by how often they p
 
 Show how one case came out in each of the project’s last runs
 
-Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.
+Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, on which target, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.
 
 | Argument | |
 |---|---|

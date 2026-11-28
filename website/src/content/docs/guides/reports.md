@@ -38,6 +38,8 @@ run/
 
 Each screenshot has a `.json` file beside it with the screen's structure at that moment. The frames are AVIF by default and PNG with `--frames png`.
 
+A run with `--out` keeps a picture of the screen at each step that fails, `--screenshots` or not, taken before the teardown changes the screen. The headless host draws no screen, so a failed step there says so instead.
+
 Add `--video` to film each case, where the host can film. Each step then records the second of the video at which it began. `--video-fps <n>` sets the frame rate (30 by default), and `--video-scale <n>` the pixels per point where the host lets you choose.
 
 :::note
@@ -63,7 +65,7 @@ You do not need the hosted service to use a run. The directory is a documented f
 }
 ```
 
-`native` says whether the app ran on a device or simulator (`true`) or was hosted without one. `git` is present when the run was made from a git checkout. `launch` is present when the run pinned a seed, locale, time zone or epoch (see [Launch facts](/reference/cli/#launch-facts)); `launch.unsupported` lists the ones the host could not apply. `totals` counts each case by its last attempt.
+`target` says where the app ran: `ios` (a Simulator or iPhone), `android` (an emulator or phone), `fastsim-ios`, `fastsim-android` or `headless`. A report shows it, and the hosted service compares runs, ranks flaky cases and lists a case's history per target, so a case that fails on FastSim and passes on a Simulator is not taken for a regression or a flake. `native` says whether the app ran on a device or simulator (`true`) or was hosted without one. `git` is present when the run was made from a git checkout. `launch` is present when the run pinned a seed, locale, time zone or epoch (see [Launch facts](/reference/cli/#launch-facts)); `launch.unsupported` lists the ones the host could not apply. `totals` counts each case by its last attempt.
 
 Each line of `cases.jsonl` is one attempt of one case. It carries the case's `id`, `title`, `description` and `file`, the `attempt` (1, or 2 for the second chance), the `result`, when it started, how long it took, and its `steps`.
 
@@ -79,7 +81,8 @@ Each step says:
 | `phases` | Where that time went, in ms, for the phases it spent time in: `marks` (where the trace and requests stood before it acted), `target` (waiting for its target to be listed, clear and enabled, a scroll to it included), `action` (the command itself, with the agent's wait for the target to hold still), `settle` (the app going quiet after it), `wait` (an `app.wait`, or the route a nav leads to), `look` (an `app.see`) and `events` (reading the app's analytics). A macro's steps add up under the step that runs it. What is left of `ms` is the runner's own work. The run's console writes them out after a step that took 500 ms or more, and the report shows them on hover over a step's time (written beside it from 500 ms). |
 | `error` | Why it failed, when it did |
 | `events` | The analytics events the app sent while it ran |
-| `screenshot` | The frame after it, relative to the run directory |
+| `screenshot` | The frame after it, relative to the run directory. A failed step has one even without `--screenshots`, where the host can take it |
+| `noShot` | On a failed step without a frame, why there is none, such as `the headless host draws no screen` |
 | `videoS` | The second of the video at which it began |
 | `backend` | What the backend did for it, with `--traces` |
 | `requests` | The requests the app sent while it ran, with their headers and bodies. A request that one of the case's mocks answered carries `mocked: true`. |
@@ -221,7 +224,7 @@ npx lynkeus report history checkout-declined-card    # how one case came out, ru
 npx lynkeus report flakes --project myapp            # cases that do not always pass at the first try (Team)
 ```
 
-`report list` prints one line per run: when it started, its project and platform, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100), and `--project <name>` lists one project's.
+`report list` prints one line per run: when it started, its project and target, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100), and `--project <name>` lists one project's.
 
 `report history` and `report flakes` are explained in [Flaky tests](/guides/flaky-tests/).
 
