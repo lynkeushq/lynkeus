@@ -138,3 +138,26 @@ test('a large embedded page says to drop only the flag that was passed', async (
   const film = await execute(['report', 'html', dir, '--embed-film'], base);
   assert.match(film.text ?? '', /drop --embed-film \(the film\)/);
 });
+
+test('a step says its errors beside it, without opening its details', () => {
+  const dir = run();
+  const line: RunCase = {
+    id: 'pay',
+    file: 'cases/pay.md',
+    attempt: 1,
+    result: 'passed',
+    startedAt: manifest.startedAt,
+    ms: 10,
+    steps: [
+      step(1, {
+        logs: [{ at: 1, level: 'error', source: 'js', text: 'cart' }],
+        events: [{ origin: 'app', provider: 'sentry', name: 'error: TypeError: boom' }],
+        backend: [{ name: 'charge', kind: 'server', at: 0, ms: 1, depth: 0, error: 'declined' }],
+      }),
+    ],
+  };
+  fs.appendFileSync(path.join(dir, 'cases.jsonl'), `\n${JSON.stringify(line)}\n`);
+  const written = writeRunReport(dir);
+  assert.ok('file' in written);
+  assert.match(fs.readFileSync(written.file, 'utf8'), /errors: 1 in logs · 1 from SDKs · 1 in the backend</);
+});

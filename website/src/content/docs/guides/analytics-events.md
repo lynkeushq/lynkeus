@@ -73,7 +73,9 @@ steps:
 
 A property matches when its value, read as text, equals the one you wrote. Properties you do not name are ignored. `absent: true` asserts that no such event was sent.
 
-Like `app.see`, the step waits up to 3 seconds for the event before it fails (`timeoutMs` changes that). A failure reads `no signup_started event with {"source":"home"}`.
+The event can come from `qa.event` or from an analytics SDK: what Lynkeus saw an SDK being told (Mixpanel's `track`, AppsFlyer's `logEvent`, Firebase's `logEvent`, Datadog's actions as `action: <name>`, Sentry's errors as `error: <type>: <message>` and messages as `message: <text>`), and what a JavaScript SDK such as PostHog or Segment sent in its requests. `sdk: mixpanel` narrows the check to one service. A failure lists the events the case did see.
+
+Like `app.see`, the step waits up to 3 seconds for the event before it fails (`timeoutMs` changes that). A failure reads `no signup_started event with {"source":"home"}; the case saw mixpanel signup_opened`.
 
 You can also put an event inside a wider assertion: `app.see: { route: Home.Main, event: signup_completed }` requires both at once.
 

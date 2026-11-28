@@ -543,3 +543,20 @@ describe('network: real, a body that is not JSON', () => {
     }
   });
 });
+
+describe('an uncaught error in a timer', () => {
+  it('reaches React Native’s global handler, as on a device', async () => {
+    const errors = (
+      globalThis as unknown as { ErrorUtils: { getGlobalHandler: () => unknown; setGlobalHandler: (h: (e: unknown, fatal?: boolean) => void) => void } }
+    ).ErrorUtils;
+    const before = errors.getGlobalHandler() as (e: unknown, fatal?: boolean) => void;
+    const seen: [string, boolean | undefined][] = [];
+    errors.setGlobalHandler((e, fatal) => void seen.push([(e as Error).message, fatal]));
+    setTimeout(() => {
+      throw new Error('checkout exploded');
+    }, 1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    errors.setGlobalHandler(before);
+    expect(seen).toEqual([['checkout exploded', true]]);
+  });
+});

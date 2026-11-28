@@ -249,7 +249,10 @@ export const trackRequests = (): void => {
   if (installed) return;
   installed = true;
   installNetmock();
-  if (typeof XMLHttpRequest === 'undefined') return trackFetch();
+  if (typeof XMLHttpRequest === 'undefined') {
+    trackFetch();
+    return;
+  }
   trackXhr();
   // A host whose fetch is not built on XMLHttpRequest (headless, on Node's own) says so: it is counted apart.
   if ((globalThis as { __lynkeusDirectFetch?: boolean }).__lynkeusDirectFetch) trackFetch();

@@ -35,7 +35,7 @@ and is named in it.
 | `app.call` | `{ command, params?, expect?, as? }` | A command the app registered: `qa.register('reset', async (params) => { … })`, with `qa` from `lynkeus-agent`. What the function returns is what `expect` and `as` read. Right after the app attached (a launch, a relaunch) a command it has not registered yet is asked for again for up to 5 s; then it fails, naming those it did. |
 | `app.relaunch` | | Starts the app again as a fresh case finds it: on a Simulator or emulator the app is terminated and launched, a host the run started for the case (`host_command`) is started again, and a headless host the run keeps for its cases (`--host`, `keep_hosts`) or any other host mounts the app again. The case's mocks go with it; set them after. |
 | `app.run` | `{ flow, vars? }` | A Lynkeus flow, from the flows folder. |
-| `app.events` / `app.event` | `clear` / `{ name, props?, absent? }` | What the app told its analytics. |
+| `app.events` / `app.event` | `clear` / `{ name, props?, sdk?, absent? }` | What the app told its analytics: its `qa.event` calls, what its analytics SDKs were told, and what a JavaScript SDK sent. |
 | `app.<command>` | its arguments by name | Any other Lynkeus command: `app.mock`, `app.network`, `app.appstate`, `app.deeplink`… |
 
 ```yaml
@@ -564,7 +564,7 @@ did. What turns each on:
 | A page to open offline | `report.html`, written beside every `--out` run; `lynkeus report html <dir> [--embed]` writes it again, frames inlined |
 | Film | `--video`: FastSim films itself; an iOS Simulator films through `simctl io recordVideo` and an Android emulator or phone through `screenrecord` (3 minutes at most). Headless keeps frames only. |
 | Requests and responses | `--out`: the agent keeps them while a run keeps evidence |
-| The app's analytics and SDK calls | `--out`. What is seen depends on the host: Mixpanel, AppsFlyer, Firebase Analytics and Crashlytics, Sentry, Datadog and Intercom everywhere (the agent wraps their modules, in development builds only); the other SDKs in [HEADLESS.md](HEADLESS.md) on FastSim and headless, which stand in for their modules; an SDK written in JavaScript (Segment, Amplitude, PostHog, RudderStack…) everywhere, by the requests it sends. A native SDK not wrapped on a simulator or an emulator sends from native code and is not seen there. |
+| The app's analytics and SDK calls | `--out`. A step that sent errors (logged, reported by an SDK, a failed request, a failed span) says how many beside it. What is seen depends on the host: Mixpanel, AppsFlyer, Firebase Analytics and Crashlytics, Sentry (its errors, messages and transactions), Datadog and Intercom everywhere (the agent wraps their modules, in development builds only); the other SDKs in [HEADLESS.md](HEADLESS.md) on FastSim and headless, which stand in for their modules; an SDK written in JavaScript (Segment, Amplitude, PostHog, RudderStack…) everywhere, by the requests it sends, also to a self-hosted or proxied endpoint when its body says which SDK wrote it. A native SDK not wrapped on a simulator or an emulator sends from native code and is not seen there. |
 | What the app printed | `--out`: the agent keeps its console and uncaught errors, with their stacks, under the step that printed them |
 | The backend's analytics | `cases.serverEvents` in the config |
 | What the backend did | `--traces` (above) |
