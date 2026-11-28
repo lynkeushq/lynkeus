@@ -1,0 +1,9 @@
+# Set up CI on pull requests: ci_setup
+
+`ci_setup` (CLI `lynkeus ci setup`) answers a plan: the CI it found, what each pull request would run, the runner, about how long, whether a backend is needed, and the secrets with the commands that set them. Show it to the person; call it with `write: true` only after they agree.
+
+- Writes `.github/workflows/lynkeus.yml`: `lynkeus ci --affected`, the screens the diff reaches, the run as an artifact, and one comment updated per push. Existing files are left alone.
+- Other CIs (GitLab, CircleCI, Bitrise, EAS): it says what to add; adding it is theirs.
+- Secrets: give the person the commands. Never ask for, read or print a value.
+- Report links and failure pictures in the comment need runs pushed (`reports` setup, `report.push.ci`).
+- `status` says whether CI runs the cases and how the last run ended (with `gh`).

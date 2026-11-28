@@ -414,7 +414,7 @@ Por último deja el skill de Lynkeus en `.claude/skills/lynkeus` y dos subagente
 lynkeus status [--offline]
 ```
 
-Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué: la rechaza, o el plan Free ya guarda otro proyecto. Nunca imprime la clave. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla.
+Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué: la rechaza, o el plan Free ya guarda otro proyecto. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla.
 
 | Opción | Qué hace |
 |---|---|
@@ -1411,7 +1411,20 @@ Lee la clave `ci` de `lynkeus.config.json` ([Configuración](/es/reference/confi
 
 `--push` sube las ejecuciones (también se activa con `ci.push` o `report.push.ci`) y `--no-push` no sube nada. Una subida que falla queda dicha en el resumen del job, con cómo reintentar, y no cambia el código de salida.
 
-Cuando existe `$GITHUB_STEP_SUMMARY`, escribe allí el resumen del job: cuántos casos pasaron, cuáles fallaron y el enlace al reporte. La guía de [CI](/es/guides/ci/#lynkeus-ci-todo-en-un-comando) lo muestra completo.
+También escribe en `<out>/comment.md` un comentario para el pull request con los casos que fallaron, su paso, la pantalla y el enlace al reporte cuando la ejecución se subió. Cuando existe `$GITHUB_STEP_SUMMARY`, escribe allí el resumen del job: cuántos casos pasaron, cuáles fallaron y el enlace al reporte. La guía de [CI](/es/guides/ci/#lynkeus-ci-todo-en-un-comando) lo muestra completo.
+
+### `lynkeus ci setup`
+
+```bash
+lynkeus ci setup [--write] [--force]
+```
+
+Propone cómo ejecutar los casos en CI en cada pull request: qué CI encontró (escribe para GitHub Actions; a GitLab CI, CircleCI, Bitrise y EAS Workflows les dice qué hacer), el gestor de paquetes, los destinos, el runner, cuánto tarda, si hace falta un backend y los secretos con los comandos que los cargan. Sin `--write` no escribe nada. Está explicado en [Ejecutar en CI](/es/guides/ci/#deja-que-ci-setup-escriba-el-flujo). Por MCP es la herramienta `ci_setup`.
+
+| Opción | Qué hace |
+|---|---|
+| `--write` | Escribe `.github/workflows/lynkeus.yml`. |
+| `--force` | Lo sobrescribe, o lo escribe aunque otro flujo ya ejecute Lynkeus. |
 
 ### `lynkeus fixtures describe`
 
@@ -1751,7 +1764,7 @@ No todos los comandos están disponibles dentro de una sesión. Quedan fuera los
 
 ### `lynkeus mcp`
 
-Sirve los comandos como herramientas MCP por la entrada y salida estándar, para que un agente de IA maneje la app. Por defecto ofrece los que hacen falta en cada turno: `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan` y `crawl`; para preparar y ejecutar casos, `init`, `status`, `headless init`, `headless doctor`, `fixtures describe`, `fixtures check`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `case run`, `case status` y `reports`.
+Sirve los comandos como herramientas MCP por la entrada y salida estándar, para que un agente de IA maneje la app. Por defecto ofrece los que hacen falta en cada turno: `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan` y `crawl`; para preparar y ejecutar casos, `init`, `status`, `headless init`, `headless doctor`, `fixtures describe`, `fixtures check`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `case run`, `case status`, `reports` y `ci setup`.
 
 | Opción | Qué hace |
 |---|---|

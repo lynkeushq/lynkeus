@@ -464,6 +464,7 @@ Says what the project has of Lynkeus and what is missing, and where cases can ru
 - The project has a token, and in an Expo app Expo is given it.
 - An app is attached, and on which port Lynkeus listens. This is the only check that waits, and it runs only when everything above holds. When several apps dial the port (the iOS Simulator's and the emulator's development builds), the line lists each with its device, says which one this session drives and which one it turns away, and how to drive the other: `case run --on android` and `why --on android`, or close the driven app so the other attaches.
 - There are cases to run. `lynkeus case init` writes an example.
+- CI runs the cases on pull requests, and with `gh` how its last run ended. Optional.
 - Runs can be pushed to the report service. With a key (`LYNKEUS_REPORTS_KEY`, or `.lynkeus/reports.env`), one call checks that the service takes it and that the organization's plan takes this project, and the line says why when not: refused, or the Free plan already keeping another project. Without a key it is optional, unless the configuration says runs are pushed. The key is never printed.
 
 Then, under **Where cases can run on this machine**: the booted iOS Simulators, the Android emulators and phones `adb devices` lists, whether the app can run headless (jest, Testing Library and `lynkeus-headless` installed and the entry written), and whether Lynkeus FastSim is installed. The last line recommends one for day-to-day work and one for CI. Without `--offline`, `status` also:
@@ -1388,7 +1389,7 @@ lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>]
 
 Runs the suite the way a CI job does: it brings the backend up, runs the cases across N headless hosts, reports, and tears everything down. It runs `case run` with `--host-command` and `--keep-hosts`, so a host that dies takes one case with it, not every case after it. The exit code is the suite's.
 
-It reads the `ci` section of `lynkeus.config.json` (see [CI configuration](/reference/configuration/#ci)): the commands that start and stop your backend, a URL to wait for, how many hosts to run and the command that starts one, whether to push, and more `case run` flags. Lynkeus knows no backend, so it runs only what you give it. The hosts' ports are the free ones from `LYNKEUS_PORT` or `port` in the configuration up (8123 unless told): a port another process listens on or another case run claims is passed over, and the run says so. Every host the run started is stopped when it ends, fails or gets SIGINT or SIGTERM, also when `case run` itself died. It always runs `case run` with `--jobs`, `--ports`, `--host-command`, `--keep-hosts`, `--out` and `--screenshots`. When `GITHUB_STEP_SUMMARY` is set, it appends the run's summary there.
+It reads the `ci` section of `lynkeus.config.json` (see [CI configuration](/reference/configuration/#ci)): the commands that start and stop your backend, a URL to wait for, how many hosts to run and the command that starts one, whether to push, and more `case run` flags. Lynkeus knows no backend, so it runs only what you give it. The hosts' ports are the free ones from `LYNKEUS_PORT` or `port` in the configuration up (8123 unless told): a port another process listens on or another case run claims is passed over, and the run says so. Every host the run started is stopped when it ends, fails or gets SIGINT or SIGTERM, also when `case run` itself died. It always runs `case run` with `--jobs`, `--ports`, `--host-command`, `--keep-hosts`, `--out` and `--screenshots`. When `GITHUB_STEP_SUMMARY` is set, it appends the run's summary there. It also writes a pull request comment to `<out>/comment.md`: the failed cases with their step, screen and report link when the run was pushed.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -1408,6 +1409,19 @@ An upload that fails is said in the job summary, with how to retry, and changes 
 lynkeus ci --dry-run
 lynkeus ci --affected --base origin/main
 ```
+
+### `lynkeus ci setup`
+
+```bash
+lynkeus ci setup [--write] [--force]
+```
+
+Proposes how CI runs the cases on each pull request: the CI found (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the targets, the runner, about how long, the backend need and the secrets with the commands that set them. Writes nothing without `--write`. See [Running on CI](/guides/ci/#let-ci-setup-write-the-workflow). Over MCP, the `ci_setup` tool.
+
+| Flag | Meaning |
+|---|---|
+| `--write` | Write `.github/workflows/lynkeus.yml`. |
+| `--force` | Overwrite it, or write it beside another workflow that runs Lynkeus. |
 
 ### `lynkeus fixtures describe`
 
@@ -1746,7 +1760,7 @@ The first line it prints is `{"ok": true, "out": "attached (<name>)"}`, once the
 lynkeus mcp [--full]
 ```
 
-Serves commands as MCP tools over stdio, for an AI agent. Without flags it serves the core: `status`, `init`, `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan`, `crawl`, `case run`, `case status`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `fixtures describe`, `fixtures check`, `headless init`, `headless doctor` and `reports`. See [AI agents](/guides/ai-agents/).
+Serves commands as MCP tools over stdio, for an AI agent. Without flags it serves the core: `status`, `init`, `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan`, `crawl`, `case run`, `case status`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `fixtures describe`, `fixtures check`, `headless init`, `headless doctor`, `reports` and `ci setup`. See [AI agents](/guides/ai-agents/).
 
 | Flag | Meaning |
 |---|---|

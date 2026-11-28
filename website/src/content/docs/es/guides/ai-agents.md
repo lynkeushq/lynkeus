@@ -109,6 +109,8 @@ Las herramientas básicas son:
 | `case_here` | Arma un caso con la pantalla que la app muestra ahora, con verificaciones que ya pasan. |
 | `case_new` | Arma el borrador de un caso para una pantalla: cómo llegar (el camino de un caso que ya llega, si lo hay), qué preparar, qué falta verificar. |
 | `case_coverage` | A qué pantallas llegan los casos, a cuáles ninguno, cuáles nombra un caso aunque la app ya no las tenga, y qué pasos repiten varios casos y convendría reunir en una macro. |
+| `ci_setup` | Propone cómo correr los casos en CI en cada pull request y, cuando aceptas, escribe el flujo de GitHub que deja un comentario con los resultados. Mira [Ejecutar en CI](/es/guides/ci/#deja-que-ci-setup-escriba-el-flujo). |
+| `guide` con `capabilities` | Qué hace Lynkeus, con qué herramienta y qué necesita, para cuando preguntas «¿puede…?». |
 | `case_impact` | Qué casos alcanza el cambio de una rama, para correr solo esos. |
 | `reports` | Configura la subida a lynkeus.io (`setup`: la configuración y un archivo vacío donde pegas la clave), sube una carpeta de ejecución y lee los reportes del proyecto (`list`, `history`, `flaky`). La clave nunca pasa por el agente. Mira [reportes](/es/guides/reports/#con-un-agente-de-ia). |
 | `fixtures_describe` | Qué puede preparar y leer el servidor de fixtures del proyecto, con los parámetros de cada comando. |

@@ -19,6 +19,7 @@ import { doctor } from './doctor.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { fastsimCacheNote, installedFastsim, installedKit } from './fastsim.js';
 import { runHost } from './hostProcess.js';
+import { ciCheck } from './ciSetup.js';
 import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } from './init.js';
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
@@ -376,6 +377,7 @@ export const headlessCommands = [
         fix: '`lynkeus case init` writes an example and the format',
       });
       checks.push(await reportsCheck(ctx.root, ctx.config, { offline }));
+      checks.push(ciCheck(ctx.root, { offline }));
       const found = machine ? await machine : undefined;
       const reversed = found ? await reverseAndroid(port, found.android) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
