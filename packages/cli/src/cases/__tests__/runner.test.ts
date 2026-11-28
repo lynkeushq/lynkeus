@@ -537,8 +537,9 @@ test('an app command a release bundle never registered says why with the step', 
     throw new Error(`Unknown method ${name} ${why}`);
   };
   const report = await runCase(c, { base, config, fixtures });
-  assert.equal(report.result, 'unsupported');
-  assert.equal(report.steps[0]?.error, `this host has no signIn ${why}`);
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]?.error ?? '', /^the app registered no command signIn; registered: /);
+  assert.ok(report.steps[0]?.error?.endsWith(why), report.steps[0]?.error);
 });
 
 test('the fixtures server says what it answers, and a case that names anything else is caught', async () => {
@@ -1289,11 +1290,11 @@ test('app.call waits for a command an app that just attached has not registered 
   assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
   assert.equal(asked, 3);
 
-  // One that attached long ago will not register it: unsupported at once.
+  // One that attached long ago will not register it: failed at once.
   (device as unknown as { attachedAt: number }).attachedAt = Date.now() - 60_000;
   asked = -100;
   const started = Date.now();
-  assert.equal((await runCase(c, { base, config, fixtures })).result, 'unsupported');
+  assert.equal((await runCase(c, { base, config, fixtures })).result, 'failed');
   assert.ok(Date.now() - started < 500);
 });
 
