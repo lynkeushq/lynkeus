@@ -94,6 +94,20 @@ const requestRow = (r: RequestRecord) => {
   return `<details class="req${bad ? ' bad' : ''}"><summary><code>${esc(r.method)}</code> ${esc(r.url)} <span>${esc(r.error ?? r.status ?? 'no answer')}</span>${r.ms !== undefined ? ` <span>${seconds(r.ms)}</span>` : ''}${r.mocked ? ' <span class="tag">mocked</span>' : ''}</summary>${exchange('request', r.request)}${exchange('response', r.response)}</details>`;
 };
 
+// What went wrong during a step, said beside it: a passing step can still have thrown, reported a crash or had its
+// request fail, and the details stay closed until asked.
+const SDK_ERROR = /^(error:|recordError|crash$)/;
+const stepTrouble = (s: RunStep) => {
+  const counts: [number, string][] = [
+    [s.logs?.filter((l) => l.level === 'error').length ?? 0, 'in logs'],
+    [s.events?.filter((e) => SDK_ERROR.test(e.name)).length ?? 0, 'from SDKs'],
+    [s.requests?.filter((r) => r.error || (r.status ?? 0) >= 400).length ?? 0, 'in requests'],
+    [s.backend?.filter((b) => b.error).length ?? 0, 'in the backend'],
+  ];
+  const said = counts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`);
+  return said.length ? ` <span class="tag trouble">errors: ${said.join(' · ')}</span>` : '';
+};
+
 const stepExtras = (s: RunStep) => {
   const parts: string[] = [];
   if (s.requests?.length) parts.push(`<div class="sub"><b>Requests</b>${s.requests.map(requestRow).join('')}</div>`);
@@ -127,7 +141,7 @@ const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean;
       heading = group;
       return `${head}<li class="step ${esc(s.status)}"${s.videoS !== undefined ? ` data-at="${s.videoS}"` : ''}>
   <div class="frame">${frame ? `<a href="${frame}" data-zoom><img loading="lazy" src="${frame}" alt="frame after step ${i + 1}"></a>` : `<span class="none">no frame${s.noShot ? `: ${esc(s.noShot)}` : ''}</span>`}</div>
-  <div class="what"><span class="mark">${status(s.status)}</span> <span class="n">${i + 1}</span> <code>${esc(s.step)}</code> <span class="ms"${phaseTitle(s)}>${seconds(s.ms)}</span>${phaseText(s)}${s.videoS !== undefined && video ? ` <button class="seek" data-at="${s.videoS}">▶ ${s.videoS.toFixed(1)} s</button>` : ''}
+  <div class="what"><span class="mark">${status(s.status)}</span> <span class="n">${i + 1}</span> <code>${esc(s.step)}</code> <span class="ms"${phaseTitle(s)}>${seconds(s.ms)}</span>${phaseText(s)}${stepTrouble(s)}${s.videoS !== undefined && video ? ` <button class="seek" data-at="${s.videoS}">▶ ${s.videoS.toFixed(1)} s</button>` : ''}
   ${s.error ? `<pre class="err">${esc(s.error)}</pre>` : ''}${stepExtras(s)}</div>
 </li>`;
     })
@@ -176,7 +190,7 @@ video{max-width:100%;max-height:480px;margin:8px 0;border-radius:8px;background:
 .step.failed .mark{color:var(--bad)}.step.passed .mark{color:var(--ok)}.step.unsupported .mark{color:var(--warn)}.err{color:var(--bad)}
 .err{background:transparent;border:1px solid var(--bad)}.seek{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:4px;cursor:pointer}
 .more summary{cursor:pointer;color:var(--muted);font-size:12px;margin-top:4px}.sub{margin:6px 0}.sub ul{margin:2px 0;padding-left:18px}
-.req summary{cursor:pointer;font-size:12px;word-break:break-all}.req.bad summary{color:var(--bad)}.req span{color:var(--muted)}.tag{border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.req summary{cursor:pointer;font-size:12px;word-break:break-all}.req.bad summary{color:var(--bad)}.req span{color:var(--muted)}.tag{border:1px solid var(--line);border-radius:4px;padding:0 4px}.trouble{border-color:var(--bad);color:var(--bad);font-size:12px}
 .x{margin-left:12px}dialog{border:none;padding:0;background:transparent;max-width:95vw;max-height:95vh}dialog img{max-width:95vw;max-height:95vh;display:block}dialog::backdrop{background:rgba(0,0,0,.8)}
 @media (max-width:600px){.steps{grid-template-columns:repeat(2,1fr)}.step.failed,.step:has(details[open]){flex-direction:column}}
 `;

@@ -1,4 +1,4 @@
-import { AppState, LogBox, NativeModules, Platform } from 'react-native';
+import { AppState, LogBox, NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 
 import type { Backend } from './backend';
 import { fabricBackend } from './backends/fabric';
@@ -110,7 +110,10 @@ export const start = (given: ClientOptions): (() => void) => {
   installHostControls();
   // A host that stands in for the SDKs (fastsim, headless) answers `analytics` itself; elsewhere the agent does,
   // from the SDKs' own modules.
-  if (tapSdks(NativeModules as Record<string, Record<string, unknown> | undefined>) > 0) addDefault('analytics', readSdkCalls);
+  const modules = NativeModules as Record<string, Record<string, unknown> | undefined>;
+  // The new architecture's SDKs ask the TurboModule registry; the legacy ones live in NativeModules.
+  const moduleNamed = (name: string) => (TurboModuleRegistry?.get(name) as unknown as Record<string, unknown> | null) ?? modules[name];
+  if (tapSdks(moduleNamed) > 0) addDefault('analytics', readSdkCalls);
   // A host that keeps the app's console itself (fastsim, headless) answers `logs` itself.
   if (tapLogs()) addDefault('logs', readLogs);
   const { navigation } = options;

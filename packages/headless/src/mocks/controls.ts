@@ -71,6 +71,18 @@ const launchOffset = (): number => {
 // steps of its own and swaps Date for its own, which would fight the epoch and the offsets Date answers with.
 const ADVANCE_RUN_LIMIT = 100_000;
 
+// A device hands an error thrown by a timer to React Native's global handler, which a crash reporter (Sentry,
+// Datadog) and the agent's log wrap; under jest it would vanish without a trace.
+const reportUncaught = (error: unknown) => {
+  const errors = (globalThis as { ErrorUtils?: { getGlobalHandler?: () => (e: unknown, fatal?: boolean) => void } }).ErrorUtils;
+  log(`uncaught exception: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  try {
+    errors?.getGlobalHandler?.()(error, true);
+  } catch {
+    // Jest's handler throws the error again: it is reported above.
+  }
+};
+
 type VirtualTimer = {
   id: number;
   callback: (...args: unknown[]) => void;
@@ -179,7 +191,12 @@ const installClock = () => {
     timer.real = null;
     // An interval that was blocked for a while runs once, not once for every turn it missed.
     if (timer.periodMs !== null) timer.dueMs = Math.max(timer.dueMs, timerNow());
-    fire(timer);
+    // On real time nobody waits for this callback; during an advance its error goes back to that command.
+    try {
+      fire(timer);
+    } catch (error) {
+      reportUncaught(error);
+    }
   };
   const forget = (timer: VirtualTimer) => {
     disarm(timer);

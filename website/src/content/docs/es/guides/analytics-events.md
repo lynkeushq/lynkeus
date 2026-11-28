@@ -70,6 +70,9 @@ steps:
 - `name` es el evento que debe estar en el búfer.
 - `props` son las propiedades que debe llevar. Basta con nombrar las que te importan; las demás se ignoran. Los valores se comparan como texto.
 - `absent: true` afirma lo contrario: que ese evento no ocurrió.
+- `sdk` limita el control a un servicio (`sdk: mixpanel`).
+
+El evento puede venir de `qa.event` o de un SDK de analítica: lo que Lynkeus vio que recibía el SDK (`track` de Mixpanel, `logEvent` de AppsFlyer y de Firebase, las acciones de Datadog como `action: <nombre>`, los errores de Sentry como `error: <tipo>: <mensaje>` y sus mensajes como `message: <texto>`), y lo que un SDK escrito en JavaScript, como PostHog o Segment, envió en sus requests. Cuando falla, el error lista los eventos que el caso sí vio.
 
 `app.event` espera hasta 3000 ms a que el evento aparezca; `timeoutMs` cambia ese plazo. Cuando no llega, el error lo dice con precisión: `no signup_completed event with {"method":"email"}`.
 
