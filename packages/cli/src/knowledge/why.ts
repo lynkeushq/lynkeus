@@ -118,6 +118,35 @@ const sameKind = (sought: string, texts: string[]): string[] => {
   });
 };
 
+/**
+ * When nothing closer says what happened, the controls on screen that come nearest to the sought one (shared words,
+ * edits), or the first few when none does, so the reader need not ask for the screen.
+ */
+const nearestControls = (sought: string, els: Element[]): { near: boolean; named: string[] } => {
+  const want = fold(sought);
+  const wanted = words(want);
+  const controls = els.filter((el) => (!el.hidden || el.hidden === 'inert') && el.kind !== 'scroll' && (el.text ?? el.accessibilityLabel ?? el.testId));
+  const named = (el: Element) =>
+    `${el.testId ? `#${el.testId}` : JSON.stringify(clip(el.text ?? el.accessibilityLabel!))}${el.kind === 'text' ? '' : ` (${el.kind})`}`;
+  const score = (el: Element) =>
+    Math.max(
+      ...[el.text, el.accessibilityLabel, el.testId].flatMap((t) => {
+        if (!t) return [0];
+        const have = words(fold(t));
+        const shared = [...wanted].filter((x) => have.has(x)).length;
+        return [closeness(fold(t), want), shared ? shared / Math.max(wanted.size, have.size) : 0];
+      }),
+    );
+  const close = controls
+    .map((el) => ({ el, s: score(el) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 3)
+    .map((x) => x.el);
+  const shown = close.length ? close : controls.filter((el) => el.kind === 'button' || el.kind === 'input').slice(0, 5);
+  return { near: close.length > 0, named: [...new Set(shown.map(named))] };
+};
+
 /** The text on screen closest to the one sought, when one is close enough. */
 const closestText = (sought: string, texts: string[]): string | undefined => {
   const want = fold(sought);
@@ -352,6 +381,11 @@ export const explain = (e: Evidence): Finding[] => {
           rule: 'capped-list',
           message: `the list shows ${listed.length} near matches and yours is not among them: the data has accumulated look-alikes and the list is capped. Search by something unique, or reset the data.`,
         });
+    }
+    if (!sought && (text ?? testId) && !out.some((f) => ['near-match', 'text-changed', 'renamed', 'same-kind', 'capped-list'].includes(f.rule))) {
+      const near = nearestControls(text ?? testId!, els);
+      if (near.named.length)
+        out.push({ rule: 'on-screen', message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}` });
     }
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.

@@ -429,9 +429,11 @@ const textOf = (e: Element) => e.text ?? e.value ?? e.accessibilityLabel ?? '';
 // the words as the source writes them still find it.
 /** What a failed `app.see` looked for, as `why` reads it: a step that failed on its own reading of the screen names no target otherwise. */
 const soughtBy = (step: Step): Expected | undefined => {
-  if (step.verb !== 'app.see') return undefined;
-  const params = targetParams(step.value);
-  if (params.absent === true) return undefined;
+  // What a step looked for, so why can say what is there instead.
+  if (!/^app\.(see|press|wait|type)$/.test(step.verb)) return undefined;
+  const params =
+    step.verb === 'app.type' ? (typeof step.value === 'object' && step.value ? (step.value as Record<string, unknown>) : {}) : targetParams(step.value);
+  if (params.absent === true || params.gone === true || params.request !== undefined) return undefined;
   const named = typeof params.target === 'string' ? parseTarget(params.target) : undefined;
   const text = typeof params.text === 'string' ? params.text : named && 'text' in named ? named.text : undefined;
   const testId = typeof params.testId === 'string' ? params.testId : named && 'testId' in named ? named.testId : undefined;

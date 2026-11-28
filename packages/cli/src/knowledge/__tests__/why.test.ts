@@ -257,3 +257,14 @@ test('a missing item whose kind is on screen says the case points at another ite
   // Two words are not a kind: a missing "Log Out" is not put down to "Log In".
   assert.ok(!rules(explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Log Out' } })).includes('same-kind'));
 });
+
+test('a missing control names the nearest ones on screen, so why needs no verbose', () => {
+  const s = screen(
+    [el({ kind: 'button', text: 'Log Out' }, 0), el({ kind: 'text', text: 'Welcome' }, 1), el({ kind: 'button', text: 'Settings' }, 2)],
+    'Welcome',
+  );
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Sign Out' } });
+  assert.equal(found.find((f) => f.rule === 'on-screen')?.message, '"Sign Out" is not on screen; nearest there: "Log Out" (button)');
+  const none = explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'zzz' } });
+  assert.equal(none.find((f) => f.rule === 'on-screen')?.message, '#zzz is not on screen; its controls are: "Log Out" (button), "Settings" (button)');
+});
