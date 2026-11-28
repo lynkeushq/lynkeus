@@ -173,6 +173,14 @@ export class Device {
   learn(walk: Walk): void {
     this.#walk = walk;
     this.server.on('navigation', (event: { route?: string }) => this.#walk?.routed(event.route));
+    // A new hello is another process or another app (a relaunch, a second device taking the port): where a press led
+    // from before it is not known, and an edge across it would be invented.
+    this.server.on('hello', () => this.#walk?.forget());
+  }
+
+  /** Before an OS command that restarts the app (os language): the same device's app is the one waited for. */
+  expectRelaunch(): void {
+    this.server.expectBack?.(RELAUNCH_BACK_MS);
   }
 
   /** Drives the app without learning from it, for a caller that records what it learns itself (a crawl). */

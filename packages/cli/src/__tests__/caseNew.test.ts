@@ -118,9 +118,51 @@ test('case here drafts the way to the screen as case new does, not a jump that o
   const planned = await here('About', {}, { start: 'Welcome' });
   assert.match(
     planned,
-    /setup:\n {2}- app\.press: "#about-button" {4}# from the source: confirm it on screen\n {2}- app\.wait: \{ what: About, timeoutMs: 10000 \}/,
+    /setup:\n {2}- app\.press: "#about-button" {4}# from the source: confirm it on screen\n {2}- app\.wait: \{ target: About, timeoutMs: 10000 \}/,
   );
   // No known way at all: the jump, saying where it works.
   const jump = await here('DemoShowroom', {}, { start: 'Welcome' });
   assert.match(jump, /# No known way from Welcome to DemoShowroom: .*app\.nav works only where DemoShowroom is mounted .*\n {2}- app\.nav: DemoShowroom/);
+});
+
+test('case new drops a press whose testID the source no longer writes, and takes a project macro for the way there', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-case-new-ids-'));
+  fs.mkdirSync(path.join(root, '.lynkeus'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'app', 'Login.tsx'), ['<Button testID="login-submit-button" />', '<Row testID={`row-$' + '{id}`} />', ''].join('\n'));
+  const login: ScreenGraph = {
+    ...graph,
+    screens: { Login: screen('Login', 'app/Login.tsx'), Welcome: screen('Welcome', 'app/Welcome.tsx'), About: screen('About', 'app/About.tsx') },
+    files: { 'app/Login.tsx': facts(['login-submit-button']), 'app/Welcome.tsx': facts(['about-button']), 'app/About.tsx': facts([]) },
+  };
+  fs.writeFileSync(
+    path.join(root, '.lynkeus', 'edges.jsonl'),
+    ['{"from":"Login","to":"Welcome","via":"login-button","seen":9}', '{"from":"Welcome","to":"About","via":"about-button","seen":1}']
+      .map((l) => `${l}\n`)
+      .join(''),
+  );
+  const draft = async (macros: Record<string, unknown[]>) => {
+    const ctx = {
+      root,
+      config: { cases: { macros, start: 'Login' } },
+      device: async () => ({ screen: async () => ({ route: undefined, elements: [] }) }) as unknown as Device,
+      graph: () => login,
+      err: () => undefined,
+      attached: false,
+      args: ['about'],
+      flags: { to: 'About' },
+      passthrough: [],
+    } as unknown as Ctx;
+    return ((await caseNew.run(ctx)) as Result).text ?? '';
+  };
+  // The stale edge is not drafted: no way from Login is known any more.
+  const stale = await draft({});
+  assert.doesNotMatch(stale, /#login-button/);
+  assert.doesNotMatch(stale, /what:/);
+  // The project's macro signs in and lands on Welcome: the draft calls it, then presses on.
+  const macro = await draft({ 'app.signedIn': [{ 'app.call': 'reset' }, { 'app.call': 'signIn' }, { 'app.wait': 'Welcome' }] });
+  assert.match(
+    macro,
+    /# app\.signedIn gets to Welcome:\n {2}- app\.signedIn\n {2}- app\.press: "#about-button"[^\n]*\n {2}- app\.wait: \{ target: About, timeoutMs: 10000 \}/,
+  );
 });

@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeenRuns, SEEN_DIR, withIdCases, withTextCases } from '../cases/coverage.js';
+import { coverageOf, impactOf, readSeenRuns, SEEN_DIR, withIdCases, withTextCases, withTextScreens } from '../cases/coverage.js';
 import { type DraftInput, draftCase, hereCase, wayLines } from '../cases/draft.js';
 import { Fixtures } from '../cases/fixtures.js';
 import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
-import { macroSnippet, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { currentEdges, currentIds } from '../knowledge/currentIds.js';
 import { DEFAULT_PORT, edgesFile, lynkeusDir, portFromEnv } from '../config.js';
 import { freePorts } from '../cases/portClaim.js';
 import * as edges from '../knowledge/edges.js';
@@ -138,7 +139,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'The cases a branch’s changes reach, to run only those, and the reached screens no case covers',
     details:
-      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the files that name its changed keys (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`) and the cases whose steps name a changed string’s old or new text; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
+      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
     flags: {
       base: { type: 'string', help: 'git ref to diff against', default: 'main', value: 'ref' },
       depth: { type: 'number', help: 'how many imports away a change still reaches a screen', default: IMPACT_DEPTH, value: 'n' },
@@ -154,28 +155,29 @@ export const coverageCommands = [
       const base = ctx.flags.base as string;
       const runtime = await runtimeAt(ctx.root);
       const changed = changedSources(ctx.root, base, runtime.sources);
-      const { affected, texts, ids, notes } = await reachOfChanges(ctx.root, ctx.graph(), changed, {
+      const { affected, code, texts, ids, notes } = await reachOfChanges(ctx.root, ctx.graph(), changed, {
         base,
         depth: ctx.flags.depth as number,
         runtime,
         relative: runtime.sources.relative,
       });
       const impact = withIdCases(
-        withTextCases(impactOf(affected, read.coverage, entryReason(changedAppEntry(ctx.root, changed))), read.cases, texts),
+        withTextCases(impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed))), read.cases, texts, ctx.config.cases?.macros),
         read.cases,
         ids,
         ctx.config.cases?.macros,
       );
-      if (ctx.flags.files) return { text: [...new Set(impact.cases.map((c) => c.file))].join('\n'), json: { ...impact, notes } };
+      const told = withTextScreens(impact, affected, code, read.coverage);
+      if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes } };
       const lines = [
         `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
-        ...(impact.reason ? [`every case is affected: ${impact.reason}`] : notes),
-        ...(impact.cases.length
-          ? [`cases to run (${impact.cases.length}):`, ...impact.cases.map((c) => `  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`)]
+        ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
+        ...(told.cases.length
+          ? [`cases to run (${told.cases.length}):`, ...told.cases.map((c) => `  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`)]
           : ['no case touches them']),
-        ...(impact.untested.length ? [`reached, and touched by no case (${impact.untested.length}):`, ...impact.untested.map((r) => `  ${r}`)] : []),
+        ...(told.untested.length ? [`reached, and touched by no case (${told.untested.length}):`, ...told.untested.map((r) => `  ${r}`)] : []),
       ];
-      return { text: lines.join('\n'), json: { base, changed, ...impact, notes } };
+      return { text: lines.join('\n'), json: { base, changed, ...told, notes } };
     },
   }),
   define({
@@ -183,7 +185,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'Draft a case for a screen: the way there, the backend setup to pick from, and the checks left to write',
     details:
-      'Prints a case to finish: the frontmatter with the questions a reader needs answered, the names of the fixtures the project’s server offers (from `lynkeus.describe`, as a comment: what state the case needs is the author’s call; none while it is the example `case init` wrote), the way to the screen, and the checks to write. The way is the one an existing case takes, when one reaches the screen (its last passing run was there, as `case run` keeps in .lynkeus/seen, or a step of it goes to, waits for or checks the screen), with a line naming that case; otherwise the presses from --from (default `cases.start`, else the screen the app shows, else the first screen the navigator declares) as `map plan` knows them; without --from, a start with no known way gives way to `cases.start`, then the first declared screen. With no case through the screen, it lists (commented out) the testIDs its source writes, texts runs saw there and the presses that lead on. --write saves it as <cases dir>/<id>.md, never over a file that is there.',
+      'Prints a case to finish: the frontmatter with the questions a reader needs answered, the names of the fixtures the project’s server offers (from `lynkeus.describe`, as a comment: what state the case needs is the author’s call; none while it is the example `case init` wrote), the way to the screen, and the checks to write. The way is the one an existing case takes, when one reaches the screen (its last passing run was there, as `case run` keeps in .lynkeus/seen, or a step of it goes to, waits for or checks the screen), with a line naming that case; otherwise the presses from --from (default `cases.start`, else the screen the app shows, else the first screen the navigator declares) as `map plan` knows them; without --from, a start with no known way gives way to `cases.start`, then the first declared screen. A project macro that can start from anywhere and gets there is preferred to presses (not with --from), and a testID the source no longer writes is never drafted. With no case through the screen, it lists (commented out) the testIDs its source writes, texts runs saw there and the presses that lead on. --write saves it as <cases dir>/<id>.md, never over a file that is there.',
     positionals: [{ name: 'id', help: 'the case id, which is also its file name', required: true }],
     flags: {
       to: { type: 'string', help: 'the screen the case is about', value: 'Route' },
@@ -209,13 +211,20 @@ export const coverageCommands = [
       const begin = (ctx.flags.from as string | undefined) ?? config.start;
       const first = begin ? { route: begin } : await startOf(ctx, Object.keys(graph.screens));
       if (!first) return { text: 'case new needs --from <Route>, or cases.start in lynkeus.config.json: the route graph has no screens to begin on', code: 2 };
-      const observedEdges = edges.load(edgesFile(ctx.root));
+      // Only testIDs still in the source: an edge kept from before a rename would press a control that is gone.
+      const observedEdges = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+      const current = currentIds(ctx.root, graph);
       const read = coverageFor(ctx, undefined);
       // A project with no cases yet has no way to offer; the route map's plan still is one.
       const way =
         typeof read === 'string'
           ? undefined
-          : wayTo(read.cases, read.seen, to, { from: ctx.flags.from as string | undefined, skip: id, macros: Object.keys(config.macros ?? {}) });
+          : wayTo(
+              read.cases.filter((cs) => stepIds([...cs.setup, ...cs.steps]).every(current)),
+              read.seen,
+              to,
+              { from: ctx.flags.from as string | undefined, skip: id, macros: Object.keys(config.macros ?? {}) },
+            );
       // A screen the app happens to show may lead nowhere the map knows: the configured start, then the first declared
       // screen, may. Only when the author did not name where to begin.
       const fallbacks = [
@@ -233,7 +242,11 @@ export const coverageCommands = [
           path = found;
           break;
         }
-      const from = start.route;
+      // A project macro that gets there is the way the project says it: preferred to presses, unless --from names a start.
+      const macro =
+        way || ctx.flags.from ? undefined : macroWay((config.macros ?? {}) as Record<string, unknown[]>, to, (r) => plan(graph, r, to, observedEdges), path);
+      const from = macro ? macro.lands : start.route;
+      if (macro) path = macro.path;
       const template = config.fixtures ? isTemplateServer(config.fixtures.command, config.base ?? ctx.root) : false;
       const server = config.fixtures && !template ? new Fixtures(config.fixtures, config.base ?? ctx.root) : undefined;
       const described = server ? await server.describe().finally(() => server.close()) : undefined;
@@ -244,10 +257,11 @@ export const coverageCommands = [
         to,
         way,
         path,
+        ...(macro ? { macroStart: { macro: macro.macro, lands: macro.lands } } : {}),
         fixtures: described?.details,
         fixturesSilent: !!server && !described,
         macros: Object.keys(config.macros ?? {}),
-        ...(start.why ? { fromNote: start.why } : {}),
+        ...(start.why && !macro ? { fromNote: start.why } : {}),
         ...(way ? {} : { known: knownOn(graph, to, screens.observed(lynkeusDir(ctx.root)).get(to)) }),
       });
       const reused = way ? { case: way.source, how: way.how, steps: way.setup.length + way.steps.length } : undefined;
@@ -308,13 +322,22 @@ const wayHere = (ctx: Base, route: string | undefined): string[] | undefined => 
   }
   const config = ctx.config.cases ?? {};
   const read = coverageFor({ ...ctx, graph: () => graph }, undefined);
-  const way = typeof read === 'string' ? undefined : wayTo(read.cases, read.seen, route, { macros: Object.keys(config.macros ?? {}) });
+  const current = currentIds(ctx.root, graph);
+  const usable = typeof read === 'string' ? [] : read.cases.filter((cs) => stepIds([...cs.setup, ...cs.steps]).every(current));
+  const way = typeof read === 'string' ? undefined : wayTo(usable, read.seen, route, { macros: Object.keys(config.macros ?? {}) });
   const from = config.start ?? Object.keys(graph.screens)[0];
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
+  const observed = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+  const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
+  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path);
+  if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });
   if (!from || from === route) return undefined;
-  const path = plan(graph, from, route, edges.load(edgesFile(ctx.root))) ?? undefined;
   return wayLines({ from, to: route, path });
 };
+
+/** The testIDs the steps name (`#id`), macros left to their own definition. */
+const stepIds = (steps: { value: unknown }[]): string[] =>
+  [...JSON.stringify(steps.map((s) => s.value)).matchAll(/"#([\w.:-]+)"|"testId":"([\w.:-]+)"/g)].map((m) => (m[1] ?? m[2])!);
 
 /** Saves a drafted case in the cases folder, never over a file that is there. */
 const writeCase = (ctx: Base, id: string, text: string) => {

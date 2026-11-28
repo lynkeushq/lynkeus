@@ -542,3 +542,27 @@ test('a call to an app that left, from a host that then ended, fails with the ho
   await assert.rejects(calling, /the host exited \(139\)/);
   assert.ok(Date.now() - started < 1000, `failed after ${Date.now() - started} ms`);
 });
+
+test('a pinned server takes only its app, even while it is gone; a relaunch waits for the same device', async () => {
+  const any = await serve({ token: 'secret' });
+  const android = await fakeApp(any, () => ({ result: { on: 'android' } }), 'secret', 'android');
+  await any.waitForApp(2000);
+  const unpin = any.pin();
+  // The pinned app goes (a press opened the browser, the app restarts): the other one is turned away, not taken.
+  android.socket.close();
+  await new Promise((resolve) => any.once('disconnected', resolve));
+  const ios = await fakeApp(any, () => ({ result: { on: 'ios' } }));
+  assert.equal(await new Promise<number>((resolve) => ios.socket.once('close', (code) => resolve(code))), 1013);
+  const back = await fakeApp(any, () => ({ result: { on: 'android' } }), 'secret', 'android');
+  assert.equal((await any.waitForApp(2000)).platform, 'android');
+  unpin();
+  // Unpinned, but relaunching it on purpose (os language): still only the same device's app.
+  any.expectBack(30_000);
+  back.socket.close();
+  await new Promise((resolve) => any.once('disconnected', resolve));
+  const other = await fakeApp(any, () => ({ result: { on: 'ios' } }));
+  assert.equal(await new Promise<number>((resolve) => other.socket.once('close', (code) => resolve(code))), 1013);
+  const again = await fakeApp(any, () => ({ result: { on: 'android' } }), 'secret', 'android');
+  assert.equal((await any.waitForApp(2000)).platform, 'android');
+  again.socket.close();
+});

@@ -21,7 +21,7 @@ import { appStamp, caseVersion, Flakes, whereOf } from '../cases/flakes.js';
 import { headlessEntryOf } from './appEntry.js';
 import { SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
-import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv } from '../cases/nativeValues.js';
+import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
@@ -330,19 +330,6 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   return lines.join('\n');
 };
 
-// What this process last told a caller, by notice: an MCP server runs many case runs, and the agent behind it already
-// has a notice the run before gave it, word for word.
-const toldLast = new Map<string, string>();
-
-/** A run's notice in full the first time, and one line while it says the same as the last run's did. */
-export const onceUnlessVerbose = (notice: string, lines: string[], verbose: boolean): string[] => {
-  const text = lines.join('\n');
-  const same = toldLast.get(notice) === text;
-  toldLast.set(notice, text);
-  if (lines.length <= 1 || verbose || !same) return lines;
-  return [`${notice}: as the last run said (${lines.length} lines; verbose repeats them)`];
-};
-
 /** The share of the machine's CPU that sat idle over the next 300 ms. */
 const idleShare = async (): Promise<number> => {
   const total = () =>
@@ -608,6 +595,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
+  // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
+  const usual = resolveLaunch({}, ctx.config);
+  const overridden =
+    (['seed', 'locale', 'timeZone', 'epoch'] as const)
+      .filter((fact) => launch?.[fact] !== undefined && (typeof usual === 'string' || launch[fact] !== usual?.[fact]))
+      .map((fact) => `${fact}=${launch![fact]}`)
+      .join(' ') || undefined;
   const startsHost = !!ctx.flags.host || typeof ctx.flags['host-command'] === 'string';
   const hostCommandFlag = typeof ctx.flags['host-command'] === 'string' ? ctx.flags['host-command'] : undefined;
   const hostIgnores = ignoredByHost(startsFastsim(hostCommandFlag), kitCapabilities(hostCommandFlag, ctx.root));
@@ -1243,7 +1237,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
-            if (hello) ledger?.note(report, new Date(), caseVersion(c, config.macros), { where: whereOf(hello), app: stamp });
+            if (hello) ledger?.note(report, new Date(), caseVersion(c, config.macros), { where: whereOf(hello), app: stamp, launch: overridden });
             if (typeof ctx.flags.events === 'string' && report.events) {
               const dir = path.resolve(ctx.flags.events as string, caseArtifactId(c.id));
               fs.mkdirSync(dir, { recursive: true });
@@ -1306,6 +1300,19 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   });
   await staleJsCheck;
   const nativeReads = mergeNativeValues(reports.map((r) => r.nativeValues));
+  const nativeNotice = [
+    ...describeNativeValues(nativeReads, {
+      entry: headlessEntryOf(ctx.root, ctx.config),
+      nativeMocks: ctx.config.cases?.nativeMocks,
+      specs: readNativeSpecs(ctx.root, new Set(nativeReads.filter((r) => r.readAs === 'function' && !r.called).map((r) => r.module))),
+    }),
+    // What FastSim guessed is no unanswered read, so no host reports it (trial run 10: App Id com.example.app).
+    ...(as.target?.startsWith('fastsim') || startsFastsim(ctx.flags['host-command'] as string | undefined) || nativeReads.some((r) => r.host === 'fastsim')
+      ? describeGuessed(appFacts(ctx.root, ctx.config.app), ctx.config.cases?.nativeMocks, {
+          hostApplies: kitCapabilities(ctx.flags['host-command'] as string | undefined, ctx.root).includes('expo-native-mocks'),
+        })
+      : []),
+  ];
   const notes = [
     ...(fatal
       ? [`✖ the run could not go on after ${reports.length} of ${cases.length} cases: ${fatal}`]
@@ -1332,23 +1339,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           ownHost: typeof ctx.flags['host-command'] === 'string' || !!ctx.flags.host,
         })
       : []),
-    ...onceUnlessVerbose(
-      `native values the ${as.target ? `${as.target} ` : ''}host did not answer`,
-      [
-        ...describeNativeValues(nativeReads, {
-          entry: headlessEntryOf(ctx.root, ctx.config),
-          nativeMocks: ctx.config.cases?.nativeMocks,
-          specs: readNativeSpecs(ctx.root, new Set(nativeReads.filter((r) => r.readAs === 'function' && !r.called).map((r) => r.module))),
-        }),
-        // What FastSim guessed is no unanswered read, so no host reports it (trial run 10: App Id com.example.app).
-        ...(as.target?.startsWith('fastsim') || startsFastsim(ctx.flags['host-command'] as string | undefined) || nativeReads.some((r) => r.host === 'fastsim')
-          ? describeGuessed(appFacts(ctx.root, ctx.config.app), ctx.config.cases?.nativeMocks, {
-              hostApplies: kitCapabilities(ctx.flags['host-command'] as string | undefined, ctx.root).includes('expo-native-mocks'),
-            })
-          : []),
-      ],
-      verbose,
-    ),
+    ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
     ...(uploaded ? [uploaded.text] : []),
   ];
@@ -1731,7 +1722,7 @@ export const caseCommands = [
       },
       verbose: {
         type: 'boolean',
-        help: 'a failed case with its whole screen, every request and its full error; without it the screen is cut to what a check can name, and a notice the last run gave is not repeated',
+        help: 'a failed case with its whole screen, every request and its full error; without it the screen is cut to what a check can name, and the native values notice is one line',
       },
       budget: {
         type: 'number',
@@ -1765,7 +1756,7 @@ export const caseCommands = [
       'project',
     ],
     mcpDetails:
-      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `host_command` without `keep_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json (guide determinism launch-facts). On FastSim and headless the answer lists the native values the app read that the host does not know, each with a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
+      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `host_command` without `keep_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
     run: async (ctx) => {
       // What `why` explains next is this run's last failed case, on whichever lane.
       const ended = ctx.flags['dry-run'] ? () => undefined : noteRunStart();

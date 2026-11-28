@@ -2,10 +2,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readSeenRuns, SEEN_DIR } from '../cases/coverage.js';
 import { CI_TARGETS, declaredTargets, type TargetName } from '../cases/onTargets.js';
 import { edgesFile, graphFile, type LynkeusConfig, lynkeusDir, saveGraph } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { readJson, writeJson } from '../files.js';
+import { currentEdges } from '../knowledge/currentIds.js';
 import * as edges from '../knowledge/edges.js';
 import { describePlan, plan } from '../knowledge/plan.js';
 import { type Affected, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
@@ -19,6 +21,14 @@ import { runtimeAt } from '../runtimes/index.js';
 import { changedAppEntry } from './appEntry.js';
 import { describeGraphDiff, diffGraphs } from './check.js';
 import { managerOf } from './init.js';
+
+/** The cases whose last passing run went through each route, as `case run` keeps them in .lynkeus/seen. */
+const casesThrough = (root: string): Map<string, string[]> => {
+  const out = new Map<string, string[]>();
+  for (const [id, run] of Object.entries(readSeenRuns(path.join(root, SEEN_DIR))))
+    for (const route of new Set(run.routes)) out.set(route, [...(out.get(route) ?? []), id]);
+  return out;
+};
 
 const baseGraphFile = (root: string) => path.join(lynkeusDir(root), 'graph.base.json');
 
@@ -104,7 +114,15 @@ export const reachOfChanges = async (
   graph: ScreenGraph,
   changed: string[],
   options: { base: string; depth?: number; runtime: Pick<RuntimeAdapter, 'stringTable' | 'identifierChange'>; relative: boolean },
-): Promise<{ affected: Affected[]; texts: StringNarrowing['texts']; ids: IdentifierNarrowing['ids']; notes: string[] }> => {
+): Promise<{
+  /** Every screen the change reaches. */
+  affected: Affected[];
+  /** Those reached by more than a changed string: every case on them counts. */
+  code: Affected[];
+  texts: StringNarrowing['texts'];
+  ids: IdentifierNarrowing['ids'];
+  notes: string[];
+}> => {
   const { stringTable: table, identifierChange } = options.runtime;
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const sources = (() => {
@@ -130,10 +148,17 @@ export const reachOfChanges = async (
     sources && identifierChange ? await narrowIdentifierChanges(changed, { ...sources, change: identifierChange }).catch(() => undefined) : undefined;
   const rest = identifiers?.files ?? changed;
   const narrowed = sources && table ? await narrowStringTables(rest, graph, { ...sources, table }).catch(() => undefined) : undefined;
+  const traced = narrowed?.files ?? rest;
+  const showing = new Set(narrowed?.showing ?? []);
   return {
-    affected: screensAffectedBy(graph, narrowed?.files ?? rest, options.depth),
+    affected: screensAffectedBy(graph, traced, options.depth),
+    code: screensAffectedBy(
+      graph,
+      traced.filter((f) => !showing.has(f)),
+      options.depth,
+    ),
     texts: [...(narrowed?.texts ?? []), ...(identifiers?.labels ?? [])],
-    ids: identifiers?.ids ?? [],
+    ids: [...(identifiers?.ids ?? []), ...(narrowed?.ids ?? [])],
     notes: [...(identifiers?.notes ?? []), ...(narrowed?.notes ?? [])],
   };
 };
@@ -187,10 +212,16 @@ export const mapCommands = [
     run: async (ctx) => {
       const fromSource = new Set(Object.keys(ctx.graph().screens));
       const seen = screens.observed(lynkeusDir(ctx.root));
-      const rows = [...new Set([...fromSource, ...seen.keys()])]
+      const runs = casesThrough(ctx.root);
+      const rows = [...new Set([...fromSource, ...seen.keys(), ...runs.keys()])]
         .sort()
-        .map((route) => ({ route, source: fromSource.has(route), seen: seen.get(route)?.seen ?? 0 }));
-      const text = rows.map((r) => `${r.route}${r.source ? '' : '  (observed only)'}${r.seen ? `  seen ${r.seen}x` : ''}`).join('\n');
+        .map((route) => ({ route, source: fromSource.has(route), seen: seen.get(route)?.seen ?? 0, cases: runs.get(route) ?? [] }));
+      const text = rows
+        .map((r) => {
+          const opened = r.seen ? `  seen ${r.seen}x` : r.cases.length ? `  opened by ${r.cases.length} passing case(s)` : '';
+          return `${r.route}${r.source ? '' : '  (observed only)'}${opened}`;
+        })
+        .join('\n');
       return { text, json: rows };
     },
   }),
@@ -205,7 +236,8 @@ export const mapCommands = [
       const route = ctx.args[0]!;
       const v = vocabularyOf(ctx.graph(), route);
       const seen = screens.observed(lynkeusDir(ctx.root)).get(route);
-      if (!v && !seen) return { text: `Unknown route ${route}`, code: 1 };
+      const passed = casesThrough(ctx.root).get(route) ?? [];
+      if (!v && !seen && !passed.length) return { text: `Unknown route ${route}`, code: 1 };
       // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
       const observedIds = seen?.testIds ?? [];
       const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
@@ -213,7 +245,11 @@ export const mapCommands = [
       const navigatesTo = v?.navigatesTo ?? [];
       const lines = [
         `${route}  (${v?.file ?? 'not in the source graph'})`,
-        seen ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}` : 'never opened by a run',
+        seen
+          ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}`
+          : passed.length
+            ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
+            : 'never opened by a run',
         '',
         'selectors:',
         ...observedIds.map((id) => `  #${id}${fromSource.has(id) ? '' : '  (observed)'}`),
@@ -229,6 +265,7 @@ export const mapCommands = [
         json: {
           ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
           observed: seen ?? null,
+          passedBy: passed,
           observedOnly: observedIds.filter((id) => !fromSource.has(id)),
         },
       };
@@ -241,7 +278,7 @@ export const mapCommands = [
     positionals: [{ name: 'route', help: 'e.g. Checkout.Confirm', required: true }],
     needs: 'graph',
     run: async (ctx) => {
-      const list = pathsTo(ctx.graph(), ctx.args[0]!, edges.load(edgesFile(ctx.root)));
+      const list = pathsTo(ctx.graph(), ctx.args[0]!, currentEdges(ctx.root, ctx.graph(), edges.load(edgesFile(ctx.root))));
       const text = list.map((a) => `  ${a.source.padEnd(8)} ${a.via.padEnd(40)} from ${a.from}${a.seen ? `  (seen ${a.seen}×)` : ''}`).join('\n');
       return { text: text || '(nothing known)', json: list };
     },
@@ -261,7 +298,7 @@ export const mapCommands = [
       const from = ctx.flags.from as string | undefined;
       const to = ctx.flags.to as string | undefined;
       if (!from || !to) throw new Error('map plan needs --from <Route> --to <Route>');
-      const steps = plan(ctx.graph(), from, to, edges.load(edgesFile(ctx.root)));
+      const steps = plan(ctx.graph(), from, to, currentEdges(ctx.root, ctx.graph(), edges.load(edgesFile(ctx.root))));
       if (!steps) return { text: `No known path from ${from} to ${to}. Crawl to learn more edges.`, code: 1 };
       return { text: steps.length ? describePlan(steps) : 'Already there.', json: steps };
     },

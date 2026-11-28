@@ -4,6 +4,7 @@
  * keys, and the cases that check them are the ones that name their text. This narrows such a change to those, and
  * keeps the whole import reach whenever it cannot tell.
  */
+import { stringsOf } from './identifiers.js';
 import type { ScreenGraph, SourcePath } from './types.js';
 
 /** One string of a table: the table it sits in (its variable, or `default`), its key path and its text. */
@@ -66,6 +67,10 @@ export type StringNarrowing = {
   files: SourcePath[];
   /** The old and new text of every changed string, for the cases that check one. */
   texts: { text: string; file: SourcePath }[];
+  /** The files reached only because they show a changed string: their screens' cases count only if they name it. */
+  showing: SourcePath[];
+  /** testIDs on the elements that show a changed key, for the cases that find them by id. */
+  ids: { id: string; file: SourcePath }[];
   /** One line per string table: what it was narrowed to, or why it was not. */
   notes: string[];
 };
@@ -81,6 +86,21 @@ export type StringSources = {
 
 const shown = (key: string[]) => key.join('.');
 
+/** The testIDs written in the elements that name a changed key: from the `<` before the name to the next one. */
+const idsBeside = (source: string, changes: StringChange[]): string[] => {
+  const out = new Set<string>();
+  for (const { key } of changes) {
+    const name = new RegExp(`['"\`.]${key.map(escapeRegex).join('[.:/]')}(?![\\w$])`, 'g');
+    for (const hit of source.matchAll(name)) {
+      const start = source.lastIndexOf('<', hit.index);
+      const next = source.indexOf('<', hit.index);
+      const element = source.slice(Math.max(start, 0), next < 0 ? source.length : next);
+      for (const [, id] of element.matchAll(/testID=["']([\w.:-]+)["']/g)) out.add(id!);
+    }
+  }
+  return [...out];
+};
+
 /** Narrows each changed string table to the files that name its changed keys; any other changed file stays as it is. */
 export const narrowStringTables = async (
   changed: SourcePath[],
@@ -91,6 +111,8 @@ export const narrowStringTables = async (
   const files = new Set<SourcePath>();
   const texts: StringNarrowing['texts'] = [];
   const notes: string[] = [];
+  const showing = new Set<SourcePath>();
+  const ids: StringNarrowing['ids'] = [];
   const contents = new Map<SourcePath, string | undefined>();
   const contentOf = (f: SourcePath) => {
     if (!contents.has(f)) contents.set(f, read.now(f));
@@ -132,14 +154,18 @@ export const narrowStringTables = async (
       notes.push(`${file}: a string table, but no file names \`${shown(unnamed.key)}\` by its whole key, so every importer counts`);
       continue;
     }
-    for (const f of users) files.add(f);
+    for (const f of users) {
+      files.add(f);
+      if (!changed.includes(f)) showing.add(f);
+      for (const id of idsBeside(contentOf(f) ?? '', changes)) ids.push({ id, file: f });
+    }
     for (const c of changes) for (const t of [c.before, c.after]) if (t?.trim()) texts.push({ text: t, file });
     const keys = changes.map((c) => shown(c.key));
     notes.push(
-      `${file}: only strings changed (${keys.slice(0, 3).join(', ')}${keys.length > 3 ? `, ${keys.length - 3} more` : ''}), so it reaches the ${users.size} file(s) that name them and the cases that check their text, not every importer`,
+      `${file}: only strings changed (${keys.slice(0, 3).join(', ')}${keys.length > 3 ? `, ${keys.length - 3} more` : ''}), shown by ${users.size} file(s): it reaches the cases whose steps name an old or new text, or a testID on the element showing it, not every case on those screens`,
     );
   }
-  return { files: [...files], texts, notes };
+  return { files: [...files], texts, showing: [...showing], ids, notes };
 };
 
 const normalize = (t: string) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -168,13 +194,18 @@ export const mentionsText = (stepString: string, text: string): boolean => {
 };
 
 /** The cases a step of which names one of `texts`, with the first text it names. */
-export const casesNamingText = <C extends { id: string; file: string; setup: { value: unknown }[]; steps: { value: unknown }[] }>(
+export const casesNamingText = <C extends { id: string; file: string; setup: { verb?: string; value: unknown }[]; steps: { verb?: string; value: unknown }[] }>(
   cases: C[],
   texts: StringNarrowing['texts'],
+  macros: Record<string, unknown[]> = {},
 ): { case: C; text: string; file: SourcePath }[] => {
   const out: { case: C; text: string; file: SourcePath }[] = [];
   for (const c of cases) {
-    const strings = [...c.setup, ...c.steps].flatMap((s) => stringsIn(s.value));
+    // The text a macro names counts for the case that calls it.
+    const strings = [...c.setup, ...c.steps].flatMap((s) => [
+      ...stringsIn(s.value),
+      ...(s.verb && macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : []),
+    ]);
     const hit = texts.find((t) => strings.some((s) => normalize(s) === normalize(t.text))) ?? texts.find((t) => strings.some((s) => mentionsText(s, t.text)));
     if (hit) out.push({ case: c, ...hit });
   }

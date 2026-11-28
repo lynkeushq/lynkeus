@@ -23,6 +23,8 @@ const simulator = (sub: string) => async (ctx: Ctx) => {
   // Named on this command (MCP has no global flags) or with the global `--device`: that device, not the one the app is on.
   const wanted = ctx.flags.device as string | undefined;
   const info = wanted ? await pickAgentDevice(wanted) : await device.resolved();
+  // The app is relaunched: the other device's app, dialing the same port, must not take its place meanwhile.
+  if (sub === 'language' && !wanted) device.expectRelaunch?.();
   const lines = await simulatorCommand(info.platform, info.id, sub, ctx.args, (ctx.flags.app as string | undefined) ?? device.appId ?? undefined);
   return { text: lines.join('\n'), json: { ran: lines } };
 };

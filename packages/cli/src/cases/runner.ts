@@ -376,6 +376,14 @@ const targetArg = (item: unknown): string => {
   throw new Error(`a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}`);
 };
 
+/** `within` (the CLI's `--in`) names one element as a target string; an object there was sent on as its own JSON. */
+const withinText = (value: unknown): void => {
+  if (typeof value !== 'object' || value === null) return;
+  const { testId, text } = value as { testId?: unknown; text?: unknown };
+  const meant = typeof testId === 'string' ? `#${testId}` : typeof text === 'string' ? text : '#testId';
+  throw new Error(`within takes a target string ("#testId" or a text), not ${JSON.stringify(value)}: within: ${JSON.stringify(meant)}`);
+};
+
 /**
  * `known` says whether a bare capitalized word is a route the app has: with an explicit `target:` key, one that is not
  * is a text (`app.wait: { target: TextField }`), where a bare scalar step value stays a route.
@@ -415,6 +423,7 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   for (const [key, v] of Object.entries(given)) {
     const flag = FLAG_NAMES[key] ?? key;
     if (!(flag in (command.flags ?? {}))) throw new Error(`${command.name} has no ${key}`);
+    if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);
     else if (Array.isArray(v)) for (const item of v) argv.push(`--${flag}`, targetArg(item));
@@ -429,9 +438,11 @@ const textOf = (e: Element) => e.text ?? e.value ?? e.accessibilityLabel ?? '';
 // the words as the source writes them still find it.
 /** What a failed `app.see` looked for, as `why` reads it: a step that failed on its own reading of the screen names no target otherwise. */
 const soughtBy = (step: Step): Expected | undefined => {
-  if (step.verb !== 'app.see') return undefined;
-  const params = targetParams(step.value);
-  if (params.absent === true) return undefined;
+  // What a step looked for, so why can say what is there instead.
+  if (!/^app\.(see|press|wait|type)$/.test(step.verb)) return undefined;
+  const params =
+    step.verb === 'app.type' ? (typeof step.value === 'object' && step.value ? (step.value as Record<string, unknown>) : {}) : targetParams(step.value);
+  if (params.absent === true || params.gone === true || params.request !== undefined) return undefined;
   const named = typeof params.target === 'string' ? parseTarget(params.target) : undefined;
   const text = typeof params.text === 'string' ? params.text : named && 'text' in named ? named.text : undefined;
   const testId = typeof params.testId === 'string' ? params.testId : named && 'testId' in named ? named.testId : undefined;
@@ -559,6 +570,9 @@ const aboutOf = (c: Case): { about?: CaseReport['about'] } => {
 const LOOKING = new Set(['see', 'wait', 'event', 'requests', 'events']);
 /** Steps whose effect reaches the screen through the platform, a render or more after they return. */
 const ACTING = /^app\.(press|type|swipe|back|nav|deeplink)$/;
+// The buttons and the words of a prompt to save a password, in the languages a test device is usually in.
+const NOT_NOW = /^(not now|ahora no|nicht jetzt|plus tard|agora não|non ora)$/i;
+const PASSWORD = /password|contraseña|passwort|mot de passe|senha/i;
 
 const BUILT_IN = ['press', 'type', 'swipe', 'see', 'requests', 'wait', 'nav', 'call', 'run', 'events', 'event', 'relaunch'];
 
@@ -858,6 +872,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   const targetIn = (params: Record<string, unknown>): Target | undefined => {
     const raw = typeof params.target === 'string' ? params.target : params.testId ? `#${String(params.testId)}` : undefined;
+    withinText(params.within);
     return raw === undefined ? undefined : scopedTarget(raw, { in: params.within, nth: params.nth });
   };
 
@@ -1307,7 +1322,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
         else if (params?.request) await timed('wait', () => waitForRequest(params));
         else {
-          const what = typeof value === 'string' ? value : String(params?.what ?? '');
+          const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
           if (config.interruptions?.length) {
             const asked: Record<string, unknown> = { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since };
@@ -1557,12 +1572,75 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       await macro(custom, value);
       return undefined;
     }
-    return bounded(step, value, async () => {
+    const outcome = await bounded(step, value, async () => {
       if (step.verb.startsWith('app.')) return app(step.verb.slice(4), value);
       if (step.verb === 'assert') return void (await assert(value));
       if (step.verb === 'exec') return void (await shell(value));
       return void (await fixture(step.verb, value));
     });
+    if (step.verb.startsWith('app.') && outcome !== 'skipped') {
+      if (ACTING.test(step.verb)) acted += 1;
+      else if (step.verb !== 'app.see') replay.push({ verb: step.verb, value });
+    }
+    return outcome;
+  };
+
+  // What the case has done so far, for running it again after a system view: the steps that touched the app as a
+  // person (which a relaunch would undo) and the ones that set it up (app commands, mocks, waits), which can run again.
+  let acted = 0;
+  const replay: Step[] = [];
+  let systemCleared = false;
+  /**
+   * A system view over the app inside a case, not left from before it: iOS raises its Save Password sheet a moment after
+   * a sign-in, so it can cover the case's first press once the case's own `reset` took the login form away (trial run
+   * 14). A password prompt with words is answered "Not now"; one another process draws can only go with the app, so,
+   * when the case has not touched the app yet, it is relaunched and what the case set up runs again. Answers whether
+   * the step that failed on it should run again; once per case, on a phone or simulator only.
+   */
+  const clearedSystemView = async (step: Step, error: unknown, actedBefore: number, setUp: Step[]): Promise<boolean> => {
+    if (systemCleared || options.dry || options.signal?.aborted) return false;
+    // Only a step the agent itself said it could not touch: any other failure costs no read.
+    if (!(error instanceof Error ? error.message : String(error)).includes(NOT_DRAWN)) return false;
+    const d = await device().catch(() => undefined);
+    if (!d?.server.connected || unreachable(d.server) || !onWallClock(d)) return false;
+    const screen = await d.screen().catch(() => undefined);
+    if (!screen?.system) return false;
+    const words = screen.elements.filter((e) => e.system);
+    const notNow = words.find((e) => e.kind === 'button' && NOT_NOW.test(e.text ?? ''));
+    const what = label(step).trim();
+    if (notNow && words.some((e) => PASSWORD.test(e.text ?? ''))) {
+      if (acted !== actedBefore) return false;
+      systemCleared = true;
+      await d.press({ text: notNow.text! }).catch(() => undefined);
+      await d.idle({ quietMs: 300, timeoutMs: 3000 }).catch(() => undefined);
+      warn(`the system's prompt to save a password covered ${what}: pressed "${notNow.text}" and ran the step again`);
+      return true;
+    }
+    if (words.length > 0 || acted > 0) return false;
+    systemCleared = true;
+    try {
+      await relaunch();
+      for (const s of setUp) await bounded(s, s.value, () => app(s.verb.slice(4), s.value));
+    } catch (again) {
+      warn(
+        `a view the app did not draw covered ${what}; relaunching the app and running the case's setup again failed: ${again instanceof Error ? again.message.split('\n')[0] : String(again)}`,
+      );
+      return false;
+    }
+    warn(
+      `a view the app did not draw, which another process draws (iOS's Save Password prompt after a sign-in), covered ${what} before the case had touched the app: relaunched the app${setUp.length ? `, ran the ${setUp.length} step(s) before it again` : ''} and ran the step again`,
+    );
+    return true;
+  };
+  const performClear = async (step: Step): Promise<'skipped' | undefined> => {
+    const actedBefore = acted;
+    const setUp = [...replay];
+    try {
+      return await perform(step);
+    } catch (error) {
+      if (!(await clearedSystemView(step, error, actedBefore, setUp))) throw error;
+      return perform(step);
+    }
   };
 
   // A step ends by its ceiling or by the run being stopped, whatever it waits on: a run that is cancelled or stuck
@@ -2123,7 +2201,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         : undefined;
     trail = undefined;
     try {
-      const outcome = await perform(step);
+      const outcome = await performClear(step);
       if (step.verb.startsWith('app.') || config.macros?.[step.verb]) await timed('events', () => collect(steps.length + 1));
       const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms: Date.now() - t0, ...phased(phases) };
       steps.push(done);

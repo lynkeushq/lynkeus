@@ -153,7 +153,7 @@ Antes de 0.6.0, en un dispositivo `lost: true` hacía fallar la petición sin en
 
 Una petición que contestó un mock queda marcada `(mocked)` en la evidencia del caso, en `lynkeus requests` y en `lynkeus trace`. Y si el caso falla, las razones no culpan al backend por esa respuesta: un 500 que puso el propio caso no se lee como «el backend respondió 500, es un error del servidor, no de la app».
 
-Un objetivo se escribe como en la terminal: `#testId`, un texto, un índice o `x,y`. Dos detalles son propios de los casos:
+Un objetivo se escribe como en la terminal: `#testId`, un texto, un índice o `x,y`. `within` también es un objetivo y se escribe como texto (`within: "#cart"`, `within: Today`): elige la coincidencia más cercana a ese elemento, y un objeto ahí es un error. Dos detalles son propios de los casos:
 
 - **Donde un paso recibe `target`, también recibe `testId`**, sin el `#`: `app.press: { testId: pay-button }` equivale a `app.press: "#pay-button"`.
 - **Un texto con comillas propias es siempre un texto.** Para `app.wait` y `app.see`, una palabra con mayúscula inicial como `Next` es una ruta. `app.wait: '"Next"'` espera el botón. Las comillas simples son las del YAML; las dobles, las que lee Lynkeus.

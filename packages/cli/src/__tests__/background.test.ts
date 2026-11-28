@@ -350,3 +350,29 @@ test('crawl.login runs only while the sign-in is on screen: a route a signed-in 
   assert.ok(out.signIns() >= 2, `${out.signIns()} sign-ins`);
   assert.deepEqual(out.pressed.slice(0, 2), ['logout-button', 'next-screen-button']);
 });
+
+test('a connection learning edges forgets what it knew when another hello arrives: no edge across a switch of app', async () => {
+  const { Device } = await import('../device/driver.js');
+  const { walk } = await import('../knowledge/walk.js');
+  const { EventEmitter } = await import('node:events');
+  const learned: unknown[] = [];
+  let route = 'DemoCommunity';
+  const server = Object.assign(new EventEmitter(), {
+    connected: true,
+    hello: { event: 'hello', protocolVersion: 2, platform: 'android', native: true, commands: [] },
+    port: 8123,
+    call: async (method: string) => (method === 'screen' ? { route, path: [route], elements: [], commit: 1 } : { x: 0, y: 0, element: { testId: 'join' } }),
+  });
+  const d = new Device({ id: 'emulator-5554', name: 'Pixel', platform: 'android', type: 'emulator', connected: true } as never, { server: server as never });
+  d.learn(walk((edge) => learned.push(edge)));
+  await d.screen();
+  await d.press({ testId: 'join' });
+  // The press opened the browser, and the other device's app took the port: its screen is not where the press led.
+  server.emit('hello', { ...server.hello, platform: 'ios' });
+  route = 'Login';
+  await d.screen();
+  await d.press({ testId: 'join' });
+  route = 'Welcome';
+  await d.screen();
+  assert.deepEqual(learned, [{ from: 'Login', to: 'Welcome', via: 'join' }]);
+});

@@ -18,7 +18,9 @@ export const routeOf = (step: Step): string | undefined => {
   if (step.verb === 'app.nav' || step.verb === 'app.wait')
     return (
       named(v) ??
-      (v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route ?? (v as Record<string, unknown>).what) : undefined)
+      (v && typeof v === 'object' && !Array.isArray(v)
+        ? named((v as Record<string, unknown>).route ?? (v as Record<string, unknown>).what ?? (v as Record<string, unknown>).target)
+        : undefined)
     );
   if (step.verb === 'app.see') return v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route) : undefined;
   return undefined;
@@ -146,6 +148,17 @@ export const impactOf = (affected: Affected[], coverage: Coverage, everything?: 
   return { cases: [...byCase.values()].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)), untested: untested.sort() };
 };
 
+/** Screens reached only by a changed string that no case among those to run is on: listed as reached, untested. */
+export const withTextScreens = (impact: Impact, affected: Affected[], code: Affected[], coverage: Coverage): Impact => {
+  if (impact.reason) return impact;
+  const byCode = new Set(code.map((a) => a.route));
+  const running = new Set(impact.cases.map((c) => c.id));
+  const unchecked = [...new Set(affected.map((a) => a.route))].filter(
+    (r) => !byCode.has(r) && !coverage.navigators.includes(r) && !(coverage.byRoute[r] ?? []).some((id) => running.has(id)),
+  );
+  return unchecked.length ? { ...impact, untested: [...new Set([...impact.untested, ...unchecked])].sort() } : impact;
+};
+
 /** The impact, with the cases whose steps (or the macros they call) name a testID that went or came (`casesNamingIds`). */
 export const withIdCases = (impact: Impact, cases: Case[], ids: IdentifierNarrowing['ids'], macros?: Record<string, unknown[]>): Impact => {
   if (impact.reason || !ids.length) return impact;
@@ -157,10 +170,10 @@ export const withIdCases = (impact: Impact, cases: Case[], ids: IdentifierNarrow
 };
 
 /** The impact, with the cases that check a changed string's old or new text (`casesNamingText`) among those to run. */
-export const withTextCases = (impact: Impact, cases: Case[], texts: StringNarrowing['texts']): Impact => {
+export const withTextCases = (impact: Impact, cases: Case[], texts: StringNarrowing['texts'], macros?: Record<string, unknown[]>): Impact => {
   if (impact.reason || !texts.length) return impact;
   const ids = new Set(impact.cases.map((c) => c.id));
-  const added = casesNamingText(cases, texts)
+  const added = casesNamingText(cases, texts, macros)
     .filter((hit) => !ids.has(hit.case.id))
     .map((hit) => ({ id: hit.case.id, file: hit.case.file, routes: [], distance: 0, via: `${JSON.stringify(hit.text)} in ${hit.file}` }));
   return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };

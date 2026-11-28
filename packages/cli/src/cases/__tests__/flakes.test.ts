@@ -137,3 +137,12 @@ test('the app stamp follows the working tree, not the excluded folders', () => {
   assert.notEqual(appStamp(dir, ['cases']), first);
   assert.equal(appStamp(os.tmpdir()), undefined);
 });
+
+test('a run given other launch facts is not compared with the case’s usual runs', () => {
+  const ledger = new Flakes(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flakes-')), 'flakes.json'));
+  ledger.note(report('passed'));
+  ledger.note(report('passed'));
+  // A locale checked once, failing on the English text the case reads.
+  ledger.note(report('failed'), new Date(), undefined, { launch: 'locale=es-ES' });
+  assert.deepEqual(ledger.flaky(['pay']), []);
+});

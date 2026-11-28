@@ -13,6 +13,8 @@ export type DraftInput = {
   path: PlanStep[] | undefined;
   /** The way an existing case takes there, offered before the route map's plan. */
   way?: Way;
+  /** A project macro that sets the app on its way: its step, then `path` from the route it lands on. */
+  macroStart?: { macro: string; lands: string };
   /** What the project's fixtures server says it can do, offered as the setup to pick from. */
   fixtures?: FixtureCommand[];
   /** The project's macros (`app.login`…), offered too. */
@@ -63,6 +65,7 @@ export const draftCase = (d: DraftInput): string => {
   if (d.fromNote) lines.push(`  # Begins on ${d.from}: ${d.fromNote}; cases.start in lynkeus.config.json sets where drafts begin.`);
   if (d.macros?.length) lines.push(`  # The project's own steps: ${d.macros.join(', ')}`);
   const last = way ? [...way.setup, ...way.steps].at(-1) : undefined;
+
   lines.push(...wayLines(d));
   if (!last || last.verb === 'app.nav' || routeOf(last) !== d.to) lines.push(`  - app.see: { route: ${d.to} }`);
   const k = d.known;
@@ -88,7 +91,7 @@ export const draftCase = (d: DraftInput): string => {
  * The steps to a screen, indented as a case's: an existing case's way there (its steps after its setup), else the
  * route map's presses from `from`, else `app.nav` with how to learn a way (a jump works only where the route is mounted).
  */
-export const wayLines = (d: Pick<DraftInput, 'from' | 'to' | 'way' | 'path'>, o: { setupToo?: boolean } = {}): string[] => {
+export const wayLines = (d: Pick<DraftInput, 'from' | 'to' | 'way' | 'path' | 'macroStart'>, o: { setupToo?: boolean } = {}): string[] => {
   const way = d.way;
   if (way) {
     const known = way.how === 'ran' ? `its last passing run was on ${d.to} after these steps` : `its steps reach ${d.to} here`;
@@ -98,17 +101,22 @@ export const wayLines = (d: Pick<DraftInput, 'from' | 'to' | 'way' | 'path'>, o:
       ...(o.setupToo ? [...way.setup, ...way.steps] : way.steps).map((s) => `  ${stepLine(s)}`),
     ];
   }
+  const macro = d.macroStart ? [`  # ${d.macroStart.macro} gets to ${d.macroStart.lands}:`, `  - ${d.macroStart.macro}`] : [];
   if (!d.path)
     return [
       `  # No known way from ${d.from} to ${d.to}: \`lynkeus crawl --to ${d.to}\` learns one; app.nav works only where ${d.to} is mounted (signed in, say).`,
       `  - app.nav: ${d.to}`,
     ];
-  return d.path.flatMap((s) => [
-    s.press
-      ? `  - app.press: ${quote(`#${s.press}`)}${s.source === 'static' ? '    # from the source: confirm it on screen' : ''}`
-      : `  # ${s.from} → ${s.to}: ${s.hint ?? 'find the control that leads here'}`,
-    `  - app.wait: { what: ${s.opens ? quote(s.opens) : s.to}, timeoutMs: 10000 }`,
-  ]);
+  return [
+    ...macro,
+    ...d.path.flatMap((s) => [
+      s.press
+        ? `  - app.press: ${quote(`#${s.press}`)}${s.source === 'static' ? '    # from the source: confirm it on screen' : ''}`
+        : `  # ${s.from} → ${s.to}: ${s.hint ?? 'find the control that leads here'}`,
+      // The documented shapes: a route or a target under `target`; a layer that opened, `app.see: { layer: true }`.
+      s.opens ? '  - app.see: { layer: true, timeoutMs: 10000 }' : `  - app.wait: { target: ${s.to}, timeoutMs: 10000 }`,
+    ]),
+  ];
 };
 
 // A label or a heading; a paragraph is copy that is rewritten, translated and wrapped, and breaks a check on any change.

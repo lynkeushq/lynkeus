@@ -397,7 +397,7 @@ Imprime una línea por cada cosa que hizo o que te toca hacer. En una app de Rea
 added auto() to index.js
 made a token for this project in .lynkeus/token; the CLI, the MCP server and the app all read it
 git: .lynkeus/.gitignore keeps the token out, with runs, caches and the route map, so `git status` showing .lynkeus/ as new is expected; nothing to add to the root .gitignore
-     commit: .lynkeus/.gitignore, lynkeus.config.json and the cases folder (and .lynkeus/snapshots, funnels and lint once they exist)
+     commit: .lynkeus/.gitignore now, and lynkeus.config.json, the cases folder and .lynkeus/snapshots, funnels and lint as they appear
 added lynkeus-agent/babel to babel.config.js
 restart Metro with --reset-cache so the bundle picks the token up; LYNKEUS_TOKEN in the environment still wins over the file
 ```
@@ -756,7 +756,7 @@ Lista todas las rutas del grafo y todas las que alguna ejecución abrió de verd
 lynkeus map show <route>
 ```
 
-Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente.
+Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente. También dice cuántas veces se leyó la pantalla con la app corriendo o, si nunca se leyó, qué casos pasaron por ella en su última ejecución aprobada.
 
 | Argumento | Qué es |
 |---|---|
@@ -990,6 +990,8 @@ Termina una pantalla antes de pasar a otra, y anota en `.lynkeus/frontier.jsonl`
 Por MCP es una de las herramientas que se sirven por defecto, y cada llamada es corta: un nivel y 12 toques, salvo que pida otra cosa con `depth` o `max`. La respuesta es un resumen (pantallas encontradas, caminos nuevos, problemas, toques que escribieron y por eso no siguió, y toques que sacaron a la app con lo que abrieron), no una línea por toque.
 
 Un toque que cierra la sesión (un botón Log Out) deja el camino de vuelta detrás del inicio de sesión: la raíz de la app pasa a tener solo las pantallas de entrada, y la pantalla de la que venía el recorrido ya no está montada. Si en `lynkeus.config.json` declaras `crawl.login`, una macro de `cases.macros` que inicia sesión (por ejemplo `app.signIn`), el recorrido la ejecuta en ese punto, vuelve y sigue. También la ejecuta al empezar si arranca en la pantalla que esa macro espera. Una pantalla que solo existe sin sesión (el propio Login) se recorre una vez y después se deja, porque `crawl` nunca cierra la sesión para volver a ella. Sin `crawl.login`, el recorrido se detiene en el inicio de sesión y el resumen lo dice, con la clave que hay que declarar.
+
+El recorrido se queda con la app en la que empezó: si otra app llama al mismo puerto (el build de desarrollo de un segundo dispositivo), se la rechaza hasta que termina, aunque la app recorrida esté detrás del navegador o se esté reiniciando. En una sesión interactiva, un toque del que no se sabe con certeza adónde llevó no se registra, así que no queda ningún camino entre dos apps distintas.
 
 Hay toques que mandan la app al fondo: un enlace que se abre en el navegador, un botón que abre otra app. Para `crawl` eso es una salida de la app. Anota qué se abrió, no vuelve a tocar ese control y trae la app de nuevo al frente como Lynkeus la lanza (`simctl launch` en el simulador, el intent del launcher en Android), así que la app conserva su estado. Solo si no vuelve, la relanza. Para eso necesita el bundle id o el application id de la app: `app` en `lynkeus.config.json` o `--app`.
 
@@ -1327,7 +1329,7 @@ Dice qué casos alcanzan los cambios de una rama, para ejecutar solo esos, y qu�
 
 Cruza las pantallas que toca o importa el diff contra `--base` (las mismas que encuentra `map check`) con lo que cubre cada caso (lo que encuentra `case coverage`).
 
-Si lo que cambió es una tabla de textos (un archivo de objetos literales de textos, como las traducciones), solo cuentan los archivos que usan las claves cambiadas y los casos cuyos pasos nombran un texto cambiado. Cuando ninguna fuente escribe entera una clave cambiada, cuentan todos los que importan el archivo y una línea explica por qué. Si en un archivo solo cambiaron testIDs, etiquetas de accesibilidad, comentarios o formato, no alcanza ninguna pantalla: alcanza los casos cuyos pasos (o macros) nombran un testID cambiado, viejo o nuevo, o el texto de una etiqueta cambiada. `map check`, `map impact` y `ci --affected` hacen lo mismo.
+Si lo que cambió es una tabla de textos (un archivo de objetos literales de textos, como las traducciones), solo cuentan los casos cuyos pasos (o las macros que llaman) nombran un texto cambiado, el viejo o el nuevo, o un testID escrito en el elemento que muestra una clave cambiada. Los demás casos de las pantallas que lo muestran no aparecen, y una de esas pantallas por la que no pase ninguno de esos casos figura como alcanzada y sin caso que la toque. Cuando ninguna fuente escribe entera una clave cambiada, cuentan todos los que importan el archivo y una línea explica por qué. Si en un archivo solo cambiaron testIDs, etiquetas de accesibilidad, comentarios o formato, no alcanza ninguna pantalla: alcanza los casos cuyos pasos (o macros) nombran un testID cambiado, viejo o nuevo, o el texto de una etiqueta cambiada. `map check`, `map impact` y `ci --affected` hacen lo mismo.
 
 Si git no puede hacer el diff (porque `--base` no es una referencia de ese checkout, o porque el checkout es superficial y no tiene el punto donde la rama se separó de la base), `case impact`, `map check` y `ci --affected` fallan con código de salida 1. El error trae el mensaje de git y cómo resolverlo: `git fetch origin <rama>`, `git fetch --unshallow`, o `fetch-depth: 0` en `actions/checkout`. Por MCP, `case_impact` responde con ese error. Nunca informan que no cambió nada, porque eso daría por buena una rama que nadie probó.
 
@@ -1352,7 +1354,7 @@ Redacta un caso para una pantalla: el camino hasta ella, el `setup` del backend 
 
 Imprime un caso para terminar a mano: el encabezado con las preguntas que un lector necesita ver respondidas, un comentario con los nombres de las fixtures que ofrece el servidor del proyecto (lo que contesta a `lynkeus.describe`; qué estado necesita el caso lo decide quien lo escribe, y si el servidor sigue siendo el de ejemplo de `case init`, no aparece), el camino hasta la pantalla y un lugar para las comprobaciones.
 
-El camino sale de un caso existente cuando alguno llega a esa pantalla: su `setup` y sus pasos hasta ahí, o con `--from` solo los pasos posteriores a esa pantalla, bajo un comentario que nombra el caso. Llega si en su última ejecución aprobada estuvo en la pantalla después de un paso (`.lynkeus/seen`) o si un paso va a ella, la espera o la comprueba; gana el camino más corto. Si ningún caso llega, son las pulsaciones desde `--from` que conoce `map plan`.
+El camino sale de un caso existente cuando alguno llega a esa pantalla: su `setup` y sus pasos hasta ahí, o con `--from` solo los pasos posteriores a esa pantalla, bajo un comentario que nombra el caso. Llega si en su última ejecución aprobada estuvo en la pantalla después de un paso (`.lynkeus/seen`) o si un paso va a ella, la espera o la comprueba; gana el camino más corto. Si ningún caso llega, son las pulsaciones desde `--from` que conoce `map plan`. Sin `--from`, se prefiere una macro del proyecto que pueda empezar desde cualquier lado (su primer paso es un comando de la app, un reinicio, un salto o una fixture) y que deje a la app en la pantalla, o en una desde la que no falten más pulsaciones que por el camino entero; después van las pulsaciones desde ahí. Un testID que el código ya no tiene no se redacta nunca: se descarta el camino aprendido o el de un caso que lo nombre. Las esperas se escriben `app.wait: { target: <Ruta>, timeoutMs }`, y una capa que se abre, `app.see: { layer: true }`.
 
 | Argumento | Qué es |
 |---|---|

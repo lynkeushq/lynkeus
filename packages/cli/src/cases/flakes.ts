@@ -27,6 +27,8 @@ export type Outcome = {
   error?: string;
   where?: string;
   app?: string;
+  /** Launch facts the run was given over the project's (`locale=es-ES`): such runs are only compared with each other. */
+  launch?: string;
 };
 
 /** What ran the app, from what it said when it attached: a phone's platform, FastSim's or a host's. */
@@ -107,7 +109,7 @@ export class Flakes {
     this.ledger = read;
   }
 
-  note(report: CaseReport & { retried?: boolean }, at = new Date(), version?: string, ran: { where?: string; app?: string } = {}): void {
+  note(report: CaseReport & { retried?: boolean }, at = new Date(), version?: string, ran: { where?: string; app?: string; launch?: string } = {}): void {
     const kept = this.ledger[report.id];
     // Runs of another version of the case (or of a ledger that kept no version) are not this case's history.
     const entry = kept && (version === undefined || kept.version === version) ? kept : { runs: 0, failed: 0, retried: 0, last: [] };
@@ -127,6 +129,7 @@ export class Flakes {
         ...(broke ? { step: broke.step, error: broke.error?.split('\n')[0] } : {}),
         ...(ran.where ? { where: ran.where } : {}),
         ...(ran.app ? { app: ran.app } : {}),
+        ...(ran.launch ? { launch: ran.launch } : {}),
       },
     ].slice(-KEPT);
   }
@@ -145,7 +148,7 @@ export class Flakes {
     return ids.flatMap((id) => {
       const groups = new Map<string, Outcome[]>();
       for (const o of (this.ledger[id]?.last ?? []).filter(countsForFlakiness)) {
-        const key = `${o.where ?? ''}|${o.app ?? ''}`;
+        const key = `${o.where ?? ''}|${o.app ?? ''}|${o.launch ?? ''}`;
         groups.set(key, [...(groups.get(key) ?? []), o]);
       }
       const verdicts = [...groups.values()].flatMap((kept) => {

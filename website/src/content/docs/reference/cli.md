@@ -805,7 +805,7 @@ Lists every route in the graph, and every route a run has actually opened.
 lynkeus map show <route>
 ```
 
-Lists the `testID`s and navigations a screen is likely to have, as read from source.
+Lists the `testID`s and navigations a screen is likely to have, as read from source. It also says how often the screen was read on a running app, or, when it was not, which cases went through it on their last passing run.
 
 | Argument | Meaning |
 |---|---|
@@ -1045,6 +1045,8 @@ It is read-only by default. Every press happens, but the moment one makes the ap
 A press that sends the app to the background, such as a link that opens in the browser or a control that opens another app, leads outside the app. The crawl records what it opened, never presses that control again, and brings the app back to the front the way Lynkeus launches it (`simctl launch` on a simulator, the launcher intent on Android), so the app keeps its state. Only when the app does not come back is it relaunched. It needs the app's bundle id or application id: `app` in `lynkeus.config.json` or `--app`.
 
 A press that signs out (a Log Out button) leaves the way back behind the sign-in: the app's root then holds only the sign-in screens, and the screen the crawl came from is not mounted. With `crawl.login` in `lynkeus.config.json`, a macro from `cases.macros` that signs in (such as `app.signIn`), the crawl runs that macro there, goes back and carries on; it also signs in first when it starts on the screen the macro waits for. A screen that only a signed-out app shows (Login itself) is pressed through once and then left, since the crawl never signs out to return to it. Without `crawl.login`, the crawl stops at the sign-in and its summary says so, naming the key to set.
+
+A crawl stays on the app it started on: another app dialing the port (a second device's development build) is turned away until it ends, even while the crawled app is behind the browser or restarting. Interactive sessions drop a press whose way back is not known, so no edge is recorded across a switch of app.
 
 Over MCP, `crawl` is one of the default tools. A call there stops after one level and 12 presses unless it passes `depth` or `max`. It answers with a summary: the screens it stood on, the new edges, the problems, the presses it did not explore past because they wrote, and the presses that left the app and what they opened. It never sends one line per press.
 
@@ -1314,7 +1316,7 @@ Lists the cases a branch's changes reach, so that you can run only those, and th
 
 It takes the screens that the diff against `--base` touches or imports, as [`map check`](#lynkeus-map-check) finds them, and crosses them with what each case covers, as [`case coverage`](#lynkeus-case-coverage) finds it.
 
-A changed string table (a file of object literals of strings, such as the app's translations) reaches only the files that name its changed keys and the cases whose steps name a changed text. When a changed key is not named anywhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs, accessibility labels, comments or formatting reaches no screen; it reaches the cases whose steps (or macros) name a changed testID, old or new, or a changed label's text. `map check`, `map impact` and `ci --affected` narrow string tables and testIDs the same way.
+A changed string table (a file of object literals of strings, such as the app's translations) reaches only the cases whose steps (or the macros they call) name a changed text, old or new, or a testID written on the element that shows a changed key. The other cases on the screens that show it are not listed; a screen showing it that no such case is on is listed as reached and touched by no case. When a changed key is not named anywhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs, accessibility labels, comments or formatting reaches no screen; it reaches the cases whose steps (or macros) name a changed testID, old or new, or a changed label's text. `map check`, `map impact` and `ci --affected` narrow string tables and testIDs the same way.
 
 When git cannot make the diff (a `--base` that is not a ref in the checkout, or a shallow checkout that does not hold where the branch left its base), `case impact`, `map check` and `ci --affected` fail with exit code 1 and say why: git's own message, then the fix (`git fetch origin <branch>`, `git fetch --unshallow`, or `fetch-depth: 0` in `actions/checkout`). Over MCP, `case_impact` answers with that error. They never report that nothing changed, which would pass a branch nobody tested.
 
@@ -1339,7 +1341,7 @@ Drafts a case for a screen, for you to finish. It prints:
 
 - the frontmatter, with the questions a reader needs answered;
 - one comment naming the fixtures the project's server offers (from `lynkeus.describe`), because what state the case needs is your call; none while the server is still the example `case init` wrote;
-- the way to the screen. When an existing case reaches it, that case's way, under a comment that names the case: its setup and its steps up to the screen, or with `--from` only the steps after that screen. A case reaches the screen when its last passing run was on it after a step (`.lynkeus/seen`), or when a step goes to it, waits for it or checks it. The shortest way wins. Otherwise, the presses from `--from` as [`map plan`](#lynkeus-map-plan) knows them (without a known way, an `app.nav` and a hint to run `lynkeus crawl --to`);
+- the way to the screen. When an existing case reaches it, that case's way, under a comment that names the case: its setup and its steps up to the screen, or with `--from` only the steps after that screen. A case reaches the screen when its last passing run was on it after a step (`.lynkeus/seen`), or when a step goes to it, waits for it or checks it. The shortest way wins. Otherwise, the presses from `--from` as [`map plan`](#lynkeus-map-plan) knows them (without a known way, an `app.nav` and a hint to run `lynkeus crawl --to`). Without `--from`, a project macro that can start from anywhere (its first step is an app command, a relaunch, a jump or a fixture) and lands on the screen, or on one with no more presses left than the whole way, is used instead, with the presses from where it lands. A testID the source no longer writes is never drafted: an edge or a case way that names one is left out. Waits are written `app.wait: { target: <Route>, timeoutMs }`, and a layer that opens `app.see: { layer: true }`;
 - the checks left to write.
 
 | Argument | Meaning |

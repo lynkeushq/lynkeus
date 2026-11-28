@@ -199,6 +199,8 @@ test('reachOfChanges diffs a committed string table against the working tree and
       ['Community'],
     );
     assert.equal(reach.texts.length, 2);
+    // The screen is reached by its strings alone: its other cases are not to run, only those naming the text.
+    assert.deepEqual(reach.code, []);
     // A runtime with no string table reader, or a base git does not know, keeps every importer.
     const plain = await reachOfChanges(root, full, ['app/i18n/en.ts'], { base: 'main', runtime: {}, relative: false });
     assert.deepEqual(plain.affected.map((a) => a.route).sort(), ['Community', 'Podcasts', 'Welcome']);
@@ -207,4 +209,34 @@ test('reachOfChanges diffs a committed string table against the working tree and
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a changed string counts for the cases naming its text, through a macro too, or the testID beside its key', async () => {
+  const narrowed = await narrowStringTables(['app/i18n/en.ts'], APP, reading(SOURCES, { ...SOURCES, 'app/i18n/en.ts': EN }));
+  assert.ok(narrowed.showing.includes(narrowed.files.at(-1)!));
+  const step = (verb: string, value: unknown) => ({ verb, value });
+  const cases = [
+    { id: 'reads-it', file: 'cases/a.md', setup: [], steps: [step('app.openTab', null)] },
+    { id: 'elsewhere', file: 'cases/b.md', setup: [], steps: [step('app.press', 'Podcasts')] },
+  ];
+  const text = narrowed.texts[0]!.text;
+  assert.deepEqual(
+    casesNamingText(cases, narrowed.texts, { 'app.openTab': [{ 'app.see': text }] }).map((h) => h.case.id),
+    ['reads-it'],
+  );
+  const withId = await narrowStringTables(
+    ['strings.ts'],
+    {
+      files: { 'strings.ts': { selectors: [], navigates: [], imports: [] }, 'Filter.tsx': { selectors: [], navigates: [], imports: ['strings.ts'] } },
+      screens: {},
+    },
+    reading(
+      {
+        'strings.ts': "export default { podcast: { onlyFavorites: 'Show favorites only' } }",
+        'Filter.tsx': '<View>\n  <Switch testID="favorites-switch" labelTx="podcast.onlyFavorites" />\n</View>',
+      },
+      { 'strings.ts': "export default { podcast: { onlyFavorites: 'Only Show Favorites' } }" },
+    ),
+  );
+  assert.deepEqual(withId.ids, [{ id: 'favorites-switch', file: 'Filter.tsx' }]);
 });

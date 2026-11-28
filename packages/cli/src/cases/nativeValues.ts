@@ -110,6 +110,25 @@ export const describeNativeValues = (
 const list = (names: string[], max = 6) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
 
 /**
+ * A notice as the one line a run ends with unless asked for more: its title and what it is about, from the lines in
+ * full. No platform in it, so the same notice from two targets of one run is one line.
+ */
+export const shortNotice = (lines: string[]): string[] => {
+  const out: { title: string; names: Set<string> }[] = [];
+  for (const line of lines) {
+    const title = /^(native values .+?|answered empty by default) \((\d+)/.exec(line)?.[1];
+    if (title) out.push({ title, names: new Set() });
+    const name = /^ {2}• (?:your app read (?:the native module )?)?([\w$.]+)/.exec(line)?.[1];
+    if (name) out.at(-1)?.names.add(name);
+  }
+  return out.map(({ title, names }) => {
+    const note =
+      /does not apply nativeMocks to Expo modules/.test(lines.join('\n')) && /guessed/.test(title) ? ' (this FastSim does not apply nativeMocks to them)' : '';
+    return `${title} (${names.size}): ${list([...names], 4)}${note}; verbose says what each read as and how to answer it`;
+  });
+};
+
+/**
  * The modules headless's fallback answered, one line each, and how to answer better: never silent, and short, since an
  * agent reads it at the end of every run. A library is mocked in the headless entry; a call or a constant can also be
  * set in the cases config's `nativeMocks`.
