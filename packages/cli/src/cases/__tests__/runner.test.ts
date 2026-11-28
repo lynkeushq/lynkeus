@@ -377,6 +377,7 @@ test("a step that is neither the app's nor a declared fixture says so", async ()
 
 test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('type')!, { text: 'ana', target: '#search', submit: true }), ['type', 'ana', '#search', '--submit']);
+  assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'RNR 902' } }), /within takes a target string .*within: "RNR 902"/);
   assert.deepEqual(argvFor(find('wait')!, { target: '#row-25', scroll: true, timeoutMs: 9000 }), ['wait', '#row-25', '--scroll', '--timeout', '9000']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);

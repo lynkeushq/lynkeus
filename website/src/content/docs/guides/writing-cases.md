@@ -110,7 +110,7 @@ Steps that start with `app.` are the terminal commands you already know.
 | `app.back` | No value |
 | `app.call` | `{ command, params?, expect?, as? }` |
 
-A target is spelled as on the command line: `#testId`, a text, an index or `x,y`.
+A target is spelled as on the command line: `#testId`, a text, an index or `x,y`. `within` is one too, written as a string (`within: "#cart"`, `within: Today`): it picks the match nearest that element, and an object there is an error.
 
 Where a step takes `target`, it also takes `testId`, which is the same thing without the `#`. `app.press`, `app.type`, `app.swipe`, `app.wait` and `app.see` accept it. `app.press` takes `text` as well:
 

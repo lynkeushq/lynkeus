@@ -376,6 +376,14 @@ const targetArg = (item: unknown): string => {
   throw new Error(`a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}`);
 };
 
+/** `within` (the CLI's `--in`) names one element as a target string; an object there was sent on as its own JSON. */
+const withinText = (value: unknown): void => {
+  if (typeof value !== 'object' || value === null) return;
+  const { testId, text } = value as { testId?: unknown; text?: unknown };
+  const meant = typeof testId === 'string' ? `#${testId}` : typeof text === 'string' ? text : '#testId';
+  throw new Error(`within takes a target string ("#testId" or a text), not ${JSON.stringify(value)}: within: ${JSON.stringify(meant)}`);
+};
+
 /**
  * `known` says whether a bare capitalized word is a route the app has: with an explicit `target:` key, one that is not
  * is a text (`app.wait: { target: TextField }`), where a bare scalar step value stays a route.
@@ -415,6 +423,7 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   for (const [key, v] of Object.entries(given)) {
     const flag = FLAG_NAMES[key] ?? key;
     if (!(flag in (command.flags ?? {}))) throw new Error(`${command.name} has no ${key}`);
+    if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);
     else if (Array.isArray(v)) for (const item of v) argv.push(`--${flag}`, targetArg(item));
@@ -863,6 +872,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   const targetIn = (params: Record<string, unknown>): Target | undefined => {
     const raw = typeof params.target === 'string' ? params.target : params.testId ? `#${String(params.testId)}` : undefined;
+    withinText(params.within);
     return raw === undefined ? undefined : scopedTarget(raw, { in: params.within, nth: params.nth });
   };
 
