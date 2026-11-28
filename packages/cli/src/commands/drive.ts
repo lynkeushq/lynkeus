@@ -525,8 +525,15 @@ export const driveCommands = [
       const kept = asked ? undefined : keptFailure(on);
       if (kept && 'case' in kept) return { text: describeKept(kept), ...(kept.lane ? { lane: kept.lane } : {}) };
       if (kept) {
-        const { cases, lanes } = kept.passed;
+        const { cases, lanes, unrun } = kept.passed;
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;
+        const at = on ? ` on ${on}` : '';
+        if (unrun.length)
+          return [
+            `no case of the last run failed${at} (${ran}), but ${unrun.length} could not run there (unsupported), so they checked nothing:`,
+            ...unrun.slice(0, 5).map((u) => `  • ${u.case}: ${u.stopped}`),
+            ...(unrun.length > 5 ? [`  • and ${unrun.length - 5} more`] : []),
+          ].join('\n');
         return `the last run failed nothing${on ? ` on ${on}` : ''} (${ran}): there is no failure to explain. Give what you looked for to read the app now.`;
       }
       if (on && !DEVICE_LANES.includes(on))

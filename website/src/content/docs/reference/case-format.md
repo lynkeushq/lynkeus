@@ -99,7 +99,7 @@ A step has one of four results:
 | `passed` | It did what it says. |
 | `failed` | It did not. The case fails. |
 | `skipped` | It was not run: an `on:` condition did not hold, an `optional` press found nothing, or an earlier step failed. |
-| `unsupported` | The host has no way to do it: it answers `Unknown method` for the command, as a simulator does for `app.network` or `app.clock`, which only the headless host has. The case stops there with result `unsupported`. It is not retried and does not fail the run. |
+| `unsupported` | The host has no way to do it: it lacks a command of Lynkeus's own, as a simulator does for `app.network` or `app.clock`, which only the headless host has. The case stops there with result `unsupported`. It is not retried and does not fail the run. A command your app was meant to register is not this: it fails. |
 
 ## Targets
 
@@ -358,7 +358,9 @@ Runs a command the app registered with `qa.register`. See the [Agent API](/refer
 | `as` | string | | Keep the answer under this alias, for [references](#references). |
 | `timeoutMs` | number (ms) | `3000` | How long `expect` has to become true. |
 
-An app registers its commands as it starts. Within 5 seconds of the app attaching (a launch, a relaunch), a command it has not registered yet is asked for again until it is there; after that, or in a release bundle that never registers it, the step is `unsupported` at once.
+An app registers its commands as it starts. Within 5 seconds of the app attaching (a launch, a relaunch), a command it has not registered yet is asked for again until it is there; after that, or in a release bundle that never registers it, the step fails at once and lists the commands the app did register. So a misspelled or removed command cannot pass a run. A command only one platform registers goes in an `on:` block (`has:<command>`).
+
+The exception is a command of Lynkeus's own called through `app.call` (`clock`, `netmock`, `record`, `screenshot` and the like) on a host without it: that is `unsupported`.
 
 ### `app.relaunch`
 

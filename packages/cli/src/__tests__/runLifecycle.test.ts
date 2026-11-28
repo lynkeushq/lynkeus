@@ -432,6 +432,38 @@ test('why with no target explains the last failed case of the last run on its ow
   assert.doesNotMatch(after.text ?? '', /podcast/);
 });
 
+test('a call to a command the app never registered fails and lists what it has; a host command it lacks is unsupported', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const { noteRunStart } = await import('../runtime.js');
+  const app = {
+    server: { connected: true, hello: { platform: 'android', native: true, commands: ['seed'] }, port: nextPort++, call: async () => null },
+    info: { type: 'emulator' },
+    attachedAt: 0,
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async (name: string) => {
+      if (name === 'ping') return { commands: ['events', 'seed'] };
+      throw new Error(`Unknown method ${name}`);
+    },
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = (command: string) =>
+    runCase(parseCase(`---\nid: ${command}\n---\nsteps:\n  - app.call: { command: ${command} }\n`, `${command}.md`), { base, config: {} });
+  const typo = await run('noSuchCommand');
+  assert.equal(typo.result, 'failed');
+  assert.match(typo.steps[0]?.error ?? '', /^the app registered no command noSuchCommand; registered: events, seed\./);
+  const ended = noteRunStart();
+  assert.equal((await run('clock')).result, 'unsupported');
+  ended();
+  const why = await execute(['why', '--on', 'android'], { ...base });
+  assert.match(why.text ?? '', /^no case of the last run failed on android .*1 could not run there \(unsupported\)/);
+  assert.match(why.text ?? '', /• clock: .*this host has no clock/);
+});
+
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {
   const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'ShopTrial' } });
   const devices = [

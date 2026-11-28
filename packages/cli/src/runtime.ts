@@ -132,12 +132,13 @@ export type KeptFailure = {
   why?: string;
   requests?: string[];
 };
-type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[] };
+type Unrun = { case: string; target?: string; stopped: string };
+type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
 let lastRun: KeptRun | undefined;
 
 /** A `case run` begins: what `why` keeps of the run before it is dropped. Call the function it returns when the run ends. */
 export const noteRunStart = (at = Date.now()): (() => void) => {
-  lastRun = { at, cases: 0, lanes: new Set(), failed: [] };
+  lastRun = { at, cases: 0, lanes: new Set(), failed: [], unrun: [] };
   runsGoing += 1;
   let ended = false;
   return () => {
@@ -147,8 +148,15 @@ export const noteRunStart = (at = Date.now()): (() => void) => {
 };
 
 /** A case of the current run ended: a failure is kept; a pass of the same case on the same lane (a retry) drops its failure. */
-export const noteCaseEnd = (c: { case: string; target?: string; lane?: string }, failure?: Omit<KeptFailure, 'case' | 'target' | 'lane'>): void => {
+export const noteCaseEnd = (
+  c: { case: string; target?: string; lane?: string },
+  failure?: Omit<KeptFailure, 'case' | 'target' | 'lane'>,
+  /** The step a host could not do, of a case that ended `unsupported`. */
+  stopped?: string,
+): void => {
   if (!lastRun) return;
+  lastRun.unrun = lastRun.unrun.filter((u) => u.case !== c.case || u.target !== c.target);
+  if (stopped) lastRun.unrun.push({ case: c.case, ...(c.target ? { target: c.target } : {}), stopped });
   lastRun.cases += 1;
   if (c.lane) lastRun.lanes.add(c.lane);
   lastRun.failed = lastRun.failed.filter((f) => f.case !== c.case || f.target !== c.target);
@@ -159,13 +167,13 @@ export const noteCaseEnd = (c: { case: string; target?: string; lane?: string },
  * What `why` with no target explains: the case that failed last in the most recent run, on `on` when given, unless a
  * command was given after it. `passed` when that run failed nothing (on that lane), so an older failure is not given.
  */
-export const keptFailure = (on?: string): KeptFailure | { passed: { cases: number; lanes: string[] } } | undefined => {
+export const keptFailure = (on?: string): KeptFailure | { passed: { cases: number; lanes: string[]; unrun: Unrun[] } } | undefined => {
   // A run refused before any case (a stale bundle, no target here) leaves what came before it.
   if (!lastRun || lastRun.cases === 0 || commandAt > lastRun.at) return undefined;
   const failed = lastRun.failed.filter((f) => !on || f.target === on);
   const last = failed.reduce<KeptFailure | undefined>((a, f) => (!a || f.at >= a.at ? f : a), undefined);
   if (last) return last;
-  return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes] } };
+  return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes], unrun: lastRun.unrun.filter((u) => !on || u.target === on) } };
 };
 
 export const describeKept = (kept: KeptFailure): string => {

@@ -686,6 +686,23 @@ export const missingFixtures = (c: Case, config: CasesConfig, known: string[]): 
 /** What the app or its host answers to a method it does not have; the name is what it lacks. */
 export const lacking = (message: string): string | undefined => /Unknown method (\S+)/.exec(message)?.[1];
 
+// What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
+const LYNKEUS_COMMANDS = new Set(
+  'analytics biometrics clock events exit heap logs memory nativeMocks nativeValues netmock networkBodies profile record screenshot still stores traceContext'.split(
+    ' ',
+  ),
+);
+
+const unregisteredCommand = async (device: Device, name: string, answered: string): Promise<string> => {
+  const now = await device.command('ping').then(
+    (pong) => (pong as { commands?: string[] } | null)?.commands,
+    () => undefined,
+  );
+  const registered = now ?? device.server?.hello?.commands ?? [];
+  const release = /Unknown method \S+ (\(.+\))$/.exec(answered)?.[1];
+  return `the app registered no command ${name}; registered: ${registered.join(', ') || 'none'}. Fix the name, or relaunch an app that loaded before the command was added${release ? ` ${release}` : ''}`;
+};
+
 /** A step this host cannot do for a reason of its own (no window to scroll out of), said as `this host has no <missing> (<why>)`. */
 class HostLacks extends Error {
   constructor(
@@ -1262,7 +1279,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // Right after a launch the app may not have registered its commands yet: an unknown one is asked for again
         // for a while, as a press waits for its control. A release bundle that never registers it says so at once.
         const message = error instanceof Error ? error.message : String(error);
-        if (lacking(message) !== String(params.command) || message.includes('release bundle') || Date.now() > registeredBy) throw error;
+        const name = String(params.command);
+        if (lacking(message) !== name) throw error;
+        if (message.includes('release bundle') || Date.now() > registeredBy) {
+          if (LYNKEUS_COMMANDS.has(name)) throw error;
+          throw new Error(await unregisteredCommand(d, name, message));
+        }
         await d.idle({ quietMs: 100, timeoutMs: 300 }).catch(() => sleep(200));
         continue;
       }
@@ -2536,6 +2558,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const broke = steps.find((s) => s.status === 'failed');
     const ran = await device().catch(() => undefined);
     const hello = ran?.server?.hello;
+    const stopped = steps.find((s) => s.status === 'unsupported');
     noteCaseEnd(
       { case: c.id, target: targetOf(hello), lane: laneLabel(hello, ran?.info?.type) },
       broke && report.result === 'failed'
@@ -2546,6 +2569,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             ...(report.evidence?.requests?.length ? { requests: report.evidence.requests } : {}),
           }
         : undefined,
+      report.result === 'unsupported' && stopped ? `${stopped.step}: ${stopped.error ?? ''}` : undefined,
     );
     scopeWhy(
       ran?.server?.port,

@@ -7,4 +7,4 @@ import { qa } from 'lynkeus-agent'
 qa.register('signIn', async ({ user }) => { /* … */ return { ok: true } })
 ```
 
-`app.call: { command: signIn, params: {...}, expect?, as? }` runs it. Right after a launch, a command not registered yet is asked again for up to 5 s. Do not register inside `if (__DEV__)`: FastSim runs a release bundle and would miss it; outside it the commands are inert in production builds.
+`app.call: { command: signIn, params: {...}, expect?, as? }` runs it. Right after a launch, a command not registered yet is asked again for up to 5 s; then the step fails and lists the registered ones. A command of one platform only goes in `on: has:<command>`. Do not register inside `if (__DEV__)`: FastSim runs a release bundle and would miss it; outside it the commands are inert in production builds.
