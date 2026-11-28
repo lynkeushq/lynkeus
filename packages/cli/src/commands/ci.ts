@@ -2,14 +2,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeen, withIdCases, withTextCases } from '../cases/coverage.js';
+import { coverageOf, impactOf, readSeen, withIdCases, withChangedCases, withTextCases } from '../cases/coverage.js';
 import { readCases } from '../cases/format.js';
 import { readJson } from '../files.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { DEFAULT_PORT, portFromEnv } from '../config.js';
 import { define } from '../registry.js';
-import { changedAppEntry, entryReason } from './appEntry.js';
+import { changedAppEntry, entryReason, headlessEntryOf } from './appEntry.js';
 import { caseFiles, fastsimHostCommand } from './cases.js';
 import { CI_TARGETS, DEVICE_TARGETS, declaredTargets, TARGETS, type TargetName, targetSlug } from '../cases/onTargets.js';
 import { fastsimBundleDir, startsFastsim } from '../cases/staleBundle.js';
@@ -19,6 +19,7 @@ import { freePorts } from '../cases/portClaim.js';
 import { PROGRESS_FILE } from '../cases/progress.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { REPORT_FILE } from './localReport.js';
+import { changedCases } from '../cases/changedCases.js';
 import { pushes } from '../reportsConfig.js';
 import { changedSources, DiffError, reachOfChanges } from './map.js';
 
@@ -282,15 +283,19 @@ export const ciCommands = [
         });
         const runtime = await runtimeAt(ctx.root);
         const reach = await reachOfChanges(ctx.root, graph, changed, { base: String(ctx.flags.base), runtime, relative: runtime.sources.relative });
-        const impact = withIdCases(
+        const reached = withIdCases(
           withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros),
           cases,
           reach.ids,
           config.macros,
         );
+        const own = changedCases(ctx.root, String(ctx.flags.base), ctx.config, cases, headlessEntryOf(ctx.root, ctx.config));
+        const impact = withChangedCases(reached, own, coverage);
         if (!impact.reason) reach.notes.forEach(say);
         files = [...new Set(impact.cases.map((c) => c.file))];
-        picked = `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach.`;
+        picked = impact.reason
+          ? `All ${files.length} case files: ${impact.reason}.`
+          : `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach${own.cases.length ? `, and ${own.cases.length} the diff edits (case files or macros)` : ''}.`;
         if (files.length === 0) {
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: no case to run\n\n${picked}\n`);
           return { text: `no case to run: ${picked}`, json: { files } };
