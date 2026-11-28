@@ -241,9 +241,9 @@ React Native or Expo (an Expo Router app gets an entry of its own). Safe to run 
 
 ### `lynkeus status [--offline]`
 
-What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, the reports key
+What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports
 
-The first thing to call in a project you do not know: each line that fails says what fixes it. `--offline` skips waiting for the app.
+The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. `--offline` skips waiting for the app and that call.
 
 | Flag | |
 |---|---|
@@ -528,7 +528,7 @@ Screens a change can reach, nearest first
 
 Write a GitHub workflow that comments on each pull request which screens its diff reaches
 
-Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs the kit and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.
+Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs the kit and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push or report.push.ci in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.
 
 | Flag | |
 |---|---|
@@ -696,7 +696,7 @@ The tree is the screen as nested lines of meaning: kinds, labels, testIDs, value
 | `--tolerance <ratio>` | pixels allowed to differ, as a fraction (default `0.001`) |
 | `--no-freeze` | do not pin the status bar before the screenshot |
 
-### `lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--seed <text>] [--locale <tag>] [--time-zone <zone>] [--epoch <iso>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--budget <s>] [--progress <json|none>]`
+### `lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--seed <text>] [--locale <tag>] [--time-zone <zone>] [--epoch <iso>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--budget <s>] [--progress <json|none>]`
 
 Run cases: setup through fixtures, steps against the app, the evidence when one fails
 
@@ -723,7 +723,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--events <dir>` | keep what the app told its analytics, per case, as <dir>/<case id>/events.jsonl |
 | `--out <dir>` | write the run as a directory a report can read: run.json and cases.jsonl, a line per attempt |
 | `--no-app-events` | with --out: leave the app's own event list unread. Reading it can turn on the app's tracking debug, which may draw on the screen; frames two runs compare should not have it |
-| `--screenshots` | with --out: a frame of the screen after every step of the app |
+| `--screenshots` | with --out: a frame of the screen after every step of the app (a step that fails keeps one without it) |
 | `--settle <ms>` | with --screenshots: how long the screen must stay still before a frame, in ms; 700 for frames two runs can be compared by (default `150`) |
 | `--frames-on-change` | with --screenshots: a step that only looks (app.see, app.wait) on an unchanged screen shares the last frame |
 | `--still <ms>` | with --screenshots, on a simulator or emulator: take each frame again until two in a row match, this many ms apart (a native transition the agent cannot see) |
@@ -731,8 +731,9 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--video` | with --out: film each case: a host that films, a Simulator (simctl) or an emulator (screenrecord); each step says at what second it began |
 | `--traces` | listen for the backend’s OpenTelemetry traces (OTLP over HTTP) and keep, under each step, what the backend did for it; point the backend’s OTEL_EXPORTER_OTLP_ENDPOINT at http://localhost:<traces-port> |
 | `--traces-port <port>` | where --traces listens (default `4318`) |
-| `--push` | with --out: upload the run to the reports service and print the report’s address; the report is made when the run starts and fills case by case |
-| `--project <name>` | with --push: the project the run is filed under (default: the app’s folder name) |
+| `--push` | with --out: upload the run to the reports service and print the report’s address; the report is made when the run starts and fills case by case. On by itself with report.push.caseRun (then --out defaults under .lynkeus/runs/push). An upload that fails changes neither the results nor the exit code |
+| `--no-push` | do not upload this run, whatever report.push says |
+| `--project <name>` | the project the run is filed under (default: report.project, else the app’s folder name) |
 | `--video-fps <n>` | frames per second of the film (default `30`) |
 | `--video-scale <n>` | pixels per point of the film, where the host takes one (FastSim: 1 to 3, 2 unless told) |
 | `--flakes <file>` | the ledger of how each case did across runs (default .lynkeus/flakes.json) |
@@ -796,7 +797,7 @@ Write an example case, the reference of the format and a fixtures server to star
 |---|---|
 | `--force` | overwrite what is there |
 
-### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--budget <s>]`
+### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--budget <s>]`
 
 Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong
 
@@ -812,7 +813,8 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 | `--host` | headless, in Node |
 | `--out <dir>` | the run folder (default .lynkeus/runs/evidence/<time>) |
 | `--no-video` | no film |
-| `--push` | upload to the reports service |
+| `--push` | upload to the reports service (by itself with report.push.evidence) |
+| `--no-push` | do not upload, whatever report.push says |
 | `--budget <s>` | as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none) |
 
 ### `lynkeus case coverage [--route <Route>] [--seen <dir>]`
@@ -872,11 +874,11 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 | `--write` | save it in the cases folder instead of printing it |
 | `--host` | start `headless start` for the read, on a free driver port of its own, and stop it after |
 
-### `lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run]`
+### `lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run] [--push] [--no-push]`
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push`, and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s.
+Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set. The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -887,6 +889,8 @@ Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’
 | `--out <dir>` | where the run goes (default `lynkeus-run`) |
 | `--keep-up` | leave the backend up afterwards (the hosts end with the run) |
 | `--dry-run` | say what it would do and run nothing |
+| `--push` | upload the runs (by itself with ci.push or report.push.ci) |
+| `--no-push` | upload nothing, whatever ci.push and report.push say |
 
 ### `lynkeus fixtures describe [--fresh]`
 
@@ -903,6 +907,23 @@ Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints e
 Tell whether the project’s fixtures server keeps the fixtures protocol
 
 Starts the server, asks `lynkeus.describe`, and checks the answer against the contract in docs/FIXTURES.md: a list of commands, no name twice, a protocol version this Lynkeus knows, and whether it is up. It changes nothing in the backend.
+
+### `lynkeus reports <action> [what] [--project <name>] [--push-on <list>] [--runs <n>]`
+
+Set up pushing runs to the reports service, push one, and read reports: list, one case’s history, flaky cases
+
+`setup` writes `report` in lynkeus.config.json (the project the runs are filed under, and which runs push by themselves) and an empty key file, `.lynkeus/reports.env`, kept out of git, then says where the person makes a key and pastes it; LYNKEUS_REPORTS_KEY in the environment wins over the file. No argument takes the key and nothing prints it. `list`, `history <case>` and `flaky` read the project’s reports (as `report list`, `report history` and `report flakes`); `push <run dir>` uploads a run `case run --out` wrote. Plans and billing stay in the terminal (`report plan`).
+
+| Argument | |
+|---|---|
+| `action` | setup, list, history, flaky, push |
+| `what` | history: the case id; push: the run directory (optional) |
+
+| Flag | |
+|---|---|
+| `--project <name>` | the project (default: report.project, else the app’s folder name; list: every project) |
+| `--push-on <list>` | setup: which runs push by themselves: case-run, evidence, ci (comma-separated) or none (default evidence,ci) |
+| `--runs <n>` | list, history, flaky: how many runs to read |
 
 ### `lynkeus report html <dir> [--embed] [--embed-film] [--project <name>]`
 
@@ -949,15 +970,16 @@ Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame a
 |---|---|
 | `--project <name>` | the project the run is filed under (default: the app’s folder name) |
 
-### `lynkeus report list [--limit <n>]`
+### `lynkeus report list [--limit <n>] [--project <name>]`
 
 List the organization’s reports, newest first
 
-Each line is when the run started, its project and platform, how many cases passed, and the report’s address.
+Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address.
 
 | Flag | |
 |---|---|
 | `--limit <n>` | how many runs (default 20, at most 100) |
+| `--project <name>` | only this project’s runs |
 
 ### `lynkeus report plan [--upgrade] [--manage]`
 
@@ -974,7 +996,7 @@ Free keeps frames for 7 days and one project; Team keeps films too, for 90 days,
 
 List the cases that do not always pass at the first try, across the project’s last runs
 
-Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.
+Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.
 
 | Flag | |
 |---|---|
@@ -985,7 +1007,7 @@ Reads the reports pushed for the project and ranks its cases by how often they p
 
 Show how one case came out in each of the project’s last runs
 
-Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.
+Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, on which target, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.
 
 | Argument | |
 |---|---|

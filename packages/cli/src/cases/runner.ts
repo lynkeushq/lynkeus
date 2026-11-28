@@ -111,6 +111,8 @@ export type StepReport = {
   error?: string;
   /** A frame of the screen once the step was done, an absolute path. */
   screenshot?: string;
+  /** On a failed step with no `screenshot`: why the screen at the failure could not be kept. */
+  noShot?: string;
   /** The second of the case's film at which the step began. */
   videoS?: number;
   /** What the step made the app send its analytics SDKs, where the host captures them. */
@@ -210,6 +212,8 @@ export type RunOptions = {
    * all, since simctl or adb would photograph some other device.
    */
   ownHost?: boolean;
+  /** Where a failed step keeps a picture of the screen when no frame was taken for it: the case's folder of the run. */
+  failureShot?: string;
   /** Aborted when the run is stopped: no step after it starts, and the case ends without its teardown. */
   signal?: AbortSignal;
   /**
@@ -2076,6 +2080,34 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
+  // The picture of what was there when a step failed, taken before teardown changes the screen. The host's own frame
+  // where it draws one, else the OS's of a Simulator or emulator (it shows a system view in front too).
+  const shootFailure = async (report: StepReport, index: number, dir: string) => {
+    const d = await device().catch(() => undefined);
+    const file = path.join(dir, `${String(index).padStart(2, '0')}-failed.png`);
+    const why = (reason: string) => {
+      report.noShot = reason;
+    };
+    try {
+      if (!d) return why('the app was not attached');
+      fs.mkdirSync(dir, { recursive: true });
+      const fromHost = d.server.connected && !unreachable(d.server) && (await offers('screenshot'));
+      if (fromHost) {
+        const answer = (await d.command('screenshot', { path: file, inline: true })) as { png?: unknown } | undefined;
+        if (typeof answer?.png === 'string' && !fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(answer.png, 'base64'));
+      } else if (helloOf(d)?.app?.runtime === 'headless') return why('the headless host draws no screen');
+      else if (options.ownHost) return why(d.server.connected ? 'this host takes no screenshots' : 'the host was gone');
+      else {
+        const taken = await execute(['screenshot', file], base);
+        if (taken.code !== 0) return why((taken.error ?? taken.text ?? 'the screenshot failed').split('\n')[0]!);
+      }
+      if (!fs.existsSync(file)) return why('the host wrote no picture');
+      report.screenshot = evidence?.frames === 'png' ? file : await compactFrame(file);
+    } catch (error) {
+      why((error instanceof Error ? error.message : String(error)).split('\n')[0]!);
+    }
+  };
+
   let failed = false;
   // A setup that failed leaves the steps nothing to stand on, with or without `continue`.
   let setupFailed = false;
@@ -2298,6 +2330,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       ended('failed');
       await flush();
       if (keeping || capturing) await record(broke, steps.length, at, t0, commitBefore);
+      if (options.failureShot && !options.dry && !broke.screenshot) await shootFailure(broke, steps.length, options.failureShot);
     }
   }
 

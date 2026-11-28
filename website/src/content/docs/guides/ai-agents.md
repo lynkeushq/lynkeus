@@ -108,6 +108,7 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `case_new` | Drafts a case for a screen: the way there (an existing case's, when one reaches it), the setup to pick from, the checks left to write. |
 | `case_coverage` | Which screens the cases reach, which none does, which a case names that the app no longer has, and steps several cases repeat that belong in a macro. |
 | `case_impact` | The cases a branch's changes reach, to run only those. |
+| `reports` | Sets up pushing runs to lynkeus.io (`setup`: the config and an empty key file you paste the key into), pushes a run folder, and reads the project's reports (`list`, `history`, `flaky`). The key never passes through the agent. See [Reports](/guides/reports/#with-an-ai-agent). |
 | `fixtures_describe` | What the project's fixtures server can prepare and read, with each command's parameters. |
 | `fixtures_check` | Whether the fixtures server keeps the fixtures protocol. |
 | `screen` | The route, the navigator path and every element on screen. |
@@ -234,7 +235,7 @@ An agent that reviews a branch can use Lynkeus to decide what to test, not only 
 
 ## Reading reports from an AI client
 
-This is a separate server from `lynkeus mcp`. The hosted service at lynkeus.io has its own MCP endpoint, which lets an AI client read your organization's runs, cases and what the backend did. It is read-only, and the client is signed in as you.
+`lynkeus mcp` lists reports, a case's history and flaky cases with its `reports` tool, with the project's key. There is also a separate server, for reading whole runs. The hosted service at lynkeus.io has its own MCP endpoint, which lets an AI client read your organization's runs, cases and what the backend did. It is read-only, and the client is signed in as you.
 
 | Client | How to add it |
 |---|---|

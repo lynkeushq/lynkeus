@@ -87,6 +87,8 @@ export type RunStep = {
   logs?: RunLogLine[];
   /** On a failed `app.see` or `app.wait` for a target: what the step saw of the screen and of its target. */
   looked?: RunLooked;
+  /** On a failed step with no `screenshot`: why the screen at the failure could not be kept. */
+  noShot?: string;
 };
 
 /** What a failed `see` or `wait` kept: the whole listing at the failure, the scrolls it made, and what its target was last seen as. */
@@ -184,6 +186,12 @@ export type RunManifest = {
   platform?: string;
   /** Whether the app ran on a device or simulator (true) or hosted without one. */
   native?: boolean;
+  /**
+   * Where the app ran: `ios` (a Simulator or iPhone), `android` (an emulator or phone), `fastsim-ios`,
+   * `fastsim-android` or `headless`. `platform` alone does not tell a FastSim run from a Simulator's; a report
+   * compares a run only with runs of the same target. Absent in runs made before it was recorded.
+   */
+  target?: string;
   /** Where the run was made from, when it was a git checkout. */
   /** `remote`: the repository's web address (no credentials); `changed`: files with changes no commit has (at most 20 of `changedCount`). */
   /**

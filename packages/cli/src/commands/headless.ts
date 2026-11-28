@@ -20,6 +20,7 @@ import { runtimeAt } from '../runtimes/index.js';
 import { fastsimCacheNote, installedFastsim, installedKit } from './fastsim.js';
 import { runHost } from './hostProcess.js';
 import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } from './init.js';
+import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
 import { declaredTargets, TARGETS } from '../cases/onTargets.js';
 import { bundlePlatform, fastsimBundles } from './cases.js';
@@ -323,8 +324,9 @@ export const headlessCommands = [
   define({
     name: 'status',
     group: 'drive',
-    summary: 'What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, the reports key',
-    details: 'The first thing to call in a project you do not know: each line that fails says what fixes it. `--offline` skips waiting for the app.',
+    summary: 'What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports',
+    details:
+      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. `--offline` skips waiting for the app and that call.',
     flags: { offline: { type: 'boolean', help: 'check the files only; do not wait for a running app' } },
     needs: 'nothing',
     mcp: 'core',
@@ -373,12 +375,7 @@ export const headlessCommands = [
         ok: cases > 0,
         fix: '`lynkeus case init` writes an example and the format',
       });
-      checks.push({
-        what: 'runs can be pushed to the reports service',
-        ok: !!process.env.LYNKEUS_REPORTS_KEY,
-        optional: true,
-        fix: 'set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); optional',
-      });
+      checks.push(await reportsCheck(ctx.root, ctx.config, { offline }));
       const found = machine ? await machine : undefined;
       const reversed = found ? await reverseAndroid(port, found.android) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];

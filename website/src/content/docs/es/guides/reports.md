@@ -30,6 +30,8 @@ run/
     …
 ```
 
+Aun sin `--screenshots`, una ejecución con `--out` guarda una imagen de la pantalla en cada paso que falla, tomada antes de que el teardown la cambie. El host sin pantalla no dibuja nada: ahí el paso dice por qué no hay imagen (`noShot`).
+
 Hay tres opciones de evidencia, y las tres necesitan `--out`:
 
 | Opción | Qué guarda |
@@ -58,7 +60,8 @@ Si un caso falla y se reintenta, el segundo intento deja su evidencia en una car
 | `schema` | La versión del formato. |
 | `startedAt`, `finishedAt` | Cuándo empezó y terminó. |
 | `git` | El commit y la rama desde los que se ejecutó. |
-| `platform`, `native` | En qué corrió la app. |
+| `target` | Dónde corrió la app: `ios` (un Simulator o un iPhone), `android` (un emulador o un teléfono), `fastsim-ios`, `fastsim-android` o `headless`. El servicio compara ejecuciones, ordena los intermitentes y lista la historia de un caso por destino, así que un caso que falla en FastSim y pasa en el Simulator no se toma por una regresión ni por un intermitente. |
+| `platform`, `native` | La plataforma de la app y si corrió en un dispositivo o simulador. |
 | `launch` | La `seed`, el idioma, la zona horaria y el `epoch` que la ejecución pidió al arrancar (ver [Datos de arranque](/es/reference/cli/#datos-de-arranque)); `launch.unsupported` nombra los que el host no pudo aplicar. Falta si no pidió ninguno. |
 | `totals` | Cuántos casos hubo y cuántos pasaron, fallaron, no pudieron correr en este host o necesitaron reintento. |
 
@@ -86,23 +89,50 @@ La abres en cualquier navegador, sin red ni cuenta. Muestra cada caso con su úl
 
 `lynkeus report html <dir>` vuelve a escribir la página, por ejemplo para una ejecución que hizo una versión anterior. Con `--embed`, las capturas quedan dentro de la página tal como están guardadas (AVIF o PNG, sin recodificar) y la película sigue siendo un archivo junto a ella: manda la carpeta si la quieres. `--embed-film` mete también la película, y la página pesa mucho más. El comando imprime el tamaño y avisa si pasa de 10 MB. Por MCP, la herramienta es `report_html`.
 
-## 3. Crea una clave para el servicio
+## 3. Configura los reportes y dale una clave a Lynkeus
 
-1. Entra a [lynkeus.io](https://lynkeus.io) con Google o GitHub. Obtienes una organización propia, o te unes a la que te invitó.
-2. En **API keys**, crea una clave. Se muestra una sola vez: guárdala en ese momento.
+```bash
+npx lynkeus reports setup
+```
+
+Escribe el bloque `report` en `lynkeus.config.json`, crea un archivo para la clave, `.lynkeus/reports.env`, vacío y fuera de git, y te dice lo que queda por hacer:
+
+1. Entra a [lynkeus.io](https://lynkeus.io/#keys) con Google o GitHub. Obtienes una organización propia, o te unes a la que te invitó.
+2. En **API keys**, crea una clave (lo hace un propietario de la organización). Se muestra una sola vez.
+3. Pégala después de `LYNKEUS_REPORTS_KEY=` en `.lynkeus/reports.env` y guarda.
+
+La variable `LYNKEUS_REPORTS_KEY` del entorno gana sobre el archivo: así CI la recibe de sus secretos. La CLI habla con `https://lynkeus.io` salvo que `LYNKEUS_REPORTS_URL` nombre otro servicio.
+
+Después, `npx lynkeus status` dice si la clave funciona, con una sola llamada que lee tu plan, y si no, por qué: falta la clave, el servicio la rechaza, o el plan Free ya guarda otro proyecto. Nunca la imprime.
+
+### Qué define `report`
+
+```json title="lynkeus.config.json"
+{
+  "report": { "project": "tienda", "push": { "caseRun": false, "evidence": true, "ci": true } }
+}
+```
+
+`project` es el proyecto bajo el que se archivan las ejecuciones (sin él, el nombre de la carpeta de la app). `push` dice qué ejecuciones se suben solas: `case run`, `evidence` y `lynkeus ci`. `reports setup` activa `evidence` y `ci` y deja `case run` apagado, porque al escribir un caso se ejecuta muchas veces y cada una contaría para las ejecuciones diarias del plan. `--push-on case-run,evidence,ci` (o `none`) elige, y `--project` nombra el proyecto. Para una ejecución suelta, `--push` sube y `--no-push` no.
+
+### Con un agente de IA
+
+Un agente conectado por MCP hace lo mismo con la herramienta `reports`: `setup`, y luego `list`, `history`, `flaky` y `push`. La clave nunca pasa por él: ningún argumento la recibe, nada la imprime y las instrucciones del servidor le piden no abrir el archivo. La pegas tú. El plan y los pagos no están en la herramienta: siguen en `report plan`, en tu terminal.
 
 ## 4. Sube la ejecución
 
+Lo que cubre `report.push` se sube solo. Para lo demás, agrega `--push`:
+
 ```bash
-export LYNKEUS_REPORTS_KEY=lk_…
 npx lynkeus case run --out run --screenshots --push
 ```
+
+Un `case run` que se sube solo y no recibió `--out` deja su carpeta en `.lynkeus/runs/push/`.
 
 Con `--push`, el reporte se crea cuando la ejecución empieza y se va llenando caso por caso, así que su dirección funciona desde el primer caso: la CLI la imprime al empezar (`report: https://lynkeus.io/r/… (it fills as the cases run)`) y tu equipo puede abrirla mientras la suite corre. Si algún envío falla a mitad de camino, se reintenta al final. Un servicio de reportes anterior a esto no admite el llenado progresivo: recibe la ejecución entera al terminar, como antes. Al final del resumen verás la dirección y qué cambió respecto de la ejecución anterior:
 
 ```text
-3/4 passed
-report: https://lynkeus.io/r/…
+3/4 passed · report: https://lynkeus.io/r/…
 newly failing (1): checkout-gift
 fixed since the run before (1): settings-dark-mode
 run folder: 48.2 MB on disk · `lynkeus report prune . --older 7d` frees old ones
@@ -112,7 +142,12 @@ La CLI habla con `https://lynkeus.io` salvo que `LYNKEUS_REPORTS_URL` nombre otr
 
 Adonde va la subida y qué lee están acotados. La dirección del servicio tiene que ser HTTPS (para un servicio en tu propia máquina vale loopback) y no llevar credenciales, y no se sigue ninguna redirección: tu clave solo viaja a la dirección que pusiste. Un enlace simbólico en la carpeta de la ejecución, o un enlace duro a un archivo de afuera, se rechaza en lugar de enviar lo que apunta.
 
-La presencia de la clave se comprueba antes de ejecutar nada, para que una clave faltante no aparezca recién cuando ya corrieron todos los casos. En cambio, si la subida falla al final, la ejecución no se pierde ni cambia su resultado: verás `the report was not uploaded: <motivo>` y el directorio sigue en tu disco.
+La subida nunca decide cómo salió la ejecución. Sin una clave utilizable, la CLI lo avisa antes de empezar y ejecuta igual. Falte la clave o falle el envío, los resultados y el código de salida son los de los casos, la línea del conteo termina en `⚠ report not uploaded` y otra dice el motivo y cómo reintentar:
+
+```text
+3/4 passed · ⚠ report not uploaded
+⚠ the report was not uploaded: creating the run: the service refused the key (revoked or mistyped). The results above stand; retry with `lynkeus report push /ruta/a/run`
+```
 
 La última línea dice cuánto ocupa la carpeta de la ejecución. Las carpetas se acumulan: `lynkeus report prune <carpeta> --older 7d` borra las que terminaron hace más de lo que le digas (`--dry-run` lista sin borrar), y la clave `report.afterPush: "delete"` de la [configuración](/es/reference/configuration/#reportes-report) borra la carpeta apenas el servicio tiene todos sus archivos. Los reportes ya subidos no se tocan.
 
@@ -122,7 +157,7 @@ Una ejecución que ya tienes guardada se sube después con:
 npx lynkeus report push run --project mi-app
 ```
 
-`--project` es el proyecto bajo el que se archiva. Si lo omites, es el nombre de la carpeta de la app. Vale igual en `case run --push`.
+`--project` es el proyecto bajo el que se archiva. Si lo omites, vale `report.project` y, si no está, el nombre de la carpeta de la app. Vale igual en `case run --push`.
 
 ## Qué muestra el reporte
 
@@ -169,7 +204,7 @@ npx lynkeus report plan --manage    # imprime el portal: tarjeta, facturas y can
 npx lynkeus report list --limit 10
 ```
 
-Cada línea es una ejecución, de la más reciente a la más antigua: cuándo empezó, su proyecto y plataforma, cuántos casos pasaron y la dirección del reporte. Por defecto lista 20, y como máximo 100.
+Cada línea es una ejecución, de la más reciente a la más antigua: cuándo empezó, su proyecto y destino, cuántos casos pasaron y la dirección del reporte. Por defecto lista 20, y como máximo 100; `--project` deja solo las de un proyecto.
 
 `report flakes` y `report history` leen las mismas ejecuciones para encontrar los casos que no siempre pasan. Están en [tests intermitentes](/es/guides/flaky-tests/).
 
@@ -181,7 +216,11 @@ Un cliente MCP como Claude, Claude Code o Cursor también puede leer las ejecuci
 
 **`--push uploads the run directory: add --out <dir>`.** Mismo motivo: `--push` sube lo que escribe `--out`.
 
-**`set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service`.** Falta la clave en el entorno donde corre el comando. En CI, revisa que el secreto esté expuesto en ese paso.
+**`set LYNKEUS_REPORTS_KEY to an API key of your organization …, or run `lynkeus reports setup` for a key file`.** No hay clave en el entorno ni archivo. Ejecuta `reports setup` o define la variable; en CI, revisa que el secreto esté expuesto en ese paso.
+
+**`no reports key: … the person pastes one after LYNKEUS_REPORTS_KEY= in …`.** El archivo de la clave existe y sigue vacío.
+
+**`the service refused the key (revoked or mistyped)`.** Crea una clave nueva en API keys y pégala sobre la anterior.
 
 **`` run: no cases.jsonl; pass the directory `case run --out` wrote ``.** `report push` recibió una carpeta que no es una ejecución.
 

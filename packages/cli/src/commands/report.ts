@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import type { LynkeusConfig } from '../config.js';
 import { define } from '../registry.js';
+import { keyFile, keysPage, pushesSaid, redact, reportProject, service, setupReports } from '../reportsConfig.js';
+import { execute } from '../runtime.js';
 import { ageOf, megabytes, pruneRuns } from '../cases/runDirs.js';
 import { keptOrDeleted } from './cases.js';
+import type { SetupCheck } from './init.js';
 import { writeRunReport } from './localReport.js';
 
 type Fetch = typeof fetch;
@@ -22,6 +26,8 @@ export const describeChanges = (changes: Pushed['changes']): string[] =>
 const answer = async (response: Response, doing: string) => {
   if (response.ok) return response.json() as Promise<Record<string, unknown>>;
   const body = (await response.json().catch(() => ({}))) as { error?: string };
+  // The service's own words for 401 tell how to send a key, which reads as if none had been sent.
+  if (response.status === 401) throw new Error(`${doing}: ${REFUSED}`);
   throw new Error(`${doing}: ${body.error ?? `the service answered ${response.status}`}`);
 };
 
@@ -64,6 +70,8 @@ export const tarOf = (entries: [string, Uint8Array][]): Uint8Array => {
   blocks.push(Buffer.alloc(1024));
   return Buffer.concat(blocks);
 };
+
+const REFUSED = 'the service refused the key (revoked or mistyped)';
 
 type Target = { url: string; key: string; fetch?: Fetch };
 
@@ -358,13 +366,16 @@ type Service = Target;
 const ask = async (o: Service, method: string, route: string, doing: string) =>
   answer(await (o.fetch ?? fetch)(`${serviceBase(o.url)}${route}`, { method, redirect: 'manual', headers: { authorization: `Bearer ${o.key}` } }), doing);
 
-export type ListedRun = { project: string; platform: string | null; totals: Record<string, number>; createdAt: string; url: string };
+export type ListedRun = { project: string; platform: string | null; target?: string | null; totals: Record<string, number>; createdAt: string; url: string };
 
-export const listRuns = async (o: Service & { limit?: number }) =>
-  (await ask(o, 'GET', `/v1/runs?limit=${o.limit ?? 20}`, 'listing the runs')).runs as ListedRun[];
+export const listRuns = async (o: Service & { limit?: number; project?: string }) =>
+  (await ask(o, 'GET', `/v1/runs?limit=${o.limit ?? 20}${o.project ? `&project=${encodeURIComponent(o.project)}` : ''}`, 'listing the runs'))
+    .runs as ListedRun[];
 
 export type Flaky = {
   id: string;
+  /** The service ranks a case on each target apart; one from before targets says none. */
+  target?: string | null;
   title: string;
   runs: number;
   firstTryRate: number;
@@ -379,7 +390,15 @@ export const flakes = async (o: Service & { project: string; runs?: number }) =>
     cases: Flaky[];
   };
 
-export type CaseRun = { at: string; outcome: 'passed' | 'retried' | 'failed'; ms: number | null; branch?: string | null; commit?: string | null; url: string };
+export type CaseRun = {
+  at: string;
+  target?: string | null;
+  outcome: 'passed' | 'retried' | 'failed';
+  ms: number | null;
+  branch?: string | null;
+  commit?: string | null;
+  url: string;
+};
 
 export const caseHistory = async (o: Service & { project: string; id: string; runs?: number }) =>
   (await ask(
@@ -399,13 +418,107 @@ export const plan = async (o: Service & { go?: 'upgrade' | 'manage' }) => {
   return { ...now, url: String((await ask(o, 'POST', route, o.go === 'upgrade' ? 'opening checkout' : 'opening the billing portal')).url) };
 };
 
-export const service = (): Service | string => {
-  const url = process.env.LYNKEUS_REPORTS_URL || 'https://lynkeus.io';
-  const key = process.env.LYNKEUS_REPORTS_KEY;
-  return key ? { url, key } : 'set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service';
+/**
+ * Whether reports are set up and the key works, for `status`: one call that reads the plan, and on a plan that keeps
+ * one project, one more to say when this project's runs would be refused. Never the key.
+ */
+export const reportsCheck = async (root: string, config: LynkeusConfig, o: { offline?: boolean; fetch?: Fetch } = {}): Promise<SetupCheck> => {
+  const configured = !!config.report?.push || !!config.ci?.push || fs.existsSync(keyFile(root));
+  const to = service(root);
+  if (typeof to === 'string')
+    return configured
+      ? { what: 'reports are configured but there is no usable key', ok: false, fix: to }
+      : {
+          what: 'runs can be pushed to the reports service',
+          ok: false,
+          optional: true,
+          fix: '`lynkeus reports setup` writes the config and a key file for the person to paste a key into (or set LYNKEUS_REPORTS_KEY); optional',
+        };
+  const said = `reports: key from ${to.from}`;
+  if (o.offline) return { what: `${said}, not checked (--offline); ${pushesSaid(config)}`, ok: true };
+  const call: Service = { ...to, fetch: ((input, init) => (o.fetch ?? fetch)(input, { ...init, signal: AbortSignal.timeout(CHECK_MS) })) as Fetch };
+  try {
+    const now = (await ask(call, 'GET', '/v1/billing', 'checking the key')) as Plan;
+    const project = reportProject(root, config);
+    if (now.projects === 1) {
+      const kept = (await listRuns({ ...call, limit: 1 }))[0]?.project;
+      if (kept !== undefined && kept !== project)
+        return {
+          what: `${said} works, but pushes will be refused: the ${now.plan} plan keeps one project and ${now.name} already has ${JSON.stringify(kept)}, not ${JSON.stringify(project)}`,
+          ok: false,
+          fix: `set report.project to ${JSON.stringify(kept)} if it is this app, or the organization's owner moves to Team`,
+        };
+    }
+    const keeps = `${now.film ? 'films and frames' : 'frames, no films,'} ${now.days} days`;
+    return { what: `${said} works (${now.name}, ${now.plan} plan: ${keeps}; project ${JSON.stringify(project)}; ${pushesSaid(config)})`, ok: true };
+  } catch (error) {
+    const message = redact((error as Error).message, to.key);
+    const refused = message.includes(REFUSED);
+    return {
+      what: refused ? `${said} is refused by ${to.url}` : `${said} could not be checked`,
+      ok: false,
+      fix: refused
+        ? `revoked or mistyped: the person makes a new one at ${keysPage()} and pastes it into ${keyFile(root)} (or updates LYNKEUS_REPORTS_KEY)`
+        : `${to.url}: ${message}`,
+    };
+  }
 };
 
+const CHECK_MS = 5000;
+
+const ACTIONS = ['setup', 'list', 'history', 'flaky', 'push'];
+
 export const reportCommands = [
+  define({
+    name: 'reports',
+    group: 'runs',
+    summary: 'Set up pushing runs to the reports service, push one, and read reports: list, one case’s history, flaky cases',
+    details:
+      '`setup` writes `report` in lynkeus.config.json (the project the runs are filed under, and which runs push by themselves) and an empty key file, `.lynkeus/reports.env`, kept out of git, then says where the person makes a key and pastes it; LYNKEUS_REPORTS_KEY in the environment wins over the file. No argument takes the key and nothing prints it. `list`, `history <case>` and `flaky` read the project’s reports (as `report list`, `report history` and `report flakes`); `push <run dir>` uploads a run `case run --out` wrote. Plans and billing stay in the terminal (`report plan`).',
+    positionals: [
+      { name: 'action', help: ACTIONS.join(', '), required: true, choices: ACTIONS },
+      { name: 'what', help: 'history: the case id; push: the run directory' },
+    ],
+    flags: {
+      project: { type: 'string', help: 'the project (default: report.project, else the app’s folder name; list: every project)', value: 'name' },
+      'push-on': {
+        type: 'string',
+        help: 'setup: which runs push by themselves: case-run, evidence, ci (comma-separated) or none (default evidence,ci)',
+        value: 'list',
+      },
+      runs: { type: 'string', help: 'list, history, flaky: how many runs to read', value: 'n' },
+    },
+    needs: 'nothing',
+    session: false,
+    mcp: 'core',
+    mcpDetails:
+      'The organization’s test reports (lynkeus.io). setup: writes the config and an empty key file and says what the person must do; ask them which runs should push (push_on). The key is the person’s: never ask for it, never read or print .lynkeus/reports.env. list, history (what: case id), flaky, push (what: a run folder `case_run` with `out` wrote). status says whether the key works.',
+    run: async (ctx) => {
+      const [action, what] = ctx.args;
+      if (!ACTIONS.includes(action ?? '')) return { text: `reports takes ${ACTIONS.join(', ')}`, code: 2 };
+      const project = typeof ctx.flags.project === 'string' ? ['--project', ctx.flags.project] : [];
+      const runs = typeof ctx.flags.runs === 'string' ? ctx.flags.runs : undefined;
+      if (action === 'setup') {
+        const done = setupReports(ctx.root, {
+          ...(typeof ctx.flags.project === 'string' ? { project: ctx.flags.project } : {}),
+          ...(typeof ctx.flags['push-on'] === 'string' ? { pushOn: ctx.flags['push-on'] } : {}),
+        });
+        return { text: done.lines.join('\n'), json: done, ...(done.ok ? {} : { code: 2 }) };
+      }
+      if ((action === 'history' || action === 'push') && !what)
+        return { text: action === 'history' ? 'reports history needs the case id' : 'reports push needs the run directory `case run --out` wrote', code: 2 };
+      const argv =
+        action === 'list'
+          ? ['report', 'list', ...project, ...(runs ? ['--limit', runs] : [])]
+          : action === 'history'
+            ? ['report', 'history', what!, ...project, ...(runs ? ['--runs', runs] : [])]
+            : action === 'flaky'
+              ? ['report', 'flakes', ...project, ...(runs ? ['--runs', runs] : [])]
+              : ['report', 'push', path.resolve(ctx.root, what!), ...project];
+      const r = await execute(argv, ctx);
+      return r.error ? { text: r.error, code: 1 } : { text: r.text, json: r.json, ...(r.code ? { code: r.code } : {}) };
+    },
+  }),
   define({
     name: 'report html',
     group: 'runs',
@@ -489,9 +602,9 @@ export const reportCommands = [
       const dir = path.resolve(ctx.args[0]!);
       if (!fs.existsSync(path.join(dir, 'cases.jsonl')))
         return { text: `${ctx.args[0]}: no cases.jsonl; pass the directory \`case run --out\` wrote`, code: 2 };
-      const to = service();
+      const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
-      const project = typeof ctx.flags.project === 'string' ? ctx.flags.project : path.basename(ctx.root);
+      const project = reportProject(ctx.root, ctx.config, ctx.flags.project);
       try {
         const pushed = await pushRun(dir, { ...to, project, onReady: (url) => ctx.err(`report: ${url} (its frames are on their way)`), onProgress: ctx.err });
         const notes = [
@@ -501,7 +614,7 @@ export const reportCommands = [
         ];
         return { text: [pushed.url, ...notes].join('\n'), json: pushed };
       } catch (error) {
-        return { text: (error as Error).message, code: 1 };
+        return { text: redact((error as Error).message, to.key), code: 1 };
       }
     },
   }),
@@ -509,24 +622,32 @@ export const reportCommands = [
     name: 'report list',
     group: 'runs',
     summary: 'List the organization’s reports, newest first',
-    details: 'Each line is when the run started, its project and platform, how many cases passed, and the report’s address.',
-    flags: { limit: { type: 'string', help: 'how many runs (default 20, at most 100)', value: 'n' } },
+    details:
+      'Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address.',
+    flags: {
+      limit: { type: 'string', help: 'how many runs (default 20, at most 100)', value: 'n' },
+      project: { type: 'string', help: 'only this project’s runs', value: 'name' },
+    },
     needs: 'nothing',
     session: false,
     mcp: false,
     run: async (ctx) => {
-      const to = service();
+      const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
       try {
-        const runs = await listRuns({ ...to, limit: Number(ctx.flags.limit) || 20 });
+        const runs = await listRuns({
+          ...to,
+          limit: Number(ctx.flags.limit) || 20,
+          ...(typeof ctx.flags.project === 'string' ? { project: ctx.flags.project } : {}),
+        });
         if (runs.length === 0) return { text: 'no reports yet: `lynkeus report push <dir>` uploads one', json: runs };
         const lines = runs.map(
           (r) =>
-            `${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.project}${r.platform ? ` ${r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}`,
+            `${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.project}${r.target || r.platform ? ` ${r.target || r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}`,
         );
         return { text: lines.join('\n'), json: runs };
       } catch (error) {
-        return { text: (error as Error).message, code: 1 };
+        return { text: redact((error as Error).message, to.key), code: 1 };
       }
     },
   }),
@@ -544,7 +665,7 @@ export const reportCommands = [
     session: false,
     mcp: false,
     run: async (ctx) => {
-      const to = service();
+      const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
       const go = ctx.flags.upgrade ? 'upgrade' : ctx.flags.manage ? 'manage' : undefined;
       try {
@@ -552,7 +673,7 @@ export const reportCommands = [
         const keeps = `${now.film ? 'films and frames' : 'frames'} for ${now.days} days, ${now.projects ?? 'any number of'} project${now.projects === 1 ? '' : 's'}`;
         return { text: `${now.name}: ${now.plan} (${keeps})${now.url ? `\n${now.url}` : ''}`, json: now };
       } catch (error) {
-        return { text: (error as Error).message, code: 1 };
+        return { text: redact((error as Error).message, to.key), code: 1 };
       }
     },
   }),
@@ -561,7 +682,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'List the cases that do not always pass at the first try, across the project’s last runs',
     details:
-      'Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.',
+      'Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.',
     flags: {
       project: { type: 'string', help: 'the project (default: the app’s folder name)', value: 'name' },
       runs: { type: 'string', help: 'how many of the latest runs to read (default 30)', value: 'n' },
@@ -570,9 +691,9 @@ export const reportCommands = [
     session: false,
     mcp: false,
     run: async (ctx) => {
-      const to = service();
+      const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
-      const project = typeof ctx.flags.project === 'string' ? ctx.flags.project : path.basename(ctx.root);
+      const project = reportProject(ctx.root, ctx.config, ctx.flags.project);
       try {
         const found = await flakes({ ...to, project, runs: Number(ctx.flags.runs) || 30 });
         if (found.cases.length === 0) return { text: `${project}: every case passed at the first try in the last ${found.runs} runs`, json: found };
@@ -581,11 +702,11 @@ export const reportCommands = [
           (c) =>
             `${c.state === 'broken' ? 'broken' : 'flaky '}  ${Math.round(c.firstTryRate * 100)
               .toString()
-              .padStart(3)}%  ${c.recent.map((r) => mark[r]).join('')}  ${c.id}${c.lastFailure ? `  ${c.lastFailure}` : ''}`,
+              .padStart(3)}%  ${c.recent.map((r) => mark[r]).join('')}  ${c.id}${c.target ? ` (${c.target})` : ''}${c.lastFailure ? `  ${c.lastFailure}` : ''}`,
         );
         return { text: [`${project}: ${found.runs} runs`, ...lines].join('\n'), json: found };
       } catch (error) {
-        return { text: (error as Error).message, code: 1 };
+        return { text: redact((error as Error).message, to.key), code: 1 };
       }
     },
   }),
@@ -594,7 +715,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'Show how one case came out in each of the project’s last runs',
     details:
-      'Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.',
+      'Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it took, on which target, the branch and commit the run was made from, and the report to open. What tells a case that fails now and then from one a commit broke.',
     positionals: [{ name: 'case', help: 'the case id', required: true }],
     flags: {
       project: { type: 'string', help: 'the project (default: the app’s folder name)', value: 'name' },
@@ -604,20 +725,20 @@ export const reportCommands = [
     session: false,
     mcp: false,
     run: async (ctx) => {
-      const to = service();
+      const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
-      const project = typeof ctx.flags.project === 'string' ? ctx.flags.project : path.basename(ctx.root);
+      const project = reportProject(ctx.root, ctx.config, ctx.flags.project);
       try {
         const found = await caseHistory({ ...to, project, id: ctx.args[0]!, runs: Number(ctx.flags.runs) || 50 });
         if (found.runs.length === 0) return { text: `${ctx.args[0]} is in none of ${project}'s recent runs`, json: found };
         const mark = { passed: '✓', retried: '↻', failed: '✗' } as const;
         const lines = found.runs.map(
           (r) =>
-            `${mark[r.outcome]}  ${r.at.slice(0, 16).replace('T', ' ')}  ${(r.ms === null ? '—' : `${(r.ms / 1000).toFixed(1)}s`).padStart(6)}  ${[r.branch, r.commit].filter(Boolean).join(' @ ') || '—'}  ${r.url}`,
+            `${mark[r.outcome]}  ${r.at.slice(0, 16).replace('T', ' ')}  ${(r.ms === null ? '—' : `${(r.ms / 1000).toFixed(1)}s`).padStart(6)}  ${r.target ? `${r.target.padEnd(15)}  ` : ''}${[r.branch, r.commit].filter(Boolean).join(' @ ') || '—'}  ${r.url}`,
         );
         return { text: [`${found.title} (${project})`, ...lines].join('\n'), json: found };
       } catch (error) {
-        return { text: (error as Error).message, code: 1 };
+        return { text: redact((error as Error).message, to.key), code: 1 };
       }
     },
   }),

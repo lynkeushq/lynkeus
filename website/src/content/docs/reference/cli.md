@@ -464,7 +464,7 @@ Says what the project has of Lynkeus and what is missing, and where cases can ru
 - The project has a token, and in an Expo app Expo is given it.
 - An app is attached, and on which port Lynkeus listens. This is the only check that waits, and it runs only when everything above holds. When several apps dial the port (the iOS Simulator's and the emulator's development builds), the line lists each with its device, says which one this session drives and which one it turns away, and how to drive the other: `case run --on android` and `why --on android`, or close the driven app so the other attaches.
 - There are cases to run. `lynkeus case init` writes an example.
-- Runs can be pushed to the report service: `LYNKEUS_REPORTS_KEY` is set. Optional.
+- Runs can be pushed to the report service. With a key (`LYNKEUS_REPORTS_KEY`, or `.lynkeus/reports.env`), one call checks that the service takes it and that the organization's plan takes this project, and the line says why when not: refused, or the Free plan already keeping another project. Without a key it is optional, unless the configuration says runs are pushed. The key is never printed.
 
 Then, under **Where cases can run on this machine**: the booted iOS Simulators, the Android emulators and phones `adb devices` lists, whether the app can run headless (jest, Testing Library and `lynkeus-headless` installed and the entry written), and whether Lynkeus FastSim is installed. The last line recommends one for day-to-day work and one for CI. Without `--offline`, `status` also:
 
@@ -1112,7 +1112,7 @@ The tree is the screen as nested lines: kinds, labels, `testID`s, values and sta
 ### `lynkeus case run`
 
 ```bash
-lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--progress <json|none>]
+lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--progress <json|none>]
 ```
 
 Runs cases: the setup through fixtures, the steps against the app, and the evidence when one fails. The file format is in the [Case format reference](/reference/case-format/).
@@ -1148,8 +1148,9 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--video` | | With `--out`: film each case. A host that offers a `record` command (it names it in `hello`) films it; a Simulator is filmed with `xcrun simctl io recordVideo` and an emulator or Android phone with `adb shell screenrecord` (3 minutes at most), pulled when the case ends. The built-in headless host draws nothing, so a run there keeps no film. A host on another machine, such as FastSim in a Linux VM or on a server, films there, and the CLI fetches the film. Each step says at what second it began. |
 | `--traces` | | Listen for the backend's OpenTelemetry traces (OTLP over HTTP) and keep, under each step, what the backend did for it. Point the backend's `OTEL_EXPORTER_OTLP_ENDPOINT` at `http://localhost:<traces-port>`. |
 | `--traces-port <port>` | `4318` | Where `--traces` listens. |
-| `--push` | | With `--out`: upload the run to the report service and print the report's address. The report is made when the run starts and fills case by case, so the address works from the first case. See [Reports](/guides/reports/). |
-| `--project <name>` | the app's folder name | With `--push`: the project the run is filed under. |
+| `--push` | | With `--out`: upload the run to the report service and print the report's address. The report is made when the run starts and fills case by case, so the address works from the first case. On by itself with `report.push.caseRun`; then `--out` defaults to a folder under `.lynkeus/runs/push/`. An upload that fails, or a missing key, leaves the results and the exit code as the cases made them, and a line says how to retry. See [Reports](/guides/reports/). |
+| `--no-push` | | Do not upload this run, whatever `report.push` says. |
+| `--project <name>` | `report.project`, else the app's folder name | The project the run is filed under when it is uploaded. |
 | `--video-fps <n>` | `30` | Frames per second of the film. |
 | `--video-scale <n>` | | Pixels per point of the film, where the host can choose one. FastSim takes 1 to 3 and uses 2 unless told. |
 | `--flakes <file>` | `.lynkeus/flakes.json` | The ledger of how each case did across runs. |
@@ -1214,7 +1215,7 @@ Before each case the run also asks the host how full its heap is, and writes one
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push]
+lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push]
 ```
 
 Runs cases with everything a person reviews (a frame after every step, a film of each case and `report.html`) and answers only what points at it:
@@ -1231,7 +1232,8 @@ It is `case run --out <dir> --screenshots --video` underneath, on the targets `-
 | `--host` | Host the app in Node for the run. Not with `--on`. |
 | `--out <dir>` | Where the run goes. |
 | `--no-video` | Frames only, no film. |
-| `--push` | Upload the run to the reports service and print its address. |
+| `--push` | Upload the run to the reports service and print its address. On by itself with `report.push.evidence`. |
+| `--no-push` | Do not upload, whatever `report.push` says. |
 
 ### `lynkeus case status`
 
@@ -1381,7 +1383,7 @@ lynkeus case run --host
 ### `lynkeus ci`
 
 ```bash
-lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run]
+lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run] [--push] [--no-push]
 ```
 
 Runs the suite the way a CI job does: it brings the backend up, runs the cases across N headless hosts, reports, and tears everything down. It runs `case run` with `--host-command` and `--keep-hosts`, so a host that dies takes one case with it, not every case after it. The exit code is the suite's.
@@ -1397,6 +1399,10 @@ It reads the `ci` section of `lynkeus.config.json` (see [CI configuration](/refe
 | `--out <dir>` | `lynkeus-run` | Where the run goes. |
 | `--keep-up` | | Leave the backend up afterwards. The hosts end with the run. |
 | `--dry-run` | | Say what it would do and run nothing. |
+| `--push` | | Upload the runs. On by itself with `ci.push` or `report.push.ci`. |
+| `--no-push` | | Upload nothing. |
+
+An upload that fails is said in the job summary, with how to retry, and changes no exit code.
 
 ```bash
 lynkeus ci --dry-run
@@ -1425,6 +1431,30 @@ lynkeus fixtures check
 
 Tells whether the project's fixtures server keeps the fixtures protocol. It starts the server, asks `lynkeus.describe` and checks the answer: a list of commands, no name twice, a protocol version this Lynkeus knows, and whether the server says it is up. It changes nothing in the backend. See [Fixtures](/guides/fixtures/).
 
+### `lynkeus reports`
+
+```bash
+lynkeus reports <setup|list|history|flaky|push> [what] [--project <name>] [--push-on <list>] [--runs <n>]
+```
+
+One command for the reports service, and the `reports` tool over MCP.
+
+| Action | What it does |
+|---|---|
+| `setup` | Writes `report` in `lynkeus.config.json` and makes an empty key file, `.lynkeus/reports.env`, that git ignores, then says where you make a key and paste it. A key file that is there is never written over. |
+| `list` | As `report list`. |
+| `history <case>` | As `report history`. |
+| `flaky` | As `report flakes`. |
+| `push <run dir>` | As `report push`. |
+
+No argument takes the key and nothing prints it. Plans and billing are not here: see `report plan`.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--project <name>` | `report.project`, else the app's folder name | The project (`list`: only its runs; without it, all). |
+| `--push-on <list>` | what `report.push` has, else `evidence,ci` | `setup`: which runs upload by themselves: `case-run`, `evidence`, `ci`, comma-separated, or `none`. |
+| `--runs <n>` | per action | `list`, `history`, `flaky`: how many runs to read. |
+
 ### `lynkeus report push`
 
 ```bash
@@ -1433,7 +1463,7 @@ lynkeus report push <dir> [--project <name>]
 
 Uploads a run to the report service and prints the report's address. It uploads what `case run --out <dir>` wrote: the run, its cases, and every frame and film they name.
 
-The service's address and the organization's key come from `LYNKEUS_REPORTS_URL` and `LYNKEUS_REPORTS_KEY`. The address must be HTTPS (loopback is allowed), the upload follows no redirects, and a symlink or hard link in the run folder that points outside it is refused. A film the organization's plan does not keep is left out, and the command says so.
+The service's address comes from `LYNKEUS_REPORTS_URL`, and the organization's key from `LYNKEUS_REPORTS_KEY` or `.lynkeus/reports.env`. The address must be HTTPS (loopback is allowed), the upload follows no redirects, and a symlink or hard link in the run folder that points outside it is refused. A film the organization's plan does not keep is left out, and the command says so.
 
 | Argument | Meaning |
 |---|---|
@@ -1441,19 +1471,20 @@ The service's address and the organization's key come from `LYNKEUS_REPORTS_URL`
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project <name>` | the app's folder name | The project the run is filed under. |
+| `--project <name>` | `report.project`, else the app's folder name | The project the run is filed under. |
 
 ### `lynkeus report list`
 
 ```bash
-lynkeus report list [--limit <n>]
+lynkeus report list [--limit <n>] [--project <name>]
 ```
 
-Lists the organization's reports, newest first. Each line shows when the run started, its project and platform, how many cases passed, and the report's address.
+Lists the organization's reports, newest first. Each line shows when the run started, its project and target, how many cases passed, and the report's address.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--limit <n>` | `20` | How many runs to list. At most 100. |
+| `--project <name>` | all | Only this project's runs. |
 
 ### `lynkeus report plan`
 
@@ -1478,7 +1509,7 @@ Lists the cases that do not always pass at the first try, across the project's l
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project <name>` | the app's folder name | The project. |
+| `--project <name>` | `report.project`, else the app's folder name | The project. |
 | `--runs <n>` | `30` | How many of the latest runs to read. |
 
 ### `lynkeus report history`
@@ -1495,7 +1526,7 @@ Shows how one case came out in each of the project's last runs, newest first: �
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project <name>` | the app's folder name | The project. |
+| `--project <name>` | `report.project`, else the app's folder name | The project. |
 | `--runs <n>` | `50` | How many of the latest runs to read. |
 
 ### `lynkeus report prune`
@@ -1715,7 +1746,7 @@ The first line it prints is `{"ok": true, "out": "attached (<name>)"}`, once the
 lynkeus mcp [--full]
 ```
 
-Serves commands as MCP tools over stdio, for an AI agent. Without flags it serves the core: `status`, `init`, `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan`, `crawl`, `case run`, `case status`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `fixtures describe`, `fixtures check`, `headless init` and `headless doctor`. See [AI agents](/guides/ai-agents/).
+Serves commands as MCP tools over stdio, for an AI agent. Without flags it serves the core: `status`, `init`, `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan`, `crawl`, `case run`, `case status`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `fixtures describe`, `fixtures check`, `headless init`, `headless doctor` and `reports`. See [AI agents](/guides/ai-agents/).
 
 | Flag | Meaning |
 |---|---|

@@ -9,6 +9,7 @@ import path from 'node:path';
 
 import { REPORT_FILE } from './localReport.js';
 import { runsDir } from '../config.js';
+import { pushes } from '../reportsConfig.js';
 import { type CaseReport, FRAME_MOVING, FRAME_NOT_APP, NO_FILM } from '../cases/runner.js';
 import { targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
@@ -97,7 +98,8 @@ export const evidenceCommands = [
       host: { type: 'boolean', help: 'headless, in Node' },
       out: { type: 'string', help: 'the run folder (default .lynkeus/runs/evidence/<time>)', value: 'dir' },
       'no-video': { type: 'boolean', help: 'no film' },
-      push: { type: 'boolean', help: 'upload to the reports service' },
+      push: { type: 'boolean', help: 'upload to the reports service (by itself with report.push.evidence)' },
+      'no-push': { type: 'boolean', help: 'do not upload, whatever report.push says' },
       budget: { type: 'number', help: 'as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none)', value: 's' },
     },
     needs: 'nothing',
@@ -110,6 +112,8 @@ export const evidenceCommands = [
       const out = path.resolve(ctx.root, typeof ctx.flags.out === 'string' ? ctx.flags.out : path.join(runsDir(ctx.root), 'evidence', stamp()));
       const on = typeof ctx.flags.on === 'string' ? ctx.flags.on : undefined;
       if (on && ctx.flags.host) return { text: 'evidence: on starts each target itself; leave out host', code: 2 };
+      if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
+      const push = !ctx.flags['no-push'] && (!!ctx.flags.push || pushes(ctx.config, 'evidence'));
       const argv = [
         'case',
         'run',
@@ -120,7 +124,8 @@ export const evidenceCommands = [
         ...(ctx.flags['no-video'] ? [] : ['--video']),
         ...(on ? ['--on', on] : []),
         ...(ctx.flags.host ? ['--host'] : []),
-        ...(ctx.flags.push ? ['--push'] : []),
+        // Said either way when case runs push by themselves, so evidence's own setting is the one followed.
+        ...(push ? ['--push'] : ctx.flags['no-push'] || pushes(ctx.config, 'caseRun') ? ['--no-push'] : []),
         ...(ctx.flags.budget !== undefined ? ['--budget', String(ctx.flags.budget)] : []),
       ];
       const r = await execute(argv, ctx);
@@ -143,8 +148,8 @@ export const evidenceCommands = [
       const suspects = suspectFrames(runs);
       const pushed = (r.text ?? '')
         .split('\n')
-        .filter((l) => /https?:\/\/\S+/.test(l) && /report/i.test(l))
-        .slice(0, 2);
+        .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
+        .slice(0, 8);
       const lines = [
         ...(reports.length ? reports : [`no report.html was written (whole answer: ${answer})`]),
         ...pushed,

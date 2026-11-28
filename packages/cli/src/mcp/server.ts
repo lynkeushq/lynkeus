@@ -200,6 +200,8 @@ After changing the app's code, or to review a branch: case_impact with base list
 
 Lynkeus boots only a device the project names (setup says when it does) and never closes one: when you are done, shut down the Simulators and emulators you or setup booted (xcrun simctl shutdown <udid>, adb -s <serial> emu kill), never one that was already running.
 
+Test reports (lynkeus.io) are optional: reports with action setup writes the config and an empty key file, and the person pastes the key there; status says whether it works. Never ask for that key, read it or print it, and do not open .lynkeus/reports.env.
+
 A native module or value the app reads that nobody provides is answered empty (headless) or guessed (FastSim), and each run lists it: tell the person; when that changes what the app shows, giving it a real answer in cases.nativeMocks is their decision.
 
 Lynkeus FastSim is optional and paid (Team plan): use it when the person asks or their organization has it. When the service refuses (no plan, no seat, no key), tell the person what it said and carry on with headless or a device; never retry with other credentials.
