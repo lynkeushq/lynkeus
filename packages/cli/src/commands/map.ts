@@ -105,7 +105,15 @@ export const reachOfChanges = async (
   graph: ScreenGraph,
   changed: string[],
   options: { base: string; depth?: number; runtime: Pick<RuntimeAdapter, 'stringTable' | 'identifierChange'>; relative: boolean },
-): Promise<{ affected: Affected[]; texts: StringNarrowing['texts']; ids: IdentifierNarrowing['ids']; notes: string[] }> => {
+): Promise<{
+  /** Every screen the change reaches. */
+  affected: Affected[];
+  /** Those reached by more than a changed string: every case on them counts. */
+  code: Affected[];
+  texts: StringNarrowing['texts'];
+  ids: IdentifierNarrowing['ids'];
+  notes: string[];
+}> => {
   const { stringTable: table, identifierChange } = options.runtime;
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const sources = (() => {
@@ -131,10 +139,17 @@ export const reachOfChanges = async (
     sources && identifierChange ? await narrowIdentifierChanges(changed, { ...sources, change: identifierChange }).catch(() => undefined) : undefined;
   const rest = identifiers?.files ?? changed;
   const narrowed = sources && table ? await narrowStringTables(rest, graph, { ...sources, table }).catch(() => undefined) : undefined;
+  const traced = narrowed?.files ?? rest;
+  const showing = new Set(narrowed?.showing ?? []);
   return {
-    affected: screensAffectedBy(graph, narrowed?.files ?? rest, options.depth),
+    affected: screensAffectedBy(graph, traced, options.depth),
+    code: screensAffectedBy(
+      graph,
+      traced.filter((f) => !showing.has(f)),
+      options.depth,
+    ),
     texts: [...(narrowed?.texts ?? []), ...(identifiers?.labels ?? [])],
-    ids: identifiers?.ids ?? [],
+    ids: [...(identifiers?.ids ?? []), ...(narrowed?.ids ?? [])],
     notes: [...(identifiers?.notes ?? []), ...(narrowed?.notes ?? [])],
   };
 };

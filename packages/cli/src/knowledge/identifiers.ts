@@ -66,7 +66,7 @@ const namesId = (value: string, id: string): boolean => {
 };
 
 /** Every string under a step's value, and the steps of the macros it calls, through macros that call macros. */
-const stringsOf = (value: unknown, macros: Record<string, unknown[]>, seen: Set<string>): string[] => {
+export const stringsOf = (value: unknown, macros: Record<string, unknown[]>, seen: Set<string>): string[] => {
   if (typeof value === 'string') return [value, ...(macros[value] && !seen.has(value) ? stringsOf(macros[value], macros, seen.add(value)) : [])];
   if (Array.isArray(value)) return value.flatMap((v) => stringsOf(v, macros, seen));
   if (!value || typeof value !== 'object') return [];
