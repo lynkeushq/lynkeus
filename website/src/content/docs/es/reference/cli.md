@@ -756,7 +756,7 @@ Lista todas las rutas del grafo y todas las que alguna ejecución abrió de verd
 lynkeus map show <route>
 ```
 
-Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente.
+Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente. También dice cuántas veces se leyó la pantalla con la app corriendo o, si nunca se leyó, qué casos pasaron por ella en su última ejecución aprobada.
 
 | Argumento | Qué es |
 |---|---|

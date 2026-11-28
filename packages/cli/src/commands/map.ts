@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readSeenRuns, SEEN_DIR } from '../cases/coverage.js';
 import { CI_TARGETS, declaredTargets, type TargetName } from '../cases/onTargets.js';
 import { edgesFile, graphFile, type LynkeusConfig, lynkeusDir, saveGraph } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
@@ -20,6 +21,14 @@ import { runtimeAt } from '../runtimes/index.js';
 import { changedAppEntry } from './appEntry.js';
 import { describeGraphDiff, diffGraphs } from './check.js';
 import { managerOf } from './init.js';
+
+/** The cases whose last passing run went through each route, as `case run` keeps them in .lynkeus/seen. */
+const casesThrough = (root: string): Map<string, string[]> => {
+  const out = new Map<string, string[]>();
+  for (const [id, run] of Object.entries(readSeenRuns(path.join(root, SEEN_DIR))))
+    for (const route of new Set(run.routes)) out.set(route, [...(out.get(route) ?? []), id]);
+  return out;
+};
 
 const baseGraphFile = (root: string) => path.join(lynkeusDir(root), 'graph.base.json');
 
@@ -203,10 +212,16 @@ export const mapCommands = [
     run: async (ctx) => {
       const fromSource = new Set(Object.keys(ctx.graph().screens));
       const seen = screens.observed(lynkeusDir(ctx.root));
-      const rows = [...new Set([...fromSource, ...seen.keys()])]
+      const runs = casesThrough(ctx.root);
+      const rows = [...new Set([...fromSource, ...seen.keys(), ...runs.keys()])]
         .sort()
-        .map((route) => ({ route, source: fromSource.has(route), seen: seen.get(route)?.seen ?? 0 }));
-      const text = rows.map((r) => `${r.route}${r.source ? '' : '  (observed only)'}${r.seen ? `  seen ${r.seen}x` : ''}`).join('\n');
+        .map((route) => ({ route, source: fromSource.has(route), seen: seen.get(route)?.seen ?? 0, cases: runs.get(route) ?? [] }));
+      const text = rows
+        .map((r) => {
+          const opened = r.seen ? `  seen ${r.seen}x` : r.cases.length ? `  opened by ${r.cases.length} passing case(s)` : '';
+          return `${r.route}${r.source ? '' : '  (observed only)'}${opened}`;
+        })
+        .join('\n');
       return { text, json: rows };
     },
   }),
@@ -221,7 +236,8 @@ export const mapCommands = [
       const route = ctx.args[0]!;
       const v = vocabularyOf(ctx.graph(), route);
       const seen = screens.observed(lynkeusDir(ctx.root)).get(route);
-      if (!v && !seen) return { text: `Unknown route ${route}`, code: 1 };
+      const passed = casesThrough(ctx.root).get(route) ?? [];
+      if (!v && !seen && !passed.length) return { text: `Unknown route ${route}`, code: 1 };
       // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
       const observedIds = seen?.testIds ?? [];
       const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
@@ -229,7 +245,11 @@ export const mapCommands = [
       const navigatesTo = v?.navigatesTo ?? [];
       const lines = [
         `${route}  (${v?.file ?? 'not in the source graph'})`,
-        seen ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}` : 'never opened by a run',
+        seen
+          ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}`
+          : passed.length
+            ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
+            : 'never opened by a run',
         '',
         'selectors:',
         ...observedIds.map((id) => `  #${id}${fromSource.has(id) ? '' : '  (observed)'}`),
@@ -245,6 +265,7 @@ export const mapCommands = [
         json: {
           ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
           observed: seen ?? null,
+          passedBy: passed,
           observedOnly: observedIds.filter((id) => !fromSource.has(id)),
         },
       };

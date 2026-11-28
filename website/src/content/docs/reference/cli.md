@@ -805,7 +805,7 @@ Lists every route in the graph, and every route a run has actually opened.
 lynkeus map show <route>
 ```
 
-Lists the `testID`s and navigations a screen is likely to have, as read from source.
+Lists the `testID`s and navigations a screen is likely to have, as read from source. It also says how often the screen was read on a running app, or, when it was not, which cases went through it on their last passing run.
 
 | Argument | Meaning |
 |---|---|

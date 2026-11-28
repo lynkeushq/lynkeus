@@ -72,3 +72,14 @@ test('a graph is stale when a file it read changed or went, or a folder of its g
   assert.equal(graphStale(root, graph, builtMs), true);
   assert.equal(graphStale(root, { files: { 'src/Gone.tsx': graph.files['src/Home.tsx'] } }, builtMs), true);
 });
+
+test('a screen a passing case run went through is not told as never opened', async () => {
+  const { root, base } = project();
+  assert.match((await execute(['map', 'show', 'Home.Main'], base)).text ?? '', /never opened by a run/);
+  fs.mkdirSync(path.join(root, '.lynkeus', 'seen'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.lynkeus', 'seen', 'smoke.json'), JSON.stringify({ id: 'smoke', routes: ['Home.Main'] }));
+  const shown = (await execute(['map', 'show', 'Home.Main'], base)).text ?? '';
+  assert.match(shown, /opened by passing case run\(s\): smoke /);
+  assert.doesNotMatch(shown, /never opened/);
+  assert.match((await execute(['map', 'screens'], base)).text ?? '', /Home\.Main {2}opened by 1 passing case\(s\)/);
+});
