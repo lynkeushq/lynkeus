@@ -17,8 +17,8 @@ import { pushes } from '../reportsConfig.js';
 import { detectApiEnv } from './appEnv.js';
 import { caseFiles } from './cases.js';
 import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
-import { managerOf } from './init.js';
-import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, INSTALL } from './map.js';
+import { ciInstall, managerOf } from './init.js';
+import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion } from './map.js';
 
 export const WORKFLOW = path.join('.github', 'workflows', 'lynkeus.yml');
 
@@ -103,7 +103,10 @@ const caseSeconds = (root: string, config: LynkeusConfig, targets: TargetName[])
 
 export type CiPlan = {
   version: { range: string; note?: string };
+  /** The command the workflow runs: the app's own lynkeus when it depends on it, else npx at the range. */
+  cli: string;
   manager: string;
+  install: string;
   job: CasesJobPlan;
   /** The app's folder from the repository's top; empty at the top. */
   dir: string;
@@ -115,9 +118,15 @@ export const planCi = (root: string, config: LynkeusConfig): CiPlan | string => 
   if (typeof job === 'string') return job;
   const top = repoTop(root);
   const dir = path.relative(fs.realpathSync(top), fs.realpathSync(root)).split(path.sep).join('/');
+  // An app that depends on lynkeus runs what its lockfile installed: a tarball or a release npm does not have works too,
+  // and CI runs the same build the team does. npm is asked only when there is nothing installed to run.
+  const own = dependsOn(root, 'lynkeus');
+  const version = own ? { range: own } : ciVersion(root);
   return {
-    version: ciVersion(root),
+    version,
+    cli: own ? 'npx --no-install lynkeus' : `npx --yes 'lynkeus@${version.range}'`,
     manager: managerOf(root),
+    install: ciInstall(root),
     job,
     dir,
     runner: job.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest',
@@ -125,7 +134,7 @@ export const planCi = (root: string, config: LynkeusConfig): CiPlan | string => 
 };
 
 export const workflowOf = (plan: CiPlan): string => {
-  const npx = `npx --yes 'lynkeus@${plan.version.range}'`;
+  const npx = plan.cli;
   const at = plan.dir ? `${plan.dir}/` : '';
   return `name: lynkeus
 on:
@@ -151,8 +160,8 @@ ${plan.job.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: ${INSTALL[plan.manager] ?? INSTALL.npm}
-${bundleSteps(plan.version.range, plan.job.targets)}      - name: Run the cases this diff reaches
+      - run: ${plan.install}
+${bundleSteps(plan.cli, plan.job.targets)}      - name: Run the cases this diff reaches
         run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
       - name: Screens this diff reaches
         if: always()
@@ -225,6 +234,15 @@ const secretLines = (root: string, plan: CiPlan): string[] => {
   ];
 };
 
+const dependsOn = (root: string, name: string): string | undefined => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
+    return pkg.devDependencies?.[name] ?? pkg.dependencies?.[name];
+  } catch {
+    return undefined;
+  }
+};
+
 const elsewhere = (p: Provider, plan: CiPlan): string => {
   const base = {
     github: 'origin/$GITHUB_BASE_REF',
@@ -233,7 +251,7 @@ const elsewhere = (p: Provider, plan: CiPlan): string => {
     bitrise: 'origin/$BITRISEIO_GIT_BRANCH_DEST',
     eas: 'origin/main',
   }[p];
-  return `${PROVIDERS[p]}: not written by this command. Add a job on ${plan.runner.startsWith('macos') ? 'an Apple Silicon Mac' : 'Linux'} with Node 22 and full git history that installs, then runs \`npx --yes 'lynkeus@${plan.version.range}' ci --affected --base ${base}\` with ${plan.job.secrets.join(', ')} set; it leaves lynkeus-run/ (report.html, ${COMMENT_FILE}) to keep and post`;
+  return `${PROVIDERS[p]}: not written by this command. Add a job on ${plan.runner.startsWith('macos') ? 'an Apple Silicon Mac' : 'Linux'} with Node 22 and full git history that installs, then runs \`${plan.cli} ci --affected --base ${base}\` with ${plan.job.secrets.join(', ')} set; it leaves lynkeus-run/ (report.html, ${COMMENT_FILE}) to keep and post`;
 };
 
 /** What `ci setup` answers: the detection, the plan, the secrets and what was or was not written. */

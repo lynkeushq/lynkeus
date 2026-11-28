@@ -136,12 +136,12 @@ test('map ci --cases adds a job that runs the affected cases on the CI targets, 
     secrets: ['LYNKEUS_TOKEN', 'LYNKEUS_CLOUD_KEY', 'LYNKEUS_REPORTS_KEY'],
     backend: false,
   });
-  const yml = mapCheckWorkflow(4, '^0.7.7', { ...plan, manager: 'pnpm' });
+  const yml = mapCheckWorkflow(4, '^0.7.7', { ...plan, install: 'corepack enable && pnpm install --frozen-lockfile' });
   // FastSim iOS draws as the Simulator does only on a Mac.
   assert.match(yml, /\n {2}cases:\n {4}runs-on: macos-latest\n {4}env:\n {6}LYNKEUS_TOKEN: \$\{\{ secrets\.LYNKEUS_TOKEN \}\}/);
   const android = casesJobPlan({ cases: { targets: ['fastsim:android', 'headless'] } });
   assert.ok(typeof android !== 'string');
-  assert.match(mapCheckWorkflow(4, '^0.7.7', { ...android, manager: 'npm' }), /\n {2}cases:\n {4}runs-on: ubuntu-latest\n/);
+  assert.match(mapCheckWorkflow(4, '^0.7.7', { ...android, install: 'npm ci' }), /\n {2}cases:\n {4}runs-on: ubuntu-latest\n/);
   assert.match(yml, /- run: corepack enable && pnpm install --frozen-lockfile/);
   assert.match(yml, /'lynkeus@\^0\.7\.7' fastsim install --platform ios --json/);
   assert.match(yml, /"\$kit\/bin\/fastsim-bundle" \. \.lynkeus\/fastsim-android android/);
