@@ -615,3 +615,14 @@ test('brief leaves out the cases that passed and cuts notes to a line; the count
   assert.doesNotMatch(text, /Foo\.bar/);
   assert.match(text, /ios 2\/3 passed · headless 3\/3 passed/);
 });
+
+test('the native values notice two targets give word for word is said once for both', async () => {
+  const note = 'native values Lynkeus FastSim could not answer (1): A.b; verbose says what each read as and how to answer it';
+  const { outcome } = await onTargets({
+    plans: { simulator: { flags: { jobs: 1 }, jobs: 1, label: 'ios' }, headless: host() },
+    results: { simulator: { code: 0, reports: [passed('login')], notes: [note] }, headless: { code: 0, reports: [passed('login')], notes: [note] } },
+  });
+  const text = outcome.text ?? '';
+  assert.equal(text.split(note).length, 2);
+  assert.match(text, /^ios, headless: native values/m);
+});

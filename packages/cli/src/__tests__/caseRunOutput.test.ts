@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import type { Element, Screen } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
-import { describe, onceUnlessVerbose } from '../commands/cases.js';
+import { describeNativeValues, shortNotice } from '../cases/nativeValues.js';
+import { describe } from '../commands/cases.js';
 import { describeScreen } from '../device/driver.js';
 
 const frame = { x: 0, y: 0, w: 300, h: 40 };
@@ -84,12 +85,22 @@ test('a failed case keeps its broken step, error, testIDs and the request that f
   if (process.env.LYNKEUS_PRINT_SIZES) console.log(`failed case: verbose ${bytes(verbose)} B, compact ${bytes(compact)} B\n${compact}`);
 });
 
-test('a notice the last run gave word for word is one line, unless verbose', () => {
-  const notice = 'native values headless could not answer';
-  const lines = ['native values headless could not answer (2):', '  • A.b', '  • C.d'];
-  assert.deepEqual(onceUnlessVerbose(notice, lines, false), lines);
-  assert.deepEqual(onceUnlessVerbose(notice, lines, false), [`${notice}: as the last run said (3 lines; verbose repeats them)`]);
-  assert.deepEqual(onceUnlessVerbose(notice, lines, true), lines);
-  const changed = [...lines, '  • E.f'];
-  assert.deepEqual(onceUnlessVerbose(notice, changed, false), changed);
+test('the native values notice is one line unless verbose, the same whichever platform read them', () => {
+  const read = (platform: 'ios' | 'android', property: string) => ({
+    module: 'NativeUnimoduleProxy',
+    property,
+    platform,
+    host: 'fastsim' as const,
+    readAs: 'function' as const,
+  });
+  const [ios] = shortNotice(describeNativeValues([read('ios', 'exportedMethods')]));
+  const [android] = shortNotice(describeNativeValues([read('android', 'exportedMethods')]));
+  assert.equal(
+    ios,
+    'native values Lynkeus FastSim could not answer (1): NativeUnimoduleProxy.exportedMethods; verbose says what each read as and how to answer it',
+  );
+  assert.equal(android, ios);
+  const empty = shortNotice(describeNativeValues([{ module: 'Shop', platform: 'ios', host: 'headless', readAs: 'empty' }]));
+  assert.deepEqual(empty, ['answered empty by default (1): Shop; verbose says what each read as and how to answer it']);
+  assert.deepEqual(shortNotice([]), []);
 });

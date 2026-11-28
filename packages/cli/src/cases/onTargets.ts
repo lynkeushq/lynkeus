@@ -303,9 +303,15 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       );
     }
   lines.push(...skipped, ...missing);
+  // The native values notice several targets give word for word is said once, for all of them.
+  const native = new Map<string, string[]>();
+  for (const { lane, result } of results)
+    for (const n of result.notes ?? []) if (/^(native values|answered empty by default)[^\n]*$/.test(n)) native.set(n, [...(native.get(n) ?? []), lane.label]);
+  for (const [note, labels] of native) if (labels.length > 1) lines.push(`${labels.join(', ')}: ${note}`);
   for (const { lane, result } of results) {
-    const all = (result.notes ?? []).flatMap((n) => n.split('\n'));
-    const notes = o.brief ? (result.notes ?? []).flatMap((n) => n.split('\n').slice(0, 1)) : all;
+    const own = (result.notes ?? []).filter((n) => (native.get(n)?.length ?? 0) < 2);
+    const all = own.flatMap((n) => n.split('\n'));
+    const notes = o.brief ? own.flatMap((n) => n.split('\n').slice(0, 1)) : all;
     if (notes.length === 1) lines.push(`${lane.label}: ${notes[0]}`);
     else if (notes.length > 1) lines.push(`${lane.label}:`, ...notes.map((n) => `  ${n}`));
   }
