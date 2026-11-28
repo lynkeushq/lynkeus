@@ -3,6 +3,7 @@
  * what lynkeus-protocol's run.ts describes (run.json and cases.jsonl), so it shows any engine's run, and links the
  * frames and films by their paths in the folder (or carries them inside with `embed`).
  */
+import { describeEventChanges } from '../knowledge/eventChanges.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -245,6 +246,11 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
       : []),
   ].filter(Boolean);
   const title = `${o.project ? `${o.project}: ` : ''}${totals.passed}/${last.length} passed`;
+  const events = manifest.eventChanges?.length
+    ? `<div class="diag"><b>Events and errors that changed since the last pass</b><ul>${describeEventChanges(manifest.eventChanges, 30)
+        .map((l) => `<li>${esc(l)}</li>`)
+        .join('')}</ul></div>`
+    : '';
   const native = manifest.nativeValues?.length
     ? `<details class="more"><summary>${manifest.nativeValues.length} native value(s) the host did not answer</summary><ul>${manifest.nativeValues.map((v) => `<li><code>${esc(v.module)}${v.property ? `.${esc(v.property)}` : ''}</code> ${esc(v.platform)} · ${esc(v.host)} read it as ${esc(v.readAs)}</li>`).join('')}</ul></details>`
     : '';
@@ -261,6 +267,7 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
 <button data-show="failed" aria-pressed="false">failed ${totals.failed}</button>
 ${totals.unsupported ? `<button data-show="unsupported" aria-pressed="false">cannot run here ${totals.unsupported}</button>` : ''}
 </div>
+${events}
 ${native}
 <ul class="toc">${last.map((c, i) => `<li><a href="#case-${i}">${status(c.result)} ${esc(c.title ?? c.id)}</a></li>`).join('')}</ul>
 ${groups.map((g, i) => caseSection(dir, g, { frames: !!o.embed || !!o.embedFilm, film: !!o.embedFilm }, i)).join('\n')}

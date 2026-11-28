@@ -994,7 +994,7 @@ Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame a
 
 List the organization’s reports, newest first
 
-Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address.
+Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address; under it, the passing cases that stopped sending an event or met new errors.
 
 | Flag | |
 |---|---|

@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { Fixtures } from '../cases/fixtures.js';
 import { caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
-import type { RunLaunch } from 'lynkeus-protocol';
+import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { caseArtifactId, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import { type CasesConfig, type CaseReport, expandSteps, missingFixtures, NO_FILM, type Prepared, preparable, runCase } from '../cases/runner.js';
@@ -23,6 +23,7 @@ import { SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
+import { compareWithLastPass, describeEventChanges } from '../knowledge/eventChanges.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
@@ -535,14 +536,32 @@ const pushed = async (
       ? await live.run.finish(live.manifest)
       : await pushRun(dir, { ...to, project, onReady: (url) => err(`report: ${url} (its frames are on their way)`), onProgress: err });
     const refused = run.refused.length ? `not kept on this plan: ${run.refused.join(', ')}` : undefined;
+    // The service compared with its own last passes (a CI machine has none of its own): kept beside the run, for the
+    // pull request comment and anyone reading the folder.
+    const local = keepServiceChanges(dir, run.changes?.events);
     return {
       url: run.url,
       ...(refused ? { refused } : {}),
-      lines: [`report: ${run.url}${refused ? ` (${refused})` : ''}`, ...describeChanges(run.changes), keptOrDeleted(dir, afterPush, run.refused.length === 0)],
+      lines: [
+        `report: ${run.url}${refused ? ` (${refused})` : ''}`,
+        ...describeChanges(run.changes && local ? { ...run.changes, events: undefined } : run.changes),
+        keptOrDeleted(dir, afterPush, run.refused.length === 0),
+      ],
     };
   } catch (error) {
     return notUploaded(redact((error as Error).message, to.key), dir, retry, live?.run.url);
   }
+};
+
+/** Writes the service's event changes into run.json when the run compared none itself; true when the run's own stand. */
+const keepServiceChanges = (dir: string, events: RunEventChange[] | undefined): boolean => {
+  const file = path.join(dir, 'run.json');
+  try {
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as RunManifest;
+    if (manifest.eventChanges?.length) return true;
+    if (events?.length) fs.writeFileSync(file, `${JSON.stringify({ ...manifest, eventChanges: events }, null, 2)}\n`);
+  } catch {}
+  return false;
 };
 
 // After a push: the folder deleted when the config asks and the service took every file, else how much it holds.
@@ -772,6 +791,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   };
   const now = () => new Date().toISOString();
   let liveRun: LiveRun | undefined;
+  // Each case's last attempt as the run folder keeps it, to compare with its last pass.
+  const lastLines = new Map<string, RunCase>();
+  let eventChanges: RunEventChange[] = [];
   // A line the report cannot take (a frame named outside the run folder) leaves the whole upload to the end, not the run.
   const addLive = (line: Parameters<LiveRun['add']>[0]) => {
     try {
@@ -1254,7 +1276,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             });
             log(describe(report, { verbose }));
             const first = out?.add(c, { report, attempt: 1, startedAt });
-            if (first) addLive(first);
+            if (first) {
+              addLive(first);
+              lastLines.set(first.id, first);
+            }
             if (retry) {
               log(`  retrying ${c.id} once`);
               const again = await attempt(2);
@@ -1264,7 +1289,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
               const second = out?.add(c, { report, attempt: 2, startedAt });
-              if (second) addLive(second);
+              if (second) {
+                addLive(second);
+                lastLines.set(second.id, second);
+              }
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
@@ -1293,13 +1321,19 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     });
     await Promise.race([Promise.all(Array.from({ length: jobs }, (_, i) => job(i))), halted]);
     if (!halt.signal.aborted) await preparing;
-    if (out)
+    if (out) {
+      const target = runTargetOf(seen);
+      // Without the app's events kept, every event of the last pass would read as gone.
+      if (target && events && !halt.signal.aborted)
+        eventChanges = compareWithLastPass(ctx.root, target, [...lastLines.values()], { at: out.current.startedAt, commit: out.current.git?.commit });
       out.finish({
         platform: seen?.platform,
         native: seen?.native,
-        target: runTargetOf(seen),
+        target,
         nativeValues: mergeNativeValues(reports.map((r) => r.nativeValues)),
+        eventChanges,
       });
+    }
     native?.stop();
     if (out) localReport = writeRunReport(out.directory, { project });
   } finally {
@@ -1384,6 +1418,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
+    ...describeEventChanges(eventChanges),
   ];
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
   const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);

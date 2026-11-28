@@ -6,7 +6,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { RunCase, RunManifest } from 'lynkeus-protocol';
+import type { RunCase, RunEventChange, RunManifest } from 'lynkeus-protocol';
+
+import { describeEventChanges } from '../knowledge/eventChanges.js';
 
 export const COMMENT_MARKER = '<!-- lynkeus results -->';
 export const COMMENT_FILE = 'comment.md';
@@ -34,6 +36,14 @@ const targetOf = (lane: CommentLane): string => {
     return (JSON.parse(fs.readFileSync(path.join(lane.dir, 'run.json'), 'utf8')) as RunManifest).target ?? lane.target ?? '';
   } catch {
     return lane.target ?? '';
+  }
+};
+
+const eventsOf = (lane: CommentLane): RunEventChange[] => {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(lane.dir, 'run.json'), 'utf8')) as RunManifest).eventChanges ?? [];
+  } catch {
+    return [];
   }
 };
 
@@ -70,6 +80,7 @@ export const commentOf = (o: { lanes: CommentLane[]; picked: string; notes?: str
       });
     }
   }
+  const events = o.lanes.flatMap(eventsOf);
   const reports = o.lanes.flatMap((lane) => (lane.report ? [`[${o.lanes.length > 1 ? `${targetOf(lane)} report` : 'Open the report'}](${lane.report})`] : []));
   const rows = failures.slice(0, ROWS).map((f) => {
     const name = f.report ? `[\`${f.id}\`](${f.report})` : `\`${f.id}\``;
@@ -90,6 +101,14 @@ export const commentOf = (o: { lanes: CommentLane[]; picked: string; notes?: str
           '|---|---|---|---|',
           ...rows,
           ...(failures.length > ROWS ? [`\nand ${failures.length - ROWS} more: see the report.`] : []),
+        ]
+      : []),
+    ...(events.length
+      ? [
+          '',
+          '**Events and errors** of cases that passed, against their last pass:',
+          '',
+          ...describeEventChanges(events, 10).map((l) => `- ${cell(l.replace(/^[⚠·] /, ''))}`),
         ]
       : []),
     ...(o.notes?.length ? ['', ...o.notes.map(cell)] : []),

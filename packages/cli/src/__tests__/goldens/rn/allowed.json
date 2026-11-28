@@ -456,8 +456,8 @@
     "now": "a8e6401d465858eb"
   },
   "surface/help/report list": {
-    "why": "Cloud reports through the MCP: a reports tool (setup, list, history, flaky, push) and report.project; report list takes --project. report list, history and flakes show each run's target.",
-    "now": "097d620f09402709"
+    "why": "Cloud reports through the MCP: a reports tool (setup, list, history, flaky, push) and report.project; report list takes --project. report list, history and flakes show each run's target. Each run's event changes are listed under it.",
+    "now": "e392a8b3e4172d3f"
   },
   "surface/help/reports": {
     "why": "Cloud reports through the MCP: a reports tool (setup, list, history, flaky, push) and report.project; report list takes --project.",
@@ -468,8 +468,8 @@
     "now": "b4713a087ed454fb"
   },
   "surface/mcp/tool/reports": {
-    "why": "Cloud reports through the MCP: a reports tool (setup, list, history, flaky, push) and report.project; report list takes --project.",
-    "now": "869ee8b1d874253b"
+    "why": "Cloud reports through the MCP: a reports tool (setup, list, history, flaky, push) and report.project; report list takes --project. reports list says what passing cases stopped sending and their new errors.",
+    "now": "7f8747e18d7376d5"
   },
   "surface/mcp/tool/status": {
     "why": "status checks the reports key with one call and says why reports would not work (missing, refused, plan), never printing it; the fix names reports setup.",

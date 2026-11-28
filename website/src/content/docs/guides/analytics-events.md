@@ -153,6 +153,17 @@ The possible problems are `never happened`, `happened, but before the step it sh
 
 `--run` takes a run folder or `last`, which is the default. The folder `case run --events <dir>` wrote for a case, `<dir>/<case id>`, is a run folder too, so a funnel can be checked against a case as well as a flow.
 
+## When an event stops being sent
+
+A passing run can still send less than it did. Each time a case passes in a run with `--out`, Lynkeus compares its analytics events (who they went to, and their names) and the errors it met with its last pass on the same target, and says what changed:
+
+```text
+⚠ sign-in no longer sends mixpanel: Login Succeeded (compared with its pass of 2026-11-27 18:04 UTC at 4f2a9c1)
+⚠ checkout new errors: GET /feed/* failed: * (compared with its pass of 2026-11-27 18:04 UTC at 4f2a9c1)
+```
+
+Errors are failed requests, error lines in the app's logs, crashes and errors reported to SDKs, and backend spans that failed. Ids, dates, hashes and long numbers in a name read as `*`, so a name that carries one stays the same event. Only cases that passed both times are compared: a failure says its own story. The run says it in its summary, `run.json` (`eventChanges`) and `report.html`; on this machine the last passes are kept in `.lynkeus/events-baseline.json`. Pushed runs are compared by the hosted service against its last pass of each case on the same project and target, which is how a CI run, with no history of its own, says it in the pull request comment. `--no-app-events` keeps no events, so it compares nothing.
+
 ## Compare two builds
 
 `events diff` compares the events of the same flow on two builds and lists what was added, lost or reshaped.

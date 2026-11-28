@@ -206,7 +206,7 @@ npx lynkeus report plan --manage    # imprime el portal: tarjeta, facturas y can
 npx lynkeus report list --limit 10
 ```
 
-Cada línea es una ejecución, de la más reciente a la más antigua: cuándo empezó, su proyecto y destino, cuántos casos pasaron y la dirección del reporte. Por defecto lista 20, y como máximo 100; `--project` deja solo las de un proyecto.
+Cada línea es una ejecución (y debajo, los casos que pasaron pero [dejaron de enviar eventos](/es/guides/analytics-events/#cuando-un-evento-deja-de-enviarse) o encontraron errores nuevos), de la más reciente a la más antigua: cuándo empezó, su proyecto y destino, cuántos casos pasaron y la dirección del reporte. Por defecto lista 20, y como máximo 100; `--project` deja solo las de un proyecto.
 
 `report flakes` y `report history` leen las mismas ejecuciones para encontrar los casos que no siempre pasan. Están en [tests intermitentes](/es/guides/flaky-tests/).
 

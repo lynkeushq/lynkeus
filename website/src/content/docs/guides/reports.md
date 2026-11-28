@@ -224,7 +224,7 @@ npx lynkeus report history checkout-declined-card    # how one case came out, ru
 npx lynkeus report flakes --project myapp            # cases that do not always pass at the first try (Team)
 ```
 
-`report list` prints one line per run: when it started, its project and target, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100), and `--project <name>` lists one project's.
+`report list` prints one line per run (and under it, the passing cases whose [events stopped being sent](/guides/analytics-events/#when-an-event-stops-being-sent) or met new errors): when it started, its project and target, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100), and `--project <name>` lists one project's.
 
 `report history` and `report flakes` are explained in [Flaky tests](/guides/flaky-tests/).
 

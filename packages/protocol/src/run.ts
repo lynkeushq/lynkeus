@@ -112,6 +112,18 @@ export type RunSighting = { atMs: number; scrolls: number; state: string };
 /** A printed line: `at` in ms since the epoch; `source` is `js`, `native` or `host`. */
 export type RunLogLine = { at: number; level: 'debug' | 'info' | 'warn' | 'error'; source: string; text: string; stack?: string };
 
+/** A case that passed whose analytics events or errors differ from its last pass on the same target. */
+export type RunEventChange = {
+  id: string;
+  /** `<who to>: <name>`, names with their ids and numbers as `*`: sent by the last pass, not by this one. */
+  lost: string[];
+  added: string[];
+  /** Errors met now and not then: failed requests, error logs, errors reported to SDKs, backend errors. */
+  errors: string[];
+  /** The pass it was compared with: when, at what commit, and its report when the service compared them. */
+  against: { at: string; commit?: string; url?: string };
+};
+
 export type RunCase = {
   id: string;
   title?: string;
@@ -216,4 +228,6 @@ export type RunManifest = {
   nativeValues?: RunNativeValue[];
   /** Cases by their last attempt. */
   totals?: { cases: number; passed: number; failed: number; unsupported: number; retried: number };
+  /** Cases that passed whose events or errors differ from their last pass on this target. */
+  eventChanges?: RunEventChange[];
 };
