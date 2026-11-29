@@ -1066,7 +1066,7 @@ Asks lynkeus.io which Lynkeus FastSim releases the organization may install (wit
 | `--version <version>` | release to install (default `latest`) |
 | `--platform <ios|android>` | the platform it draws: ios or android (default `ios`) |
 | `--variant <name>` | a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android) |
-| `--cloud <url>` | service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io) |
+| `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--force` | download again even when that release is installed |
 | `--no-browser` | when a sign-in is needed, print its address instead of opening it |
 
@@ -1080,7 +1080,7 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 |---|---|
 | `--platform <ios|android>` | the platform it draws: ios or android (default `ios`) |
 | `--variant <name>` | a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android) |
-| `--cloud <url>` | service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io) |
+| `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--print` | print the token even at a terminal (it is printed anyway when stdout is a pipe) |
 
 ### `lynkeus fastsim start <bundle> [--kit <dir>] [--timeout <ms>]`
@@ -1106,11 +1106,11 @@ Stop the Lynkeus FastSim host fastsim start started for this session
 
 Sign in to lynkeus.io in a browser, so a member with a Lynkeus FastSim seat can download it without a key
 
-Opens the sign-in page of the reports service (LYNKEUS_REPORTS_URL, https://lynkeus.io by default) in your browser, where you sign in and pick the organization. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.
+Opens the sign-in page of lynkeus.io (--cloud names another; LYNKEUS_REPORTS_URL, which says where reports go, does not) in your browser, where you sign in and pick the organization. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.
 
 | Flag | |
 |---|---|
-| `--cloud <url>` | service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io) |
+| `--cloud <url>` | service URL (default https://lynkeus.io) |
 | `--no-browser` | print the sign-in address instead of opening it |
 
 ### `lynkeus logout [--cloud <url>]`
@@ -1121,7 +1121,7 @@ Deletes that service's entry from ~/.config/lynkeus/credentials.json. The sign-i
 
 | Flag | |
 |---|---|
-| `--cloud <url>` | service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io) |
+| `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 
 ## headless
 

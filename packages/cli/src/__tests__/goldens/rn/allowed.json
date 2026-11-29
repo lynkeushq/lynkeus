@@ -400,8 +400,8 @@
     "now": "27ad867a7039839d"
   },
   "surface/help/fastsim install": {
-    "why": "fastsim install says that, without a terminal, a missing or expired sign-in exits 2 with a first line saying signing in is a step only the person can do (lynkeus login): in a trial an agent over MCP had only the service's invalid_grant to go by.",
-    "now": "2b7f02c5c452d992"
+    "why": "fastsim install says that, without a terminal, a missing or expired sign-in exits 2 with a first line saying signing in is a step only the person can do (lynkeus login): in a trial an agent over MCP had only the service's invalid_grant to go by. FastSim and lynkeus login use the service signed in to (lynkeus.io), not the reports one.",
+    "now": "1faff3d72f365d32"
   },
   "report/file/missing.2/01-app-press-increment.json": {
     "why": "A press with its own timeoutMs is held to it in every wait for its target (the wait for it to be listed, the scrolls, the wait for it to be enabled and still), so a missing target fails at its timeout instead of up to 15 s later: the failure's screen is read earlier (a lower commit) and the virtual clock moves less.",
@@ -510,5 +510,21 @@
   "surface/mcp/tool/os_appstate": {
     "why": "A new MCP tool: an app left in the background is brought back without the CLI, which cannot run beside the server.",
     "now": "d0c9f95d2598dbf5"
+  },
+  "surface/help/fastsim grant": {
+    "why": "FastSim and lynkeus login use the service signed in to (lynkeus.io), not the reports one.",
+    "now": "3c557d5471e8d51c"
+  },
+  "surface/help/login": {
+    "why": "FastSim and lynkeus login use the service signed in to (lynkeus.io), not the reports one.",
+    "now": "718b9b86c0a86365"
+  },
+  "surface/help/logout": {
+    "why": "FastSim and lynkeus login use the service signed in to (lynkeus.io), not the reports one.",
+    "now": "23c7867f0c6a7961"
+  },
+  "surface/mcp/tool/fastsim_install": {
+    "why": "FastSim and lynkeus login use the service signed in to (lynkeus.io), not the reports one.",
+    "now": "f84b47cbc6e6920e"
   }
 }
