@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `app.see { absent: true, scroll: false }` counted elements out of the window as still on screen, while the same check without `absent` said they were outside it. Unit test.
 - The old-JavaScript warning no longer counts a run folder (`lynkeus-run/run.json`) as app code. Unit test.
 - A case whose own `targets:` leave out headless disappeared from a `host` run's answer; it is now listed as skipped and counted on the result line. Unit test.
 - `case run --dry-run` accepted steps the run refuses (`app.back: true`); each step's command is now parsed as the run parses it. Unit test.
