@@ -17,7 +17,7 @@ export type Evidence = {
   now?: number;
   trace?: TraceEvent[];
   /** What the failed command was looking for. */
-  target?: { testId?: string; text?: string; route?: string };
+  target?: { testId?: string; text?: string; route?: string; contains?: boolean };
   /** Whether the app made any request before `requests` begins: `requests` may be only those of the failed command. */
   fetchedBefore?: boolean;
   /** The app's uncommitted source changes as `git diff -U0` prints them, to find where a sought text was rewritten. */
@@ -247,8 +247,10 @@ const replacements = (text: string, els: Element[], seen: NonNullable<Evidence['
     .map(({ el, gap }) => `maybe it is now: ${JSON.stringify(el.text)} (${el.kind}${gap !== undefined && gap <= SAME_PLACE ? ', same place' : ''})`);
 };
 
-const isTarget = (el: Element, { testId, text }: NonNullable<Evidence['target']>): boolean =>
-  !!((testId && el.testId === testId) || (text && (el.text === text || el.accessibilityLabel === text)));
+const isTarget = (el: Element, { testId, text, contains }: NonNullable<Evidence['target']>): boolean => {
+  const says = (t: string | undefined) => (contains ? !!t?.toLowerCase().includes(text!.toLowerCase()) : t === text);
+  return !!((testId && el.testId === testId) || (text && (says(el.text) || says(el.accessibilityLabel))));
+};
 
 const refusedByHost = (r: RequestRecord) => r.status === 0 && !!r.error && /networkHosts|is off/.test(r.error);
 

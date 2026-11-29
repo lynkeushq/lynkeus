@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `why` read a failed `contains: true` check as an exact one and said the text had changed. It now finds the element that holds the text. Unit test.
 - An app alive on a Simulator or emulator but not attached (stuck on "Refreshing...") left that target unavailable; `case run --on` now launches it again once. `setup` no longer rebuilds because a devDependency with no native code was added. Unit tests; not run on a device.
 - `press --settle` could answer while a drawer was still sliding in. It now waits until nothing on screen has moved for 300 ms. Unit test; not run on a device.
 - `os language` on a closed Android app asked for `--app`; it now reads the id from `app.json` or the native projects, answers under the emulator's name and leaves `monkey`'s output out. Unit test.

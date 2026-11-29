@@ -47,7 +47,8 @@ export const isRoute = (raw: string) => raw.startsWith(ROUTE_PREFIX) || /^[A-Z]\
 /** The route a target names, without the prefix that marked it as one. */
 export const routeOf = (raw: string) => (raw.startsWith(ROUTE_PREFIX) ? raw.slice(ROUTE_PREFIX.length) : raw);
 
-export type Expected = { testId?: string; text?: string; route?: string };
+/** `contains`: the text is part of what was looked for, ignoring case, as `app.see { contains: true }` matches. */
+export type Expected = { testId?: string; text?: string; route?: string; contains?: boolean };
 
 /** What a command was looking for, as `why` reads it. */
 export const expectedOf = (raw: string | undefined): Expected | undefined => {

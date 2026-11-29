@@ -346,3 +346,9 @@ test('only the latest request on a route speaks: offline, then a mocked 500 afte
   assert.ok(!rules(found).includes('host-offline'), JSON.stringify(found));
   assert.match(found.find((f) => f.rule === 'request-failed')?.message ?? '', /500.*mocked/);
 });
+
+test('a contains check finds the element that holds the text, not a changed one', () => {
+  const s = screen([el({ kind: 'text', text: 'Cards are useful for displaying related information in a contained way' }, 0)], 'Showroom');
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'cards are useful for displaying related information', contains: true } });
+  assert.ok(!rules(found).includes('near-match'), JSON.stringify(found));
+});
