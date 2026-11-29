@@ -371,7 +371,7 @@ La grabación está apagada hasta que la inicias, así que una app que nunca la 
 lynkeus init [--no-install] [--no-skill] [--targets <proposed|lista>]
 ```
 
-Prepara el proyecto para Lynkeus, sea de React Native o de Expo: instala el agente, lo monta desde el punto de entrada de la app y crea el token del proyecto. Se puede ejecutar de nuevo sin riesgo: solo cambia lo que falta.
+Prepara el proyecto para Lynkeus, sea de React Native o de Expo: instala el agente, lo monta desde el punto de entrada de la app y crea el token del proyecto. También le dice a Metro que no mire `.lynkeus/` (`resolver.blockList` en `metro.config.js`, que crea si es una app Expo que no tiene): Lynkeus escribe ahí mientras la app corre, y si Metro lo vigila aparece "Refreshing..." sobre la app. Reinicia Metro después. Se puede ejecutar de nuevo sin riesgo: solo cambia lo que falta.
 
 | Opción | Qué hace |
 |---|---|

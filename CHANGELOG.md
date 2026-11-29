@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lynkeus's own writes under `.lynkeus/` made Metro show "Refreshing..." over the app, in frames and films. `init` now adds a `blockList` for it (FastSim folders excepted) and `status` flags an app that lacks it. Unit test; not run against a live Metro.
 - A file the reports service refused stopped the whole upload, so a failed case with video could not be uploaded to a service without the failure GIF. A refused file is now left out and named, and the GIF goes only to a service that says it takes it. Pushing a folder again after a failure continues the same report. Unit tests.
 - `case new` drafted a press from a screen behind sign-in without signing in. A macro that lands where the way begins is now taken. Unit test.
 - `app.language` failed on headless asking for `--app`. A host now passes the language it already runs in and marks another unsupported. Unit test.
