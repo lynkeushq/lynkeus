@@ -4,7 +4,7 @@ A run keeps evidence only with `--out <dir>`: `run.json` (the run, launch facts,
 
 | In the report | How |
 |---|---|
-| A frame after each step | `--out <dir> --screenshots` (AVIF; `--frames png` only to compare pixels); a failed step keeps one anyway |
+| A frame after each step | `--out <dir> --screenshots` (AVIF, ≤804 px; `--frames png` only to compare pixels); a failed step keeps one anyway |
 | Film of each case | `--out <dir> --video`: FastSim, a Simulator (`simctl recordVideo`) or an emulator (`screenrecord`); headless has none. Each step says at what second it began. |
 | Requests with headers and bodies, the app's console and errors | `--out` |
 | The app's analytics events | `--out` (the SDKs the agent wraps, and any SDK written in JavaScript) |
