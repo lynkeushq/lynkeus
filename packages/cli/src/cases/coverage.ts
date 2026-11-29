@@ -167,11 +167,12 @@ export const withChangedCases = (impact: Impact, changed: ChangedCases, coverage
  * The impact, with the cases nothing places: none named here and no record of a passing run (a fresh checkout has
  * none), so a reached screen may be on their way by a press alone.
  */
-export const withUnrecorded = (impact: Impact, coverage: Coverage, seen: Record<string, unknown>, reached: boolean): Impact & { unrecorded: string[] } => {
+export const withUnrecorded = (impact: Impact, coverage: Coverage, seen: Record<string, string[]>, reached: boolean): Impact & { unrecorded: string[] } => {
   if (impact.reason || !reached) return { ...impact, unrecorded: [] };
   const running = new Set(impact.cases.map((c) => c.id));
   const added = Object.entries(coverage.files)
-    .filter(([id]) => !running.has(id) && !(id in seen))
+    // A record with no screen says nothing either: it is as good as none.
+    .filter(([id]) => !running.has(id) && !seen[id]?.length)
     .map(([id, file]) => ({ id, file, routes: [], distance: 0, via: UNRECORDED }))
     .sort((a, b) => a.id.localeCompare(b.id));
   return { ...impact, cases: [...impact.cases, ...added], unrecorded: added.map((c) => c.id) };

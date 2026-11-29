@@ -44,7 +44,12 @@ const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown
   const graph = ctx.graph();
   const seen = readSeenRuns(path.resolve(ctx.root, typeof seenFlag === 'string' ? seenFlag : SEEN_DIR));
   const routes = Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, s.routes]));
-  return { cases, seen, coverage: coverageOf(cases, Object.keys(graph.screens).sort(), routes, { macros: config.macros, navigators: navigatorRoutes(graph) }) };
+  return {
+    cases,
+    seen,
+    routes,
+    coverage: coverageOf(cases, Object.keys(graph.screens).sort(), routes, { macros: config.macros, navigators: navigatorRoutes(graph) }),
+  };
 };
 
 // The fixtures server `case init` writes, still as written: its fixtures are an example, not this app's backend.
@@ -181,7 +186,7 @@ export const coverageCommands = [
       );
       const own = changedCases(ctx.root, base, ctx.config, read.cases, headlessEntryOf(ctx.root, ctx.config));
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
-      const told = withUnrecorded(placed, read.coverage, read.seen, code.length > 0);
+      const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
       if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes } };
       const lines = [
         `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
