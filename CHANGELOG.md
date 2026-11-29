@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fastsim install` reported an older FastSim than the one runs used, when a newer one was already installed. It now also names that one. Unit test.
 - A FastSim bundle at `.lynkeus/fastsim/<platform>` was not found. Bundles one level into a `fastsim*` folder of `.lynkeus` are now found. Unit test.
 - A case dry run passed an `app.wait` with a key `wait` does not have (`contains`), which the run then refused. Unit test.
 - A step's `phases` left out the time `app.relaunch` took, often the largest part of `app.signIn`. There is now a `relaunch` phase. Unit test.

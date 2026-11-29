@@ -170,7 +170,7 @@ test('installedFastsim lists the installed releases without calling anyone', () 
 });
 
 test('fastsim start finds the newest installed FastSim that draws the bundle’s platform', async () => {
-  const { installedKit } = await import('../commands/fastsim.js');
+  const { installedKit, newerInstalled } = await import('../commands/fastsim.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fastsim-kits-'));
   const kit = (version: string, variant: string, platform: string) => {
     const at = path.join(dir, version, variant);
@@ -187,6 +187,9 @@ test('fastsim start finds the newest installed FastSim that draws the bundle’s
   assert.equal(installedKit('ios', dir), newest);
   assert.equal(installedKit('android', dir), android);
   assert.equal(installedKit('ios', path.join(dir, 'none')), undefined);
+  // The service offering an older release than the one installed: runs use the installed one, and install says so.
+  assert.equal(newerInstalled({ version: '2026.11.3', variant: 'darwin-arm64-ios' }, dir), newest);
+  assert.equal(newerInstalled({ version: '2026.11.17', variant: 'darwin-arm64-ios' }, dir), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
