@@ -933,6 +933,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // waits out its whole timeout (20 s). An app away that long meets its screen lock when it comes back.
   let away = false;
   let mocksSet = false;
+  // The mock commands the case ran, to give a new process the same rules: a relaunch would otherwise drop them and
+  // send the app to the real backend (trial run 25). `matchedBefore` are rules the app had asked for before it.
+  let caseMocks: string[][] = [];
+  const matchedBefore = new Set<string>();
+  const ruleKey = (r: { method?: string; path?: string }) => `${r.method ?? '*'} ${r.path}`;
+  type NetList = { rules?: { method?: string; path?: string; hits?: number }[]; holds?: { method?: string; path?: string; hits?: number }[] };
+  const noteAnswered = async (): Promise<void> => {
+    if (!caseMocks.length) return;
+    const d = await device().catch(() => undefined);
+    const listed = (await d?.command('netmock', { action: 'list' }).catch(() => undefined)) as NetList | undefined;
+    for (const r of [...(listed?.rules ?? []), ...(listed?.holds ?? [])]) if (r.hits) matchedBefore.add(ruleKey(r));
+  };
   // The app's last request when the case set its first mock: what it asked for after that is what the mocks were for.
   let mockedFrom: number | undefined;
   const lastRequest = async (d: Device): Promise<number> => Math.max(0, ...(await d.requests()).requests.map((r) => r.id));
@@ -1615,7 +1627,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
               : value && typeof value === 'object' && !Array.isArray(value) && 'route' in value && !('sticky' in value)
                 ? ({ ...value, sticky: true } as StepValue)
                 : value;
-        await timed('action', () => cli(argvFor(command, kept, isKnownRoute)));
+        const argv = argvFor(command, kept, isKnownRoute);
+        await timed('action', () => cli(argv));
+        if (name === 'mock') caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
         if (name === 'appstate') away = (params?.state ?? value) === 'background' && onWallClock(d);
         return undefined;
       }
@@ -1640,6 +1654,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     let how: string;
     // The trace goes with the process: what it holds of the case is read before it starts over.
     await gather();
+    await noteAnswered();
     // The same process goes on, and so does its film.
     const remounted = !!options.remount && (await options.remount());
     if (remounted) how = 'mounted the app again (the host is kept for the run)';
@@ -1681,6 +1696,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     away = false;
     requestsAfter = 0;
     const d = await device();
+    // A host that mounts the app again keeps the case's rules (they are sticky); a new process has none.
+    if (how === 'relaunched the app' || how === 'started the host again') {
+      for (const argv of caseMocks)
+        await cli(argv).catch((error: unknown) =>
+          warn(`the case's ${argv.join(' ')} could not be set again after the relaunch: ${(error as Error).message.split('\n')[0]}`),
+        );
+    }
     // A remount in a kept host is the reset between cases, and takes its quiet: modules, fonts and i18n are loaded already.
     await d.idle({ quietMs: remounted ? 100 : 300, timeoutMs: 8000 }).catch(() => undefined);
     if (config.nativeMocks) await d.command('nativeMocks', { replace: config.nativeMocks }).catch(() => undefined);
@@ -2348,12 +2370,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (options.dry || away) return [];
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || unreachable(d.server)) return [];
-    const listed = (await d.command('netmock', { action: 'list' }).catch(() => undefined)) as
-      | { rules?: { method?: string; path?: string; hits?: number }[]; holds?: { method?: string; path?: string; hits?: number }[] }
-      | undefined;
+    const listed = (await d.command('netmock', { action: 'list' }).catch(() => undefined)) as NetList | undefined;
+    const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r));
     const idle = [
-      ...(listed?.rules ?? []).filter((r) => r.hits === 0).map((r) => `mock rule ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
-      ...(listed?.holds ?? []).filter((r) => r.hits === 0).map((r) => `mock hold ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
+      ...(listed?.rules ?? []).filter(unmatched).map((r) => `mock rule ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
+      ...(listed?.holds ?? []).filter(unmatched).map((r) => `mock hold ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
     ];
     if (idle.length === 0) return [];
     const asked =
@@ -2380,6 +2401,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const clearMocks = async () => {
     if (options.setupOnly || options.dry || away) return;
     mocksSet = false;
+    caseMocks = [];
     const d = await device().catch(() => undefined);
     if (d?.server.connected) await d.command('netmock', { action: 'clear' }).catch(() => undefined);
   };
