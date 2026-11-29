@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `app.language` failed on headless asking for `--app`. A host now passes the language it already runs in and marks another unsupported. Unit test.
 - `os language` (and `app.language`) did not restart an Android app already in that language, so it reset nothing. It now stops and launches it, as on iOS. Unit test; not run on an emulator.
 - `smoke` screenshots on a Simulator or emulator could show the previous screen or half a transition. It now waits out the push and takes pictures until two match. Unit test; not run on a device.
 - `.lynkeus/seen` gave a step the screen the next action reached, when a check read that screen first; `case new` then drafted a way missing a press. Unit test.

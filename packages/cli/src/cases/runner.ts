@@ -731,7 +731,8 @@ export const missingFixtures = (c: Case, config: CasesConfig, known: string[]): 
 };
 
 /** What the app or its host answers to a method it does not have; the name is what it lacks. */
-export const lacking = (message: string): string | undefined => /Unknown method (\S+)/.exec(message)?.[1];
+export const lacking = (message: string): string | undefined =>
+  /Unknown method (\S+)|^this host has no (language switch)/.exec(message)?.slice(1).find(Boolean);
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
@@ -2519,7 +2520,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // Not the app's doing: the rest of the case would be standing on a step that never happened.
         unsupported = true;
         // The agent says why when it can (a release bundle, where commands registered behind __DEV__ never ran).
-        const why = error instanceof HostLacks ? `(${error.why})` : /Unknown method \S+ (\(.+\))$/.exec(message)?.[1];
+        const why = error instanceof HostLacks ? `(${error.why})` : /(?:Unknown method \S+|language switch) (\(.+\))$/.exec(message)?.[1];
         const said = `this host has no ${missing}${why ? ` ${why}` : ''}`;
         steps.push({ step: text, status: 'unsupported', ms: Date.now() - t0, error: said });
         log(`  🚫 ${text}  — ${said}`);

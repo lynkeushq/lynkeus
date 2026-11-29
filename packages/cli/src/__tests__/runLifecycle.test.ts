@@ -710,3 +710,22 @@ test('a device running old JavaScript is relaunched before the first case, and i
   assert.match(stuck.run.text ?? '', /runs JavaScript older than App\.tsx.*No case was run/);
   assert.doesNotMatch(stuck.run.text ?? '', /1\/1 passed/);
 });
+
+test('app.language on a host passes for the language it runs in, and is unsupported for another', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const host = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [], locale: 'en-US' }, port: nextPort++ },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => host };
+  const run = (tag: string) => runCase(parseCase(`---\nid: lang\n---\nsteps:\n  - app.language: ${tag}\n`, 'lang.md'), { base, config: {} });
+  assert.equal((await run('en-US')).result, 'passed');
+  const other = await run('de-DE');
+  assert.equal(other.result, 'unsupported', JSON.stringify(other.steps));
+  assert.match(other.steps[0]!.error ?? '', /^this host has no language switch \(it runs in en-US/);
+});
