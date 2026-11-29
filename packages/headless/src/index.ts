@@ -253,9 +253,9 @@ const startHost = async (make: () => ReactElement, options: HostOptions) => {
   let remounting = false;
   // A reset wipes the mocked native state and mounts the app again: a process
   // that never relaunches still gets a fresh tree, and a dead navigator a way back.
-  host.onReset(async () => {
+  host.onReset(async (o) => {
     resets += 1;
-    reset();
+    reset(o);
     remounting = true;
     try {
       try {

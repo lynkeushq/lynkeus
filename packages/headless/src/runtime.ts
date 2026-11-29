@@ -5,15 +5,17 @@ export const log = (line: string): void => {
   process.stderr.write(`[lynkeus-headless] ${line}\n`);
 };
 
-const resetters: Array<() => void> = [];
+const resetters: Array<{ fn: () => void; storage: boolean }> = [];
 
-// What a fresh app must not inherit from the previous case: mocked stores, network rules, the clock.
-export const onReset = (fn: () => void): void => {
-  resetters.push(fn);
+// What a fresh app must not inherit from the previous case: mocked stores, network rules, the clock. A `storage` one
+// is what a device keeps across a relaunch.
+export const onReset = (fn: () => void, o: { storage?: boolean } = {}): void => {
+  resetters.push({ fn, storage: !!o.storage });
 };
 
-export const reset = (): void => {
-  for (const fn of resetters) {
+export const reset = (o: { keepStorage?: boolean } = {}): void => {
+  for (const { fn, storage } of resetters) {
+    if (storage && o.keepStorage) continue;
     try {
       fn();
     } catch (error) {

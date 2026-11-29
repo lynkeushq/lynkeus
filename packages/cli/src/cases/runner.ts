@@ -1663,7 +1663,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await d.relaunch();
         how = 'relaunched the app';
       } else {
-        await d.command('reset').catch((error: unknown) => {
+        await d.command('reset', { relaunch: true }).catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           if (!/no command reset registered|Unknown method reset/.test(message)) throw error;
           throw new Error(

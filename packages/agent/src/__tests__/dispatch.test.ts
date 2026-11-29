@@ -73,3 +73,23 @@ describe('dispatch', () => {
     await expect(dispatch(handlers, 'waitFor', { route: 'Pay.Success', since: lastSeq(), timeoutMs: 100 })).rejects.toThrow(/Timed out/);
   });
 });
+
+describe('a relaunch on a host that resets itself', () => {
+  it('remounts keeping storage, without the app’s own reset command', async () => {
+    const own = jest.fn(() => 'signed out');
+    const off = qa.register('reset', own);
+    const asked: unknown[] = [];
+    host.onReset((o) => {
+      asked.push(o);
+    });
+    try {
+      const handlers = createHandlers(noNavigation, fabricBackend());
+      expect(await dispatch(handlers, 'reset', { relaunch: true })).toBeNull();
+      expect(own).not.toHaveBeenCalled();
+      expect(asked).toEqual([{ keepStorage: true }]);
+    } finally {
+      host.onReset(undefined);
+      off();
+    }
+  });
+});

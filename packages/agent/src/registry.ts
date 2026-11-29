@@ -56,7 +56,9 @@ export const qa = {
   event,
 };
 
-const hostState: { claimed: boolean; started: boolean; onReset?: () => void | Promise<void> } = { claimed: false, started: false };
+/** `keepStorage`: a relaunch, which a device's storage survives. */
+type ResetOptions = { keepStorage?: boolean };
+const hostState: { claimed: boolean; started: boolean; onReset?: (o?: ResetOptions) => void | Promise<void> } = { claimed: false, started: false };
 
 /**
  * For whatever speaks for the app instead of the agent's own socket: the
@@ -69,10 +71,10 @@ export const host = {
   },
   claimed: (): boolean => hostState.claimed,
   /** What a reset must do beyond the app's own `reset` command, such as remounting the tree. */
-  onReset: (fn: (() => void | Promise<void>) | undefined): void => {
+  onReset: (fn: ((o?: ResetOptions) => void | Promise<void>) | undefined): void => {
     hostState.onReset = fn;
   },
-  runReset: (): void | Promise<void> => hostState.onReset?.(),
+  runReset: (o?: ResetOptions): void | Promise<void> => hostState.onReset?.(o),
   /** A host that remounts the app on a reset resets it without the app's own `reset` command. */
   resetsItself: (): boolean => hostState.onReset !== undefined,
   navigation: (): NavigationAdapter | undefined => navigation,
