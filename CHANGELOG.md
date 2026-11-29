@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `report html --embed` carried each picture at least twice, and once per step showing it (23 MB for 2.5 MB of pictures). Each is embedded once. Unit test.
 - `app.relaunch` on Lynkeus FastSim lost the app's storage, so "signed out after a relaunch" passed falsely. Each case's FastSim host is now given `FASTSIM_STORAGE`, a file to keep it in; a FastSim without `keep-storage` cannot yet, and the case warns. Unit tests.
 - The cases README `case init` writes still said `app.relaunch` drops mocks. Unit test.
 - `why --on` the other platform analysed the attached app; it now reads that platform's app, or says none is attached. A single reworded text is said to have changed, not to be another item of a list. Unit tests.
