@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `os language` (and `app.language`) did not restart an Android app already in that language, so it reset nothing. It now stops and launches it, as on iOS. Unit test; not run on an emulator.
 - `smoke` screenshots on a Simulator or emulator could show the previous screen or half a transition. It now waits out the push and takes pictures until two match. Unit test; not run on a device.
 - `.lynkeus/seen` gave a step the screen the next action reached, when a check read that screen first; `case new` then drafted a way missing a press. Unit test.
 - Headless passed `app.see { scroll: false }` for content out of view. Where its layout puts the element outside the window, the step is now unsupported on headless. Unit test.

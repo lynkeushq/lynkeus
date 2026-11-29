@@ -121,8 +121,14 @@ export const simulatorArgv = (platform: Platform, deviceId: string, sub: string,
     case 'language': {
       const [tag] = args;
       if (!tag) throw new Error('lynkeus os language <bcp47, e.g. de-DE> --app <applicationId>');
-      // The app's own locale (API 33+): the app restarts in it, the system language stays.
-      return [adb(['shell', 'cmd', 'locale', 'set-app-locales', needApp(), '--locales', tag])];
+      // The app's own locale (API 33+), the system language stays. Android restarts nothing when the locale is already
+      // that one, so the app is stopped and launched, as on iOS (trial run 20: the same PID after `os language`).
+      const app = needApp();
+      return [
+        adb(['shell', 'am', 'force-stop', app]),
+        adb(['shell', 'cmd', 'locale', 'set-app-locales', app, '--locales', tag]),
+        adb(['shell', 'monkey', '--pct-syskeys', '0', '-p', app, '-c', 'android.intent.category.LAUNCHER', '1']),
+      ];
     }
     case 'appstate': {
       // Home sends the app to the background; its launcher intent brings the same task back, not a new one.
