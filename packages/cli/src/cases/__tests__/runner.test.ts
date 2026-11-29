@@ -2055,3 +2055,19 @@ test('a device film is given a tail, and one that still ends before its steps is
   assert.ok(stoppedAt - pressedAt >= 900, `stopped ${stoppedAt - pressedAt} ms after the step`);
   assert.match((report.warnings ?? []).join('\n'), /film ends early: it plays 1\.0 s, and 1 step\(s\) happened after its end/);
 });
+
+test('a case keeps its mocks across app.relaunch: a new process is given them again', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const added: string[] = [];
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; path?: string }) => {
+      if (name === 'netmock' && params.action === 'add') added.push(params.path!);
+      return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+    },
+  });
+  const c = parseCase('---\nid: mocked\n---\nsteps:\n  - app.mock: { route: "GET /v1/api.json", body: {} }\n  - app.relaunch\n', 'mocked.md');
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(added, ['/v1/api.json', '/v1/api.json']);
+});

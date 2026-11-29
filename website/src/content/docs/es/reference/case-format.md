@@ -339,7 +339,7 @@ Vuelve a abrir la app. No lleva valor. Lo que la app guardó (MMKV, AsyncStorage
 | Un host headless que la corrida mantiene entre casos (`--host`, `--on headless`, `--keep-hosts`) | Vuelve a montar la app en el mismo proceso, conservando lo que guardó: borra el resto del estado nativo simulado, no ejecuta el comando `reset` de la app y deja lo que la app tiene a nivel de módulo. Tarda unos 100 ms, contra los 2 o 3 s de levantar un host nuevo. Si el host no puede hacer el reset, lo arranca de nuevo. |
 | Otro host (headless) | Monta la app desde cero conservando lo que guardó y borrando el resto del estado nativo simulado del host. Un host que no puede hacerlo responde `unsupported`. |
 
-En un dispositivo, los mocks del caso se van con la app: si hacen falta, hay que volver a ponerlos después. Los `nativeMocks` de la configuración se mandan de nuevo.
+Los mocks del caso se mantienen. Cuando el relanzamiento arranca un proceso nuevo (un Simulator o emulador, un host arrancado otra vez), el runner los vuelve a poner apenas la app se conecta, así que una petición que la app haga al arrancar puede llegar antes que ellos; una regla con `times` vuelve a contar desde cero. Los `nativeMocks` de la configuración también se mandan de nuevo.
 
 En un Simulator o emulador, un caso también relanza la app por su cuenta antes del primer paso si algo que la app no dibujó la tapa: el aviso de iOS para guardar la contraseña que dejó el caso anterior al iniciar sesión, un pedido de permisos, una alerta abierta. El resultado del caso lo cuenta en una advertencia, y avisa si la vista volvió a aparecer después del relanzamiento: en ese caso la muestra el propio arranque y el caso tiene que responderla.
 

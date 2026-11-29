@@ -380,7 +380,7 @@ Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage
 | A headless host the run keeps for its cases (`--host`, `--on headless`, `--keep-hosts`) | The app is mounted again in the same process, keeping its stored data: the rest of the host's mocked native state is wiped, the app's own `reset` command is not run, and what the app keeps at module scope stays. It takes about 100 ms instead of the 2 to 3 s of a new host. A host that cannot reset is started again. |
 | Any other host (headless) | The app is mounted again from scratch (the agent's `reset`), keeping its stored data, with the rest of the host's mocked native state wiped. A host that cannot do that answers `unsupported`. |
 
-The case's mocks go with the app on a device: set them again after the relaunch. The config's `nativeMocks` are sent again.
+The case's mocks stay. Where the relaunch starts a new process (a Simulator or emulator, a host started again), the runner sets them again as soon as the app attaches, so a request the app sends as it starts can get there before them; a rule with `times` starts its count again. The config's `nativeMocks` are sent again too.
 
 Before the first step, a case on a simulator or emulator also relaunches the app by itself when a view the app did not draw covers it: iOS's Save Password prompt left after the case before signed in, a permission prompt, an alert left open. The case's result carries a warning that says so, and says when the view came back after the relaunch, which means the launch itself shows it.
 
