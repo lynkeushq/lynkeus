@@ -73,6 +73,7 @@ test('a change to the app entry reaches every case, with the reason', () => {
     ['a', 'b'],
   );
   assert.equal(impact.reason, 'index.tsx starts the app, so every screen runs through it');
+  assert.deepEqual(impactOf([], coverageOf([], ['About']), 'index.tsx starts the app').untested, ['About']);
   assert.deepEqual(impactOf([], cov).cases, []);
 });
 

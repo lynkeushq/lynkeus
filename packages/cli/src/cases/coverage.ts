@@ -135,7 +135,8 @@ export const impactOf = (affected: Affected[], coverage: Coverage, everything?: 
       distance: 0,
       via: everything,
     }));
-    return { cases: cases.sort((a, b) => a.id.localeCompare(b.id)), untested: [], reason: everything };
+    // Every screen is reached, so every screen no case touches is one the change reaches untested.
+    return { cases: cases.sort((a, b) => a.id.localeCompare(b.id)), untested: [...coverage.uncovered].sort(), reason: everything };
   }
   const nearest = new Map<string, Affected>();
   for (const a of affected) if (!nearest.has(a.route) || nearest.get(a.route)!.distance > a.distance) nearest.set(a.route, a);
