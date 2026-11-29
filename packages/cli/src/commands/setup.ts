@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { HelloEvent } from 'lynkeus-protocol';
 
 import { declaredTargets } from '../cases/onTargets.js';
-import { DEFAULT_PORT, portFromEnv, runsDir } from '../config.js';
+import { DEFAULT_PORT, loadConfig, portFromEnv, runsDir } from '../config.js';
 import { appIdsOf, type DevMenuOutcome, finishDevMenuOnboarding, usesDevClient } from '../device/devMenu.js';
 import { type DeviceInfo, parseAdbDevices } from '../device/devices.js';
 import { iosLaunchArgv } from '../device/launchArgs.js';
@@ -652,7 +652,8 @@ export const setupCommands = [
       let status: string | undefined;
       let statusFile: string | undefined;
       if (result.ok) {
-        const r = await execute(['status'], ctx);
+        // Read again: setup may just have written cases.targets.
+        const r = await execute(['status'], { ...ctx, config: loadConfig(ctx.root) });
         status = r.text ?? r.error ?? '';
         statusFile = path.join(dir, 'status.txt');
         fs.writeFileSync(statusFile, status);

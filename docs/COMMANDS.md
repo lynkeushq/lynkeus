@@ -243,7 +243,7 @@ React Native or Expo (an Expo Router app gets an entry of its own). Safe to run 
 
 What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports
 
-The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. `--offline` skips waiting for the app and that call.
+The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With a licensed FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.
 
 | Flag | |
 |---|---|
