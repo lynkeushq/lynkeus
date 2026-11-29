@@ -35,6 +35,11 @@ test('device subcommands map to simctl and adb', () => {
   assert.deepEqual(simulatorArgv('ios', 'UDID', 'appearance', ['dark'])[0]!.args, ['simctl', 'ui', 'UDID', 'appearance', 'dark']);
   assert.deepEqual(simulatorArgv('ios', 'UDID', 'location', ['-34.6,-58.4'])[0]!.args, ['simctl', 'location', 'UDID', 'set', '-34.6,-58.4']);
   assert.equal(simulatorArgv('ios', 'UDID', 'language', ['de-DE'], 'com.example.myapp').length, 2);
+  // Android restarts nothing for the locale it already has: stopped and launched whatever it was.
+  assert.deepEqual(
+    simulatorArgv('android', 'emu', 'language', ['en-US'], 'com.example.myapp').map((c) => c.args.slice(3, 5).join(' ')),
+    ['am force-stop', 'cmd locale', 'monkey --pct-syskeys'],
+  );
   assert.deepEqual(simulatorArgv('android', 'emu', 'permissions', ['grant', 'camera'], 'com.example.myapp')[0]!.args, [
     '-s',
     'emu',
@@ -64,7 +69,7 @@ test('biometrics on a simulator sets whether a face or finger is enrolled', () =
 });
 
 test('os language on Android sets the app locale, and says so below API 33', async () => {
-  assert.deepEqual(simulatorArgv('android', 'emu', 'language', ['de-DE'], 'com.example.myapp')[0]!.args, [
+  assert.deepEqual(simulatorArgv('android', 'emu', 'language', ['de-DE'], 'com.example.myapp')[1]!.args, [
     '-s',
     'emu',
     'shell',
@@ -83,6 +88,6 @@ test('os language on Android sets the app locale, and says so below API 33', asy
   await assert.rejects(simulatorCommand('android', 'emu', 'language', ['de-DE'], 'com.example.myapp', device('31')), /needs API 33\+.*API 31/);
   assert.equal(calls.length, 1);
   const lines = await simulatorCommand('android', 'emu', 'language', ['de-DE'], 'com.example.myapp', device('34'));
-  assert.equal(lines.length, 1);
-  assert.match(lines[0]!, /set-app-locales com\.example\.myapp --locales de-DE/);
+  assert.equal(lines.length, 3);
+  assert.match(lines[1]!, /set-app-locales com\.example\.myapp --locales de-DE/);
 });

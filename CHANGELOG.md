@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `case new` drafted a press from a screen behind sign-in without signing in. A macro that lands where the way begins is now taken. Unit test.
+- `app.language` failed on headless asking for `--app`. A host now passes the language it already runs in and marks another unsupported. Unit test.
+- `os language` (and `app.language`) did not restart an Android app already in that language, so it reset nothing. It now stops and launches it, as on iOS. Unit test; not run on an emulator.
+- `smoke` screenshots on a Simulator or emulator could show the previous screen or half a transition. It now waits out the push and takes pictures until two match. Unit test; not run on a device.
+- `.lynkeus/seen` gave a step the screen the next action reached, when a check read that screen first; `case new` then drafted a way missing a press. Unit test.
+- Headless passed `app.see { scroll: false }` for content out of view. Where its layout puts the element outside the window, the step is now unsupported on headless. Unit test.
+- A Simulator or emulator running older JavaScript than the source passed its cases with only a warning. The app is now relaunched before the first case, and if it still runs the old code, no case runs and the run fails. Unit test; not run on a device.
+- `setup` called an attached app connected with Metro stopped, and the next run failed every case: it now checks Metro, starts it and launches the app again; a phone app that is gone says Metro may be why. Unit tests; not run on a device.
 - `why` on something scrolled out of the window says so and which way; the no-app message says `setup` opens a closed app; `smoke` no longer cuts an error mid-sentence, and the agent's no-such-screen error mentions screens only a signed-in or signed-out app has; `status --offline` says FastSim was not checked. Unit test for `why`.
 - The pull request comment of a run that stopped before any case (a host that would not start, as without a token on a fork) said the reached cases ran and passed. It now says the run could not finish, and why. Unit test.
 - The `ci setup` plan said the comment shows each failed case's screen and, two lines later, that headless failures carry no picture. With only headless it now promises no picture. Unit test.
@@ -10,7 +18,6 @@
 - `why` left out the changed line when the case's text differed from the source only in letter case. Unit test.
 - `case impact` left out the reached screens no case covers when a change reached every case (an app entry or settings change). Unit test.
 - `why` blamed requests an earlier case had made on a shared headless host: a host's reset now empties the app's request log, as a new process would. Unit test.
-- The old-JavaScript warning asked the app before the first case, so cases that relaunch it were warned about code they then did not run. It now asks once the first case has run. Not run on a device.
 - `app.see { absent: true, scroll: false }` counted elements out of the window as still on screen, while the same check without `absent` said they were outside it. Unit test.
 - The old-JavaScript warning no longer counts a run folder (`lynkeus-run/run.json`) as app code. Unit test.
 - A case whose own `targets:` leave out headless disappeared from a `host` run's answer; it is now listed as skipped and counted on the result line. Unit test.

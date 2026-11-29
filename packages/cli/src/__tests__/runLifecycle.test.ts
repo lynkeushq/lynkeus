@@ -664,39 +664,68 @@ test('a run folder is no app code, however new: no stale JavaScript warning for 
   assert.equal(path.basename(newestSource(app)?.file ?? ''), 'App.tsx');
 });
 
-test('old JavaScript on a device is asked about after the first case, which may have relaunched the app', async () => {
+const staleRun = async (reloads: boolean) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-stale-run-'));
   fs.mkdirSync(path.join(root, 'cases'));
   fs.writeFileSync(path.join(root, 'App.tsx'), '');
   fs.writeFileSync(path.join(root, 'cases', 'one.md'), '---\nid: one\n---\nsteps:\n  - app.press: "#go"\n');
-  let pressed = false;
-  const asked: boolean[] = [];
+  const did: string[] = [];
+  let loadedMs = 600_000;
   const app = {
     server: {
       connected: true,
-      hello: { platform: 'ios', native: true, commands: [] },
+      hello: { platform: 'android', native: true, commands: [] },
       port: nextPort++,
-      // A load older than the file before the case; the case's step reloads it.
-      call: async (method: string) => {
-        if (method !== 'ping') return null;
-        asked.push(pressed);
-        return { js: { loadedMs: pressed ? 0 : 600_000 } };
-      },
+      // A load older than the file until a relaunch that loads anew.
+      call: async (method: string) => (method === 'ping' ? { js: { loadedMs } } : null),
     },
-    info: { type: 'simulator', name: 'iPhone' },
+    info: { type: 'emulator', name: 'trial' },
+    relaunch: async () => {
+      did.push('relaunch');
+      if (reloads) loadedMs = 0;
+    },
     screen: async () => SCREEN,
     trace: async () => ({ last: 0, events: [] }),
     requests: async () => ({ inFlight: 0, requests: [] }),
     waitFor: async () => undefined,
     idle: async () => ({ idle: true }),
     press: async () => {
-      pressed = true;
+      did.push('press');
       return { x: 0, y: 0, mode: 'native' };
     },
     command: async () => ({}),
   } as unknown as Device;
   const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
-  const run = await execute(['case', 'run', '--once'], base);
-  assert.deepEqual(asked, [true]);
-  assert.doesNotMatch(run.text ?? '', /older than/);
+  return { run: await execute(['case', 'run', '--once'], base), did };
+};
+
+test('a device running old JavaScript is relaunched before the first case, and if that does not load it, nothing passes', async () => {
+  const fixed = await staleRun(true);
+  assert.deepEqual(fixed.did, ['relaunch', 'press']);
+  assert.match(fixed.run.text ?? '', /relaunched it before the first case/);
+  assert.equal(fixed.run.code, 0, fixed.run.text);
+  const stuck = await staleRun(false);
+  assert.deepEqual(stuck.did, ['relaunch']);
+  assert.notEqual(stuck.run.code, 0);
+  assert.match(stuck.run.text ?? '', /runs JavaScript older than App\.tsx.*No case was run/);
+  assert.doesNotMatch(stuck.run.text ?? '', /1\/1 passed/);
+});
+
+test('app.language on a host passes for the language it runs in, and is unsupported for another', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const host = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [], locale: 'en-US' }, port: nextPort++ },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => host };
+  const run = (tag: string) => runCase(parseCase(`---\nid: lang\n---\nsteps:\n  - app.language: ${tag}\n`, 'lang.md'), { base, config: {} });
+  assert.equal((await run('en-US')).result, 'passed');
+  const other = await run('de-DE');
+  assert.equal(other.result, 'unsupported', JSON.stringify(other.steps));
+  assert.match(other.steps[0]!.error ?? '', /^this host has no language switch \(it runs in en-US/);
 });

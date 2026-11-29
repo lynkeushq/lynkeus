@@ -731,7 +731,8 @@ export const missingFixtures = (c: Case, config: CasesConfig, known: string[]): 
 };
 
 /** What the app or its host answers to a method it does not have; the name is what it lacks. */
-export const lacking = (message: string): string | undefined => /Unknown method (\S+)/.exec(message)?.[1];
+export const lacking = (message: string): string | undefined =>
+  /Unknown method (\S+)|^this host has no (language switch)/.exec(message)?.slice(1).find(Boolean);
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
@@ -876,9 +877,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       })
       .catch(() => undefined);
   };
-  // A screen a check read counts too: an app may not say its first route again after a relaunch.
+  // A screen a check read counts too: an app may not say its first route again after a relaunch. It was read after the
+  // last action, whose mark the trace may not have been read past yet: placed at that mark, it was taken as reached
+  // before the action and given to the step before (trial run 20).
   const onRoute = (route: string | undefined): void => {
-    if (route && routeTrace.cursor !== undefined && routeLog.at(-1)?.route !== route) routeLog.push({ seq: routeTrace.cursor + routeTrace.offset, route });
+    if (!route || routeTrace.cursor === undefined || routeLog.at(-1)?.route === route) return;
+    const marks = actedAt.slice(0, stepAt + 1).filter((at): at is number => at !== undefined);
+    const read = routeTrace.cursor + routeTrace.offset;
+    routeLog.push({ seq: marks.length ? Math.max(read, ...marks) + 0.5 : read, route });
   };
   let stepAt = -1;
   let lastFrame: { file: string; shape?: string } | undefined;
@@ -1076,7 +1082,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // An `absent` check is about what the app lists, or with `scroll: false` what is in the window; a positive one about
     // what a person sees, where the host draws.
     const unseen = (e: Element) => {
-      if (!d.server.hello?.native) return undefined;
+      // Headless lays out what no window shows; asked what is in view, what its layout puts outside is not seen.
+      if (!d.server.hello?.native) return params.absent !== true && params.scroll === false && outOfWindow(screen, e) ? 'outside the window' : undefined;
       if (params.absent !== true) return unseenBecause(screen, e, params.scroll === false);
       return params.scroll === false && outOfWindow(screen, e) ? 'outside the window' : undefined;
     };
@@ -1239,6 +1246,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         continue;
       }
       if (Date.now() > deadline) {
+        // Headless lays out approximately and scrolls nothing: it cannot judge what is in view, either way.
+        if (!absent && params.scroll === false && missing!.endsWith('(outside the window)') && (await device()).server.hello?.native === false)
+          throw new HostLacks('window', `headless cannot tell what is in view: its layout puts this outside the window; check it on a device or FastSim`);
         if (!absent) throw new Error(`${missing!}${targetIn(params) && missing!.startsWith('not on screen') ? sightingNote(trail) : ''}`);
         const { absent: _, ...what } = params;
         const named = label({ verb: '', value: what as StepValue }).trim();
@@ -2510,7 +2520,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // Not the app's doing: the rest of the case would be standing on a step that never happened.
         unsupported = true;
         // The agent says why when it can (a release bundle, where commands registered behind __DEV__ never ran).
-        const why = error instanceof HostLacks ? `(${error.why})` : /Unknown method \S+ (\(.+\))$/.exec(message)?.[1];
+        const why = error instanceof HostLacks ? `(${error.why})` : /(?:Unknown method \S+|language switch) (\(.+\))$/.exec(message)?.[1];
         const said = `this host has no ${missing}${why ? ` ${why}` : ''}`;
         steps.push({ step: text, status: 'unsupported', ms: Date.now() - t0, error: said });
         log(`  🚫 ${text}  — ${said}`);

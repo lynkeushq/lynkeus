@@ -4,6 +4,7 @@
  * and adb do it); each command's summary says which it supports.
  */
 import { type Ctx, define } from '../registry.js';
+import { onPhone } from '../runtime.js';
 import { pickAgentDevice } from '../device/devices.js';
 import { simulatorCommand } from './device.js';
 
@@ -17,6 +18,12 @@ const deviceFlag = {
 const agent =
   (name: string, params: (ctx: Ctx) => unknown = () => undefined) =>
   async (ctx: Ctx) => ({ json: await (await ctx.device()).command(name, params(ctx)) });
+
+// `en` names any English; `en-US` only that one.
+const sameLocale = (runs: string | undefined, wanted: string): boolean => {
+  const [have, want] = [runs?.toLowerCase().replace(/_/g, '-'), wanted.toLowerCase().replace(/_/g, '-')];
+  return have === want || !!have?.startsWith(`${want}-`);
+};
 
 const simulator = (sub: string) => async (ctx: Ctx) => {
   const device = await ctx.device();
@@ -293,6 +300,16 @@ export const osCommands = [
     run: async (ctx) => {
       const tag = ctx.args[0] ?? ctx.config.locale?.languageTag ?? ctx.config.language;
       if (!tag) throw new Error('os language needs a tag, or `locale` in lynkeus.config.json');
+      // A host has no OS to switch: what the launch pinned is what it runs in.
+      const server = ctx.flags.device ? undefined : (await ctx.device()).server;
+      if (server?.hello && !onPhone(server)) {
+        const runs = server.hello.locale;
+        if (sameLocale(runs, String(tag))) return { text: `already in ${runs}: nothing to relaunch`, json: { ran: [] } };
+        return {
+          text: `this host has no language switch (it runs in ${runs ?? 'a language of its own'}: pin the one the cases want with launch.locale)`,
+          code: 1,
+        };
+      }
       return simulator('language')({ ...ctx, args: [tag] });
     },
   }),

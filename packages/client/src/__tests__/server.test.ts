@@ -574,3 +574,15 @@ test('a port another process holds is refused as port-in-use, not thrown past th
   await assert.rejects(new AgentServer({ port }).listen(), (error: unknown) => error instanceof AgentError && error.code === 'port-in-use');
   held.close();
 });
+
+test('a phone that is gone says Metro may be why it cannot come back', async () => {
+  const server = await serve({ goneMs: 50, reloadMs: 50, stillRunning: async () => false });
+  const socket = new WebSocket(`ws://127.0.0.1:${server.port}`);
+  socket.on('message', () => undefined);
+  await new Promise((r) => socket.once('open', r));
+  socket.send(JSON.stringify({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [] }));
+  await server.waitForApp(2000);
+  socket.close();
+  await new Promise((r) => setTimeout(r, 100));
+  await assert.rejects(server.call('screen', undefined, 20_000), /If Metro is not running, the app cannot load its JavaScript again: `setup` starts it/);
+});
