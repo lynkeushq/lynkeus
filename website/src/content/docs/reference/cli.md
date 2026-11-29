@@ -108,7 +108,7 @@ Puts a finger on an element.
 | `--nth <n>` | Take the nth match, counted from 0. |
 | `--hold <ms>` | Keep the finger down this long. About 600 is a long press. |
 | `--js` | Call the element's `onPress` directly instead of synthesizing a touch. |
-| `--settle` | Wait for the app to stop committing, then print the screen. |
+| `--settle` | Wait for the app to stop committing and for nothing on screen to move, then print it. |
 
 ```bash
 lynkeus press '#like-message-button' --in 'hi from Ana'
@@ -212,7 +212,7 @@ Waits until a route or an element appears (or leaves), until any of several targ
 | `--nth <n>` | | Take the nth match, counted from 0. |
 | `--anyOf <target>` | | Accept the first of several targets that is present. Repeat the flag for each one. `--gone` cannot be combined with it, because it is not clear which target should leave. |
 | `--gone` | | Wait until it leaves the screen. |
-| `--scroll` | | Scroll until the target is in the window. |
+| `--scroll` | | Scroll until the target is in the window. A swipe stays along the target's own column; if it closes a drawer, the wait fails. |
 | `--enabled` | | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields or a control on a pager page still landing. |
 | `--timeout <ms>` | `10000` | Give up after this long. |
 | `--since <seq>` | | A trace mark, taken from `lynkeus trace`. A route the app reached after it counts, even if the app has already left it. |

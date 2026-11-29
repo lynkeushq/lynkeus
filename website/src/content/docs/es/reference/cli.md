@@ -74,7 +74,7 @@ Pone un dedo sobre un elemento.
 | `--nth <n>` | Elige la coincidencia número `n`, contando desde 0. |
 | `--hold <ms>` | Mantiene el dedo ese tiempo. Unos 600 ms son una pulsación larga. |
 | `--js` | Llama a `onPress` directamente en lugar de sintetizar un toque. Sirve para comparar, no para arreglar un test. |
-| `--settle` | Espera a que la app deje de hacer commits y luego imprime la pantalla. |
+| `--settle` | Espera a que la app deje de hacer commits y a que nada se mueva en pantalla, y luego la imprime. |
 
 ```bash
 # El botón "like" que pertenece al mensaje de Ana, no el primero de la lista
@@ -169,7 +169,7 @@ Espera hasta que aparezca una ruta o un elemento, hasta que se vaya, hasta que a
 | `--nth <n>` | Elige la coincidencia número `n`, contando desde 0. |
 | `--anyOf <target>` | Acepta el primero que esté presente de varios objetivos. Se repite la opción, una vez por objetivo. No se combina con `--gone`, porque no queda claro cuál de ellos debería irse. |
 | `--gone` | Espera a que el elemento deje de estar en pantalla. |
-| `--scroll` | Desplaza la lista más cercana hasta que el elemento esté dentro de la ventana. |
+| `--scroll` | Desplaza la lista más cercana hasta que el elemento esté dentro de la ventana. El arrastre sigue la columna del propio elemento; si cierra un drawer, la espera falla. |
 | `--enabled` | Espera a que el elemento esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos o un control en una página de un carrusel que todavía se está acomodando. |
 | `--timeout <ms>` | Cuánto espera antes de rendirse. Por defecto `10000`. |
 | `--since <seq>` | Una marca de la traza (el número de secuencia que da `lynkeus trace`): una ruta alcanzada después de esa marca cuenta, aunque la app ya se haya ido de ella. |

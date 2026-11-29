@@ -203,7 +203,7 @@ export const driveCommands = [
       ...SCOPE_FLAGS,
       hold: { type: 'number', help: 'hold for this long', value: 'ms' },
       js: { type: 'boolean', help: 'call onPress directly instead of a synthesized touch' },
-      settle: { type: 'boolean', help: 'wait for the app to stop committing, then print the screen' },
+      settle: { type: 'boolean', help: 'wait for the app to stop committing and nothing to move, then print the screen' },
     },
     needs: 'app',
     run: async (ctx) => {

@@ -34,7 +34,7 @@ A finger on an element
 | `--nth <n>` | the nth match, from 0 |
 | `--hold <ms>` | hold for this long |
 | `--js` | call onPress directly instead of a synthesized touch |
-| `--settle` | wait for the app to stop committing, then print the screen |
+| `--settle` | wait for the app to stop committing and nothing to move, then print the screen |
 
 ### `lynkeus type <text> [target] [--in <target>] [--nth <n>] [--paste] [--submit] [--clear]`
 
