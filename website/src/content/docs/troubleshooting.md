@@ -148,6 +148,20 @@ Lynkeus native module unavailable: debug builds only, and the app must be rebuil
 
 **Fix.** Rebuild a debug build. On iOS, run `pod install` first. On Android the same condition reads `Lynkeus is only available in debuggable builds`.
 
+### The app's native build fails after adding the agent
+
+**What you see.** On Android, `Execution failed for task ':lynkeus-agent:compileDebugKotlin'`, after an error in `LynkeusModule.kt` such as `Function invocation 'getCurrentActivity()' expected`. On iOS, `Unable to load contents of file list: '…/Pods-<App>-frameworks-Debug-input-files.xcfilelist'`, or an error in the `LynkeusAgent` pod.
+
+**Why.** `lynkeus-agent` is a native module, so it compiles inside your app against your React Native. A React Native release can change an API the agent calls; 0.88 did, and agents before 0.7.7 do not compile with it. Each release of the agent is compiled against React Native 0.76 and the newest release before it ships, and again every week. On iOS, the file-list error means the Pods were never installed or are older than the `Podfile`.
+
+**Fix.** Read the first error in the build log, not the last line.
+
+- Android: update `lynkeus-agent` and `lynkeus` together to the newest release, run `cd android && ./gradlew clean`, and build again.
+- iOS: run `cd ios && bundle exec pod install` (or `pod install` without Bundler), and build again.
+- React Native older than 0.76, or with the New Architecture turned off, is not supported.
+
+If the newest agent still fails, open an issue with that first error and the output of `npx react-native --version`. Patching the agent locally (for example with `patch-package`) gets a build through, but drop the patch once a release has the fix.
+
 ## Driving the app
 
 ### A press does nothing

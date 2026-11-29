@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- lynkeus-agent's Android module did not compile on React Native 0.88 (`currentActivity` is a function there) nor, through its package's named arguments, on 0.76. It now compiles on 0.76 to 0.88, and `scripts/check-android.sh` compiles it against React Native 0.76 and the newest release on every native change, on main and weekly (`Android compatibility` workflow). Guide and docs say what to do when the native build fails.
 - A case that passed only on its retry said just "passed on retry", which hid state leaking into its first try. It now says how the first try failed and, when the two were on different screens at that step, that it began in another state. Unit test.
 - FastSim targets run together (`on: targets`) gave the iOS and Android hosts of one job the same storage file, so a case could start signed in with the other platform's session. Each case attempt now gets a folder of its own, removed when the attempt ends. Test with both FastSim targets side by side.
 - The pull request comment's "Download this run (zip)" links the uploaded artifact itself, not the run page; workflows written before need `ci setup --write --force`. Unit test; not run on GitHub.

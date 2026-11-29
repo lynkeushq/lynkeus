@@ -43,7 +43,9 @@ class LynkeusModule(reactContext: ReactApplicationContext) :
 
   override fun appId(): String = reactApplicationContext.packageName
 
-  private fun rootView(): View? = currentActivity?.window?.decorView
+  // Called, not read as a property: React Native 0.88 made it a Kotlin function, which property syntax cannot reach,
+  // while a Java getter (0.76) takes either. scripts/check-android.sh compiles this against each release.
+  private fun rootView(): View? = getCurrentActivity()?.window?.decorView
 
   // Every window of this process, back to front: the activity's, and what opens over it (a Modal's dialog, an
   // AlertDialog, a popup). The list is the one Espresso reads; without it, the activity's window alone.

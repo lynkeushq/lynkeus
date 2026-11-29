@@ -30,7 +30,7 @@ Read a section when the task reaches it, not up front: each answers one question
 - evidence: [keep](evidence/keep.md) (`--out`, frames, film, traces), [share](evidence/share.md), [reports](evidence/reports.md) (cloud reports: setup, push, history, flaky), [failure](evidence/failure.md), [slow-step](evidence/slow-step.md)
 - ci: [setup](ci/setup.md) (wire pull requests), [impact](ci/impact.md), [ci-job](ci/ci-job.md), [map-check](ci/map-check.md)
 - determinism: [launch-facts](determinism/launch-facts.md) (seed, locale, zone, epoch), [randomness](determinism/randomness.md), [frames](determinism/frames.md)
-- troubleshooting: [press](troubleshooting/press.md), [system-view](troubleshooting/system-view.md), [background](troubleshooting/background.md), [text-match](troubleshooting/text-match.md), [port](troubleshooting/port.md), [native-values](troubleshooting/native-values.md), [headless-start](troubleshooting/headless-start.md), [shared-state](troubleshooting/shared-state.md)
+- troubleshooting: [press](troubleshooting/press.md), [system-view](troubleshooting/system-view.md), [background](troubleshooting/background.md), [text-match](troubleshooting/text-match.md), [port](troubleshooting/port.md), [native-values](troubleshooting/native-values.md), [headless-start](troubleshooting/headless-start.md), [shared-state](troubleshooting/shared-state.md), [native-build](troubleshooting/native-build.md)
 
 ## One-call jobs
 
