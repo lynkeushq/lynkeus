@@ -606,3 +606,13 @@ test('an answer about the app says once when the app it drives changed, and when
   );
   assert.equal(say({ key: android.key, lane: android.lane, away: [], port: 8123 }), undefined);
 });
+
+test('a run folder is no app code, however new: no stale JavaScript warning for it', async () => {
+  const { newestSource } = await import('../cases/staleBundle.js');
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-stale-'));
+  fs.writeFileSync(path.join(app, 'App.tsx'), '');
+  fs.mkdirSync(path.join(app, 'lynkeus-run'));
+  fs.writeFileSync(path.join(app, 'lynkeus-run', 'run.json'), '{}');
+  fs.utimesSync(path.join(app, 'lynkeus-run', 'run.json'), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
+  assert.equal(path.basename(newestSource(app)?.file ?? ''), 'App.tsx');
+});
