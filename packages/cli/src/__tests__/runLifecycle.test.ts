@@ -520,6 +520,29 @@ test('see does not count what the tab bar or another view covers, and scroll: fa
   assert.match((await see('text: Peeking')).error ?? '', /\(outside the window\)/);
 });
 
+test('a case under a system alert fails instead of passing on what nobody can see', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const server = { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, appState: 'inactive', call: async () => null };
+  const app = {
+    server,
+    info: { type: 'simulator' },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = () => runCase(parseCase('---\nid: smoke\n---\nsteps:\n  - app.see: { route: Home }\n', 'smoke.md'), { base, config: {} });
+  const covered = await run();
+  assert.equal(covered.result, 'failed');
+  assert.match(covered.steps[0]?.error ?? '', /^the app is inactive: a system alert or prompt is in front of it/);
+  server.appState = 'active';
+  assert.equal((await run()).result, 'passed');
+});
+
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {
   const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'ShopTrial' } });
   const devices = [

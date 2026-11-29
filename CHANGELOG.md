@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A case on a Simulator or phone that finds the app inactive (a system alert another process draws is over it) when it first reads the screen fails and says what to do, instead of passing on a screen nobody sees; one that ends inactive is warned, and `setup` says it. Unit test; not run against a real alert.
 - `smoke` opened nothing in an app whose routes are typed with `createNativeStackNavigator<AppStackParamList>()` outside `app/navigation/types.d.ts`. The `…ParamList` types are now read wherever the sources declare them, and only a route known to require a param is left out. Unit test.
 - `nth` counts the elements that say the whole text before those whose label only contains it, so `nth: 1` on "Favorite" is the second "Favorite" button, not a card that holds the word. A press that matched only part of a label is now said under its line in a `on:` targets summary too, passed or not. Unit tests.
 - `setup` on iOS opens an expo-dev-client build itself on the Simulator it built for (`--initialUrl`, no "Open in …?" prompt), and goes on when the build installed but Expo's own open step failed, as it does with a second Simulator booted. An installed build is launched, never built again on its own (`--rebuild` does). Unit tests; not run on a Simulator.

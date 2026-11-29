@@ -399,7 +399,9 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       return deps.attach(platform, ms);
     };
     const said = (hello: HelloEvent) =>
-      `${String(hello.app?.name ?? hello.appId ?? platform)}${hello.agentVersion ? ` (agent ${hello.agentVersion})` : ''} on port ${driverPort}`;
+      `${String(hello.app?.name ?? hello.appId ?? platform)}${hello.agentVersion ? ` (agent ${hello.agentVersion})` : ''} on port ${driverPort}${
+        hello.appState === 'inactive' ? '; ! a system alert or prompt is in front of it: answer it on the device before running cases' : ''
+      }`;
 
     // An app of this platform already dialing in has a build with the agent: nothing to build or launch.
     const already = changed || o.rebuild ? undefined : await deps.attach(platform, 3000);

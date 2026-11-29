@@ -1789,7 +1789,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
     return true;
   };
+  // An alert another process draws (SpringBoard's "Open in …?", a permission prompt) leaves the app inactive while its
+  // tree still answers: a case would pass on what nobody can see (trial run 17). Looked at once, before the first step
+  // that reads or touches the screen.
+  let lookedInFront = false;
+  const assertInFront = async (verb: string): Promise<void> => {
+    if (lookedInFront || options.dry || !/^app\.(see|wait|press|type|swipe)$/.test(verb)) return;
+    lookedInFront = true;
+    const d = await device().catch(() => undefined);
+    if (!d || !onPhone(d.server) || d.server.appState !== 'inactive') return;
+    // A launch passes through inactive for a moment.
+    for (let i = 0; i < 20 && d.server.appState === 'inactive'; i++) await sleep(100);
+    if (d.server.appState === 'inactive')
+      throw new Error(
+        'the app is inactive: a system alert or prompt is in front of it, so nothing this case reads is on screen. Answer it on the device (a permission can be granted beforehand), or restart the Simulator if it does not go away',
+      );
+  };
+
   const performClear = async (step: Step): Promise<'skipped' | undefined> => {
+    await assertInFront(step.verb);
     const actedBefore = acted;
     const setUp = [...replay];
     try {
@@ -2593,6 +2611,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   if (!failed && !options.dry) {
     const d = await device().catch(() => undefined);
     if (d?.inBackground) log(`  ↪ ${leftOutside(d.opened)}`);
+    else if (!failed && d && onPhone(d.server) && d.server.appState === 'inactive')
+      warn('the app is inactive at the end of the case: a system alert or prompt is in front of it, so the last checks may have read what was not visible');
   }
   if (!options.dry && !options.setupOnly) {
     const broke = steps.find((s) => s.status === 'failed');

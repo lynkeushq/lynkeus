@@ -384,6 +384,8 @@ The case's mocks go with the app on a device: set them again after the relaunch.
 
 Before the first step, a case on a simulator or emulator also relaunches the app by itself when a view the app did not draw covers it: iOS's Save Password prompt left after the case before signed in, a permission prompt, an alert left open. The case's result carries a warning that says so, and says when the view came back after the relaunch, which means the launch itself shows it.
 
+A prompt another process draws (iOS's "Open in …?", some permission prompts) cannot be read or pressed, and leaves the app inactive while its screen still answers. A case that finds the app inactive when it first reads or touches the screen fails and says so, instead of passing on what nobody can see; one that ends inactive carries a warning. `setup` says it too.
+
 ### `app.run`
 
 Runs a flow: a JSON file of steps, as `lynkeus run` replays it.

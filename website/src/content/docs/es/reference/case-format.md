@@ -343,6 +343,8 @@ En un dispositivo, los mocks del caso se van con la app: si hacen falta, hay que
 
 En un Simulator o emulador, un caso también relanza la app por su cuenta antes del primer paso si algo que la app no dibujó la tapa: el aviso de iOS para guardar la contraseña que dejó el caso anterior al iniciar sesión, un pedido de permisos, una alerta abierta. El resultado del caso lo cuenta en una advertencia, y avisa si la vista volvió a aparecer después del relanzamiento: en ese caso la muestra el propio arranque y el caso tiene que responderla.
 
+Un aviso que dibuja otro proceso (el "¿Abrir en …?" de iOS, algunos pedidos de permisos) no se puede leer ni tocar, y deja la app inactiva aunque su pantalla siga respondiendo. Si un caso encuentra la app inactiva la primera vez que lee o toca la pantalla, falla y lo dice, en lugar de aprobar algo que nadie ve; si termina inactiva, queda una advertencia. `setup` también lo avisa.
+
 ### `app.run`
 
 Ejecuta un flow de Lynkeus desde la carpeta de flows (`cases.flows`).
