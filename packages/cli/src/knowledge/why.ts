@@ -17,7 +17,7 @@ export type Evidence = {
   now?: number;
   trace?: TraceEvent[];
   /** What the failed command was looking for. */
-  target?: { testId?: string; text?: string; route?: string };
+  target?: { testId?: string; text?: string; route?: string; contains?: boolean };
   /** Whether the app made any request before `requests` begins: `requests` may be only those of the failed command. */
   fetchedBefore?: boolean;
   /** The app's uncommitted source changes as `git diff -U0` prints them, to find where a sought text was rewritten. */
@@ -247,8 +247,10 @@ const replacements = (text: string, els: Element[], seen: NonNullable<Evidence['
     .map(({ el, gap }) => `maybe it is now: ${JSON.stringify(el.text)} (${el.kind}${gap !== undefined && gap <= SAME_PLACE ? ', same place' : ''})`);
 };
 
-const isTarget = (el: Element, { testId, text }: NonNullable<Evidence['target']>): boolean =>
-  !!((testId && el.testId === testId) || (text && (el.text === text || el.accessibilityLabel === text)));
+const isTarget = (el: Element, { testId, text, contains }: NonNullable<Evidence['target']>): boolean => {
+  const says = (t: string | undefined) => (contains ? !!t?.toLowerCase().includes(text!.toLowerCase()) : t === text);
+  return !!((testId && el.testId === testId) || (text && (says(el.text) || says(el.accessibilityLabel))));
+};
 
 const refusedByHost = (r: RequestRecord) => r.status === 0 && !!r.error && /networkHosts|is off/.test(r.error);
 
@@ -281,10 +283,11 @@ export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   const els = e.screen.elements;
   const replied = e.requests.filter((r) => r.status !== undefined || r.error);
-  // A route is judged by its latest answer: a failure asked again with success says nothing about the screen now.
+  // A route is judged by its latest answer alone, whatever that answer is: what came before it says nothing about the
+  // screen now (trial run 24: an offline request led the reasons after the case's own mocked 500 had replaced it).
   const latest = new Map([...replied].sort((a, b) => a.startedAt - b.startedAt).map((r) => [routeOfRequest(r), r]));
   const recovered = replied.filter((r) => isBad(r) && !isBad(latest.get(routeOfRequest(r))!));
-  const done = replied.filter((r) => !recovered.includes(r));
+  const done = [...latest.values()].sort((a, b) => a.startedAt - b.startedAt);
   // An answer the case mocked (`app.mock`) is the case's doing: only what the server answered speaks for the backend.
   const served = done.filter((r) => !r.mocked);
   const status = (n: number) => served.filter((r) => r.status === n);

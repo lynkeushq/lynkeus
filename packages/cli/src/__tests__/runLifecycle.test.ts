@@ -735,3 +735,32 @@ test('app.language on a host passes for the language it runs in, and is unsuppor
   assert.equal(other.result, 'unsupported', JSON.stringify(other.steps));
   assert.match(other.steps[0]!.error ?? '', /^this host has no language switch \(it runs in en-US/);
 });
+
+test('os language on a closed Android app takes its id from app.json, names the emulator and leaves monkey’s noise out', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-lang-'));
+  fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify({ expo: { android: { package: 'com.shop' } } }));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-adb-'));
+  fs.writeFileSync(path.join(bin, 'adb'), '#!/bin/sh\ncase "$*" in *getprop*) echo 34;; *monkey*) echo "Events injected: 1";; esac\n', { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  const device = {
+    server: { connected: true, hello: { platform: 'android', native: true, commands: [] }, port: nextPort++ },
+    resolved: async () => ({ platform: 'android', id: 'emulator-5554', type: 'emulator' }),
+  } as unknown as Device;
+  try {
+    const done = await execute(['os', 'language', 'en-US'], {
+      root,
+      config: {},
+      attached: true,
+      err: () => undefined,
+      graph: () => ({}) as never,
+      device: async () => device,
+    });
+    assert.equal(done.code, 0, done.error ?? done.text);
+    assert.match(done.text ?? '', /set-app-locales com\.shop --locales en-US/);
+    assert.doesNotMatch(done.text ?? '', /Events injected/);
+    assert.equal(done.lane, 'Android emulator');
+  } finally {
+    process.env.PATH = PATH;
+  }
+});

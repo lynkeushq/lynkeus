@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `why` read a failed `contains: true` check as an exact one and said the text had changed. It now finds the element that holds the text. Unit test.
+- An app alive on a Simulator or emulator but not attached (stuck on "Refreshing...") left that target unavailable; `case run --on` now launches it again once. `setup` no longer rebuilds because a devDependency with no native code was added. Unit tests; not run on a device.
+- `press --settle` could answer while a drawer was still sliding in. It now waits until nothing on screen has moved for 300 ms. Unit test; not run on a device.
+- `os language` on a closed Android app asked for `--app`; it now reads the id from `app.json` or the native projects, answers under the emulator's name and leaves `monkey`'s output out. Unit test.
+- `why` still led with a request that a later one on the same route had replaced (offline, then a mocked 500). Only the latest request of each route is judged. Unit test.
+- `wait { scroll: true }` for a row in a drawer could swipe on the screen behind it, closing the drawer, and still pass. It now drags along the target's own column, and a wait that closes a drawer fails saying so. Unit test; not run on a device.
 - `report push` of a folder `evidence` had already pushed added a second run to the project's history; it now goes on with the same report. A case no longer names a failure GIF that is not uploaded (a 404 on the report). Unit tests.
 - `why <target> --on <host lane>` said no failed case was kept when one was, under the attached app's name. It now answers with the kept failure, under the host's. Unit test.
 - `status` called CI fine when its workflow did not pass a secret the job now needs (reports set up after `ci setup`). It names the missing ones. Unit test.

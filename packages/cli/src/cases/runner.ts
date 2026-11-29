@@ -488,6 +488,7 @@ const soughtBy = (step: Step): Expected | undefined => {
   const sought: Expected = {
     ...(text !== undefined ? { text } : {}),
     ...(testId !== undefined ? { testId } : {}),
+    ...(params.contains === true && text !== undefined ? { contains: true } : {}),
   };
   return Object.keys(sought).length ? sought : undefined;
 };

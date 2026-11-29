@@ -489,3 +489,24 @@ describe('back with a drawer no navigator holds', () => {
     expect(isOpenDrawer({ open: true, onClose: () => undefined })).toBe(false);
   });
 });
+
+describe('a scroll wait with a drawer open', () => {
+  it('swipes along the target’s column, not on a scroller behind the drawer, and fails if the drawer closes', async () => {
+    const behind = element({ i: 0, kind: 'scroll', testId: 'screen-list', frame: { x: 300, y: 0, w: 390, h: 844 } });
+    const row = element({ i: 1, testId: 'row', text: 'Button', frame: { x: 40, y: -300, w: 200, h: 40 } });
+    let open = true;
+    const from: { x: number }[] = [];
+    const { backend } = fakeBackend([behind, row]);
+    const handlers = createHandlers(noNavigation, {
+      ...backend,
+      drawerOpen: () => open,
+      swipe: async (start) => {
+        from.push(start);
+        open = false;
+      },
+    });
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'row' }, scroll: true, timeoutMs: 3000 })).rejects.toThrow(/closed the open drawer/);
+    expect(from).toHaveLength(1);
+    expect(from[0]!.x).toBeLessThan(300);
+  });
+});

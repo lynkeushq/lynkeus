@@ -68,26 +68,35 @@ const coveredShape = (screen: Screen) =>
     .map((e) => `${e.i}@${Math.round(e.frame.x)},${Math.round(e.frame.y)}`)
     .join('|');
 
+// What is on screen and where: a drawer sliding in brings rows in and moves them without covering anything.
+const placedShape = (screen: Screen) =>
+  screen.elements
+    .filter((e) => !e.hidden)
+    .map((e) => `${e.i}@${Math.round(e.frame.x)},${Math.round(e.frame.y)},${Math.round(e.frame.w)},${Math.round(e.frame.h)}${e.covered ? 'c' : ''}`)
+    .join('|');
+
 // Longer than a platform's screen transition: covered controls that stay so this long are covered for good (a header
 // over a scrolled list), not by a screen still moving.
 const STEADY_COVER_MS = 600;
+// An animation begins a frame or more after the press: nothing moving for this long is a screen at rest.
+const STEADY_MOVE_MS = 300;
 
 /**
- * The screen once the app is quiet and done moving. A native transition changes no React state, so a quiet app can
- * still be sliding the next screen in, every control on it reading as covered until it lands: the screen is read
- * again until what is covered clears or stops changing.
+ * The screen once the app is quiet and done moving. A native transition or an animation on the UI thread changes no
+ * React state, so a quiet app can still be sliding the next screen or a drawer in: the screen is read again until
+ * nothing has moved for a while (trial runs 15, 24).
  */
 export const settledScreen = async (device: Device, timeoutMs = 3000): Promise<Screen> => {
   await device.idle({ quietMs: 200, timeoutMs }).catch(() => undefined);
   let screen = await device.screen();
-  let shape = coveredShape(screen);
+  let shape = placedShape(screen);
   let since = Date.now();
   const deadline = Date.now() + timeoutMs;
-  while (shape && Date.now() < deadline && Date.now() - since < STEADY_COVER_MS) {
+  while (Date.now() < deadline && Date.now() - since < (coveredShape(screen) ? STEADY_COVER_MS : STEADY_MOVE_MS)) {
     // A host on a clock of its own answers a look at once: the steady time is still the wall's.
     await Promise.all([look(device, 100), new Promise((r) => setTimeout(r, 50))]);
     screen = await device.screen();
-    const now = coveredShape(screen);
+    const now = placedShape(screen);
     if (now !== shape) {
       shape = now;
       since = Date.now();
@@ -194,7 +203,7 @@ export const driveCommands = [
       ...SCOPE_FLAGS,
       hold: { type: 'number', help: 'hold for this long', value: 'ms' },
       js: { type: 'boolean', help: 'call onPress directly instead of a synthesized touch' },
-      settle: { type: 'boolean', help: 'wait for the app to stop committing, then print the screen' },
+      settle: { type: 'boolean', help: 'wait for the app to stop committing and nothing to move, then print the screen' },
     },
     needs: 'app',
     run: async (ctx) => {

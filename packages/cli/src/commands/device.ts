@@ -31,7 +31,7 @@ const IOS_SERVICES = new Set([
 
 export const simulatorArgv = (platform: Platform, deviceId: string, sub: string, args: string[], appId?: string): Invocation[] => {
   const needApp = (): string => {
-    if (!appId) throw new Error(`lynkeus os ${sub} needs --app <bundleId>`);
+    if (!appId) throw new Error(`os ${sub} needs the app’s id: pass app (--app <id>), or set app in lynkeus.config.json`);
     return appId;
   };
   if (platform === 'ios') {
@@ -176,7 +176,8 @@ const runAll = async (argv: Invocation[], exec: Runner): Promise<string[]> => {
   for (const c of argv) {
     try {
       const { stdout } = await exec(c.bin, c.args);
-      out.push(`${c.bin} ${c.args.join(' ')}${stdout.trim() ? `\n${stdout.trim()}` : ''}`);
+      // `monkey` only launches here; what it prints is its own debugging.
+      out.push(`${c.bin} ${c.args.join(' ')}${stdout.trim() && !c.args.includes('monkey') ? `\n${stdout.trim()}` : ''}`);
     } catch (error) {
       if (c.optional) continue;
       throw new Error(`${c.bin} ${c.args.join(' ')} failed: ${error instanceof Error ? error.message : String(error)}`);

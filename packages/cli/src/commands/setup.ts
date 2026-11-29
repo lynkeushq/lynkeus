@@ -206,6 +206,15 @@ export const pickAndroid = async (deps: SetupDeps, o: { wanted?: string; avd?: s
 export const setupDir = (root: string) => path.join(runsDir(root), 'setup');
 
 /** What a development build depends on: a build made from the same is not made again. */
+// An installed package with no iOS or Android folder and no podspec builds into nothing; one not there to look at counts.
+const hasNativeCode = (root: string, name: string): boolean => {
+  try {
+    return fs.readdirSync(path.join(root, 'node_modules', name)).some((f) => f === 'ios' || f === 'android' || f.endsWith('.podspec'));
+  } catch {
+    return true;
+  }
+};
+
 export const buildKey = (root: string, device: BuildDevice): string => {
   const read = (file: string) => {
     try {
@@ -217,7 +226,10 @@ export const buildKey = (root: string, device: BuildDevice): string => {
   const manifest = (() => {
     try {
       const m = JSON.parse(read('package.json')) as { dependencies?: unknown; devDependencies?: unknown };
-      return JSON.stringify([m.dependencies ?? {}, m.devDependencies ?? {}]);
+      // A devDependency with no native code (jest, Testing Library, lynkeus-headless, which `headless init` adds) asks
+      // for no new build (trial run 24: a 69 s rebuild with nothing native changed).
+      const dev = Object.entries((m.devDependencies ?? {}) as Record<string, string>).filter(([name]) => hasNativeCode(root, name));
+      return JSON.stringify([m.dependencies ?? {}, Object.fromEntries(dev)]);
     } catch {
       return '';
     }
