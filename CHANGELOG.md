@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `evidence` said no frame was taken while the screen moved for Simulator and emulator runs, which never check that; it now says a mid-transition frame is not detected there. The frames themselves are taken as before.
 - `record` wrote the taps Lynkeus's own `type` made on inputs given by placeholder as touches that hit nothing, and could write a typed value twice. Such a tap is now the field's. Unit test; not run on a device.
 - `why` left out the changed line when the case's text differed from the source only in letter case. Unit test.
 - `case impact` left out the reached screens no case covers when a change reached every case (an app entry or settings change). Unit test.

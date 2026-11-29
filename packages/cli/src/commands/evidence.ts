@@ -15,7 +15,7 @@ import { caseArtifactId } from '../cases/format.js';
 import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, NO_FILM } from '../cases/runner.js';
 import { targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
-import { execute } from '../runtime.js';
+import { execute, onPhone } from '../runtime.js';
 
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 // A step that should change what is on screen; one whose frame is the same as the step before's did nothing visible.
@@ -170,6 +170,15 @@ export const evidenceCommands = [
         .map(({ run, file }) => `report${on ? ` ${run.label}` : ''}: ${file}`);
       const suspects = suspectFrames(runs);
       const sheets = await contactSheets(runs.filter((run) => !run.unavailable));
+      // Only a host can tell its screen still moved: a Simulator's or emulator's native transition goes unseen.
+      const unchecked = on
+        ? runs.filter((run) => !run.unavailable && /^(ios|android|simulator|emulator|device)\b/.test(run.label)).map((run) => run.label)
+        : !ctx.flags.host && onPhone((await ctx.device().catch(() => undefined))?.server)
+          ? ['this device']
+          : [];
+      const motion = unchecked.length
+        ? `; a frame taken mid-transition is not detected on ${unchecked.join(', ')}: the contact sheet shows it`
+        : ', none was taken while the screen moved';
       const pushed = (r.text ?? '')
         .split('\n')
         .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
@@ -187,9 +196,7 @@ export const evidenceCommands = [
               ...suspects.slice(0, MAX_SUSPECTS).map((s) => `  ${s}`),
               ...(suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more`] : []),
             ]
-          : [
-              'frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view, none was taken while the screen moved)',
-            ]),
+          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`]),
         `whole answer: ${answer}`,
       ];
       // A recorder that ran and left nothing that plays makes the evidence incomplete, however the cases did.
