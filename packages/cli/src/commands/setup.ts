@@ -20,7 +20,7 @@ import { iosLaunchArgv } from '../device/launchArgs.js';
 import { type Ctx, define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
 import { type BuildDevice, runtimeAt } from '../runtimes/index.js';
-import { proposeCasesTargets } from './headless.js';
+import { proposeStartableTargets } from './headless.js';
 import { appPlatforms, type Platform } from './runTargets.js';
 
 export type Ran = { code: number; stdout: string };
@@ -326,7 +326,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
 
   // Already set up: the targets the person named are written all the same.
   if (o.targets && !changed) {
-    const said = proposeCasesTargets(ctx.root, ctx.config, undefined, o.targets);
+    const said = await proposeStartableTargets(ctx.root, ctx.config, o.targets);
     if (said) done('cases.targets', said);
   }
   const written = o.targets ? (readConfigTargets(ctx.root) ?? ctx.config.cases?.targets) : ctx.config.cases?.targets;

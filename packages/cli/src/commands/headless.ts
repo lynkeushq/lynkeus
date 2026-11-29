@@ -260,6 +260,20 @@ const removeOldHostTests = (root: string): void => {
 /** The platforms an installed Lynkeus FastSim draws here. */
 const fastsimKits = (): Platform[] => (['ios', 'android'] as const).filter((p) => installedKit(p) !== undefined);
 
+/** `proposeCasesTargets` with only the FastSim kits this organization may start, as `status` proposes them. */
+export const proposeStartableTargets = async (
+  root: string,
+  config: LynkeusConfig,
+  write?: string,
+  refusal: (kits: string[]) => Promise<string | undefined> = fastsimRefusal,
+): Promise<string | undefined> => {
+  // Nothing is proposed, so nothing is asked of the service.
+  if (config.cases?.targets !== undefined && write === undefined) return undefined;
+  const kits = fastsimKits();
+  const refused = kits.length && (write === undefined || write === 'proposed') ? await refusal(kits.flatMap((p) => installedKit(p) ?? [])) : undefined;
+  return proposeCasesTargets(root, config, refused ? [] : kits, write);
+};
+
 /**
  * Proposes `cases.targets` when lynkeus.config.json declares none: a project without them leaves an agent to guess
  * where a case must pass, which ends in running everything everywhere. Where a case must pass is the person's call,
@@ -315,7 +329,7 @@ export const headlessCommands = [
     run: async (ctx) => {
       const runtime = await runtimeAt(ctx.root);
       const lines = runtime.init(ctx.root, { install: !ctx.flags['no-install'], headless: !!ctx.flags.headless });
-      const targets = proposeCasesTargets(ctx.root, ctx.config, undefined, typeof ctx.flags.targets === 'string' ? ctx.flags.targets : undefined);
+      const targets = await proposeStartableTargets(ctx.root, ctx.config, typeof ctx.flags.targets === 'string' ? ctx.flags.targets : undefined);
       if (targets) lines.push(targets);
       // The environment form lets a team, or a measured comparison, turn it off for every init an agent runs.
       if (!ctx.flags['no-skill'] && process.env.LYNKEUS_NO_SKILL !== '1') lines.push(installSkill(ctx.root).text);

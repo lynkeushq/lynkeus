@@ -475,3 +475,24 @@ test('a cover that goes once the screen lands is not called a native view', asyn
   const device = { screen: async () => button(++reads < 3), idle: async () => ({ idle: true }), server: {} } as unknown as Device;
   assert.equal(nativeCover(await confirmedScreen(device)), undefined);
 });
+
+test('init proposes no FastSim target to an organization that cannot start it', async () => {
+  const { proposeStartableTargets } = await import('../commands/headless.js');
+  const kits = tmp('lynkeus-init-kits-');
+  write(kits, {
+    '2026.1.1.1/darwin-arm64-ios/.sha256': '0',
+    '2026.1.1.1/darwin-arm64-ios/bin/fastsim-run': '',
+    '2026.1.1.1/darwin-arm64-ios/share/platform': 'ios',
+  });
+  const root = tmp('lynkeus-init-refused-');
+  write(root, { 'package.json': '{}', 'ios/Podfile': '' });
+  const before = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => 'no entitlement')) ?? '', /proposed \["headless","ios"\]/);
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => undefined)) ?? '', /proposed \["fastsim:ios"/);
+  } finally {
+    if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = before;
+  }
+});
