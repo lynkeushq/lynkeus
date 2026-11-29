@@ -661,3 +661,38 @@ test('an app alive on the Simulator but not attached is launched again before io
   assert.equal(relaunched, 1);
   assert.match(outcome.text ?? '', /✅ ios\s+one/);
 });
+
+test('FastSim targets run together keep the app’s storage apart, each case in its own file, gone when it ends', { timeout: 30_000 }, async () => {
+  const root = tmp('lynkeus-on-storage-');
+  const kits = tmp('lynkeus-on-storage-kits-');
+  const said = path.join(kits, 'said.txt');
+  // iOS signs in at once and holds on; Android looks a moment later for what a sign-in left, as an app restoring it would.
+  const host = (platform: string, script: string) =>
+    fs.writeFileSync(path.join(kit(kits, platform), 'bin', 'fastsim-run'), `#!/bin/sh\n${script}\nexit 3\n`, { mode: 0o755 });
+  host('ios', `echo "ios $FASTSIM_STORAGE" >> "${said}"; echo signed-in > "$FASTSIM_STORAGE"; sleep 1`);
+  host('android', `sleep 0.4; [ -s "$FASTSIM_STORAGE" ] && echo "android found a sign-in" >> "${said}"; echo "android $FASTSIM_STORAGE" >> "${said}"`);
+  const future = Date.now() / 1000 + 60;
+  bundle(root, 'fastsim-ios', 'ios', future);
+  bundle(root, 'fastsim-android', 'android', future);
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'signed-out.md'), '---\nid: signed-out\n---\nsteps:\n  - app.see: { route: Login }\n');
+  const before = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    await execute(['case', 'run', '--on', 'fastsim:ios,fastsim:android', '--once', '--host-timeout', '3000'], {
+      ...ctxIn(root),
+      config: { cases: { dir: 'cases' } },
+      // No app ever dials in: the hosts here only show what they were given.
+      forPort: (() => ({ base: { ...ctxIn(root), device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined })) as never,
+    });
+  } finally {
+    if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = before;
+  }
+  const lines = fs.readFileSync(said, 'utf8').trim().split('\n');
+  assert.ok(!lines.includes('android found a sign-in'), lines.join('\n'));
+  const files = lines.map((l) => l.split(' ')[1]!);
+  assert.equal(files.length, 2, lines.join('\n'));
+  assert.notEqual(files[0], files[1]);
+  for (const file of files) assert.ok(!fs.existsSync(path.dirname(file)), `${file} is left behind`);
+});

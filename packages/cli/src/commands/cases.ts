@@ -1167,7 +1167,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           try {
             log(`▶ ${c.id}${c.title ? ` — ${c.title}` : ''}`);
             store?.start(c);
+            // Where a FastSim host keeps the app's storage across a case's relaunches (a kit with `keep-storage`): a folder
+            // made for one attempt alone, as targets run side by side in one process share job numbers (trial run 28: the
+            // iOS and Android hosts of job 0 read each other's sign-in). It goes with the attempt, however that ends.
             const attempt = async (n: number, prepared?: Prepared) => {
+              const storageDir = fastsimHosts ? fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-storage-')) : undefined;
+              try {
+                return await attemptWith(n, prepared, storageDir ? path.join(storageDir, 'storage.json') : undefined);
+              } finally {
+                if (storageDir) fs.rmSync(storageDir, { recursive: true, force: true });
+              }
+            };
+            const attemptWith = async (n: number, prepared: Prepared | undefined, storage: string | undefined) => {
               let host: ChildProcess | undefined;
               // Between stopping a host for a relaunch and starting the next, the old one has exited on purpose.
               let swapping = false;
@@ -1176,10 +1187,6 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                 return mine && !swapping && port !== undefined ? hostGone(mine, port) : undefined;
               };
               const checked = keepHosts && port !== undefined ? await keptUp(index, port, log, ended) : undefined;
-              // Where a FastSim host keeps the app's storage across this case's relaunches (a kit with `keep-storage`):
-              // its own, empty when the case begins.
-              const storage = fastsimHosts ? path.join(os.tmpdir(), `lynkeus-storage-${process.pid}-${index}-${n}.json`) : undefined;
-              if (storage) fs.rmSync(storage, { force: true });
               const caseEnv = async () => ({ ...(await hostEnv()), ...(storage ? { FASTSIM_STORAGE: storage } : {}) });
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
                 const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
@@ -1334,7 +1341,6 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                 }
                 return { report, startedAt, hello: (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined };
               } finally {
-                if (storage) fs.rmSync(storage, { force: true });
                 if (host) {
                   await stopHost(host);
                   perCase.delete(host);
