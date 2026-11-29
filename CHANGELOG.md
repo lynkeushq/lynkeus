@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `why` blamed requests an earlier case had made on a shared headless host: a host's reset now empties the app's request log, as a new process would. Unit test.
 - The old-JavaScript warning asked the app before the first case, so cases that relaunch it were warned about code they then did not run. It now asks once the first case has run. Not run on a device.
 - `app.see { absent: true, scroll: false }` counted elements out of the window as still on screen, while the same check without `absent` said they were outside it. Unit test.
 - The old-JavaScript warning no longer counts a run folder (`lynkeus-run/run.json`) as app code. Unit test.
