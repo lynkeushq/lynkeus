@@ -1562,20 +1562,25 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   return { text: summary, json: reports, code, reports, notes: told };
 };
 
-/** The folders fastsim-bundle made under the project's .lynkeus (each holds host.args), the last bundled first. */
+/**
+ * The folders fastsim-bundle made under the project's .lynkeus (each holds host.args), the last bundled first: its own
+ * (`fastsim-ios`) and those one level into a `fastsim*` folder (`fastsim/ios`).
+ */
 export const fastsimBundles = (root: string): string[] => {
-  const dir = path.join(root, '.lynkeus');
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  const folders = (dir: string): string[] => {
+    try {
+      return fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => path.join(dir, e.name));
+    } catch {
+      return [];
+    }
+  };
+  const isBundle = (dir: string) => fs.existsSync(path.join(dir, 'host.args'));
   const built = (bundle: string) => fs.statSync(path.join(bundle, 'app.hbc'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  return entries
-    .filter((e) => e.isDirectory())
-    .map((e) => path.join(dir, e.name))
-    .filter((bundle) => fs.existsSync(path.join(bundle, 'host.args')))
+  return folders(path.join(root, '.lynkeus'))
+    .flatMap((dir) => (isBundle(dir) ? [dir] : path.basename(dir).startsWith('fastsim') ? folders(dir).filter(isBundle) : []))
     .sort((a, b) => built(b) - built(a));
 };
 
