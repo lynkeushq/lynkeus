@@ -161,3 +161,9 @@ test('a step says its errors beside it, without opening its details', () => {
   assert.ok('file' in written);
   assert.match(fs.readFileSync(written.file, 'utf8'), /errors: 1 in logs · 1 from SDKs · 1 in the backend</);
 });
+
+test('a launch fact the target could not set is struck out, not shown as applied', async () => {
+  const { renderRunReport } = await import('../commands/localReport.js');
+  const run = { manifest: { schema: 1, startedAt: '2026-11-29T00:00:00Z', launch: { seed: 'p7', locale: 'en-US', unsupported: ['seed'] } }, cases: [] };
+  assert.match(renderRunReport('/nowhere', run as never), /<s>seed p7<\/s> not applied · locale en-US/);
+});

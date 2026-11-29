@@ -7,7 +7,7 @@ import { describeEventChanges } from '../knowledge/eventChanges.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { RUN_SCHEMA, type RequestRecord, type RunCase, type RunManifest, type RunStep } from 'lynkeus-protocol';
+import { RUN_SCHEMA, type RequestRecord, type RunCase, type RunLaunchFact, type RunManifest, type RunStep } from 'lynkeus-protocol';
 
 export const REPORT_FILE = 'report.html';
 
@@ -242,7 +242,8 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
     ...(manifest.launch
       ? Object.entries(manifest.launch)
           .filter(([k]) => k !== 'unsupported')
-          .map(([k, v]) => `${esc(k)} ${esc(v)}`)
+          // A fact the target could not set is not what the run ran with.
+          .map(([k, v]) => (manifest.launch!.unsupported?.includes(k as RunLaunchFact) ? `<s>${esc(k)} ${esc(v)}</s> not applied` : `${esc(k)} ${esc(v)}`))
       : []),
   ].filter(Boolean);
   const title = `${o.project ? `${o.project}: ` : ''}${totals.passed}/${last.length} passed`;

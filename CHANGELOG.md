@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `report.html` showed launch settings a target could not apply (`launch.unsupported`) as if it had; they are struck out and marked not applied. Unit test.
 - The app-in-background message suggested a CLI command that crashed with a Node stack trace under a running MCP server: `os appstate` is now an MCP tool (`os_appstate`), and a port another process holds is said in one line instead of crashing any command. Unit tests.
 - With two Simulators running the same app, `os language` (and other OS commands and films) could act on the other one: the Simulator is now told by the process holding the attached app's connection. Unit tests.
 - `nth` counted a button and its own text as two matches on headless, so `nth: 1` pressed another row than on a device; a control's own text is no longer counted apart. Unit test.
