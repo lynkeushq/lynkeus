@@ -27,7 +27,7 @@ import { skillCommands } from './commands/skill.js';
 import { configReader, edgesFile, graphFile, loadGraph, portFromEnv, readToken } from './config.js';
 import { agentMismatch, appSwitched, helloIdentity } from './device/agentVersion.js';
 import { devMenuOnAttach } from './device/devMenu.js';
-import { appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid } from './device/devices.js';
+import { appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid, simulatorOfPeer } from './device/devices.js';
 import { Device } from './device/driver.js';
 import * as edges from './knowledge/edges.js';
 import { walk } from './knowledge/walk.js';
@@ -168,7 +168,11 @@ const contextFor = (
     // device, and which of the booted ones it is. Asked again when another app takes the port.
     const onDevice = (said: HelloEvent) => !ownHost && said.app?.runtime !== 'headless';
     const locate = async (said: HelloEvent): Promise<DeviceInfo> =>
-      onDevice(said) ? appDevice(said.platform === 'android' ? 'android' : 'ios', appId ?? said.appId, wantedDevice) : standIn(said);
+      onDevice(said)
+        ? appDevice(said.platform === 'android' ? 'android' : 'ios', appId ?? said.appId, wantedDevice, {
+            ...(said.platform === 'android' ? {} : { peer: () => simulatorOfPeer(server.peerPort) }),
+          })
+        : standIn(said);
     const d = learning(new Device(standIn(hello), { appId: appId ?? null, server, locate }));
     driven = d;
     current = d;

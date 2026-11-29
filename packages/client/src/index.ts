@@ -86,6 +86,8 @@ export type AgentServerOptions = {
 
 /** An app that proved the token on a port: when it last said hello, and whether it was turned away then. */
 type Seen = { hello: HelloEvent; at: number; turnedAway: boolean };
+const peerPorts = new WeakMap<WebSocket, number | undefined>();
+
 /** Every server of this process listening on one host and port, the socket server they share, and the apps seen there. */
 type Hub = { key: string; http: Server; wss: WebSocketServer; servers: AgentServer[]; token?: string; seen: Map<string, Seen> };
 
@@ -198,6 +200,11 @@ export class AgentServer extends EventEmitter {
     return this.#socket?.readyState === WebSocket.OPEN && this.#hello !== null;
   }
 
+  /** The attached app's own TCP port, which tells which process on this machine it is. */
+  get peerPort(): number | undefined {
+    return this.#socket ? peerPorts.get(this.#socket) : undefined;
+  }
+
   /** What the app said about itself when it attached. */
   get hello(): HelloEvent | null {
     return this.#hello;
@@ -280,7 +287,8 @@ export class AgentServer extends EventEmitter {
     const hub: Hub = { key, http, wss, servers: [this], token: this.#token, seen: new Map() };
     hubs.set(key, hub);
     this.#hub = hub;
-    wss.on('connection', (socket) => {
+    wss.on('connection', (socket, request) => {
+      peerPorts.set(socket, request.socket.remotePort);
       const first = hub.servers[0];
       if (first) first.#attach(socket);
       else socket.terminate();

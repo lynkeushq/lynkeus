@@ -95,6 +95,28 @@ export const runsApp = async (device: DeviceInfo, appId: string): Promise<boolea
   }
 };
 
+/**
+ * The Simulator whose process holds `port` towards the driver: its app runs from that Simulator's folder. Undefined
+ * for what is not a Simulator on this Mac, or when lsof cannot say.
+ */
+export const simulatorOfPeer = async (port: number | undefined, exec: typeof run = run): Promise<string | undefined> => {
+  if (!port || process.platform !== 'darwin') return undefined;
+  try {
+    const { stdout } = await exec('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:ESTABLISHED', '-Fpn']);
+    let pid: string | undefined;
+    for (const line of stdout.split('\n')) {
+      if (line.startsWith('p')) pid = line.slice(1);
+      else if (pid && line.startsWith('n') && new RegExp(`:${port}->`).test(line)) {
+        const command = (await exec('ps', ['-o', 'command=', '-p', pid])).stdout;
+        return /CoreSimulator\/Devices\/([0-9A-F-]{36})\//.exec(command)?.[1];
+      }
+    }
+  } catch {
+    // No lsof, or the app has gone.
+  }
+  return undefined;
+};
+
 const nameMatches = (device: DeviceInfo, wanted: string) => device.id === wanted || (device.platform === 'ios' && device.name.includes(wanted));
 
 /**
@@ -106,7 +128,7 @@ export const appDevice = async (
   platform: Platform,
   appId: string | null | undefined,
   wanted?: string,
-  probe: { list?: (platform: Platform) => Promise<DeviceInfo[]>; runs?: typeof runsApp } = {},
+  probe: { list?: (platform: Platform) => Promise<DeviceInfo[]>; runs?: typeof runsApp; peer?: () => Promise<string | undefined> } = {},
 ): Promise<DeviceInfo> => {
   const list = probe.list ?? ((p: Platform) => (p === 'android' ? androidDevices() : bootedSimulators()));
   const runs = probe.runs ?? runsApp;
@@ -115,6 +137,11 @@ export const appDevice = async (
     throw new Error(platform === 'android' ? 'No Android device or emulator is up (adb devices lists none).' : 'No booted simulator. Boot one first.');
   const asked = wanted ? devices.filter((d) => nameMatches(d, wanted)) : [];
   if (devices.length === 1) return devices[0]!;
+  // The app that dialed in says where it is, whatever else runs the same app (trial run 18: os language relaunched
+  // the other Simulator's).
+  const dialed = await probe.peer?.();
+  const there = devices.find((d) => d.id === dialed);
+  if (there) return there;
   if (appId) {
     const running = (await Promise.all(devices.map(async (d) => ((await runs(d, appId)) ? d : undefined)))).filter((d): d is DeviceInfo => !!d);
     const pick = running.find((d) => asked.includes(d)) ?? running[0];

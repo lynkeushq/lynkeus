@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With two Simulators running the same app, `os language` (and other OS commands and films) could act on the other one: the Simulator is now told by the process holding the attached app's connection. Unit tests.
 - `nth` counted a button and its own text as two matches on headless, so `nth: 1` pressed another row than on a device; a control's own text is no longer counted apart. Unit test.
 - `case impact` missed cases that relaunch: the app's trace starts over, so their `.lynkeus/seen` records kept no screens. Screens are now gathered across relaunches and from what checks read, and a record with no screen counts as none, so its case runs. Unit tests.
 - Smaller things from a trial: a case file that is not valid YAML names itself; a `record` draft with a masked field fails until it is filled instead of typing `TODO`; launch facts a target did not apply are said in the answer over MCP too; the CI comment names the cases no CI target runs; `ci` leaves its run folder ignored by git; the generated workflows give secrets to the steps that use them, not to the whole job (so an install script cannot read them); the app-in-background message no longer names a command MCP lacks.
