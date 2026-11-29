@@ -8,6 +8,7 @@ import { problemsOf } from '../knowledge/problems.js';
 import { type RouteParamsInfo, readRouteParams } from '../knowledge/route-params.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { onPhone } from '../runtime.js';
+import { settledScreen } from './drive.js';
 import { clearOverlayIfShown, type Overlay } from './overlay.js';
 
 export type SmokeResult = {
@@ -81,8 +82,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
       if (!device.server.connected) await recover();
       const before = await device.requests();
       await device.navigate(route);
-      await device.idle({ quietMs: 200, timeoutMs: 1500 });
-      const screen = await device.screen();
+      // A screen still sliding in reads its controls as covered (trial run 25: About's back arrow).
+      const screen = await settledScreen(device, 1500);
       const { requests } = await device.requests(before.requests.at(-1)?.id);
       result.reached = screen.route;
       result.elements = screen.elements.length;

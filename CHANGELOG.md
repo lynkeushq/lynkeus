@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `smoke` could read a screen mid-transition and mark a button covered that was not. It waits for the screen to stop moving. Unit test.
 - `app.relaunch` on a Simulator, emulator or a host started again dropped the case's mocks without a word, so the app went to the real backend. They are set again in the new process. Unit test; not run on a device.
 - `why` read a failed `contains: true` check as an exact one and said the text had changed. It now finds the element that holds the text. Unit test.
 - An app alive on a Simulator or emulator but not attached (stuck on "Refreshing...") left that target unavailable; `case run --on` now launches it again once. `setup` no longer rebuilds because a devDependency with no native code was added. Unit tests; not run on a device.
