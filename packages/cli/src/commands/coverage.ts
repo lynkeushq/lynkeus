@@ -267,7 +267,9 @@ export const coverageCommands = [
         }
       // A project macro that gets there is the way the project says it: preferred to presses, unless --from names a start.
       const macro =
-        way || ctx.flags.from ? undefined : macroWay((config.macros ?? {}) as Record<string, unknown[]>, to, (r) => plan(graph, r, to, observedEdges), path);
+        way || ctx.flags.from
+          ? undefined
+          : macroWay((config.macros ?? {}) as Record<string, unknown[]>, to, (r) => plan(graph, r, to, observedEdges), path, start.route);
       const from = macro ? macro.lands : start.route;
       if (macro) path = macro.path;
       const template = config.fixtures ? isTemplateServer(config.fixtures.command, config.base ?? ctx.root) : false;
@@ -352,7 +354,7 @@ export const wayHere = (ctx: Base, route: string | undefined): string[] | undefi
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
   const observed = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
   const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
-  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path);
+  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path, from);
   if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });
   if (!from || from === route) return undefined;
   return wayLines({ from, to: route, path });

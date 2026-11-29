@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `case new` drafted a press from a screen behind sign-in without signing in. A macro that lands where the way begins is now taken. Unit test.
 - `app.language` failed on headless asking for `--app`. A host now passes the language it already runs in and marks another unsupported. Unit test.
 - `os language` (and `app.language`) did not restart an Android app already in that language, so it reset nothing. It now stops and launches it, as on iOS. Unit test; not run on an emulator.
 - `smoke` screenshots on a Simulator or emulator could show the previous screen or half a transition. It now waits out the push and takes pictures until two match. Unit test; not run on a device.

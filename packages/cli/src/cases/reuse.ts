@@ -92,13 +92,15 @@ export const macroLanding = (name: string, macros: Record<string, unknown[]>, se
 
 /**
  * The macro that gets closest to `to` when it can start from anywhere: the one whose landing route needs the fewest
- * presses from there, if that is no longer than the way without it.
+ * presses from there, if that is no longer than the way without it. One that lands where the way begins (`from`) is
+ * how a case gets there, so it is taken: a draft from a screen behind sign-in signs in (trial run 20).
  */
 export const macroWay = (
   macros: Record<string, unknown[]>,
   to: string,
   planFrom: (route: string) => PlanStep[] | null | undefined,
   without: PlanStep[] | undefined,
+  from?: string,
 ): { macro: string; lands: string; path: PlanStep[] } | undefined => {
   const ways = Object.keys(macros).flatMap((macro) => {
     const { lands, starts } = macroLanding(macro, macros);
@@ -107,7 +109,7 @@ export const macroWay = (
     return path ? [{ macro, lands, path }] : [];
   });
   const best = ways.sort((a, b) => a.path.length - b.path.length || a.macro.localeCompare(b.macro))[0];
-  return best && (!without || best.path.length + 1 <= without.length) ? best : undefined;
+  return best && (!without || best.lands === from || best.path.length + 1 <= without.length) ? best : undefined;
 };
 
 const flow = (value: unknown) => stringify(value, { collectionStyle: 'flow', lineWidth: 0 }).trimEnd();

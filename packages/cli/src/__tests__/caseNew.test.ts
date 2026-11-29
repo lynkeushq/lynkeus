@@ -166,3 +166,26 @@ test('case new drops a press whose testID the source no longer writes, and takes
     /# app\.signedIn gets to Welcome:\n {2}- app\.signedIn\n {2}- app\.press: "#about-button"[^\n]*\n {2}- app\.wait: \{ target: About, timeoutMs: 10000 \}/,
   );
 });
+
+test('case new from the first declared screen takes the macro that gets there, sign-in included', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-case-new-signin-'));
+  fs.mkdirSync(path.join(root, '.lynkeus'), { recursive: true });
+  const app: ScreenGraph = {
+    ...graph,
+    screens: { Welcome: screen('Welcome', 'app/Welcome.tsx'), About: screen('About', 'app/About.tsx') },
+    files: { 'app/Welcome.tsx': facts(['about-button']), 'app/About.tsx': facts([]) },
+  };
+  fs.writeFileSync(path.join(root, '.lynkeus', 'edges.jsonl'), '{"from":"Welcome","to":"About","via":"about-button","seen":1}\n');
+  const ctx = {
+    root,
+    config: { cases: { macros: { 'app.signedIn': [{ 'app.call': 'signIn' }, { 'app.wait': 'Welcome' }] } } },
+    device: async () => ({ screen: async () => ({ route: undefined, elements: [] }) }) as unknown as Device,
+    graph: () => app,
+    err: () => undefined,
+    attached: false,
+    args: ['about'],
+    flags: { to: 'About' },
+    passthrough: [],
+  } as unknown as Ctx;
+  assert.match(((await caseNew.run(ctx)) as Result).text ?? '', / {2}- app\.signedIn\n {2}- app\.press: "#about-button"/);
+});
