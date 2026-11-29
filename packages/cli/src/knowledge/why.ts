@@ -281,10 +281,11 @@ export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   const els = e.screen.elements;
   const replied = e.requests.filter((r) => r.status !== undefined || r.error);
-  // A route is judged by its latest answer: a failure asked again with success says nothing about the screen now.
+  // A route is judged by its latest answer alone, whatever that answer is: what came before it says nothing about the
+  // screen now (trial run 24: an offline request led the reasons after the case's own mocked 500 had replaced it).
   const latest = new Map([...replied].sort((a, b) => a.startedAt - b.startedAt).map((r) => [routeOfRequest(r), r]));
   const recovered = replied.filter((r) => isBad(r) && !isBad(latest.get(routeOfRequest(r))!));
-  const done = replied.filter((r) => !recovered.includes(r));
+  const done = [...latest.values()].sort((a, b) => a.startedAt - b.startedAt);
   // An answer the case mocked (`app.mock`) is the case's doing: only what the server answered speaks for the backend.
   const served = done.filter((r) => !r.mocked);
   const status = (n: number) => served.filter((r) => r.status === n);

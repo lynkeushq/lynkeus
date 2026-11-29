@@ -330,3 +330,19 @@ test('in CI, why reads the branch’s committed changes against its base', async
     JSON.stringify(found),
   );
 });
+
+test('only the latest request on a route speaks: offline, then a mocked 500 after a retry', () => {
+  const asked = [
+    { ...req(0, 'https://api.x.io/v1/api.json', 'Network request failed'), id: 1, startedAt: 10 },
+    { ...req(500, 'https://api.x.io/v1/api.json'), id: 2, startedAt: 20, mocked: true },
+  ];
+  const found = explain({
+    screen: screen([el({ kind: 'text', text: 'So empty' }, 0)], 'Podcast'),
+    requests: asked,
+    inFlight: 0,
+    noNetwork: true,
+    target: { text: 'RNR 101' },
+  });
+  assert.ok(!rules(found).includes('host-offline'), JSON.stringify(found));
+  assert.match(found.find((f) => f.rule === 'request-failed')?.message ?? '', /500.*mocked/);
+});
