@@ -391,7 +391,7 @@ export const headlessCommands = [
         fix: '`lynkeus case init` writes an example and the format',
       });
       checks.push(await reportsCheck(ctx.root, ctx.config, { offline }));
-      checks.push(ciCheck(ctx.root, { offline }));
+      checks.push(ciCheck(ctx.root, { offline, config: ctx.config }));
       const found = machine ? await machine : undefined;
       const reversed = found ? await reverseAndroid(port, found.android) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];

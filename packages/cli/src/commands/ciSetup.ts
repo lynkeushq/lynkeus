@@ -331,8 +331,30 @@ export const setupCi = (
   };
 };
 
+/** The secrets `ci setup` would give the job that no GitHub workflow running the cases reads. */
+const missingSecrets = (root: string, wired: string[], config: LynkeusConfig | undefined): string[] => {
+  const workflows = wired.filter((f) => f.startsWith('.github'));
+  const job = config && workflows.length ? casesJobPlan(config) : undefined;
+  if (!job || typeof job === 'string') return [];
+  const top = repoTop(root);
+  const text = workflows
+    .map((f) => {
+      try {
+        return fs.readFileSync(path.join(top, f), 'utf8');
+      } catch {
+        return '';
+      }
+    })
+    .join('\n');
+  // `secrets: inherit` hands a called workflow all of them.
+  return /secrets:\s*inherit/.test(text) ? [] : job.secrets.filter((name) => !text.includes(`secrets.${name}`));
+};
+
 /** The `status` line: whether CI runs the cases, and how its last run ended when gh can say. */
-export const ciCheck = (root: string, o: { offline?: boolean } = {}): { what: string; ok: boolean; optional?: boolean; fix?: string } => {
+export const ciCheck = (
+  root: string,
+  o: { offline?: boolean; config?: LynkeusConfig } = {},
+): { what: string; ok: boolean; optional?: boolean; fix?: string } => {
   const found = detectCi(root);
   if (!found.wired.length)
     return {
@@ -342,6 +364,14 @@ export const ciCheck = (root: string, o: { offline?: boolean } = {}): { what: st
       fix: '`lynkeus ci setup` proposes a workflow; it writes nothing without --write',
     };
   const wired = `CI runs the cases (${found.wired.join(', ')})`;
+  // A workflow written before reports or FastSim were set up still runs, without what they need (trial run 22).
+  const missing = missingSecrets(root, found.wired, o.config);
+  if (missing.length)
+    return {
+      what: `${wired}, but it does not pass ${missing.join(', ')}`,
+      ok: false,
+      fix: '`lynkeus ci setup` shows the workflow it would write now; `ci setup --write --force` updates it',
+    };
   const workflow = found.wired.find((f) => f.startsWith('.github'));
   const out =
     !o.offline && workflow
