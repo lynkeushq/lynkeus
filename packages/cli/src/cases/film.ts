@@ -3,8 +3,11 @@
  * (`mvhd`). A recorder stopped before it finished leaves a file without them (`moov atom not found`), often 0 bytes,
  * and sometimes its temporary file beside it.
  */
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { MEDIA_WIDTH } from './frames.js';
 
 type Box = { type: string; start: number; size: number; header: number };
 
@@ -99,4 +102,32 @@ export const settledFilm = async (file: string, ms = 3000): Promise<ReturnType<t
     checked = checkFilm(file);
   }
   return checked;
+};
+
+export type FilmEncoder = (args: string[]) => Promise<void>;
+
+const ffmpegRun: FilmEncoder = (args) =>
+  new Promise((resolve, reject) => execFile('ffmpeg', args, { timeout: 300_000 }, (error) => (error ? reject(error) : resolve())));
+
+/**
+ * A film encoded again at most MEDIA_WIDTH wide (H.264, which every player takes), kept only when smaller: a
+ * Simulator's film at full size is about 5 MB for 13 s and a tenth of that here. `no-ffmpeg` leaves it as recorded.
+ */
+export const shrinkFilm = async (file: string, run: FilmEncoder = ffmpegRun): Promise<'smaller' | 'kept' | 'no-ffmpeg'> => {
+  const out = file.replace(/\.(\w+)$/, '.small.$1');
+  try {
+    await run([
+      ...['-v', 'error', '-y', '-i', file, '-vf', `scale='min(${MEDIA_WIDTH},iw)':-2`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30'],
+      ...['-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', '-f', 'mp4', out],
+    ]);
+    if (fs.statSync(out).size < fs.statSync(file).size && !('missing' in checkFilm(out))) {
+      fs.renameSync(out, file);
+      return 'smaller';
+    }
+    return 'kept';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'no-ffmpeg' : 'kept';
+  } finally {
+    fs.rmSync(out, { force: true });
+  }
 };

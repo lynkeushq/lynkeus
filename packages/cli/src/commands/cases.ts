@@ -7,6 +7,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { Fixtures } from '../cases/fixtures.js';
 import { caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
+import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
 import { caseArtifactId, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import { type CasesConfig, type CaseReport, expandSteps, missingFixtures, NO_FILM, type Prepared, preparable, runCase } from '../cases/runner.js';
@@ -564,6 +565,35 @@ const keepServiceChanges = (dir: string, events: RunEventChange[] | undefined): 
   return false;
 };
 
+// Said once per process: a server answers many runs, and the same advice on each is noise.
+let suggestedFasterRuns = false;
+
+/** Ways to make runs on a Simulator, emulator or phone quicker, when this one shows they matter. */
+export const iterationHints = (o: {
+  reports: Pick<CaseReport, 'ms'>[];
+  framesMs: number;
+  target: string | undefined;
+  /** These cases had run on a device before: someone is fixing and running again, or comparing runs. */
+  rerun: boolean;
+  framesOnChange: boolean;
+}): string[] => {
+  if (o.target !== 'ios' && o.target !== 'android') return [];
+  const total = o.reports.reduce((sum, r) => sum + r.ms, 0);
+  const frames = o.framesMs;
+  const lines: string[] = [];
+  if (!o.framesOnChange && frames > 10_000 && frames > total * 0.3)
+    lines.push(
+      `frames took ${Math.round(frames / 1000)} s of the cases' ${Math.round(total / 1000)} s; --frames-on-change gives a step that only looks at an unchanged screen the last frame`,
+    );
+  if (o.rerun && !suggestedFasterRuns) {
+    suggestedFasterRuns = true;
+    lines.push(
+      'these cases ran on a device before: to iterate on a fix or compare runs, headless (`on: headless`) or Lynkeus FastSim take seconds a case; keep the Simulator or emulator for the final check',
+    );
+  }
+  return lines;
+};
+
 // After a push: the folder deleted when the config asks and the service took every file, else how much it holds.
 export const keptOrDeleted = (dir: string, afterPush: 'keep' | 'delete', complete: boolean): string => {
   const bytes = sizeOf(dir);
@@ -685,6 +715,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             : {}),
         }
       : undefined;
+  // Asked before this run writes itself in.
+  let ranOnDevice = false;
+  let framesMs = 0;
+  let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
   const stamp = ledger ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [casesAt] : [])]) : undefined;
@@ -1173,6 +1207,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   dry,
                   events,
                   evidence: evidenceOf(c.id, n),
+                  onFrames: (ms: number) => {
+                    framesMs += ms;
+                  },
                   // A failed step keeps a picture of the screen in the run folder, frames asked for or not.
                   ...(out ? { failureShot: out.evidenceDir(c.id, n) } : {}),
                   keep: out !== undefined,
@@ -1278,6 +1315,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               ...(retry ? { retrying: true } : {}),
             });
             log(describe(report, { verbose }));
+            const compare = (r: CaseReport, attempt: number) => {
+              const target = runTargetOf(hello);
+              if (!target || !out) return;
+              if (typeof ctx.flags['keep-frames'] === 'string') keepFrames(path.resolve(ctx.root, ctx.flags['keep-frames']), target, r);
+              if (typeof ctx.flags['base-frames'] === 'string')
+                attachBaseFrame(path.resolve(ctx.root, ctx.flags['base-frames']), target, r, out.evidenceDir(c.id, attempt));
+            };
+            compare(report, 1);
             const first = out?.add(c, { report, attempt: 1, startedAt });
             if (first) {
               addLive(first);
@@ -1291,6 +1336,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               startedAt = again.startedAt;
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
+              compare(report, 2);
               const second = out?.add(c, { report, attempt: 2, startedAt });
               if (second) {
                 addLive(second);
@@ -1315,6 +1361,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (own !== fixtures) own?.close();
       }
     };
+    ranOnDevice = cases.some((c) => ledger?.ranOnDevice(c.id));
     let seen: { platform?: string; native?: boolean; commands?: string[] } | undefined;
     // A stop does not wait for the case on the app to reach the end of its step: the hosts and ports are let go
     // now, and that case ends on its own, starting no other step.
@@ -1324,6 +1371,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     });
     await Promise.race([Promise.all(Array.from({ length: jobs }, (_, i) => job(i))), halted]);
     if (!halt.signal.aborted) await preparing;
+    ranOn = runTargetOf(seen);
     if (out) {
       const target = runTargetOf(seen);
       // Without the app's events kept, every event of the last pass would read as gone.
@@ -1425,6 +1473,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
+    ...iterationHints({
+      reports,
+      framesMs,
+      target: ranOn,
+      rerun: ranOnDevice,
+      framesOnChange: !!ctx.flags['frames-on-change'],
+    }),
     ...describeEventChanges(eventChanges),
   ];
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
@@ -1751,6 +1806,8 @@ export const caseCommands = [
         default: 150,
         value: 'ms',
       },
+      'keep-frames': { type: 'string', help: 'with --screenshots: keep each passing case’s frames here, to compare a later failure with', value: 'dir' },
+      'base-frames': { type: 'string', help: 'with --out: put the frame kept here of a failed step beside it', value: 'dir' },
       'frames-on-change': {
         type: 'boolean',
         help: 'with --screenshots: a step that only looks (app.see, app.wait) on an unchanged screen shares the last frame',

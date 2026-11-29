@@ -560,6 +560,53 @@ test('a case its targets leave out of a host run is listed as skipped and counte
   assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1\/1 passed, 1 skipped/);
 });
 
+test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
+  const sharp = await import('sharp').then((m) => m.default).catch(() => undefined);
+  if (!sharp) return t.skip('sharp is not installed');
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+    .png()
+    .toBuffer();
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => SCREEN,
+    screenshot: async (file: string) => fs.writeFileSync(file, png),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-frames-'));
+  const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  let frames = 0;
+  const report = await runCase(parseCase('---\nid: f\n---\nsteps:\n  - app.see: { route: Home }\n  - app.see: { route: Home }\n', 'f.md'), {
+    onFrames: () => {
+      frames += 1;
+    },
+    base,
+    config: {},
+    evidence: { dir, screenshots: true, onChange: true },
+  });
+  const shots = report.steps.map((x) => x.screenshot);
+  assert.equal(shots[0], shots[1]);
+  assert.match(shots[0] ?? '', /\.avif$/);
+  assert.ok(fs.existsSync(shots[1]!));
+  assert.equal(frames, 2);
+});
+
+test('a device run that ran before, or spent much of it on frames, says how to go faster; once per process', async () => {
+  const { iterationHints } = await import('../commands/cases.js');
+  const slow = { reports: [{ ms: 50_000 }], framesMs: 30_000 };
+  assert.deepEqual(iterationHints({ ...slow, target: 'headless', rerun: true, framesOnChange: false }), []);
+  const first = iterationHints({ ...slow, target: 'ios', rerun: true, framesOnChange: false });
+  assert.match(first[0]!, /^frames took 30 s of the cases' 50 s; --frames-on-change/);
+  assert.match(first[1]!, /keep the Simulator or emulator for the final check$/);
+  assert.deepEqual(iterationHints({ reports: [{ ms: 6000 }], framesMs: 500, target: 'android', rerun: true, framesOnChange: false }), []);
+});
+
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {
   const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'ShopTrial' } });
   const devices = [

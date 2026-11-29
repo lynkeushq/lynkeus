@@ -128,6 +128,10 @@ const stepExtras = (s: RunStep) => {
   return parts.length ? `<details class="more"><summary>details</summary>${parts.join('')}</details>` : '';
 };
 
+// The poster is the step's own frame, read by the page from its <img>, so an embedded report carries it once.
+const film = (src: string, fromStep: number) =>
+  `<div class="film loading" data-from="${fromStep}"><video controls preload="metadata" playsinline src="${src}"></video></div>`;
+
 const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean; film: boolean }, index: number) => {
   const c = attempts.at(-1)!;
   const video = source(dir, c.video, embed.film);
@@ -158,11 +162,9 @@ ${c.evidence?.screen ? `<details class="more"><summary>screen at the failure</su
 ${(c.videoParts ?? [])
   .map((p) => {
     const part = source(dir, p.file, embed.film);
-    return part
-      ? `<figure><figcaption class="meta">from step ${p.fromStep}, before a relaunch</figcaption><video controls preload="metadata" src="${part}"></video></figure>`
-      : '';
+    return part ? `<figure><figcaption class="meta">from step ${p.fromStep}, before a relaunch</figcaption>${film(part, p.fromStep - 1)}</figure>` : '';
   })
-  .join('')}${video ? `<video controls preload="metadata" src="${video}"></video>` : ''}
+  .join('')}${video ? film(video, 0) : ''}
 <ol class="steps">${rows}</ol>
 </section>`;
 };
@@ -182,7 +184,7 @@ pre{background:var(--code);padding:8px;border-radius:6px;overflow:auto;white-spa
 .badge{font-size:12px;border-radius:4px;padding:1px 6px;color:#fff;vertical-align:2px}.badge.passed{background:var(--ok)}.badge.failed{background:var(--bad)}.badge.unsupported{background:var(--warn)}
 .about{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0}.about dt{color:var(--muted)}.about dd{margin:0}
 .diag{border-left:3px solid var(--bad);padding:4px 10px;margin:8px 0}.diag ul{margin:4px 0;padding-left:18px}
-video{max-width:100%;max-height:480px;margin:8px 0;border-radius:8px;background:#000}
+.film{position:relative;width:max-content;max-width:100%;margin:8px 0}.film video{display:block;max-width:100%;max-height:480px;border-radius:8px;background:var(--line)}.film.loading::after{content:'Loading the film…';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
 .steps{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px 12px}
 .group{grid-column:1/-1;font-weight:600;margin:6px 0 -6px;padding-top:6px;border-top:1px solid var(--line)}
 .step{display:flex;flex-direction:column;gap:6px;min-width:0}.step.failed,.step:has(details[open]){grid-column:1/-1;flex-direction:row}
@@ -200,6 +202,10 @@ const SCRIPT = `
 const show=(r)=>{document.querySelectorAll('.case').forEach(c=>{c.hidden=r!=='all'&&c.dataset.result!==r});document.querySelectorAll('.summary button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.show===r)))};
 document.querySelectorAll('.summary button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.show)));
 document.querySelectorAll('.seek').forEach(b=>b.addEventListener('click',()=>{const v=b.closest('.case').querySelector(':scope>video');if(v){v.currentTime=Number(b.dataset.at);v.play();v.scrollIntoView({block:'nearest'})}}));
+document.querySelectorAll('.case .film').forEach(f=>{const v=f.querySelector('video');const shots=f.closest('.case').querySelectorAll('.step');let poster;for(let i=Number(f.dataset.from)||0;i<shots.length&&!poster;i++)poster=shots[i].querySelector('.frame img')?.getAttribute('src');if(poster)v.poster=poster;const done=()=>f.classList.remove('loading');if(v.readyState>=1)done();['loadeddata','loadedmetadata','canplay','playing','error'].forEach(e=>v.addEventListener(e,done));v.addEventListener('waiting',()=>f.classList.add('loading'))});
+// A case chosen from the list is about to be looked at: its film and frames are asked for at once.
+const ready=(s)=>{if(!s)return;s.querySelectorAll('img[loading]').forEach(i=>{i.loading='eager'});s.querySelectorAll('video').forEach(v=>{v.preload='auto'})};
+document.querySelectorAll('.toc a').forEach(a=>a.addEventListener('click',()=>ready(document.querySelector(a.getAttribute('href')))));if(location.hash)ready(document.querySelector(location.hash.replace(/[^#w-]/g,'')||null));
 const d=document.querySelector('dialog');document.querySelectorAll('[data-zoom]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();d.querySelector('img').src=a.getAttribute('href');d.showModal()}));d.addEventListener('click',()=>d.close());
 `;
 

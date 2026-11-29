@@ -75,7 +75,7 @@ test('the local report shows each case by its last attempt, its steps, frames, f
   assert.match(html, /Signing &lt;in&gt;/);
   assert.match(html, /attempt 2 · earlier: attempt 1 failed/);
   assert.match(html, /<img loading="lazy" src="login\/01\.avif"/);
-  assert.match(html, /<video controls preload="metadata" src="login\/video\.mp4">/);
+  assert.match(html, /<div class="film loading" data-from="0"><video controls preload="metadata" playsinline src="login\/video\.mp4">/);
   assert.match(html, /href="https:\/\/github\.com\/acme\/shop\/commit\/d355411"/);
   assert.match(html, /Content-Security-Policy" content="default-src 'none'/);
   assert.doesNotMatch(html, /<script>alert/);

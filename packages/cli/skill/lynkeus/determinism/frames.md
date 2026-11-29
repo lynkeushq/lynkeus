@@ -7,3 +7,5 @@ npx lynkeus case run --out run-a --screenshots --frames png --settle 700 --still
 Over MCP: `case_run` with `out`, `screenshots: true`, `frames: "png"`, `settle: 700`, `still: 300` (the CLI cannot run beside a `lynkeus mcp` server, which holds the driver port).
 
 `--settle` waits for the app to stop committing before a frame; `--still` takes it again until two in a row match (a native transition the agent cannot see). A Simulator still differs in animations, blur and system banners; pixel-stable frames need FastSim.
+
+Frames are the slow part on a Simulator (not in `phases`): under half a second a step plain, about 1.5 s with `settle: 700, still: 300`, around 5 s on a screen that never stands still. `frames_on_change: true` skips the frame of a step that only looks. While fixing or repeating runs use headless or FastSim, and keep the Simulator for the final check.

@@ -27,7 +27,8 @@ import type {
 import { lynkeusDir } from '../config.js';
 import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
-import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm } from './film.js';
+import { failureGif } from './failureGif.js';
+import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { leafOf } from '../knowledge/nesting.js';
@@ -115,6 +116,8 @@ export type StepReport = {
   screenshot?: string;
   /** On a failed step with no `screenshot`: why the screen at the failure could not be kept. */
   noShot?: string;
+  /** The same step's frame from a run of the base branch, an absolute path. */
+  baseScreenshot?: string;
   /** The second of the case's film at which the step began. */
   videoS?: number;
   /** What the step made the app send its analytics SDKs, where the host captures them. */
@@ -156,6 +159,8 @@ export type CaseReport = {
   events?: RunEvent[];
   /** The native properties the app read that this host could not answer, when it says (`nativeValues`). */
   nativeValues?: RunNativeValue[];
+  /** A GIF of the seconds before the failure, an absolute path, cut from the film. */
+  gif?: string;
   /** The case's film, an absolute path, where the host films. */
   video?: string;
   /** Parts of the film from before a relaunch, when they could not be joined into `video`. */
@@ -220,6 +225,8 @@ export type RunOptions = {
   ownHost?: boolean;
   /** Where a failed step keeps a picture of the screen when no frame was taken for it: the case's folder of the run. */
   failureShot?: string;
+  /** Makes a film smaller once the case ends; ffmpeg unless a test says otherwise. */
+  shrinkFilm?: typeof shrinkFilm;
   /** Joins the parts of a film a relaunch cut; ffmpeg unless a test says otherwise. */
   joinFilms?: (parts: string[], destination: string) => Promise<boolean>;
   /** Aborted when the run is stopped: no step after it starts, and the case ends without its teardown. */
@@ -234,6 +241,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
+  /** Told what each frame (and what the step sent) took after its step, with screenshots. */
+  onFrames?: (ms: number) => void;
 };
 
 /**
@@ -792,6 +801,9 @@ export const fileRequestsByTrace = (steps: StepReport[], spans: Map<string, { in
 /** Why a case failed when it ended with another app in front of its app: this case, not the ones after it. */
 export const leftOutside = (opened: string | undefined): string =>
   `this case left the app in the background${opened ? `: a press opened ${opened}` : ' (another app or a system screen is in front)'}; the next case brings it back to the front before it starts`;
+
+// Said once per process: the advice is the same for every case.
+let saidNoFfmpeg = false;
 
 export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport> => {
   const { base, config } = options;
@@ -2009,7 +2021,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // Frames the host is still encoding: the case waits for them before it says it is done.
   const encoding: string[] = [];
   // Frames a simulator or emulator gave as PNG, being encoded again as AVIF while the case goes on.
-  const compacting: Promise<void>[] = [];
+  const compacting: Promise<[string, string]>[] = [];
   // A JavaScript SDK's events are read from its requests' bodies, which the app keeps only when asked.
   if ((keeping || checksEvents) && (await offers('networkBodies'))) {
     const d = await device();
@@ -2042,7 +2054,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
   // What a step leaves for a report: the frame after it and what it sent. Nothing here may fail the case.
-  const record = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, commitBefore?: number) => {
+  const record = async (...args: Parameters<typeof keep>): Promise<void> => {
+    if (!evidence?.screenshots || !options.onFrames) return keep(...args);
+    const from = Date.now();
+    await keep(...args);
+    options.onFrames(Date.now() - from);
+  };
+  const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, commitBefore?: number) => {
     if (startedAt !== undefined) report.videoS = startedAt;
     if (config.serverEvents && options.fixtures) {
       const { fixture: name, provider } = config.serverEvents;
@@ -2244,11 +2262,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           warn(`${FRAME_NOT_APP} at step ${index} (${report.step}): the app was ${state}, so a system view or another app is in front`);
         if (file.endsWith('.png') && evidence.frames !== 'png') {
           const taken = file;
-          compacting.push(
-            compactFrame(taken).then((compact) => {
-              if (report.screenshot === taken) report.screenshot = compact;
-            }),
-          );
+          compacting.push(compactFrame(taken).then((compact): [string, string] => [taken, compact]));
         }
         // What each pixel shows: comparing two runs' frames needs to tell the data they were given (a name,
         // a balance) from how it was drawn.
@@ -2547,7 +2561,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     await d?.command('networkBodies', { on: false }).catch(() => undefined);
   }
-  await Promise.all(compacting);
+  // Every step that shares a frame (one that only looked, with `onChange`) follows it to its new name.
+  const compacted = new Map(await Promise.all(compacting));
+  for (const step of steps) if (step.screenshot && compacted.has(step.screenshot)) step.screenshot = compacted.get(step.screenshot);
   if (encoding.length > 0) {
     const until = Date.now() + 15_000;
     while (encoding.some((f) => !fs.existsSync(f)) && Date.now() < until) await sleep(25);
@@ -2620,6 +2636,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     await osFilm.stop().catch(() => false);
     if (keepFilm(osFilm.file, await settledFilm(osFilm.file))) report.video = osFilm.file;
     for (const note of osFilm.notes ?? []) warn(note);
+  }
+  const brokeAt = report.video ? steps.find((s) => s.status === 'failed') : undefined;
+  if (brokeAt?.videoS !== undefined) {
+    const gif = failureGif(report.video!, brokeAt.videoS + brokeAt.ms / 1000);
+    if (gif) report.gif = gif;
+  }
+  for (const film of [report.video, ...(report.videoParts ?? []).map((p) => p.file)]) {
+    if (film && (await (options.shrinkFilm ?? shrinkFilm)(film)) === 'no-ffmpeg' && !saidNoFfmpeg) {
+      saidNoFfmpeg = true;
+      warn('films are kept as recorded: with ffmpeg installed they are about a tenth of the size');
+    }
   }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
