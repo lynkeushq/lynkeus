@@ -149,6 +149,8 @@ const STEP_CHARS = 100;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 const UNMATCHED_MOCK = /^mock (rule|hold) .* never matched/;
+// What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
+const TELLING = [UNMATCHED_MOCK, /^app\.press .* matched only part of /];
 
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
@@ -287,12 +289,12 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
       if (!report) continue;
-      // A mock no request matched leaves the case standing on an answer it never got: said under its line, passed or not.
-      const mocks = (report.warnings ?? []).filter((w) => UNMATCHED_MOCK.test(w));
-      if (o.brief && report.result === 'passed' && !report.retried && mocks.length === 0) continue;
+      // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
+      const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)));
+      if (o.brief && report.result === 'passed' && !report.retried && telling.length === 0) continue;
       lines.push(caseLine(report, lane.label.padEnd(width)));
       if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
-      else lines.push(...mocks.map((w) => `    ⚠ ${w}`));
+      else lines.push(...telling.map((w) => `    ⚠ ${w}`));
     }
   for (const { lane, result } of results)
     if (!result.reports) {

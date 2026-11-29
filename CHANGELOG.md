@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `nth` counts the elements that say the whole text before those whose label only contains it, so `nth: 1` on "Favorite" is the second "Favorite" button, not a card that holds the word. A press that matched only part of a label is now said under its line in a `on:` targets summary too, passed or not. Unit tests.
 - `setup` on iOS opens an expo-dev-client build itself on the Simulator it built for (`--initialUrl`, no "Open in …?" prompt), and goes on when the build installed but Expo's own open step failed, as it does with a second Simulator booted. An installed build is launched, never built again on its own (`--rebuild` does). Unit tests; not run on a Simulator.
 - `app.see` on a device or FastSim no longer passes for what a person cannot see: a covered element, or one under a tab bar. It scrolls to bring it out and fails if it cannot. `app.see: { scroll: false }` checks only what is already in the window, and the docs now say that `app.see` scrolls by itself. Unit tests.
 - `case impact` and `ci --affected` never select fewer cases on a fresh checkout: a case with no record in `.lynkeus/seen` (it reaches screens by pressing, which its source does not say) runs whenever the change reaches a screen, and the answer says how many. The workflows `ci setup` and `map ci --cases` write cache that folder, and a case that never navigates now records the screen it passed on. Unit tests.

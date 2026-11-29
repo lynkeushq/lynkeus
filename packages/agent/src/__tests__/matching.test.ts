@@ -150,3 +150,15 @@ describe('a target within a scope', () => {
     expect(pick(feed, { testId: 'like-message-button', within: { text: 'hi from Carla' } })).toBeUndefined();
   });
 });
+
+describe('nth', () => {
+  it('counts the elements that say the whole text before those that only contain it', () => {
+    const elements = [
+      el({ i: 0, kind: 'button', text: 'Mock episode AlphaFavorite' }),
+      el({ i: 1, kind: 'button', text: 'Favorite' }),
+      el({ i: 2, kind: 'button', text: 'Mock episode BravoFavorite' }),
+      el({ i: 3, kind: 'button', text: 'Favorite' }),
+    ];
+    expect([0, 1, 2, 3].map((nth) => pick(elements, { text: 'Favorite', nth })?.i)).toEqual([1, 3, 0, 2]);
+  });
+});

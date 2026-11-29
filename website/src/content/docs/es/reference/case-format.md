@@ -129,7 +129,7 @@ Cuando hay varias coincidencias, dos parámetros eligen entre ellas:
 | Parámetro | Qué hace |
 |---|---|
 | `within` | Otro objetivo. Elige la coincidencia más cercana a él: el botón "me gusta" que va con un mensaje determinado. |
-| `nth` | El número de coincidencia, contando desde 0. |
+| `nth` | El número de coincidencia, contando desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
 
 ## Verbos que manejan la app
 
@@ -151,7 +151,7 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `testId` | texto | ninguno | En lugar de `target`: el `testID` del control, sin `#`. |
 | `text` | texto | ninguno | En lugar de `target`: el texto del control. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
-| `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0. |
+| `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
 | `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |

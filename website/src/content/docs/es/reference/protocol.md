@@ -161,7 +161,7 @@ type Target =
 
 **Cómo se desempata.** Los elementos alcanzables ganan sobre los tapados; uno tapado se devuelve solo cuando nada alcanzable coincide. Entre iguales gana el último en el orden del árbol, porque es el que se dibuja encima. Los elementos ocultos no coinciden nunca, salvo los de motivo `inert`.
 
-**`nth`** elige la coincidencia número `nth`, contando desde 0.
+**`nth`** elige la coincidencia número `nth`, contando desde 0: primero las que coinciden con el texto completo y después las que coinciden con una parte de la etiqueta de un control, cada grupo en el orden del árbol.
 
 **`within`** acota la búsqueda a un ámbito. Se toma el elemento que nombra el ámbito y se busca dentro de él; si no hay coincidencias, se sube a su contenedor, y así hasta la raíz. En el primer contenedor que tenga alguna coincidencia gana la más cercana al ámbito en el orden del árbol. Es la manera de decir cuál de los cinco botones "me gusta" de una lista quieres: el que comparte fila con cierto texto.
 

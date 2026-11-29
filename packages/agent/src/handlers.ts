@@ -56,6 +56,11 @@ const insideOf = (elements: Element[], e: Element, ancestor: number): boolean =>
   return false;
 };
 
+// `nth` counts the elements that say the whole text first, then those that only contain it: the second "Favorite"
+// button is not a card whose label holds the word (trial run 17). Exact scores are 3 and 4.
+const nthOf = (matches: Element[], target: Target, nth: number): Element | undefined =>
+  [...matches.filter((e) => score(e, target) >= 3), ...matches.filter((e) => score(e, target) < 3)][nth];
+
 // Of several rows with a "like" button, the one that goes with a text shares
 // the smallest container with it, and within that container is nearest to it.
 const pickWithin = (elements: Element[], { within, ...target }: Target & { within: Scope }): Element | undefined => {
@@ -68,7 +73,7 @@ const pickWithin = (elements: Element[], { within, ...target }: Target & { withi
     const level: Element | undefined = container;
     const here = level ? matches.filter((e) => e.i === level.i || insideOf(elements, e, level.i)) : matches;
     if (here.length > 0) {
-      if (nth !== undefined) return here[nth];
+      if (nth !== undefined) return nthOf(here, target as Target, nth);
       // A card made accessible reads its children's words run together, so it contains the text of every button in
       // it: an exact label beats one that only contains the text, and of matches nested in one another the innermost wins.
       const top = Math.max(...here.map((e) => score(e, target as Target)));
@@ -94,7 +99,12 @@ const pickWithin = (elements: Element[], { within, ...target }: Target & { withi
 export const pick = (elements: Element[], target: Target): Element | undefined => {
   if ('x' in target) return undefined;
   if ('within' in target && target.within) return pickWithin(elements, target as Target & { within: Scope });
-  if ('nth' in target && target.nth !== undefined) return elements.filter((e) => matchable(e) && score(e, target) > 0)[target.nth];
+  if ('nth' in target && target.nth !== undefined)
+    return nthOf(
+      elements.filter((e) => matchable(e) && score(e, target) > 0),
+      target,
+      target.nth,
+    );
   let best: Element | undefined;
   let bestRank = 0;
   for (const element of elements) {
