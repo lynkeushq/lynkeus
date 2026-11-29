@@ -220,10 +220,17 @@ export const withIdCases = (impact: Impact, cases: Case[], ids: IdentifierNarrow
 };
 
 /** The impact, with the cases that check a changed string's old or new text (`casesNamingText`) among those to run. */
-export const withTextCases = (impact: Impact, cases: Case[], texts: StringNarrowing['texts'], macros?: Record<string, unknown[]>): Impact => {
+export const withTextCases = (
+  impact: Impact,
+  cases: Case[],
+  texts: StringNarrowing['texts'],
+  macros?: Record<string, unknown[]>,
+  coverage?: Pick<Coverage, 'covered' | 'uncovered' | 'navigators' | 'unknown'>,
+): Impact => {
   if (impact.reason || !texts.length) return impact;
   const ids = new Set(impact.cases.map((c) => c.id));
-  const added = casesNamingText(cases, texts, macros)
+  const routes = new Set(coverage ? [...coverage.covered, ...coverage.uncovered, ...coverage.navigators, ...coverage.unknown] : []);
+  const added = casesNamingText(cases, texts, macros, routes)
     .filter((hit) => !ids.has(hit.case.id))
     .map((hit) => ({ id: hit.case.id, file: hit.case.file, routes: [], distance: 0, via: `${JSON.stringify(hit.text)} in ${hit.file}` }));
   return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };

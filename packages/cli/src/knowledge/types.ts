@@ -47,9 +47,16 @@ export type ScreenNode = {
   /** Null when the component could not be resolved to a file. */
   file: SourcePath | null;
   declaredIn: SourcePath;
+  /**
+   * The top-level component of declaredIn whose JSX declares this route (`LibraryTabs`), when it can be told: the
+   * parent route is the one bound to that component, as a file can hold the root navigator and a nested one.
+   */
+  declaredBy?: string;
 };
 
 export type ScreenGraph = {
+  /** What this Lynkeus reads into a graph (GRAPH_FORMAT when it saved it); a graph of another is built again. */
+  format?: number;
   app: string;
   root: string;
   extractedAt: string;

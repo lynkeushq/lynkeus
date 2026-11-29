@@ -480,6 +480,25 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       );
     }
 
+    // A bare app's Pods, missing or without the native module init added (trial run 31: the build failed on
+    // Pods-…-input-files.xcfilelist): installed before the build, as the person would have to.
+    const before = runtime.beforeBuild?.(ctx.root, device) ?? [];
+    if (before.length) {
+      const prepLog = path.join(dir, `prepare-${platform}.log`);
+      fs.writeFileSync(prepLog, '');
+      for (const step of before) {
+        const where = rel(ctx.root, step.cwd) || '.';
+        say(`${platform}: ${step.why}: ${step.argv.join(' ')} in ${where} (log ${rel(ctx.root, prepLog)})`);
+        const ran = await deps.stream(step.argv[0]!, step.argv.slice(1), { cwd: step.cwd, log: prepLog, signal: ctx.signal, line: () => undefined });
+        if (ran !== 0)
+          return fail(
+            `${platform} prepare`,
+            `${step.why}, and \`${step.argv.join(' ')}\` in ${where} exited ${ran}: run it there yourself, then setup again`,
+            prepLog,
+          );
+      }
+      done(`${platform} prepare`, `${before[0]!.why}: ran ${before.map((s) => s.argv.join(' ')).join(', then ')}`);
+    }
     const argv = runtime.devBuild(ctx.root, device);
     const log = path.join(dir, `build-${platform}.log`);
     fs.writeFileSync(log, '');
@@ -501,7 +520,14 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     // is on this one (trial run 16): setup opens it itself.
     const simulator = platform === 'ios' && device.type === 'simulator';
     const unopened = code !== 0 && simulator && fs.readFileSync(log, 'utf8').includes('Build Succeeded') && (await installed(deps, device, appId));
-    if (code !== 0 && !unopened) return fail(`${platform} build`, `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}`, log);
+    if (code !== 0 && !unopened) {
+      const pods = /Pods-[^']*\.xcfilelist|The sandbox is not in sync with the Podfile\.lock/.test(fs.readFileSync(log, 'utf8'));
+      return fail(
+        `${platform} build`,
+        `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}${pods ? '; CocoaPods are not installed for this build: `cd ios && bundle exec pod install` (or `pod install`), then setup again' : ''}`,
+        log,
+      );
+    }
     fs.writeFileSync(stampFile, JSON.stringify({ key, at: new Date().toISOString(), device: device.id, command: argv }));
     done(
       `${platform} build`,
@@ -647,7 +673,7 @@ export const setupCommands = [
     group: 'drive',
     summary: 'From a fresh app to an attached one, in one call: init, the device, Metro, the development build, launch, attach, status',
     details:
-      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`), unless the build it made last is installed (then it only launches it; `--rebuild` builds again); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path. It never wipes a device, and boots only one the project or `--device` names.",
+      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`), unless the build it made last is installed (then it only launches it; `--rebuild` builds again), with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path. It never wipes a device, and boots only one the project or `--device` names.",
     flags: {
       platform: { type: 'list', help: "ios, android or both (default: those in cases.targets, else the app's)", value: 'name' },
       device: { type: 'string', help: 'with one platform: Simulator name or udid, AVD name, or adb serial; one not up is booted', value: 'name' },

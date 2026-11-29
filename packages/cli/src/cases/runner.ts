@@ -1903,7 +1903,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     systemCleared = true;
     try {
       await relaunch();
-      for (const s of setUp) await bounded(s, s.value, () => app(s.verb.slice(4), s.value));
+      // The relaunch gives the app the case's mocks again itself: set twice, the first copy never matches, and the case
+      // warned that a rule its requests used never matched (trial run 31).
+      for (const s of setUp) if (s.verb !== 'app.mock') await bounded(s, s.value, () => app(s.verb.slice(4), s.value));
     } catch (again) {
       warn(
         `a view the app did not draw covered ${what}; relaunching the app and running the case's setup again failed: ${again instanceof Error ? again.message.split('\n')[0] : String(again)}`,
@@ -2392,7 +2394,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || unreachable(d.server)) return [];
     const listed = (await d.command('netmock', { action: 'list' }).catch(() => undefined)) as NetList | undefined;
-    const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r));
+    // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
+    const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? [])].filter((r) => r.hits).map(ruleKey));
+    const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
     const idle = [
       ...(listed?.rules ?? []).filter(unmatched).map((r) => `mock rule ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
       ...(listed?.holds ?? []).filter(unmatched).map((r) => `mock hold ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),

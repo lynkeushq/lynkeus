@@ -12,7 +12,7 @@ test('JSX screens are found', () => {
     const Nav = () => <Stack.Navigator><Stack.Screen name="A.Main" component={AMain} /></Stack.Navigator>
   `),
   );
-  assert.deepEqual(decls, [{ route: 'A.Main', component: 'AMain' }]);
+  assert.deepEqual(decls, [{ route: 'A.Main', component: 'AMain', declaredBy: 'Nav' }]);
 });
 
 test('static-config screens are found, with quoted and bare keys', () => {
@@ -121,4 +121,61 @@ test('a navigation in a named function handler is traced to the control that cal
     collectNavigationEdges(source).map((e) => [e.to, e.via, e.linkage]),
     [['About', { kind: 'testId', testId: 'about-button' }, 'handler']],
   );
+});
+
+test('a tab navigator in the root navigator’s own file is the parent of its screens, and only of those', async () => {
+  const { extractScreenGraph } = await import('../extract.js');
+  const { routeChain, nestedNavigate } = await import('../nesting.js');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-extract-tabs-'));
+  const write = (file: string, code: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), code);
+  };
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', strict: false }, include: ['src'] }));
+  for (const name of ['Books', 'Settings', 'Welcome', 'About'])
+    write(`src/screens/${name}Screen.tsx`, `export function ${name}Screen() { return <Text>${name}</Text> }\n`);
+  // The shape of trial run 30's app: the tabs and the stack that binds them under Library, in one file.
+  write(
+    'src/navigation/RootNavigator.tsx',
+    `import { BooksScreen } from '../screens/BooksScreen'
+import { SettingsScreen } from '../screens/SettingsScreen'
+import { WelcomeScreen } from '../screens/WelcomeScreen'
+import { AboutScreen } from '../screens/AboutScreen'
+const Stack = createNativeStackNavigator()
+const Tab = createBottomTabNavigator()
+function LibraryTabs() {
+  return (
+    <Tab.Navigator>
+      <Tab.Screen name="Books" component={BooksScreen} options={{ tabBarButtonTestID: 'tab-books' }} />
+      <Tab.Screen name="Settings" component={SettingsScreen} />
+    </Tab.Navigator>
+  )
+}
+export function RootNavigator() {
+  const { email } = useAuth()
+  return (
+    <Stack.Navigator>
+      {email === null ? null : (
+        <>
+          <Stack.Screen name="Welcome" component={WelcomeScreen} />
+          <Stack.Screen name="Library" component={LibraryTabs} />
+          <Stack.Screen name="About" component={AboutScreen} />
+        </>
+      )}
+    </Stack.Navigator>
+  )
+}
+`,
+  );
+  const graph = extractScreenGraph({ root });
+  assert.equal(graph.screens.Books?.declaredBy, 'LibraryTabs');
+  assert.deepEqual(routeChain('Books', { graph }), ['Library', 'Books']);
+  assert.deepEqual(routeChain('Settings', { graph }), ['Library', 'Settings']);
+  assert.deepEqual(routeChain('About', { graph }), ['About']);
+  assert.deepEqual(routeChain('Library', { graph }), ['Library']);
+  // What smoke and nav send: React Navigation's own nested navigate.
+  assert.deepEqual(nestedNavigate(routeChain('Books', { graph })!), { name: 'Library', params: { screen: 'Books' } });
 });

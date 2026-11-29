@@ -74,8 +74,11 @@ export const loadGraph = (root?: string): ScreenGraph | null => {
 };
 
 /** Writes a graph just built and collects the walked edges and frontier rows of routes it no longer has; how many went. */
+/** Moves on when a graph learns something an older one lacks (2: which component declares each route). */
+export const GRAPH_FORMAT = 2;
+
 export const saveGraph = (root: string, graph: ScreenGraph): number => {
-  writeJson(graphFile(root), graph);
+  writeJson(graphFile(root), { ...graph, format: GRAPH_FORMAT });
   const routes = new Set(Object.keys(graph.screens));
   return edges.prune(edgesFile(root), routes) + frontier.prune(frontierFile(root), routes);
 };

@@ -420,8 +420,8 @@
     "now": "e79dc3b987532012"
   },
   "surface/help/setup": {
-    "why": "new command: setup connects an app in one call (init, the device, Metro, the project's own development build, launch, attach, status), safe to run again, with logs in .lynkeus/runs/setup. setup takes --targets (proposed or a list) to write cases.targets once the person said where cases must pass; without it setup only proposes them (trial run 10: setup wrote them right after status said to ask the person). setup opens a dev client on the Simulator itself and never rebuilds an installed build.",
-    "now": "dacde63d642b968d"
+    "why": "new command: setup connects an app in one call (init, the device, Metro, the project's own development build, launch, attach, status), safe to run again, with logs in .lynkeus/runs/setup. setup takes --targets (proposed or a list) to write cases.targets once the person said where cases must pass; without it setup only proposes them (trial run 10: setup wrote them right after status said to ask the person). setup opens a dev client on the Simulator itself and never rebuilds an installed build. setup installs a bare app's CocoaPods before its iOS build when they are missing, out of step or lack a native module of its dependencies (bundle exec pod install with a Gemfile), and its help says so (trial run 31).",
+    "now": "fcb5f20954f7f4d4"
   },
   "surface/mcp/tool/evidence": {
     "why": "new tool: evidence, the evidence run as one call with a short answer, so a session does not carry a whole run's output. case run and evidence take --budget (1500 s by default over MCP, so one call ends before a client gives up on it; in trial 7 a run went silent for 30 minutes and outlived the call by two hours), and a step past its timeoutMs plus 30 s, or 180 s without one, fails as stuck. case run, evidence and ci push by themselves as report.push says (--no-push overrides); a failed upload is said with how to retry and leaves results and exit code. evidence writes a contact sheet per case and points to it; its film line says when a relaunch left it in parts.",

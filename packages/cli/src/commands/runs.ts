@@ -140,14 +140,17 @@ const stopRecording = async (ctx: Ctx, id: string | undefined): Promise<Result> 
     end: recorder.last,
     setup: wayHere(ctx, recorder.startRoute),
   });
+  const switched = recorder.switched
+    ? `the recorded app left the port and another one (${recorder.switched}) took it: the draft stops where the first one went; \`record start\` again on the app to record, with only that one attached`
+    : undefined;
   const kept = path.join(runsDir(ctx.root), 'record', `${name}.md`);
   fs.mkdirSync(path.dirname(kept), { recursive: true });
   fs.writeFileSync(kept, text);
   const saved = ctx.flags.write ? writeCase(ctx, name, text) : undefined;
   const where = saved ? saved.text : `draft kept in ${kept}; write: true saves it in the cases folder`;
   return {
-    text: `${text}\n${where}. Run it with case_run to verify it before relying on it, and fill its TODOs.`,
-    json: { id: name, draft: kept, touches: recorder.touches, case: text },
+    text: `${text}\n${switched ? `⚠ ${switched}\n` : ''}${where}. Run it with case_run to verify it before relying on it, and fill its TODOs.`,
+    json: { id: name, draft: kept, touches: recorder.touches, case: text, ...(switched ? { switched: recorder.switched } : {}) },
     ...(saved && 'code' in saved ? { code: saved.code } : {}),
   };
 };

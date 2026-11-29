@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
-import { graphFile, lynkeusDir, saveGraph } from './config.js';
+import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
@@ -336,7 +336,8 @@ const graphFirst = async (root: string, required: boolean): Promise<void> => {
   const builtMs = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
   const had = builtMs === undefined ? undefined : readJson<ScreenGraph>(file);
   // A graph with no screen is read again: the navigators may have been added since, or found by a newer Lynkeus.
-  if (had && builtMs !== undefined && Object.keys(had.screens ?? {}).length > 0 && !graphStale(root, had, builtMs)) return;
+  // One an older Lynkeus read lacks what this one reads (which component declares a route), even with the source unchanged.
+  if (had && builtMs !== undefined && had.format === GRAPH_FORMAT && Object.keys(had.screens ?? {}).length > 0 && !graphStale(root, had, builtMs)) return;
   const runtime = await runtimeAt(root);
   if (runtime.graphMissing(root)) return;
   const graph = await runtime.buildGraph(root);

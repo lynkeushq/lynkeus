@@ -78,6 +78,11 @@ export type RuntimeAdapter = {
    * without starting a bundler, and that start the bundler (Metro). Without them, setup stops after init.
    */
   devBuild?: (root: string, device: BuildDevice) => string[];
+  /**
+   * What must run before devBuild can succeed, and why (CocoaPods not installed, or missing a native module init
+   * added): each command with the folder it runs in. None when the project is ready.
+   */
+  beforeBuild?: (root: string, device: BuildDevice) => { argv: string[]; cwd: string; why: string }[];
   bundler?: (root: string, o: { port: number; resetCache: boolean }) => string[];
   /** How the case runner reaches what a step names. */
   runner: {

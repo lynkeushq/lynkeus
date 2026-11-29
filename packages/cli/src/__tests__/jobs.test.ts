@@ -12,7 +12,7 @@ import { caseResults, suspectFrames } from '../commands/evidence.js';
 import { emulatorBinary, pickAndroid, pickSimulator, platformsFor, relevantTail, runSetup, type SetupDeps, setupText } from '../commands/setup.js';
 import { jobNotifier } from '../mcp/server.js';
 import type { Ctx } from '../registry.js';
-import { reactNative } from '../runtimes/react-native/index.js';
+import { podsStale, reactNative } from '../runtimes/react-native/index.js';
 
 const tmp = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
@@ -488,4 +488,52 @@ test('a devDependency with no native code asks setup for no new build', async ()
   assert.equal(buildKey(root, device), before);
   write(root, { 'package.json': JSON.stringify({ dependencies: { expo: '55' }, devDependencies: { 'native-tool': '1' } }) });
   assert.notEqual(buildKey(root, device), before);
+});
+
+test('setup installs a bare app’s CocoaPods before its iOS build when they are missing or lack the agent, with Bundler when there is a Gemfile', async () => {
+  const root = tmp('lynkeus-bare-pods-');
+  write(root, {
+    'package.json': JSON.stringify({ name: 'reading', dependencies: { 'react-native': '0.88.1', 'lynkeus-agent': '0.7.7' } }),
+    'node_modules/lynkeus-agent/package.json': JSON.stringify({ name: 'lynkeus-agent', version: '0.7.7' }),
+    'node_modules/lynkeus-agent/Lynkeus.podspec': '',
+    'index.js': "import { auto } from 'lynkeus-agent/auto'\nauto({ token: process.env.LYNKEUS_TOKEN })\n",
+    '.lynkeus/token': 'secret',
+    Gemfile: "gem 'cocoapods'\n",
+    'ios/Podfile': "target 'Reading' do\nend\n",
+    'babel.config.js': "module.exports = { presets: ['module:@react-native/babel-preset'], plugins: ['lynkeus-agent/babel'] };\n",
+  });
+  assert.equal(podsStale(root), 'ios/Pods is missing');
+  // Installed before init added the agent: in step, and without it.
+  const lock = 'PODS:\n  - boost (1.84.0)\n  - React-Core (0.88.1)\n';
+  write(root, { 'ios/Podfile.lock': lock, 'ios/Pods/Manifest.lock': lock });
+  assert.equal(podsStale(root), 'ios/Podfile.lock lacks Lynkeus');
+  let built = false;
+  const deps = fakeDeps({
+    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : a.includes('get_app_container') ? { code: 1, stdout: '' } : undefined),
+    metro: () => true,
+    attach: () => (built ? hello : undefined),
+    build: () => {
+      built = true;
+      return 0;
+    },
+  });
+  const result = await runSetup(ctxFor(root, []), {}, deps);
+  assert.deepEqual(deps.streamed, [
+    ['bundle', 'install'],
+    ['bundle', 'exec', 'pod', 'install'],
+    ['npx', 'react-native', 'run-ios', '--udid', UDID, '--no-packager'],
+  ]);
+  assert.ok(
+    result.lines.some((l) => l.step === 'ios prepare' && l.ok && /lacks Lynkeus: ran bundle install, then bundle exec pod install/.test(l.text)),
+    JSON.stringify(result.lines),
+  );
+  const installed = `${lock}  - Lynkeus (0.7.7):\n    - React-Core\n`;
+  write(root, { 'ios/Podfile.lock': installed, 'ios/Pods/Manifest.lock': installed });
+  assert.equal(podsStale(root), undefined);
+  // A failed install stops setup there and names what to run.
+  write(root, { 'ios/Pods/Manifest.lock': lock });
+  const failing = fakeDeps({ answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined), metro: () => true, build: () => 1 });
+  const refused = await runSetup(ctxFor(root, []), {}, failing);
+  assert.equal(refused.ok, false);
+  assert.match(refused.lines.at(-1)!.text, /out of step with ios\/Podfile\.lock, and `bundle install` in .* exited 1: run it there yourself, then setup again/);
 });

@@ -202,14 +202,17 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
   cases: C[],
   texts: StringNarrowing['texts'],
   macros: Record<string, unknown[]> = {},
+  routes: ReadonlySet<string> = new Set(),
 ): { case: C; text: string; file: SourcePath }[] => {
   const out: { case: C; text: string; file: SourcePath }[] = [];
+  // A route the app has (`app.wait: Books`) or a testID is not a text on screen: "Books" is no check of "Books are
+  // unavailable" (trial run 31: a changed title reached every case that waited for the Books route).
+  const shown = (s: string) => !routes.has(s) && !s.startsWith('route:') && !s.startsWith('#');
   for (const c of cases) {
     // The text a macro names counts for the case that calls it.
-    const strings = [...c.setup, ...c.steps].flatMap((s) => [
-      ...stringsIn(s.value),
-      ...(s.verb && macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : []),
-    ]);
+    const strings = [...c.setup, ...c.steps]
+      .flatMap((s) => [...stringsIn(s.value), ...(s.verb && macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : [])])
+      .filter(shown);
     const hit = texts.find((t) => strings.some((s) => normalize(s) === normalize(t.text))) ?? texts.find((t) => strings.some((s) => mentionsText(s, t.text)));
     if (hit) out.push({ case: c, ...hit });
   }

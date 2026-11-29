@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { Seen } from '../coverage.js';
 import { draftCase } from '../draft.js';
 import { type Case, parseCase, type Step } from '../format.js';
-import { macroSnippet, repeatedOpening, stepLine, wayTo } from '../reuse.js';
+import { macroLanding, macroSnippet, macroWay, repeatedOpening, stepLine, wayTo } from '../reuse.js';
 import { label } from '../runner.js';
 
 const make = (id: string, setup: Step[], steps: Step[], file = `${id}.md`): Case => ({ file, id, meta: {}, setup, teardown: [], steps });
@@ -148,4 +148,18 @@ test('a macro is named after the screen its steps reach, and one already declare
   assert.equal(repeatedOpening(cases)?.macro, 'app.goToHomeMain');
   const declared = repeatedOpening(cases, { 'app.login': toHome.map((s) => ({ [s.verb]: s.value })) });
   assert.equal(declared?.declared, 'app.login');
+});
+
+test('a macro that presses on after the route it waits for does not land there, and the way that does is taken', () => {
+  const macros = {
+    'app.signedIn': [{ 'app.call': { command: 'reset' } }, { 'app.call': { command: 'signIn' } }, { 'app.wait': 'Welcome' }],
+    'app.emptyLibrary': ['app.signedIn', { 'app.mock': { route: 'GET /subjects/fiction.json', body: { works: [] } } }, { 'app.press': '#open-library' }],
+    'app.inLibrary': ['app.emptyLibrary', { 'app.wait': 'Books' }],
+  };
+  assert.deepEqual(macroLanding('app.emptyLibrary', macros), { starts: 'app.call', moved: true });
+  assert.equal(macroLanding('app.signedIn', macros).lands, 'Welcome');
+  assert.equal(macroLanding('app.inLibrary', macros).lands, 'Books');
+  const fromWelcome = [{ press: 'reading-goal-button', to: 'ReadingGoal' }] as never;
+  const way = macroWay(macros, 'ReadingGoal', (r) => (r === 'Welcome' ? fromWelcome : null), undefined);
+  assert.equal(way?.macro, 'app.signedIn');
 });

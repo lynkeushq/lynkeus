@@ -2127,3 +2127,48 @@ test('a wait’s anyOf takes route names as routes, and a timeout names what it 
   assert.equal(report.result, 'failed');
   assert.match(report.steps[0]!.error ?? '', /Timed out waiting for any of Login, Welcome \(on Profile\.Main\)/);
 });
+
+test('a system view that relaunches the app sets the case’s mocks once more, not twice, and a rule its requests used is not called unmatched', async () => {
+  const c = parseCase(
+    '---\nid: mocked-pw\n---\nsteps:\n  - app.mock: { route: "GET /subjects/fiction.json", body: {} }\n  - app.call: { command: reset }\n  - app.press: "#refresh"\n',
+    'mocked-pw.md',
+  );
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device.server as unknown as { hello: unknown }).hello = { native: true, commands: ['reset'] };
+  let system = false;
+  let resets = 0;
+  let rules: { method: string; path: string; hits: number }[] = [];
+  let adds = 0;
+  const command = device.command.bind(device);
+  (device as unknown as { command: unknown }).command = async (name: string, params: { action?: string; method?: string; path?: string }) => {
+    if (name === 'reset' && ++resets === 1) system = true;
+    if (name === 'netmock' && params.action === 'add') {
+      adds += 1;
+      rules.push({ method: params.method ?? 'GET', path: params.path!, hits: 0 });
+    }
+    if (name === 'netmock' && params.action === 'clear') rules = [];
+    if (name === 'netmock' && params.action === 'list') return { rules };
+    return name === 'netmock' ? {} : command(name as never, params as never);
+  };
+  const screen = device.screen;
+  device.screen = async () => ({ ...(await screen()), ...(system ? { system: { frame: { x: 0, y: 0, w: 390, h: 844 } } } : {}) });
+  const press = device.press.bind(device);
+  (device as unknown as { press: typeof press }).press = async (params) => {
+    if (system) throw new Error('{"testId":"refresh"} is under a view the app did not draw (a system alert or prompt): another process draws it');
+    // The app asks for the feed: the newest rule for it answers, as the agent's rules do.
+    const last = rules.findLast((r) => r.path === '/subjects/fiction.json');
+    if (last) last.hits += 1;
+    return press(params);
+  };
+  (device as unknown as { relaunch: unknown }).relaunch = async () => {
+    system = false;
+    // A new process: no rules until they are given again.
+    rules = [];
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  // Set by the case, then once by the relaunch: not a third time by the setup that runs again.
+  assert.equal(adds, 2);
+  assert.doesNotMatch((report.warnings ?? []).join('\n'), /never matched/);
+});

@@ -415,3 +415,23 @@ test('status says a workflow that lacks a secret the job needs now', () => {
   assert.equal(said.ok, false);
   assert.match(said.what, /does not pass LYNKEUS_REPORTS_KEY/);
 });
+
+test('on screen is the text the changed string became, when the screen shows it, not the nearest text the run guessed', () => {
+  const errorCase = {
+    id: 'books-error',
+    title: 'A failed request shows the error state',
+    file: 'cases/books-error.md',
+    result: 'failed',
+    ms: 3100,
+    diagnosis: ['"Could not load books" is not on screen; "Books" is (the text may have changed)'],
+    evidence: { screen: 'Books\n    text "Books"\n    view #error-state\n      text "Books are unavailable"\n      button "Try again"' },
+    steps: [{ step: 'app.see Could not load books', status: 'failed', ms: 3000, error: 'not on screen: {"text":"Could not load books"}' }],
+  };
+  const changed = {
+    ...change,
+    strings: [{ file: 'src/strings.ts', key: 'books.errorTitle', before: 'Could not load books', after: 'Books are unavailable' }],
+    screens: ['Books'],
+  };
+  const text = commentOf({ lanes: [{ dir: runDir([errorCase], 'headless') }], change: changed });
+  assert.match(text, /```diff\n- expected {3}"Could not load books"\n\+ on screen {2}"Books are unavailable"\n```/);
+});

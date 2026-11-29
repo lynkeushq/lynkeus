@@ -65,12 +65,24 @@ export const wayTo = (cases: Case[], seen: Record<string, Seen>, to: string, o: 
 // A macro that can start from anywhere: its first step puts the app somewhere itself.
 const SELF_STARTING = /^app\.(call|relaunch|launch|nav|deeplink)$|^(?!app\.)/;
 
-/** The route a macro leaves the app on, and whether it can start from anywhere; nothing for one that takes parameters. */
-export const macroLanding = (name: string, macros: Record<string, unknown[]>, seen: Set<string> = new Set()): { lands?: string; starts?: string } => {
+// A step that can take the app elsewhere without naming where: the route named before it is not where the macro ends.
+const MOVES = /^app\.(press|type|swipe|back|call|relaunch|deeplink|longPress)$/;
+
+/**
+ * The route a macro leaves the app on, and whether it can start from anywhere; nothing for one that takes parameters,
+ * and no landing when a step after the last route it names can move on (trial run 31: app.emptyLibrary waited for
+ * Welcome, then pressed #open-library, and a draft began "app.emptyLibrary gets to Welcome").
+ */
+export const macroLanding = (
+  name: string,
+  macros: Record<string, unknown[]>,
+  seen: Set<string> = new Set(),
+): { lands?: string; starts?: string; moved?: boolean } => {
   if (seen.has(name) || JSON.stringify(macros[name] ?? []).includes('{{param.')) return {};
   seen.add(name);
   let lands: string | undefined;
   let starts: string | undefined;
+  let moved = false;
   for (const raw of macros[name] ?? []) {
     let step: Step;
     try {
@@ -81,13 +93,16 @@ export const macroLanding = (name: string, macros: Record<string, unknown[]>, se
     if (macros[step.verb]) {
       const inner = macroLanding(step.verb, macros, seen);
       starts ??= inner.starts;
-      lands = inner.lands ?? lands;
+      if (inner.lands) [lands, moved] = [inner.lands, false];
+      else if (inner.moved) moved = true;
       continue;
     }
     starts ??= step.verb;
-    lands = routeOf(step) ?? lands;
+    const route = routeOf(step);
+    if (route) [lands, moved] = [route, false];
+    else if (MOVES.test(step.verb)) moved = true;
   }
-  return { ...(lands ? { lands } : {}), ...(starts ? { starts } : {}) };
+  return { ...(lands && !moved ? { lands } : {}), ...(starts ? { starts } : {}), ...(moved ? { moved } : {}) };
 };
 
 /**

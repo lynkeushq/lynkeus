@@ -342,7 +342,7 @@ export const ciCommands = [
         const runtime = await runtimeAt(ctx.root);
         const reach = await reachOfChanges(ctx.root, graph, changed, { base: String(ctx.flags.base), runtime, relative: runtime.sources.relative });
         const reached = withIdCases(
-          withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros),
+          withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros, coverage),
           cases,
           reach.ids,
           config.macros,
