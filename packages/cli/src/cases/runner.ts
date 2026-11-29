@@ -1591,7 +1591,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await timed('action', () => call(params));
         return undefined;
       case 'relaunch':
-        log(`  ↺ ${await relaunch()}`);
+        log(`  ↺ ${await timed('relaunch', relaunch)}`);
         return undefined;
       case 'run': {
         const flow = typeof value === 'string' ? value : String(params?.flow);
