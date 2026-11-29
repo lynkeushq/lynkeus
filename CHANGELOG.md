@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `smoke` screenshots on a Simulator or emulator could show the previous screen or half a transition. It now waits out the push and takes pictures until two match. Unit test; not run on a device.
 - `.lynkeus/seen` gave a step the screen the next action reached, when a check read that screen first; `case new` then drafted a way missing a press. Unit test.
 - Headless passed `app.see { scroll: false }` for content out of view. Where its layout puts the element outside the window, the step is now unsupported on headless. Unit test.
 - A Simulator or emulator running older JavaScript than the source passed its cases with only a warning. The app is now relaunched before the first case, and if it still runs the old code, no case runs and the run fails. Unit test; not run on a device.

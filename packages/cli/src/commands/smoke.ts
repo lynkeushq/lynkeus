@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Device } from '../device/driver.js';
 import { writeJson } from '../files.js';
 import { problemsOf } from '../knowledge/problems.js';
 import { type RouteParamsInfo, readRouteParams } from '../knowledge/route-params.js';
 import type { ScreenGraph } from '../knowledge/types.js';
+import { onPhone } from '../runtime.js';
 import { clearOverlayIfShown, type Overlay } from './overlay.js';
 
 export type SmokeResult = {
@@ -34,6 +36,23 @@ export type SmokeOptions = {
   /** What each route needs to open, as the app's runtime reads it; the params type of a React Native app when left out. */
   routeParams?: RouteParamsInfo[];
   onResult?: (r: SmokeResult) => void;
+};
+
+const TRANSITION_MS = 400;
+
+// A native transition runs on after the JavaScript is quiet (trial run 20: About.png showed the screen before, then
+// half of the push): wait out a push, then take pictures until two in a row match.
+const stillShot = async (device: Device, file: string): Promise<void> => {
+  await sleep(TRANSITION_MS);
+  await device.screenshot(file);
+  let last = fs.readFileSync(file);
+  for (const until = Date.now() + 3000; Date.now() < until; ) {
+    await sleep(250);
+    await device.screenshot(file);
+    const now = fs.readFileSync(file);
+    if (now.equals(last)) return;
+    last = now;
+  }
 };
 
 export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
@@ -75,7 +94,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
       writeJson(result.screen, { screen, requests });
       if (options.screenshots) {
         result.screenshot = path.join(options.outDir, `${slug}.png`);
-        await device.screenshot(result.screenshot);
+        await (onPhone(device.server) ? stillShot(device, result.screenshot) : device.screenshot(result.screenshot));
       }
     } catch (error) {
       result.problems.push(error instanceof Error ? error.message : String(error));
