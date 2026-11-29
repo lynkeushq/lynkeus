@@ -44,6 +44,8 @@ Read the three outcomes this way:
 
 The retry keeps a suite usable while a flaky test exists. It does not fix anything, and `⚠ passed on retry` is the signal not to lose.
 
+After the mark, in brackets, comes how the first try failed: the step and its error. When the first try was on a different screen at that step than the retry, the line says so, and when that was the very first step, that the case began in another state. That is rarely flakiness: something carried over into the case, such as app storage, backend data, or a host another run shared.
+
 `--once` turns the second chance off. Use it while you work on one case and want the first failure immediately.
 
 ```bash

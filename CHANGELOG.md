@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A case that passed only on its retry said just "passed on retry", which hid state leaking into its first try. It now says how the first try failed and, when the two were on different screens at that step, that it began in another state. Unit test.
 - FastSim targets run together (`on: targets`) gave the iOS and Android hosts of one job the same storage file, so a case could start signed in with the other platform's session. Each case attempt now gets a folder of its own, removed when the attempt ends. Test with both FastSim targets side by side.
 - The pull request comment's "Download this run (zip)" links the uploaded artifact itself, not the run page; workflows written before need `ci setup --write --force`. Unit test; not run on GitHub.
 - `crawl` could blame the next control when the app left for another one after a press had answered (a link opened after an await). The press that did it is reported, and the next control is tried once the app is back. Unit test.

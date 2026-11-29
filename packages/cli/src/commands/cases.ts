@@ -40,7 +40,9 @@ import {
   declaredTargets,
   skippedOn,
   parseTargets,
+  retryNote,
   runOnTargets,
+  type SuiteReport,
   type SuiteResult,
   TARGETS,
   type TargetName,
@@ -912,7 +914,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   };
   if (!dry) active.add(registered);
   const heapPercent = Number(ctx.flags['host-heap'] ?? 60);
-  const reports: (CaseReport & { retried?: boolean })[] = [];
+  const reports: SuiteReport[] = [];
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
@@ -1353,11 +1355,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             // What a stopped case did after the stop is not a result: it ran only until its step ended.
             if (!firstTry || halt.signal.aborted) break;
             firstTry.report.version = version;
-            let {
-              report,
-              startedAt,
-              hello,
-            }: { report: CaseReport & { retried?: boolean }; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } = firstTry;
+            let { report, startedAt, hello }: { report: SuiteReport; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } =
+              firstTry;
             seen ??= hello;
             const retry = report.result === 'failed' && !ctx.flags.once && !dry;
             emit({
@@ -1388,7 +1387,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               log(`  retrying ${c.id} once`);
               const again = await attempt(2);
               if (!again || halt.signal.aborted) break;
-              report = { ...again.report, retried: true, version };
+              const firstTry = again.report.result === 'passed' ? retryNote(report, again.report) : undefined;
+              report = { ...again.report, retried: true, version, ...(firstTry ? { firstTry } : {}) };
               startedAt = again.startedAt;
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
@@ -1542,7 +1542,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const summary = [
     ...reports.map(
       (r) =>
-        `${{ passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? '  ⚠ passed on retry' : ''}` +
+        `${{ passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
         (ctx.attached && r.result !== 'passed'
           ? `\n${describe(r, { verbose, headline: false })}`

@@ -97,7 +97,7 @@ export const skippedOn = (meta: Record<string, unknown>, target: TargetName, lab
   return hit ? undefined : `skipped on ${label}: its targets are ${own.join(', ')}`;
 };
 
-export type SuiteReport = CaseReport & { retried?: boolean };
+export type SuiteReport = CaseReport & { retried?: boolean; firstTry?: string };
 /** What one target's run answers: `reports` is missing when it could not start (its `text` says why). */
 export type SuiteResult = Result & { reports?: SuiteReport[]; notes?: string[] };
 
@@ -152,10 +152,26 @@ const UNMATCHED_MOCK = /^mock (rule|hold) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
 const TELLING = [UNMATCHED_MOCK, /^app\.press .* matched only part of /];
 
+/**
+ * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
+ * a retry that passes must not hide state that leaked into the first (trial run 28: a case began signed in with
+ * another platform's session, and its retry passed).
+ */
+export const retryNote = (first: CaseReport, again: CaseReport): string | undefined => {
+  const at = first.steps.findIndex((s) => s.status === 'failed');
+  const step = first.steps[at];
+  if (!step) return first.diagnosis?.[0] ? `the first try failed: ${clip(first.diagnosis[0], STEP_CHARS)}` : undefined;
+  const said = `the first try failed at step ${at + 1} ${clip(step.step, STEP_CHARS)}: ${clip(step.error?.split('\n')[0] ?? 'no error given', STEP_CHARS)}`;
+  const then = step.route;
+  const now = again.steps[at]?.route;
+  if (!then || !now || then === now) return said;
+  return `${said}; it was on ${then} there and the retry on ${now}${at === 0 ? ': it began in another state, so something carried over into it (app storage, backend data, a host another run shared)' : ''}`;
+};
+
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
   const head = `${MARK[report.result]} ${label}  ${report.id}`;
-  if (report.result === 'passed') return `${head}${report.retried ? '  ⚠ passed on retry' : ''}`;
+  if (report.result === 'passed') return `${head}${report.retried ? `  ⚠ passed on retry${report.firstTry ? ` (${report.firstTry})` : ''}` : ''}`;
   const at = report.steps.findIndex((s) => s.status === report.result);
   const step = report.steps[at];
   // The host dying explains the step's error better than the error does.

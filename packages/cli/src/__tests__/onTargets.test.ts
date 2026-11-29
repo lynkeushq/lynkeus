@@ -8,6 +8,7 @@ import {
   caseLine,
   declaredTargets,
   parseTargets,
+  retryNote,
   runOnTargets,
   skippedOn,
   type SuiteReport,
@@ -695,4 +696,22 @@ test('FastSim targets run together keep the app’s storage apart, each case in 
   assert.equal(files.length, 2, lines.join('\n'));
   assert.notEqual(files[0], files[1]);
   for (const file of files) assert.ok(!fs.existsSync(path.dirname(file)), `${file} is left behind`);
+});
+
+test('a case that passed on its retry says how its first try failed, and that it began in another state when it did', () => {
+  const first: SuiteReport = {
+    ...failed('podcast-list'),
+    steps: [
+      { step: 'app.see: { route: Login }', status: 'failed', ms: 5, route: 'Welcome', error: 'on Welcome, not Login' },
+      { step: 'app.press: "#go"', status: 'skipped', ms: 0 },
+    ],
+  };
+  const again: SuiteReport = passed('podcast-list', { steps: [{ step: 'app.see: { route: Login }', status: 'passed', ms: 5, route: 'Login' }] });
+  const note = retryNote(first, again);
+  assert.equal(
+    note,
+    'the first try failed at step 1 app.see: { route: Login }: on Welcome, not Login; it was on Welcome there and the retry on Login: it began in another state, so something carried over into it (app storage, backend data, a host another run shared)',
+  );
+  assert.equal(caseLine({ ...again, retried: true, firstTry: note }, 'fastsim:ios'), `✅ fastsim:ios  podcast-list  ⚠ passed on retry (${note})`);
+  assert.equal(retryNote(failed('x'), passed('x')), 'the first try failed at step 2 app.see: "#welcome": no element matches #welcome');
 });
