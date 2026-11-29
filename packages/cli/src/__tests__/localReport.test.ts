@@ -88,6 +88,7 @@ test('embed carries the frames as stored and links the film; embedFilm inlines i
   writeRunReport(dir, { embed: true });
   const html = fs.readFileSync(path.join(dir, REPORT_FILE), 'utf8');
   assert.match(html, /src="data:image\/avif;base64,AQID"/);
+  assert.equal(html.match(/data:image\/avif;base64,AQID/g)?.length, 1, 'each picture once');
   assert.doesNotMatch(html, /data:video/);
   assert.match(html, /<video[^>]*src="[^"d][^"]*\.mp4"|<source[^>]*\.mp4/);
 });

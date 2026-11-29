@@ -237,3 +237,9 @@ test('init tells Metro to leave .lynkeus alone, keeping the FastSim folders, and
   mountAgent(expo);
   assert.match(fs.readFileSync(path.join(expo, 'metro.config.js'), 'utf8'), /expo\/metro-config/);
 });
+
+test('the cases README says what app.relaunch keeps, as the guide does', async () => {
+  const { FORMAT } = await import('../cases/templates.js');
+  assert.doesNotMatch(FORMAT, /mocks go with it/);
+  assert.match(FORMAT, /so do the case's mocks/);
+});

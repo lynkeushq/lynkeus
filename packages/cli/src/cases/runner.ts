@@ -241,6 +241,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
+  /** A host started again begins with empty storage, where a device keeps it. */
+  forgetsStorage?: boolean;
   /** Told what each frame (and what the step sent) took after its step, with screenshots. */
   onFrames?: (ms: number) => void;
 };
@@ -661,7 +663,9 @@ const REGISTRATION_MS = 5000;
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
-  if (BUILT_IN.includes(name)) return undefined;
+  // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
+  const waits = name === 'wait' && !(step.value && typeof step.value === 'object' && 'request' in step.value);
+  if (BUILT_IN.includes(name) && !waits) return undefined;
   const command = find(name) ?? find(`os ${name}`);
   if (!command) return `${step.verb} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`;
   try {
@@ -1589,7 +1593,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await timed('action', () => call(params));
         return undefined;
       case 'relaunch':
-        log(`  ↺ ${await relaunch()}`);
+        log(`  ↺ ${await timed('relaunch', relaunch)}`);
         return undefined;
       case 'run': {
         const flow = typeof value === 'string' ? value : String(params?.flow);
@@ -1677,6 +1681,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       await options.relaunch();
       how = 'started the host again';
+      // A check after it about what was saved would pass or fail on nothing (trial run 27).
+      if (options.forgetsStorage)
+        warn(
+          'this Lynkeus FastSim starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch proves nothing (a newer FastSim keeps it)',
+        );
     } else {
       const d = await device();
       if (onWallClock(d)) {

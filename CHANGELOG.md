@@ -3,6 +3,15 @@
 ## Unreleased
 
 - The pull request comment's "Download this run (zip)" links the uploaded artifact itself, not the run page; workflows written before need `ci setup --write --force`. Unit test; not run on GitHub.
+- `crawl` could blame the next control when the app left for another one after a press had answered (a link opened after an await). The press that did it is reported, and the next control is tried once the app is back. Unit test.
+- `fastsim install` reported an older FastSim than the one runs used, when a newer one was already installed. It now also names that one. Unit test.
+- A FastSim bundle at `.lynkeus/fastsim/<platform>` was not found. Bundles one level into a `fastsim*` folder of `.lynkeus` are now found. Unit test.
+- A case dry run passed an `app.wait` with a key `wait` does not have (`contains`), which the run then refused. Unit test.
+- A step's `phases` left out the time `app.relaunch` took, often the largest part of `app.signIn`. There is now a `relaunch` phase. Unit test.
+- The route map missed the control behind `onPress={goAbout}` when `goAbout` was a `function`, so `case new` drafted a wait with no press. Unit test.
+- `report html --embed` carried each picture at least twice, and once per step showing it (23 MB for 2.5 MB of pictures). Each is embedded once. Unit test.
+- `app.relaunch` on Lynkeus FastSim lost the app's storage, so "signed out after a relaunch" passed falsely. Each case's FastSim host is now given `FASTSIM_STORAGE`, a file to keep it in; a FastSim without `keep-storage` cannot yet, and the case warns. Unit tests.
+- The cases README `case init` writes still said `app.relaunch` drops mocks. Unit test.
 - `why --on` the other platform analysed the attached app; it now reads that platform's app, or says none is attached. A single reworded text is said to have changed, not to be another item of a list. Unit tests.
 - `why` blamed a mocked 200 for an error the app had logged for an earlier answer. Only what was logged after an answer is attributed to it. Unit test.
 - A FastSim bundle was taken as current when a changed file carried an older date (`cp -p`, `rsync -a`, a restored cache), so a run tested old code. Every input's content is checked now. Unit test.

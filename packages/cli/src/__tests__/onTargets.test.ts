@@ -344,6 +344,10 @@ test('the FastSim target runs the installed kit on the last bundle under .lynkeu
   const older = bundle(root, 'fastsim-ios', 'ios', 1_000);
   const newer = bundle(root, 'fastsim-android', 'android', 2_000);
   assert.deepEqual(fastsimBundles(root), [newer, older]);
+  const nested = path.join(root, '.lynkeus', 'fastsim', 'ios');
+  fs.mkdirSync(nested, { recursive: true });
+  fs.writeFileSync(path.join(nested, 'host.args'), '--platform ios\n');
+  assert.ok(fastsimBundles(root).includes(nested), 'one level into a fastsim folder');
   assert.match(JSON.stringify(fastsimHostCommand(root, { kits })), /the bundle draws android, and no Lynkeus FastSim for it is installed/);
   assert.deepEqual(fastsimHostCommand(root, { kits, bundle: older }), {
     command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(older)} {port}`,

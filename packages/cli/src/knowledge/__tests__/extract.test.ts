@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Project } from 'ts-morph';
 
-import { collectImports, screenDeclarations } from '../extract.js';
+import { collectImports, collectNavigationEdges, screenDeclarations } from '../extract.js';
 
 const file = (code: string) => new Project({ useInMemoryFileSystem: true }).createSourceFile('Nav.tsx', code);
 
@@ -107,4 +107,18 @@ test('navigators are found by what they declare, in any folder, and tests are le
   const graph = extractScreenGraph({ root });
   assert.deepEqual(Object.keys(graph.screens), ['Login']);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a navigation in a named function handler is traced to the control that calls it', () => {
+  const source = new Project({ useInMemoryFileSystem: true }).createSourceFile(
+    'Welcome.tsx',
+    `export function Welcome({ navigation }) {
+      function goAbout() { navigation.navigate('About') }
+      return <Button testID="about-button" onPress={goAbout} />
+    }`,
+  );
+  assert.deepEqual(
+    collectNavigationEdges(source).map((e) => [e.to, e.via, e.linkage]),
+    [['About', { kind: 'testId', testId: 'about-button' }, 'handler']],
+  );
 });

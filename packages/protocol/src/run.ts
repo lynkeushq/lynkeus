@@ -60,7 +60,7 @@ export type RunBackendSpan = {
  * after it. `wait`: an `app.wait`, or the wait for the route a nav leads to. `look`: an `app.see`. `events`: reading
  * what the app told its analytics. A macro's steps add to the step that runs it.
  */
-export type RunStepPhase = 'marks' | 'target' | 'action' | 'settle' | 'wait' | 'look' | 'events';
+export type RunStepPhase = 'marks' | 'target' | 'action' | 'settle' | 'wait' | 'look' | 'events' | 'relaunch';
 
 export type RunStep = {
   /** The step as the case words it. */

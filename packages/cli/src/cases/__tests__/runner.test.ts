@@ -2071,3 +2071,27 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.deepEqual(added, ['/v1/api.json', '/v1/api.json']);
 });
+
+test('a host that starts again with empty storage says so after app.relaunch', async () => {
+  const { base } = fakeApp();
+  const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined, forgetsStorage: true });
+  assert.match((report.warnings ?? []).join('\n'), /starts the relaunched app with empty storage/);
+});
+
+test('the time app.relaunch takes is one of the step’s phases', async () => {
+  const { base } = fakeApp();
+  const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
+  const report = await runCase(c, { base, config, fixtures, relaunch: () => new Promise<void>((done) => setTimeout(done, 40)) });
+  assert.ok((report.steps[0]!.phases?.relaunch ?? 0) >= 30, JSON.stringify(report.steps[0]));
+});
+
+test('a dry run refuses the key app.wait would refuse', () => {
+  const c = parseCase(
+    '---\nid: w\n---\nsteps:\n  - app.wait: { text: "Log", contains: true }\n  - app.wait: { what: "#a", gone: true, timeoutMs: 500 }\n  - app.wait: 800\n',
+    'w.md',
+  );
+  const listed = expandSteps(c, config).join('\n');
+  assert.match(listed, /✗ wait has no contains/);
+  assert.equal(listed.match(/✗/g)?.length, 1, listed);
+});

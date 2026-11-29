@@ -132,7 +132,19 @@ const stepExtras = (s: RunStep) => {
 const film = (src: string, fromStep: number) =>
   `<div class="film loading" data-from="${fromStep}"><video controls preload="metadata" playsinline src="${src}"></video></div>`;
 
-const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean; film: boolean }, index: number) => {
+// An embedded picture is carried once: a step whose frame another shows (an unchanged screen, a retry) points at it,
+// and the page copies it there. In a folder report the path is all either needs.
+const frameTag = (frame: string, n: number, carried: Map<string, string>): string => {
+  const alt = `alt="frame after step ${n}"`;
+  if (!frame.startsWith('data:')) return `<a href="${frame}" data-zoom><img loading="lazy" src="${frame}" ${alt}></a>`;
+  const same = carried.get(frame);
+  if (same) return `<a href="#" data-zoom><img data-same="${same}" ${alt}></a>`;
+  const id = `frame-${carried.size + 1}`;
+  carried.set(frame, id);
+  return `<a href="#" data-zoom><img id="${id}" loading="lazy" src="${frame}" ${alt}></a>`;
+};
+
+const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean; film: boolean }, index: number, carried: Map<string, string>) => {
   const c = attempts.at(-1)!;
   const video = source(dir, c.video, embed.film);
   const about = c.about ?? (c.description ? { description: c.description } : undefined);
@@ -145,7 +157,7 @@ const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean;
       const head = group !== heading ? `<li class="group">${esc(group)}</li>` : '';
       heading = group;
       return `${head}<li class="step ${esc(s.status)}"${s.videoS !== undefined ? ` data-at="${s.videoS}"` : ''}>
-  <div class="frame">${frame ? `<a href="${frame}" data-zoom><img loading="lazy" src="${frame}" alt="frame after step ${i + 1}"></a>` : `<span class="none">no frame${s.noShot ? `: ${esc(s.noShot)}` : ''}</span>`}</div>
+  <div class="frame">${frame ? frameTag(frame, i + 1, carried) : `<span class="none">no frame${s.noShot ? `: ${esc(s.noShot)}` : ''}</span>`}</div>
   <div class="what"><span class="mark">${status(s.status)}</span> <span class="n">${i + 1}</span> <code>${esc(s.step)}</code> <span class="ms"${phaseTitle(s)}>${seconds(s.ms)}</span>${phaseText(s)}${stepTrouble(s)}${s.videoS !== undefined && video ? ` <button class="seek" data-at="${s.videoS}">▶ ${s.videoS.toFixed(1)} s</button>` : ''}
   ${s.error ? `<pre class="err">${esc(s.error)}</pre>` : ''}${stepExtras(s)}</div>
 </li>`;
@@ -199,6 +211,7 @@ pre{background:var(--code);padding:8px;border-radius:6px;overflow:auto;white-spa
 `;
 
 const SCRIPT = `
+document.querySelectorAll('img[data-same]').forEach(i=>{i.src=document.getElementById(i.dataset.same)?.getAttribute('src')||''});
 const show=(r)=>{document.querySelectorAll('.case').forEach(c=>{c.hidden=r!=='all'&&c.dataset.result!==r});document.querySelectorAll('.summary button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.show===r)))};
 document.querySelectorAll('.summary button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.show)));
 document.querySelectorAll('.seek').forEach(b=>b.addEventListener('click',()=>{const v=b.closest('.case').querySelector(':scope>video');if(v){v.currentTime=Number(b.dataset.at);v.play();v.scrollIntoView({block:'nearest'})}}));
@@ -206,7 +219,7 @@ document.querySelectorAll('.case .film').forEach(f=>{const v=f.querySelector('vi
 // A case chosen from the list is about to be looked at: its film and frames are asked for at once.
 const ready=(s)=>{if(!s)return;s.querySelectorAll('img[loading]').forEach(i=>{i.loading='eager'});s.querySelectorAll('video').forEach(v=>{v.preload='auto'})};
 document.querySelectorAll('.toc a').forEach(a=>a.addEventListener('click',()=>ready(document.querySelector(a.getAttribute('href')))));if(location.hash)ready(document.querySelector(location.hash.replace(/[^#w-]/g,'')||null));
-const d=document.querySelector('dialog');document.querySelectorAll('[data-zoom]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();d.querySelector('img').src=a.getAttribute('href');d.showModal()}));d.addEventListener('click',()=>d.close());
+const d=document.querySelector('dialog');document.querySelectorAll('[data-zoom]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();d.querySelector('img').src=a.querySelector('img').getAttribute('src');d.showModal()}));d.addEventListener('click',()=>d.close());
 `;
 
 const TARGET_SAID: Record<string, string> = {
@@ -277,7 +290,7 @@ ${totals.unsupported ? `<button data-show="unsupported" aria-pressed="false">can
 ${events}
 ${native}
 <ul class="toc">${last.map((c, i) => `<li><a href="#case-${i}">${status(c.result)} ${esc(c.title ?? c.id)}</a></li>`).join('')}</ul>
-${groups.map((g, i) => caseSection(dir, g, { frames: !!o.embed || !!o.embedFilm, film: !!o.embedFilm }, i)).join('\n')}
+${((carried) => groups.map((g, i) => caseSection(dir, g, { frames: !!o.embed || !!o.embedFilm, film: !!o.embedFilm }, i, carried)).join('\n'))(new Map<string, string>())}
 <dialog><img alt=""></dialog>
 </main><script>${SCRIPT}</script></body></html>
 `;

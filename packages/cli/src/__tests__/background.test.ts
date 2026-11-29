@@ -33,7 +33,7 @@ type Launch = { appId: string; fresh: boolean };
  * A phone's app as the driver sees it: a showroom screen whose Community control opens a link, which puts the
  * browser in front. While the app is in the background it answers nothing, as a suspended app does.
  */
-const phoneApp = (options: { opensWith: 'url' | 'appstate'; comesBack?: boolean }) => {
+const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?: boolean }) => {
   const server = Object.assign(new EventEmitter(), {
     connected: true,
     appState: 'active' as string,
@@ -44,6 +44,11 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate'; comesBack?: boolean 
     call: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
       if (server.appState === 'background') throw new Error(`${method} timed out after 2800ms: the app went to the background (another app is in front)`);
       calls.push(method === 'press' ? `press ${String(params?.testId)}` : method);
+      if (late && JSON.stringify(params ?? {}).includes('community-about')) {
+        late = false;
+        goAway();
+        throw new Error(`${method} timed out after 2800ms: the app went to the background (another app is in front)`);
+      }
       if (method === 'screen') return screen;
       if (method === 'find') return screen.elements.find((e) => e.testId === params?.testId || e.text === params?.text) ?? null;
       if (method === 'trace') return { last: 0, events: [] };
@@ -58,13 +63,15 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate'; comesBack?: boolean 
       if (method === 'navigate' || method === 'back') return {};
       if (method === 'press') {
         if (params?.testId !== 'community-slack') return { x: 0, y: 0, mode: 'native' };
-        setTimeout(() => goAway(), 5);
+        if (options.opensWith === 'late') late = true;
+        else setTimeout(() => goAway(), 5);
         return { x: 0, y: 0, mode: 'native', ...(options.opensWith === 'url' ? { opened: 'https://community.infinite.red' } : {}) };
       }
       return null;
     },
   });
   const calls: string[] = [];
+  let late = false;
   const goAway = () => {
     server.appState = 'background';
     server.emit('appstate', { event: 'appstate', state: 'background' });
@@ -125,6 +132,17 @@ for (const opensWith of ['url', 'appstate'] as const) {
     assert.equal(device.inBackground, false);
   });
 }
+
+test('an app that leaves after a press was answered is that press’s doing, not the next control’s', async () => {
+  const { device, calls } = phoneApp({ opensWith: 'late' });
+  const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 20 });
+  assert.deepEqual(
+    transitions.filter((t) => t.to === 'outside').map((t) => t.button.testId),
+    ['community-slack'],
+  );
+  assert.deepEqual(transitions.find((t) => t.button.testId === 'community-about')?.problems, []);
+  assert.ok(calls.includes('press community-about'), 'tried again once the app was back');
+});
 
 test('the app is relaunched only when bringing it back to the front does not work', async () => {
   const { device, launches, goAway } = phoneApp({ opensWith: 'url', comesBack: false });

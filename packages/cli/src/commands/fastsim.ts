@@ -466,6 +466,12 @@ export const installedKit = (platform: string, dir: string = fastsimCacheDir()):
   return kits.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0]?.kit;
 };
 
+/** A newer FastSim than the release just answered, for its platform, which is the one runs pick. */
+export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'variant'>, dir: string): string | undefined => {
+  const kit = installedKit(release.variant.split('-').at(-1)!, dir);
+  return kit && path.basename(path.dirname(kit)).localeCompare(release.version, undefined, { numeric: true }) > 0 ? kit : undefined;
+};
+
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
 // input from this process, so it stops when this process does.
 let exploring: { child: ChildProcess; bundle: string; port: number; release: () => Promise<void> } | undefined;
@@ -519,9 +525,10 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
           });
           const readme = path.join(dir, 'README.md');
           const how = fs.existsSync(readme) ? `; how to run it: ${readme}` : '';
+          const newer = newerInstalled(release, fastsimCacheDir());
           return {
-            text: `${installed ? 'installed' : 'already installed:'} Lynkeus FastSim ${release.version} (${release.variant}) in ${dir}${how}`,
-            json: { ...release, dir, installed },
+            text: `${installed ? 'installed' : 'already installed:'} Lynkeus FastSim ${release.version} (${release.variant}) in ${dir}${how}${newer ? `\nruns use the newer ${path.basename(path.dirname(newer))} already installed in ${newer}` : ''}`,
+            json: { ...release, dir, installed, ...(newer ? { uses: newer } : {}) },
           };
         });
         return result ?? { text: NO_CREDENTIALS(cloud), code: 2 };
