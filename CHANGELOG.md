@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `press --settle` could answer while a drawer was still sliding in. It now waits until nothing on screen has moved for 300 ms. Unit test; not run on a device.
 - `os language` on a closed Android app asked for `--app`; it now reads the id from `app.json` or the native projects, answers under the emulator's name and leaves `monkey`'s output out. Unit test.
 - `why` still led with a request that a later one on the same route had replaced (offline, then a mocked 500). Only the latest request of each route is judged. Unit test.
 - `wait { scroll: true }` for a row in a drawer could swipe on the screen behind it, closing the drawer, and still pass. It now drags along the target's own column, and a wait that closes a drawer fails saying so. Unit test; not run on a device.

@@ -496,3 +496,14 @@ test('init proposes no FastSim target to an organization that cannot start it', 
     else process.env.LYNKEUS_FASTSIM_DIR = before;
   }
 });
+
+test('a settled screen waits for a drawer to finish sliding in, with nothing covered', async () => {
+  const { settledScreen } = await import('../commands/drive.js');
+  const started = Date.now();
+  const screen = () => {
+    const x = Math.min(0, -200 + (Date.now() - started));
+    return { route: 'Showroom', path: [], elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x, y: 0, w: 200, h: 40 } }] };
+  };
+  const device = { screen: async () => screen(), idle: async () => ({ idle: true }), waitFor: async () => undefined, server: {} } as unknown as Device;
+  assert.equal((await settledScreen(device)).elements[0]!.frame.x, 0);
+});
