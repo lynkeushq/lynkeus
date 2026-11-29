@@ -18,7 +18,7 @@ import { detectApiEnv } from './appEnv.js';
 import { caseFiles } from './cases.js';
 import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
 import { ciInstall, managerOf } from './init.js';
-import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, secretEnv, seenCache, uninstallable } from './map.js';
+import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, installAdvice, secretEnv, seenCache, uninstallable } from './map.js';
 
 export const WORKFLOW = path.join('.github', 'workflows', 'lynkeus.yml');
 
@@ -284,7 +284,7 @@ export const setupCi = (
   const api = config.apiEnv ?? detectApiEnv(root);
   const blocked = uninstallable(root);
   const lines = [
-    ...(blocked ? [`⚠ this workflow would fail at install: ${blocked}. Publish it first, or depend on a published release`] : []),
+    ...(blocked ? [`⚠ this workflow would fail at install: ${blocked}; ${installAdvice(blocked)}`] : []),
     `CI: ${found.providers.length ? found.providers.map((p) => PROVIDERS[p]).join(', ') : 'none found (GitHub Actions is written)'}${found.easBuild && !found.providers.includes('eas') ? '; eas.json is EAS Build, not a pull request job' : ''}`,
     ...(found.wired.length ? [`already runs Lynkeus: ${found.wired.join(', ')}`] : []),
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,

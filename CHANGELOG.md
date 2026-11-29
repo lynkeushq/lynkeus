@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `ci setup` on a project that pins a Lynkeus pre-release said "Publish it first", and with `--force` wrote a workflow running `lynkeus@^0.7.6` against agent `0.7.7-dev`. It now says a pre-release missing from the registry is expected, and the workflow runs that same pre-release. Unit tests.
 - A case that passed only on its retry said just "passed on retry", which hid state leaking into its first try. It now says how the first try failed and, when the two were on different screens at that step, that it began in another state. Unit test.
 - FastSim targets run together (`on: targets`) gave the iOS and Android hosts of one job the same storage file, so a case could start signed in with the other platform's session. Each case attempt now gets a folder of its own, removed when the attempt ends. Test with both FastSim targets side by side.
 - The pull request comment's "Download this run (zip)" links the uploaded artifact itself, not the run page; workflows written before need `ci setup --write --force`. Unit test; not run on GitHub.

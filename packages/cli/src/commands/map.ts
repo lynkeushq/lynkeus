@@ -366,7 +366,7 @@ export const mapCommands = [
       const blocked = ctx.flags.cases ? uninstallable(ctx.root) : undefined;
       if (blocked && !ctx.flags.force)
         return {
-          text: `not written: the cases job would fail at install. ${blocked}: publish it, or depend on a published release (--force writes it anyway)`,
+          text: `not written: the cases job would fail at install. ${blocked}: ${installAdvice(blocked)} (--force writes it anyway)`,
           code: 1,
         };
       const cases = ctx.flags.cases ? { install: ciInstall(ctx.root), ...job } : undefined;
@@ -451,7 +451,7 @@ const released = (version: string): string => `^${version.replace(/^[\^~=v]+/, '
  * path (`file:`, `link:`, `workspace:`) is never written: CI cannot fetch it, so the release it leads to is.
  */
 export const ciVersion = (root: string, cli = CLI_VERSION, published: Published = registry.published): { range: string; note?: string } => {
-  const wanted = wantedVersion(root, cli);
+  const { pinned, ...wanted } = wantedVersion(root, cli);
   // A range nothing published satisfies yet (a release still in development) would fail every CI run: the last
   // release is run instead, and the note says to move it on once that release is out (trial run 10: ^0.7.7).
   const answer = published(wanted.range, { registry: ciRegistry(root) });
@@ -461,6 +461,7 @@ export const ciVersion = (root: string, cli = CLI_VERSION, published: Published 
       note: [wanted.note, `npm could not be asked whether lynkeus@${wanted.range} is published: check it before the workflow runs`].filter(Boolean).join('; '),
     };
   if (answer.matches) return wanted;
+  if (pinned) return { ...wanted, note: `${wanted.note}; ${ciRegistry(root)} does not have it, ${PRERELEASE_EXPECTED}` };
   if (!answer.latest) return wanted;
   const range = `^${answer.latest}`;
   return {
@@ -470,6 +471,15 @@ export const ciVersion = (root: string, cli = CLI_VERSION, published: Published 
 };
 
 const PUBLIC_REGISTRY = 'https://registry.npmjs.org/';
+
+const PRERELEASE_EXPECTED =
+  "as expected for a pre-release: CI installs it once that build is published there, or once the project's .npmrc names a registry that has it";
+
+/** What to do about a job whose install would fail: a pre-release of Lynkeus not on the registry is expected, not a mistake. */
+export const installAdvice = (blocked: string, cli = CLI_VERSION): string =>
+  /@\d+\.\d+\.\d+-/.test(blocked)
+    ? `that is a pre-release of Lynkeus${/\d+\.\d+\.\d+-/.test(cli) ? `, as this lynkeus (${cli}) is` : ''}, ${PRERELEASE_EXPECTED}; to run CI before then, depend on a published release`
+    : 'publish it first, or depend on a published release';
 
 /** The registry an install in CI asks: the project's own .npmrc (or the checkout's), never this machine's settings. */
 export const ciRegistry = (root: string): string => {
@@ -532,7 +542,7 @@ const npmPublished: Published = (range, { name = 'lynkeus', registry: from = PUB
 export const registry: { published: Published } = { published: npmPublished };
 
 /** The range the app asks for (see ciVersion), before npm is asked whether it is out. */
-const wantedVersion = (root: string, cli: string): { range: string; note?: string } => {
+const wantedVersion = (root: string, cli: string): { range: string; note?: string; pinned?: boolean } => {
   let pkg: Partial<Record<(typeof DEPENDENCIES)[number], Record<string, string>>> = {};
   try {
     pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -542,7 +552,13 @@ const wantedVersion = (root: string, cli: string): { range: string; note?: strin
   for (const name of ['lynkeus', 'lynkeus-agent', 'lynkeus-headless']) {
     const spec = DEPENDENCIES.map((d) => pkg[d]?.[name]).find((v) => typeof v === 'string');
     if (!spec) continue;
-    if (/^(file|link|workspace|portal|git\+?|https?):/.test(spec) || /\d+\.\d+\.\d+-/.test(spec)) {
+    // A pre-release the app pins is run as it is: lynkeus is released with the agent and headless, and the CLI must be
+    // the same build as the agent it drives (trial run 29: the workflow ran lynkeus@^0.7.6 against agent 0.7.7-dev).
+    if (!/[:/]/.test(spec) && /\d+\.\d+\.\d+-/.test(spec)) {
+      const exact = spec.replace(/^[\^~=v]+/, '');
+      return { range: exact, pinned: true, note: `${name} is the pre-release ${exact} in package.json: the workflow runs lynkeus@${exact}, the same build` };
+    }
+    if (/^(file|link|workspace|portal|git\+?|https?):/.test(spec)) {
       const base = /\d+\.\d+\.\d+/.exec(spec)?.[0] ?? cli;
       const range = released(base);
       return {

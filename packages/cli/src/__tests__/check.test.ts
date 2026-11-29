@@ -100,7 +100,7 @@ test('the map check workflow diffs against the pull request base and keeps one c
   assert.match(yml, /pull-requests: write/);
 });
 
-test('the map check workflow runs the lynkeus range the app depends on, never a dev build CI cannot fetch', () => {
+test('the map check workflow runs the lynkeus range the app depends on, the pre-release it pins as that build, never a path CI cannot fetch', () => {
   const app = (deps: Record<string, Record<string, string>>) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'map-ci-'));
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(deps));
@@ -111,12 +111,19 @@ test('the map check workflow runs the lynkeus range the app depends on, never a 
   assert.deepEqual(ciVersion(app({ devDependencies: { lynkeus: '^0.7.6' } }), '0.7.7', npm), { range: '^0.7.6' });
   // The agent is released with the CLI: an app that has only the agent gets the same range.
   assert.deepEqual(ciVersion(app({ dependencies: { 'lynkeus-agent': '~0.7.5' } }), '0.7.7', npm), { range: '~0.7.5' });
-  // A dev build leads to a release not out yet: the last release runs, and the note says to move it on.
+  // A pre-release the app pins: the CLI is that same build, never the last release against a newer agent (trial run 29).
   const dev = ciVersion(app({ dependencies: { 'lynkeus-agent': '0.7.7-dev.20261127010441' } }), '0.7.7-dev.20261127010441', npm);
-  assert.equal(dev.range, '^0.7.6');
+  assert.equal(dev.range, '0.7.7-dev.20261127010441');
   assert.match(
     dev.note ?? '',
-    /^no published lynkeus matches \^0\.7\.7 yet \(lynkeus-agent is 0\.7\.7-dev\.20261127010441 in package\.json, which CI cannot install\): the workflow runs lynkeus@\^0\.7\.6, the last release; move it on once 0\.7\.7 is out$/,
+    /^lynkeus-agent is the pre-release 0\.7\.7-dev\.20261127010441 in package\.json: the workflow runs lynkeus@0\.7\.7-dev\.20261127010441, the same build; https:\/\/registry\.npmjs\.org\/ does not have it, as expected for a pre-release/,
+  );
+  assert.deepEqual(
+    ciVersion(app({ dependencies: { 'lynkeus-headless': '^0.7.7-dev.1' } }), '0.7.6', () => ({ matches: true })),
+    {
+      range: '0.7.7-dev.1',
+      note: 'lynkeus-headless is the pre-release 0.7.7-dev.1 in package.json: the workflow runs lynkeus@0.7.7-dev.1, the same build',
+    },
   );
   assert.equal(ciVersion(app({ devDependencies: { lynkeus: 'file:../lynkeus' } }), '0.7.6', npm).range, '^0.7.6');
   assert.deepEqual(ciVersion(app({}), '0.7.6', npm), { range: '^0.7.6' });
