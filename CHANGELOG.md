@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `why <target> --on <host lane>` said no failed case was kept when one was, under the attached app's name. It now answers with the kept failure, under the host's. Unit test.
 - `status` called CI fine when its workflow did not pass a secret the job now needs (reports set up after `ci setup`). It names the missing ones. Unit test.
 - A Simulator or emulator film could end before the case did. The recorder now gets a second after the last step, and a film that still ends before a step says so (`evidence` too). Unit test; not run on a device.
 - `app.relaunch` on a kept headless host wiped storage and ran the app's own `reset`, while a device keeps both. It now keeps MMKV, AsyncStorage and the keychain and does not run the app's `reset`; reset between cases is unchanged. Unit tests.

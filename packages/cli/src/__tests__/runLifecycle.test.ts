@@ -433,6 +433,12 @@ test('why with no target explains the last failed case of the last run on its ow
   assert.match(why.text ?? '', /as the run read it at the failure/);
   assert.equal(read, 0);
   assert.match((await execute(['why', '--on', 'fastsim:ios'], attached)).text ?? '', /\(podcast, on FastSim iOS\)/);
+  // Asked for something on a host that is gone: the kept failure, under that host's name and not the attached app's.
+  const looked = await execute(['why', '#episodes', '--on', 'fastsim:ios'], attached);
+  assert.equal(looked.lane, 'FastSim iOS');
+  assert.match(looked.text ?? '', /only a host still running can be read for #episodes[\s\S]*\(podcast, on FastSim iOS\) failed at/);
+  assert.equal((await execute(['why', '#x', '--on', 'headless'], attached)).lane, 'headless');
+  assert.equal(read, 0);
   assert.match((await execute(['why', '--on', 'headless'], attached)).text ?? '', /^the last run failed nothing on headless \(1 case\(s\) on FastSim iOS\)/);
   assert.equal((await execute(['why', '--on', 'watch'], attached)).code, 2);
   // A command given after the run is what why explains then, on the attached app.

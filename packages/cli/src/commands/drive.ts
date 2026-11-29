@@ -150,6 +150,7 @@ const bareWordOnScreen = async (ctx: Base, device: Device, raw: string): Promise
 
 const DEVICE_LANES = ['ios', 'android'];
 const WHY_LANES = [...DEVICE_LANES, 'fastsim:ios', 'fastsim:android', 'headless'];
+const HOST_LANE_NAMES: Record<string, string> = { 'fastsim:ios': 'FastSim iOS', 'fastsim:android': 'FastSim Android', headless: 'headless' };
 
 export const driveCommands = [
   define({
@@ -549,8 +550,19 @@ export const driveCommands = [
           ].join('\n');
         return `the last run failed nothing${on ? ` on ${on}` : ''} (${ran}): there is no failure to explain. Give what you looked for to read the app now.`;
       }
-      if (on && !DEVICE_LANES.includes(on))
-        return `no failed case on ${on} is kept from a run here; a host's own state can be read only while it runs (fastsim start, headless start).`;
+      if (on && !DEVICE_LANES.includes(on)) {
+        // A host's screen is gone with it: what it was asked to look for is answered from what the run kept.
+        const failed = asked ? keptFailure(on) : undefined;
+        if (failed && 'case' in failed)
+          return {
+            text: `only a host still running can be read for ${ctx.args[0] ?? `route ${String(ctx.flags.route)}`}; what the run kept of its failure there:\n${describeKept(failed)}`,
+            lane: failed.lane ?? HOST_LANE_NAMES[on]!,
+          };
+        return {
+          text: `no failed case on ${on} is kept from a run here; a host's own state can be read only while it runs (fastsim start, headless start).`,
+          lane: HOST_LANE_NAMES[on]!,
+        };
+      }
       const expected = { ...expectedOf(ctx.args[0]), ...(ctx.flags.route ? { route: ctx.flags.route as string } : {}) };
       const device = await ctx.device();
       // About the last case or command run on this app, not whatever failed before it.
