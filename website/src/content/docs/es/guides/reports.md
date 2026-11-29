@@ -151,7 +151,7 @@ La subida nunca decide cómo salió la ejecución. Sin una clave utilizable, la 
 ⚠ the report was not uploaded: creating the run: the service refused the key (revoked or mistyped). The results above stand; retry with `lynkeus report push /ruta/a/run`
 ```
 
-Un archivo que el servicio no acepta (por su tipo o su tamaño) queda afuera y se nombra; el resto de la ejecución sube igual. Si una subida se corta a la mitad (la red, un error del servidor), `report push` sobre la misma carpeta sigue llenando el mismo reporte en vez de crear otro.
+Un archivo que el servicio no acepta (por su tipo o su tamaño) queda afuera y se nombra; el resto de la ejecución sube igual. Volver a subir una carpeta (después de una subida que se cortó a la mitad, o de una que ya hizo `evidence`) sigue con el mismo reporte en vez de crear otro.
 
 La última línea dice cuánto ocupa la carpeta de la ejecución. Las carpetas se acumulan: `lynkeus report prune <carpeta> --older 7d` borra las que terminaron hace más de lo que le digas (`--dry-run` lista sin borrar), y la clave `report.afterPush: "delete"` de la [configuración](/es/reference/configuration/#reportes-report) borra la carpeta apenas el servicio tiene todos sus archivos. Los reportes ya subidos no se tocan.
 

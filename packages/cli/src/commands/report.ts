@@ -237,6 +237,13 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
     }
     for (const file of frames.filter((f) => !fitsTar(f))) await sendFile(file);
   };
+  // The report shows what a case's line names: a GIF this service is not offered is left out of the line too.
+  const offered = (line: string): string => {
+    const c = JSON.parse(line) as { gif?: string };
+    if (!c.gif || accepts.includes(path.basename(c.gif))) return line;
+    delete c.gif;
+    return JSON.stringify(c);
+  };
   /** What a case's line names that is on disk: its frames, once each, and its film. */
   const filesOf = (c: { video?: string; gif?: string; steps?: { screenshot?: string; baseScreenshot?: string }[] }) => {
     const frames = (c.steps ?? []).flatMap((s) => [s.screenshot, s.baseScreenshot]).filter((p): p is string => !!p && existsInsideRun(dir, p));
@@ -272,7 +279,7 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
       }),
       'finishing the run',
     );
-  return { done, filesOf, sendCase, sendPart, sendWhole, finish };
+  return { done, offered, filesOf, sendCase, sendPart, sendWhole, finish };
 };
 
 const createRun = async (o: Target & { project: string }, run: unknown, live?: { planned: number }) =>
@@ -288,24 +295,28 @@ const createRun = async (o: Target & { project: string }, run: unknown, live?: {
 
 const acceptsOf = (created: Record<string, unknown>): string[] => (Array.isArray(created.accepts) ? created.accepts.map(String) : []);
 
-// The report a run directory is going up to, kept until it is all there: a retry goes on filling it, instead of
-// leaving a half-sent run in the project's history and making another (trial run 21).
+// The report a run directory went up to, kept with it: pushing the folder again, after a failure or after `evidence`
+// pushed it, goes on with that report instead of putting the run in the project's history twice (trial runs 21, 23).
 const STARTED_FILE = 'push.json';
-type Started = { service: string; project: string; id: string; url?: string; accepts?: string[] };
+type Started = { service: string; project: string; run: string; id: string; url?: string; accepts?: string[] };
 
-const startedIn = (dir: string, o: Target & { project: string }): Started | undefined => {
+// A folder a newer run wrote into (`--out` again) is another run.
+const runKey = (run: unknown): string => String((run as { startedAt?: unknown } | null)?.startedAt ?? '');
+
+const startedIn = (dir: string, o: Target & { project: string }, run: unknown): Started | undefined => {
   try {
     const kept = JSON.parse(fs.readFileSync(path.join(dir, STARTED_FILE), 'utf8')) as Started;
-    return kept.service === serviceBase(o.url) && kept.project === o.project && /^[\w-]+$/.test(kept.id) ? kept : undefined;
+    return kept.service === serviceBase(o.url) && kept.project === o.project && kept.run === runKey(run) && /^[\w-]+$/.test(kept.id) ? kept : undefined;
   } catch {
     return undefined;
   }
 };
 
-const keepStarted = (dir: string, o: Target & { project: string }, created: Record<string, unknown>): Started => {
+const keepStarted = (dir: string, o: Target & { project: string }, run: unknown, created: Record<string, unknown>): Started => {
   const started = {
     service: serviceBase(o.url),
     project: o.project,
+    run: runKey(run),
     id: String(created.id),
     ...(created.url ? { url: String(created.url) } : {}),
     accepts: acceptsOf(created),
@@ -320,11 +331,9 @@ const keepStarted = (dir: string, o: Target & { project: string }, created: Reco
 
 const forgetStarted = (dir: string) => fs.rmSync(path.join(dir, STARTED_FILE), { force: true });
 
-/** What the run could not upload, for the folder's readers, and the report it no longer needs to be resumed. */
-const closeUpload = (dir: string, done: { refused: string[]; skipped: string[]; notSent: string[] }) => {
+/** What the run did not upload, for the folder's readers. */
+const closeUpload = (dir: string, done: { refused: string[]; skipped: string[]; notSent: string[] }) =>
   noteRefused(dir, [...done.refused, ...done.skipped.map((s) => s.split(': ')[0]!), ...done.notSent]);
-  forgetStarted(dir);
-};
 
 /**
  * Uploads a run directory (`case run --out`) to the reports service: the run, its cases, then every frame and
@@ -334,7 +343,7 @@ export const pushRun = async (
   dir: string,
   o: Target & { project: string; onReady?: (url: string) => void; onProgress?: (line: string) => void },
 ): Promise<Pushed> => {
-  const kept = startedIn(dir, o);
+  const kept = startedIn(dir, o, JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as unknown);
   try {
     return await sendRun(dir, o, kept);
   } catch (error) {
@@ -352,21 +361,25 @@ const sendRun = async (
 ): Promise<Pushed> => {
   const run = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as unknown;
   const cases = fs.readFileSync(path.join(dir, 'cases.jsonl'), 'utf8');
-  const started = kept ?? keepStarted(dir, o, await createRun(o, run));
+  const started = kept ?? keepStarted(dir, o, run, await createRun(o, run));
   const id = started.id;
   const up = uploader(o, id, dir, started.accepts);
   // The run file in parts of about 256 KB: with every request's headers and bodies it runs to megabytes, more
   // than the service reads in one request. A service from before parts answers without `part`, and then
   // takes the whole file in one.
   const parts: string[] = [];
-  for (const line of cases.split('\n').filter((l) => l.trim())) {
+  const lines = cases
+    .split('\n')
+    .filter((l) => l.trim())
+    .map(up.offered);
+  for (const line of lines) {
     const last = parts.length - 1;
     if (last >= 0 && Buffer.byteLength(parts[last]!) + Buffer.byteLength(line) < CASES_PART) parts[last] += `\n${line}`;
     else parts.push(line);
   }
   for (const [n, part] of parts.entries()) {
     if (!(await up.sendPart(n, part))) {
-      await up.sendWhole(cases);
+      await up.sendWhole(lines.join('\n'));
       break;
     }
   }
@@ -422,7 +435,7 @@ export type LiveRun = {
 export const startLiveRun = async (dir: string, o: Target & { project: string; planned: number; onError?: (line: string) => void }): Promise<LiveRun> => {
   const run = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as unknown;
   const created = await createRun(o, run, { planned: o.planned });
-  const { id, accepts } = keepStarted(dir, o, created);
+  const { id, accepts } = keepStarted(dir, o, run, created);
   const up = uploader(o, id, dir, accepts);
   let next = 0;
   let parts = true;
@@ -431,7 +444,7 @@ export const startLiveRun = async (dir: string, o: Target & { project: string; p
   const filesLeft: { frames: string[]; film?: string; gif?: string }[] = [];
   let chain: Promise<void> = Promise.resolve();
   const add: LiveRun['add'] = (line) => {
-    const text = JSON.stringify(line);
+    const text = up.offered(JSON.stringify(line));
     const n = next++;
     lines.push(text);
     const files = up.filesOf(line);
