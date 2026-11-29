@@ -24,6 +24,12 @@ export type CommentChange = {
   files: string[];
   strings: { file: string; key: string; before?: string; after?: string }[];
   ids: { id: string; file: string }[];
+  /** testIDs a file lost and gained one for one. */
+  renamed?: { from: string; to: string; file: string }[];
+  /** The project's macros: a group stopped on one is fixed there. */
+  macros?: string[];
+  /** The events of a last pass were there to compare with. */
+  eventsCompared?: boolean;
   screens: string[];
   ran: number;
   total: number;
@@ -44,6 +50,8 @@ type Failure = {
   report?: string;
   picture?: string;
   gif?: string;
+  /** The same step's frame from a run of the base branch. */
+  base?: string;
   /** The GIF was made but the plan does not keep it. */
   gifRefused?: boolean;
 };
@@ -136,17 +144,21 @@ const failureOf = (c: RunCase, lane: CommentLane, change?: CommentChange): Failu
     ...(report ? { report } : {}),
     ...(lane.report && step?.screenshot && !refused.has(step.screenshot) ? { picture: fileUrl(lane.report, step.screenshot) } : {}),
     ...(lane.report && c.gif && !refused.has(c.gif) ? { gif: fileUrl(lane.report, c.gif) } : {}),
+    ...(lane.report && step?.baseScreenshot && !refused.has(step.baseScreenshot) ? { base: fileUrl(lane.report, step.baseScreenshot) } : {}),
     ...(c.gif && refused.has(c.gif) ? { gifRefused: true } : {}),
   };
 };
 
-type Cause = { kind: 'text'; key: string; file: string } | { kind: 'testId'; id: string; file: string } | { kind: 'other' };
+type Cause = { kind: 'text'; key: string; file: string } | { kind: 'testId'; id: string; to?: string; file: string } | { kind: 'other' };
 
 const causeOf = (f: Failure, change?: CommentChange): Cause => {
   const string = f.expected !== undefined ? change?.strings.find((s) => s.before === f.expected) : undefined;
   if (string) return { kind: 'text', key: string.key, file: string.file };
   const id = f.testId !== undefined && f.expected === undefined ? change?.ids.find((i) => i.id === f.testId) : undefined;
-  if (id) return { kind: 'testId', id: id.id, file: id.file };
+  if (id) {
+    const to = change?.renamed?.find((r) => r.from === id.id)?.to;
+    return { kind: 'testId', id: id.id, file: id.file, ...(to ? { to } : {}) };
+  }
   return { kind: 'other' };
 };
 
@@ -217,7 +229,7 @@ const whyChanged = (cause: Cause): string | undefined =>
   cause.kind === 'text'
     ? `This PR changed ${code(cause.key)} in ${code(cause.file)}, and the case still checks the old text.`
     : cause.kind === 'testId'
-      ? `This PR changed the testID ${code(`#${cause.id}`)} in ${code(cause.file)}, and the case still looks for it.`
+      ? `This PR ${cause.to ? `renamed ${code(`#${cause.id}`)} to ${code(`#${cause.to}`)}` : `changed the testID ${code(`#${cause.id}`)}`} in ${code(cause.file)}, and the case still looks for it.`
       : undefined;
 
 const changedSentence = (change: CommentChange): string => {
@@ -238,16 +250,41 @@ const changedSentence = (change: CommentChange): string => {
 
 const title = (f: Failure) => plain(f.c.title ?? f.c.id);
 
+// What an all-pass says: what was reached and, where the last pass's events were there to compare, that none was lost.
+const passedSentence = (change: CommentChange, eventsChanged: boolean): string => {
+  const screens = change.screens
+    .slice(0, 4)
+    .map((s) => code(s))
+    .join(', ');
+  const reached = screens ? `Your change reaches ${screens}; the cases that check it ran and passed.` : changedSentence(change);
+  return change.eventsCompared && !eventsChanged ? `${reached} No analytics events stopped being sent, no new errors.` : reached;
+};
+
 /** One failure, told whole: the change, expected against on screen, the picture or the screen read, the steps, what to do. */
 const detailed = (o: { root?: string; f: Failure; cause: Cause; drawn: boolean }): string[] => {
   const { f, cause, root } = o;
-  const picture = f.picture
-    ? ['', `<img src="${f.picture}" width="220" alt="screen at step ${f.index + 1}">`, '', `This PR, at step ${f.index + 1}.`]
-    : !o.drawn
-      ? ['', ...screenLines(f)]
-      : [];
+  const picture =
+    f.picture && f.base
+      ? [
+          '',
+          `| Base branch (passed) | This PR (failed at step ${f.index + 1}) |`,
+          '|---|---|',
+          `| <img src="${f.base}" width="220" alt="base branch"> | <img src="${f.picture}" width="220" alt="this PR"> |`,
+        ]
+      : f.picture
+        ? ['', `<img src="${f.picture}" width="220" alt="screen at step ${f.index + 1}">`, '', `This PR, at step ${f.index + 1}.`]
+        : !o.drawn
+          ? ['', ...screenLines(f)]
+          : [];
   const before = f.gif
-    ? ['', `<img src="${f.gif}" width="220" alt="the seconds before step ${f.index + 1}">`, '', 'The seconds before it failed.']
+    ? [
+        '',
+        '<details><summary>Watch the failure (4 s before it)</summary>',
+        '',
+        `<img src="${f.gif}" width="270" alt="the seconds before step ${f.index + 1}">`,
+        '',
+        '</details>',
+      ]
     : f.gifRefused
       ? ['', 'A GIF of the seconds before it is kept on the Team plan.']
       : [];
@@ -266,28 +303,38 @@ const detailed = (o: { root?: string; f: Failure; cause: Cause; drawn: boolean }
   ];
 };
 
-const grouped = (o: { root?: string; groups: { cause: Cause; failures: Failure[] }[] }): string[] =>
+const grouped = (o: { root?: string; macros?: string[]; groups: { cause: Cause; failures: Failure[] }[] }): string[] =>
   o.groups.flatMap(({ cause, failures }, i) => {
     const heading =
       cause.kind === 'text'
-        ? `${i + 1}. Text changed: ${code(cause.key)} in ${code(cause.file)}`
+        ? `${i + 1}. Copy changed: ${code(cause.key)} in ${code(cause.file)}`
         : cause.kind === 'testId'
-          ? `${i + 1}. testID changed: ${code(`#${cause.id}`)} in ${code(cause.file)}`
+          ? `${i + 1}. ${cause.to ? `testID renamed: ${code(`#${cause.id} → #${cause.to}`)}` : `testID changed: ${code(`#${cause.id}`)}`} in ${code(cause.file)}`
           : `${i + 1}. ${failures.length === 1 ? title(failures[0]!) : `Stopped at ${code(failures[0]!.step?.step ?? '?', 80)}`}`;
-    const rows = failures.map((f) => {
-      const name = f.report ? `[${code(f.c.id)}](${f.report})` : code(f.c.id);
-      const at = f.step ? `step ${f.index + 1}, ${code(stepLabel(f.step), 60)}` : '—';
-      const seen = f.onScreen !== undefined ? `“${cell(clip(f.onScreen, 60))}”` : f.step?.error ? code(f.step.error.split('\n')[0]!, 80) : '—';
-      const shot = f.picture ? `[screen](${f.picture})` : '—';
-      return `| ${name} | ${cell(named(f.target)) || '—'} | ${at} | ${seen} | ${shot} |`;
-    });
+    const several = new Set(failures.map((f) => f.target)).size > 1;
+    const name = (f: Failure) => `${f.report ? `[${code(f.c.id)}](${f.report})` : code(f.c.id)}${several ? ` (${named(f.target)})` : ''}`;
+    const shot = (f: Failure) => (f.picture ? `[screenshot](${f.picture})` : '—');
+    const table =
+      cause.kind === 'text'
+        ? [
+            '| Case | Expected | On screen |',
+            '|---|---|---|',
+            ...failures.map(
+              (f) => `| ${name(f)} | “${cell(clip(f.expected ?? '', 60))}” | ${f.onScreen !== undefined ? `“${cell(clip(f.onScreen, 60))}”` : shot(f)} |`,
+            ),
+          ]
+        : [
+            '| Case | Stopped at | Screen |',
+            '|---|---|---|',
+            ...failures.map((f) => `| ${name(f)} | ${f.step ? `step ${f.index + 1}, ${code(stepLabel(f.step), 60)}` : '—'} | ${shot(f)} |`),
+          ];
+    const macro = failures.length > 1 ? o.macros?.find((m) => failures.every((f) => f.step?.step === m || f.step?.step.startsWith(`${m} `))) : undefined;
     return [
       '',
       `**${heading}**`,
       '',
-      '| Case | Target | Stopped at | On screen | Picture |',
-      '|---|---|---|---|---|',
-      ...rows,
+      ...table,
+      ...(macro ? ['', `One fix covers ${failures.length === 2 ? 'both' : 'them all'}: the ${code(macro)} macro in lynkeus.config.json.`] : []),
       ...(failures[0] ? ['', '```sh', reproduce(o.root, failures[0]), '```'] : []),
     ];
   });
@@ -330,23 +377,26 @@ export const commentOf = (o: {
   }
   const causes = [...groups.values()];
   const one = failures.length === 1 ? failures[0] : undefined;
+  const changes = causes.every((g) => g.cause.kind !== 'other') ? 'change' : 'cause';
   const headline =
     o.headline ??
     (one
-      ? `lynkeus: 1 case broke: “${title(one)}”`
+      ? `1 case broke: “${title(one)}”`
       : failures.length
-        ? `lynkeus: ${failures.length} of ${total} cases broke${causes.length < failures.length ? `, from ${causes.length} cause${causes.length === 1 ? '' : 's'}` : ''}`
+        ? `${failures.length} of ${total} cases broke${causes.length < failures.length ? `, from ${causes.length} ${changes}${causes.length === 1 ? '' : 's'}` : ''}`
         : total === 0
-          ? 'lynkeus: no case ran'
+          ? 'No case ran'
           : passed === total
-            ? `lynkeus: all ${total} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
-            : `lynkeus: ${passed} of ${total} cases passed, the rest could not run here`);
+            ? total === 1
+              ? `1 ${o.change && !o.change.everything ? 'affected ' : ''}case passes`
+              : `All ${total} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
+            : `${passed} of ${total} cases passed, the rest could not run here`);
   const mark = failures.length ? '❌' : passed === total && total > 0 ? '✅' : '⚪';
 
   const body = one
     ? detailed({ root: o.root, f: one, cause: causeOf(one, o.change), drawn: drawn(one.target) })
     : failures.length
-      ? grouped({ root: o.root, groups: causes })
+      ? grouped({ root: o.root, macros: o.change?.macros, groups: causes })
       : [];
 
   const lost = events.length
@@ -361,8 +411,18 @@ export const commentOf = (o: {
       : noPicture.some((f) => drawn(f.target) && !f.report)
         ? 'No screenshot here: the runs are not pushed (`report.push.ci` with a reports key adds pictures and report links).'
         : undefined;
+  const why =
+    o.change && !o.change.everything && o.change.ran < o.change.total && (o.change.strings.length || o.change.ids.length)
+      ? ': only what checks the change'
+      : '';
   const footer = [
-    o.change ? (o.change.everything ? `Ran every case (${total})` : `Ran ${o.change.ran} of ${o.change.total} cases`) : o.picked ? plain(o.picked) : undefined,
+    o.change
+      ? o.change.everything
+        ? `Ran every case (${total})`
+        : `Ran ${o.change.ran} of ${o.change.total} cases${why}`
+      : o.picked
+        ? plain(o.picked)
+        : undefined,
     targets.length ? targets.map(named).join(' + ') : undefined,
     total ? `${(ms / 1000).toFixed(1)} s` : undefined,
     ...o.lanes.flatMap((lane) => (lane.report ? [`[${o.lanes.length > 1 ? `${named(targetOf(lane))} report` : 'Report'}](${lane.report})`] : [])),
@@ -375,14 +435,14 @@ export const commentOf = (o: {
   return [
     COMMENT_MARKER,
     `### ${mark} ${headline}`,
-    ...(!failures.length && o.change && !o.change.everything ? ['', changedSentence(o.change)] : []),
+    ...(!failures.length && o.change && !o.change.everything ? ['', passedSentence(o.change, events.length > 0)] : []),
     ...(failures.length && o.change && !(one && whyChanged(causeOf(one, o.change))) ? ['', changedSentence(o.change)] : []),
     ...body,
     ...(failures.length > ROWS ? ['', `and ${failures.length - ROWS} more: see the report.`] : []),
     ...lost,
     '',
     '---',
-    [...(pictureNote ? [pictureNote] : []), footer.join(' · ')].filter(Boolean).join(' '),
+    [...(pictureNote ? [pictureNote] : []), [...footer, 'lynkeus'].join(' · ')].filter(Boolean).join(' '),
     ...(o.notes?.length ? ['', ...o.notes.map((n) => `<sub>${plain(n)}</sub>`)] : []),
     ...(notRun.length
       ? [

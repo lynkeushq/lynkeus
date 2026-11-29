@@ -7,4 +7,5 @@
 - Other CIs (GitLab, CircleCI, Bitrise, EAS): it says what to add; adding it is theirs.
 - Secrets: give the person the commands. Never ask for, read or print a value.
 - Report links, failure pictures and the GIF before a failure need runs pushed (`reports` setup, `report.push.ci`); films and GIFs are kept on the Team plan.
+- `base_frames: true` (ask first: one more job per merge) shows a failure beside the same step on the default branch.
 - `status` says whether CI runs the cases and how the last run ended (with `gh`).

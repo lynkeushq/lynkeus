@@ -705,7 +705,7 @@ The tree is the screen as nested lines of meaning: kinds, labels, testIDs, value
 | `--tolerance <ratio>` | pixels allowed to differ, as a fraction (default `0.001`) |
 | `--no-freeze` | do not pin the status bar before the screenshot |
 
-### `lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--seed <text>] [--locale <tag>] [--time-zone <zone>] [--epoch <iso>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--budget <s>] [--progress <json|none>]`
+### `lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--seed <text>] [--locale <tag>] [--time-zone <zone>] [--epoch <iso>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--keep-frames <dir>] [--base-frames <dir>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--budget <s>] [--progress <json|none>]`
 
 Run cases: setup through fixtures, steps against the app, the evidence when one fails
 
@@ -734,6 +734,8 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--no-app-events` | with --out: leave the app's own event list unread. Reading it can turn on the app's tracking debug, which may draw on the screen; frames two runs compare should not have it |
 | `--screenshots` | with --out: a frame of the screen after every step of the app (a step that fails keeps one without it) |
 | `--settle <ms>` | with --screenshots: how long the screen must stay still before a frame, in ms; 700 for frames two runs can be compared by (default `150`) |
+| `--keep-frames <dir>` | with --screenshots: keep each passing case’s frames here, to compare a later failure with |
+| `--base-frames <dir>` | with --out: put the frame kept here of a failed step beside it |
 | `--frames-on-change` | with --screenshots: a step that only looks (app.see, app.wait) on an unchanged screen shares the last frame |
 | `--still <ms>` | with --screenshots, on a simulator or emulator: take each frame again until two in a row match, this many ms apart (a native transition the agent cannot see) |
 | `--frames <avif|png>` | with --screenshots: avif, the default and a few percent of the bytes (a simulator's or emulator's PNG is encoded again), or png, exact, only for frames two runs are compared by pixel for pixel (default `avif`) |
@@ -883,7 +885,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 | `--write` | save it in the cases folder instead of printing it |
 | `--host` | start `headless start` for the read, on a free driver port of its own, and stop it after |
 
-### `lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run] [--push] [--no-push]`
+### `lynkeus ci [--affected] [--base <ref>] [--keep-base-frames] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run] [--push] [--no-push]`
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
@@ -893,6 +895,7 @@ Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’
 |---|---|
 | `--affected` | only the cases the changes against --base reach |
 | `--base <ref>` | git ref --affected diffs against (default `origin/main`) |
+| `--keep-base-frames` | on the base branch: keep each passing case’s frames for pull request comments to compare with |
 | `--on-diff-error <fail|all>` | when git cannot diff against --base (an unknown ref, a shallow checkout): fail the job, or run all the cases (default `fail`) |
 | `--jobs <n>` | how many hosts and jobs (default ci.hosts.count, else 2) |
 | `--out <dir>` | where the run goes (default `lynkeus-run`) |
@@ -901,7 +904,7 @@ Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’
 | `--push` | upload the runs (by itself with ci.push or report.push.ci) |
 | `--no-push` | upload nothing, whatever ci.push and report.push say |
 
-### `lynkeus ci setup [--write] [--force]`
+### `lynkeus ci setup [--write] [--force] [--base-frames]`
 
 Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees
 
@@ -911,6 +914,7 @@ Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows a
 |---|---|
 | `--write` | write the workflow, once the person agreed to the plan |
 | `--force` | overwrite the workflow, or write it beside another that runs Lynkeus |
+| `--base-frames` | run the cases on pushes to the default branch too, to show a failure beside the step as it was there |
 
 ### `lynkeus fixtures describe [--fresh]`
 

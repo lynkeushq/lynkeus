@@ -427,6 +427,7 @@ export type RunStep = {
     heading?: string;
     events?: RunEvent[];
     screenshot?: string;
+    baseScreenshot?: string;
     videoS?: number;
     backend?: RunBackendSpan[];
     requests?: RequestRecord[];

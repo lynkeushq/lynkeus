@@ -179,7 +179,7 @@ test('one failure is told whole: the change behind it, expected against on scree
   });
   assert.match(
     text,
-    /^<!-- lynkeus results -->\n### ❌ lynkeus: 1 case broke: “Signing in shows the welcome screen”\n\nThis PR changed `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`, and the case still checks the old text\./,
+    /^<!-- lynkeus results -->\n### ❌ 1 case broke: “Signing in shows the welcome screen”\n\nThis PR changed `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`, and the case still checks the old text\./,
   );
   assert.match(text, /```diff\n- expected {3}"Your app, almost ready for launch!"\n\+ on screen {2}"Your app is ready!"\n```/);
   assert.match(text, /<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/02\.avif" width="220"/);
@@ -188,7 +188,7 @@ test('one failure is told whole: the change behind it, expected against on scree
   assert.match(text, /- No → restore it in `app\/i18n\/en\.ts`\.\n```sh\nnpx lynkeus case run cases\/sign-in\.md --on fastsim:ios\n```/);
   assert.match(
     text,
-    /\nRan 1 of 3 cases · FastSim iOS · 3\.2 s · \[Report\]\(https:\/\/lynkeus\.io\/r\/abc\) · \[Download this run\]\(https:\/\/github\.com\/a\/b\/actions\/runs\/7\) \(report\.html, with the screen at each failure\)/,
+    /\nRan 1 of 3 cases: only what checks the change · FastSim iOS · 3\.2 s · \[Report\]\(https:\/\/lynkeus\.io\/r\/abc\) · \[Download this run\]\(https:\/\/github\.com\/a\/b\/actions\/runs\/7\) \(report\.html, with the screen at each failure\) · lynkeus/,
   );
   assert.match(text, /<details><summary>2 not affected<\/summary>/);
   assert.doesNotMatch(text, /No screenshot/);
@@ -205,17 +205,22 @@ test('headless says why there is no picture and shows the screen as text instead
     result: 'failed',
     steps: [{ step: 'app.press #login-button', status: 'failed', ms: 100, error: 'No element matches {"testId":"login-button"}' }],
   });
-  const renamed = { ...change, ids: [{ id: 'login-button', file: 'app/Login.tsx' }], ran: 3 };
+  const renamed = {
+    ...change,
+    ids: [{ id: 'login-button', file: 'app/Login.tsx' }],
+    renamed: [{ from: 'login-button', to: 'sign-in-button', file: 'app/Login.tsx' }],
+    ran: 3,
+  };
   const several = commentOf({ lanes: [{ dir: runDir([welcome, gone('sign-out'), gone('demo-tabs')]) }], change: renamed });
-  assert.match(several, /### ❌ lynkeus: 3 of 3 cases broke, from 2 causes\n\nChanged: `app\/i18n\/en\.ts` \(1 string\) → screen `Welcome` → 3 of 3 cases\./);
-  assert.match(several, /\*\*2\. testID changed: `#login-button` in `app\/Login\.tsx`\*\*/);
-  assert.match(several, /\| `sign-out` \| FastSim iOS \| step 1, `press #login-button` \|/);
+  assert.match(several, /### ❌ 3 of 3 cases broke, from 2 changes\n\nChanged: `app\/i18n\/en\.ts` \(1 string\) → screen `Welcome` → 3 of 3 cases\./);
+  assert.match(several, /\*\*2\. testID renamed: `#login-button → #sign-in-button` in `app\/Login\.tsx`\*\*/);
+  assert.match(several, /\| `sign-out` \| step 1, `press #login-button` \|/);
   assert.match(several, /No screenshot here: the runs are not pushed/);
 });
 
 test('a pass says what was reached in a sentence; titles and errors ping nobody', () => {
   const passed = commentOf({ lanes: [{ dir: runDir([{ id: 'a', result: 'passed', steps: [], ms: 900 }], 'headless') }], change });
-  assert.match(passed, /### ✅ lynkeus: all 1 affected cases pass\n\nChanged: `app\/i18n\/en\.ts` \(1 string\) → screen `Welcome` → 1 of 3 cases\./);
+  assert.match(passed, /### ✅ 1 affected case passes\n\nYour change reaches `Welcome`; the cases that check it ran and passed\.\n/);
   const loud = commentOf({
     lanes: [
       {
@@ -313,9 +318,55 @@ test('the seconds before a failure become a GIF within its cap, shown in the com
 
   const run = runDir([{ ...welcome, gif: 'sign-in/before-failure.gif' }]);
   const shown = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
-  assert.match(shown, /<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/before-failure\.gif" width="220"[^>]*>\n\nThe seconds before it failed\./);
+  assert.match(
+    shown,
+    /<summary>Watch the failure \(4 s before it\)<\/summary>\n\n<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/before-failure\.gif"/,
+  );
   fs.writeFileSync(path.join(run, 'not-kept.json'), JSON.stringify(['sign-in/before-failure.gif']));
   const free = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
   assert.doesNotMatch(free, /before-failure/);
   assert.match(free, /A GIF of the seconds before it is kept on the Team plan\./);
+});
+
+test('a failing step is shown beside how it looked on the base branch, and a macro that stops several is named', () => {
+  const at = runDir([{ ...welcome, steps: [welcome.steps[0], { ...welcome.steps[1], baseScreenshot: 'sign-in/base-2.avif' }] }]);
+  const text = commentOf({ lanes: [{ dir: at, report: 'https://lynkeus.io/r/abc' }], change });
+  assert.match(
+    text,
+    /\| Base branch \(passed\) \| This PR \(failed at step 2\) \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/base-2\.avif"/,
+  );
+  const stopped = (id: string) => ({
+    id,
+    file: `cases/${id}.md`,
+    result: 'failed',
+    steps: [{ step: 'app.signIn', status: 'failed', ms: 1, error: 'No element matches {"testId":"login-button"}' }],
+  });
+  const ids = [{ id: 'login-button', file: 'app/Login.tsx' }];
+  const both = commentOf({ lanes: [{ dir: runDir([stopped('a'), stopped('b')]) }], change: { ...change, ids, macros: ['app.signIn'] } });
+  assert.match(both, /One fix covers both: the `app\.signIn` macro in lynkeus\.config\.json\./);
+});
+
+test('base frames are kept from passing cases and put beside the same failed step', async () => {
+  const { attachBaseFrame, keepFrames } = await import('../cases/baseFrames.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-base-'));
+  const shot = path.join(dir, 's.avif');
+  fs.writeFileSync(shot, 'img');
+  keepFrames(path.join(dir, 'base'), 'fastsim-ios', { id: 'x', result: 'passed', steps: [{ step: 'app.see A', status: 'passed', ms: 1, screenshot: shot }] });
+  const failing = (step: string) => [{ step, status: 'failed' as const, ms: 1, baseScreenshot: undefined as string | undefined }];
+  const same = failing('app.see A');
+  attachBaseFrame(path.join(dir, 'base'), 'fastsim-ios', { id: 'x', result: 'failed', steps: same }, path.join(dir, 'run', 'x'));
+  assert.equal(same[0]!.baseScreenshot, path.join(dir, 'run', 'x', 'base-1.avif'));
+  const edited = failing('app.see B');
+  attachBaseFrame(path.join(dir, 'base'), 'fastsim-ios', { id: 'x', result: 'failed', steps: edited }, path.join(dir, 'run', 'x'));
+  assert.equal(edited[0]!.baseScreenshot, undefined);
+});
+
+test('ci setup --base-frames also runs the default branch, keeping its frames, and comments only on pull requests', () => {
+  const { top, root, config } = repo('', { cases: { targets: ['fastsim:ios'] } });
+  assert.equal(setupCi(root, config, { write: true, baseFrames: true }).ok, true);
+  const workflow = fs.readFileSync(path.join(top, WORKFLOW), 'utf8');
+  assert.match(workflow, /pull_request:\n {2}push:\n {4}branches: \[main\]/);
+  assert.match(workflow, /path: \|\n {12}\.lynkeus\/seen\n {12}\.lynkeus\/base-frames\n {12}\.lynkeus\/events-baseline\.json/);
+  assert.match(workflow, /if \[ "\$GITHUB_EVENT_NAME" = push \]; then .* ci --keep-base-frames\n {10}else .* ci --affected/);
+  assert.match(workflow, /if: always\(\) && github\.event_name == 'pull_request'/);
 });

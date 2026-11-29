@@ -1096,6 +1096,8 @@ Opciones que deciden qué queda guardado:
 | `--out <dir>` | Escribe la ejecución como un directorio que un reporte puede leer: `run.json` y `cases.jsonl`, con una línea por intento. |
 | `--screenshots` | Con `--out`: una captura de pantalla después de cada paso de la app. |
 | `--settle <ms>` | Con `--screenshots`: cuánto tiempo tiene que estar quieta la pantalla antes de tomar la captura. Por defecto `150`; usa `700` para capturas que dos ejecuciones van a comparar. Por MCP, `case_run` acepta también `settle`, `still` y `frames`. |
+| `--keep-frames <dir>` | Con `--screenshots`: guarda ahí las capturas de cada caso aprobado, para compararlas con una falla posterior. |
+| `--base-frames <dir>` | Con `--out`: agrega a la ejecución la captura guardada ahí del paso que falló. |
 | `--frames-on-change` | Con `--screenshots`: un paso que solo mira (`app.see`, `app.wait`) sobre una pantalla que no cambió comparte la última captura en lugar de tomar otra. |
 | `--still <ms>` | Con `--screenshots`, en un simulador o un emulador: repite cada captura hasta que dos seguidas coinciden, con esta separación en milisegundos. Sirve para una transición nativa que el agente no ve. |
 | `--frames <avif\|png>` | Con `--screenshots`: el formato de las capturas. `avif` (por defecto) pesa cerca de un quinto de un PNG cuando lo escribe el host (Lynkeus FastSim), y un 4 % cuando la CLI recodifica el PNG de un simulador o un emulador; `png` es exacto, y solo hace falta cuando dos ejecuciones se comparan píxel por píxel. |
@@ -1409,6 +1411,7 @@ Lee la clave `ci` de `lynkeus.config.json` ([Configuración](/es/reference/confi
 
 | Opción | Qué hace |
 |---|---|
+| `--keep-base-frames` | En la rama base: guarda en `.lynkeus/base-frames` las capturas de cada caso aprobado, para mostrar la falla de un pull request junto al mismo paso de ahí. |
 | `--affected` | Ejecuta solo los casos que alcanzan los cambios contra `--base` (los que encuentra `case impact`). Si no hay ninguno, no ejecuta nada y lo dice. |
 | `--base <ref>` | La referencia de git contra la que compara `--affected`. Por defecto `origin/main`. |
 | `--on-diff-error <fail\|all>` | Qué hace `--affected` cuando git no puede comparar contra `--base` (una referencia que no existe, un checkout superficial sin la base): `fail`, el valor por defecto, hace fallar el job con el mensaje de git y la solución; `all` ejecuta todos los casos. |
@@ -1433,6 +1436,7 @@ Propone cómo ejecutar los casos en CI en cada pull request: qué CI encontró (
 |---|---|
 | `--write` | Escribe `.github/workflows/lynkeus.yml`. |
 | `--force` | Lo sobrescribe, o lo escribe aunque otro flujo ya ejecute Lynkeus. |
+| `--base-frames` | Ejecuta los casos también en los push a la rama por defecto, para que el comentario muestre la falla junto a cómo se veía ese paso ahí. Un job más por merge. |
 
 ### `lynkeus fixtures describe`
 

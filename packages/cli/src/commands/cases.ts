@@ -7,6 +7,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { Fixtures } from '../cases/fixtures.js';
 import { caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
+import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
 import { caseArtifactId, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import { type CasesConfig, type CaseReport, expandSteps, missingFixtures, NO_FILM, type Prepared, preparable, runCase } from '../cases/runner.js';
@@ -1276,6 +1277,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               ...(retry ? { retrying: true } : {}),
             });
             log(describe(report, { verbose }));
+            const compare = (r: CaseReport, attempt: number) => {
+              const target = runTargetOf(hello);
+              if (!target || !out) return;
+              if (typeof ctx.flags['keep-frames'] === 'string') keepFrames(path.resolve(ctx.root, ctx.flags['keep-frames']), target, r);
+              if (typeof ctx.flags['base-frames'] === 'string')
+                attachBaseFrame(path.resolve(ctx.root, ctx.flags['base-frames']), target, r, out.evidenceDir(c.id, attempt));
+            };
+            compare(report, 1);
             const first = out?.add(c, { report, attempt: 1, startedAt });
             if (first) {
               addLive(first);
@@ -1289,6 +1298,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               startedAt = again.startedAt;
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
+              compare(report, 2);
               const second = out?.add(c, { report, attempt: 2, startedAt });
               if (second) {
                 addLive(second);
@@ -1748,6 +1758,8 @@ export const caseCommands = [
         default: 150,
         value: 'ms',
       },
+      'keep-frames': { type: 'string', help: 'with --screenshots: keep each passing case’s frames here, to compare a later failure with', value: 'dir' },
+      'base-frames': { type: 'string', help: 'with --out: put the frame kept here of a failed step beside it', value: 'dir' },
       'frames-on-change': {
         type: 'boolean',
         help: 'with --screenshots: a step that only looks (app.see, app.wait) on an unchanged screen shares the last frame',

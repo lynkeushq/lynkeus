@@ -1,8 +1,9 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { coverageOf, impactOf, readSeen, SEEN_DIR, unrecordedNote, withChangedCases, withIdCases, withTextCases, withUnrecorded } from '../cases/coverage.js';
+import { BASE_FRAMES_DIR } from '../cases/baseFrames.js';
 import { readCases } from '../cases/format.js';
 import { readJson } from '../files.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
@@ -60,6 +61,26 @@ export const summaryOf = (
   ].join('\n');
 };
 
+/** testIDs a file lost and gained one for one against `base`: a rename, as the comment says it. */
+export const renamedIds = (root: string, base: string, ids: { id: string; file: string }[]): { from: string; to: string; file: string }[] => {
+  const files = [...new Set(ids.map((i) => i.file))];
+  return files.flatMap((file) => {
+    let before: string;
+    let now: string;
+    try {
+      const at = execFileSync('git', ['merge-base', base, 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+      before = execFileSync('git', ['show', `${at}:./${file}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      now = fs.readFileSync(path.join(root, file), 'utf8');
+    } catch {
+      return [];
+    }
+    const mine = ids.filter((i) => i.file === file).map((i) => i.id);
+    const gone = mine.filter((id) => before.includes(id) && !now.includes(id));
+    const came = mine.filter((id) => now.includes(id) && !before.includes(id));
+    return gone.length === 1 && came.length === 1 ? [{ from: gone[0]!, to: came[0]!, file }] : [];
+  });
+};
+
 /**
  * The `case run` a CI job makes: a host per job on its own port (kept for headless, one per case for FastSim). Frames are asked for only from hosts the
  * project names (`ci.hosts.command`, FastSim say): the default headless host draws nothing, so asking would only
@@ -79,6 +100,9 @@ export const suiteArgs = (o: {
   extra?: string[];
   /** Film each case, and keep it (`--video`). */
   film?: boolean;
+  /** Keep passing frames here (a run of the base branch), or compare failures with those kept there. */
+  keepFrames?: string;
+  baseFrames?: string;
 }): string[] => [
   'case',
   'run',
@@ -97,6 +121,8 @@ export const suiteArgs = (o: {
   o.out,
   ...(o.ownHosts ? ['--screenshots'] : []),
   ...(o.film ? ['--video'] : []),
+  ...(o.keepFrames ? ['--screenshots', '--keep-frames', o.keepFrames] : []),
+  ...(o.baseFrames ? ['--base-frames', o.baseFrames] : []),
   ...(o.push ? ['--push'] : o.noPush ? ['--no-push'] : []),
   ...(o.extra ?? []).filter((arg) => arg !== '--push' && arg !== '--no-push'),
 ];
@@ -226,6 +252,7 @@ export const ciCommands = [
     flags: {
       affected: { type: 'boolean', help: 'only the cases the changes against --base reach' },
       base: { type: 'string', help: 'git ref --affected diffs against', default: 'origin/main', value: 'ref' },
+      'keep-base-frames': { type: 'boolean', help: 'on the base branch: keep each passing case’s frames for pull request comments to compare with' },
       'on-diff-error': {
         type: 'string',
         help: 'when git cannot diff against --base (an unknown ref, a shallow checkout): fail the job, or run all the cases',
@@ -254,6 +281,8 @@ export const ciCommands = [
       const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId } = process.env;
       const artifactUrl = server && repo && runId ? `${server}/${repo}/actions/runs/${runId}` : undefined;
       let change: CommentChange | undefined;
+      const baseFrames = path.join(ctx.root, BASE_FRAMES_DIR);
+      const eventsCompared = fs.existsSync(path.join(ctx.root, '.lynkeus', 'events-baseline.json'));
       const comment = (o: Parameters<typeof commentOf>[0]) => {
         fs.mkdirSync(out, { recursive: true });
         fs.writeFileSync(path.join(out, COMMENT_FILE), commentOf({ ...o, root: ctx.root, ...(artifactUrl ? { artifactUrl } : {}) }));
@@ -320,6 +349,9 @@ export const ciCommands = [
         const running = new Set(impact.cases.map((c) => c.id));
         change = {
           files: changed,
+          renamed: renamedIds(ctx.root, String(ctx.flags.base), reach.ids),
+          macros: Object.keys(config.macros ?? {}),
+          eventsCompared,
           strings: reach.strings,
           ids: reach.ids,
           screens: [...new Set(reach.code.map((a) => a.route).concat(reach.affected.map((a) => a.route)))].filter((r) => !coverage.navigators.includes(r)),
@@ -359,6 +391,9 @@ export const ciCommands = [
           timeoutMs: ci.hosts?.timeoutMs,
           out: outOf(lane),
           push,
+          // Headless draws nothing to keep or compare.
+          ...(lane.target !== 'headless' && ctx.flags['keep-base-frames'] ? { keepFrames: baseFrames } : {}),
+          ...(lane.target !== 'headless' && !ctx.flags['keep-base-frames'] && fs.existsSync(baseFrames) ? { baseFrames } : {}),
           // A GIF of the seconds before a failure is cut from the film, on hosts that draw, when the run is pushed.
           film: push && startsFastsim(lane.hostCommand) && !ci.run?.includes('--video'),
           noPush: !push && (!!ctx.flags['no-push'] || pushes(ctx.config, 'caseRun')),

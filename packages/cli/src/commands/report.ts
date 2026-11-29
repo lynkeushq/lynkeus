@@ -215,8 +215,8 @@ const uploader = (o: Target, id: string, dir: string) => {
     for (const file of frames.filter((f) => !fitsTar(f))) await sendFile(file);
   };
   /** What a case's line names that is on disk: its frames, once each, and its film. */
-  const filesOf = (c: { video?: string; gif?: string; steps?: { screenshot?: string }[] }) => {
-    const frames = (c.steps ?? []).map((s) => s.screenshot).filter((p): p is string => !!p && existsInsideRun(dir, p));
+  const filesOf = (c: { video?: string; gif?: string; steps?: { screenshot?: string; baseScreenshot?: string }[] }) => {
+    const frames = (c.steps ?? []).flatMap((s) => [s.screenshot, s.baseScreenshot]).filter((p): p is string => !!p && existsInsideRun(dir, p));
     const film = c.video && existsInsideRun(dir, c.video) ? c.video : undefined;
     const gif = c.gif && existsInsideRun(dir, c.gif) ? c.gif : undefined;
     return { frames: [...new Set(frames)], ...(film ? { film } : {}), ...(gif ? { gif } : {}) };
@@ -295,7 +295,7 @@ export const pushRun = async (
   const work = cases
     .split('\n')
     .filter((line) => line.trim())
-    .map((line) => up.filesOf(JSON.parse(line) as { video?: string; gif?: string; steps?: { screenshot?: string }[] }));
+    .map((line) => up.filesOf(JSON.parse(line) as { video?: string; gif?: string; steps?: { screenshot?: string; baseScreenshot?: string }[] }));
   const queue = [...work];
   const total = work.length;
   let sent = 0;
@@ -323,7 +323,7 @@ export type LiveRun = {
   /** The report's address, open from the start. */
   url: string;
   /** An attempt's line and what it names, sent behind the run: the run never waits for it. */
-  add: (line: { video?: string; gif?: string; steps?: { screenshot?: string }[] }) => void;
+  add: (line: { video?: string; gif?: string; steps?: { screenshot?: string; baseScreenshot?: string }[] }) => void;
   /** Everything sent, the run closed with its final manifest: the report as `pushRun` leaves it. */
   finish: (manifest: unknown) => Promise<Pushed>;
 };

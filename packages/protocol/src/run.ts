@@ -77,6 +77,8 @@ export type RunStep = {
   events?: RunEvent[];
   /** A frame taken once the step was done, relative to the run directory. */
   screenshot?: string;
+  /** The same step's frame from a run of the base branch, relative to the run directory, for a failed step. */
+  baseScreenshot?: string;
   /** The second of the case's film this step starts at. */
   videoS?: number;
   /** What the backend did for it, when the backend exports traces to the run. */

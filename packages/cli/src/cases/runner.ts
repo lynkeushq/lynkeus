@@ -114,6 +114,8 @@ export type StepReport = {
   screenshot?: string;
   /** On a failed step with no `screenshot`: why the screen at the failure could not be kept. */
   noShot?: string;
+  /** The same step's frame from a run of the base branch, an absolute path. */
+  baseScreenshot?: string;
   /** The second of the case's film at which the step began. */
   videoS?: number;
   /** What the step made the app send its analytics SDKs, where the host captures them. */

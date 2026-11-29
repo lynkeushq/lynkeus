@@ -37,6 +37,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     }));
     const events = [...told, ...sent];
     const screenshot = within(dir, s.screenshot);
+    const baseScreenshot = within(dir, s.baseScreenshot);
     return {
       step: s.step,
       status: s.status,
@@ -48,6 +49,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
       ...(index >= c.setup.length && c.sections?.[index - c.setup.length] ? { heading: c.sections[index - c.setup.length] } : {}),
       ...(events.length > 0 ? { events } : {}),
       ...(screenshot ? { screenshot } : {}),
+      ...(baseScreenshot ? { baseScreenshot } : {}),
       ...(s.videoS !== undefined ? { videoS: s.videoS } : {}),
       ...(s.noShot ? { noShot: s.noShot } : {}),
       ...(s.backend?.length ? { backend: s.backend } : {}),

@@ -1147,6 +1147,8 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--no-app-events` | | With `--out`: leave the app's own event list unread. Reading it can turn on the app's tracking debug, which may draw on the screen, and frames that two runs compare should not have it. |
 | `--screenshots` | | With `--out`: a frame of the screen after every app step. |
 | `--settle <ms>` | `150` | With `--screenshots`: how long the screen must stay still before a frame is taken. Use 700 for frames that two runs are compared by. Over MCP, `case_run` takes `settle`, `still` and `frames` too. |
+| `--keep-frames <dir>` | | With `--screenshots`: keep each passing case's frames here, to compare a later failure with. |
+| `--base-frames <dir>` | | With `--out`: put the frame kept there of a failed step beside it in the run. |
 | `--frames-on-change` | | With `--screenshots`: a step that only looks (`app.see`, `app.wait`) on an unchanged screen shares the last frame. |
 | `--still <ms>` | | With `--screenshots`, on a simulator or an emulator: take each frame again until two in a row match, this many ms apart. For a native transition the agent cannot see. |
 | `--frames <avif\|png>` | `avif` | With `--screenshots`: `avif` is about a fifth of a PNG's bytes where the host writes it (Lynkeus FastSim), and about 4 % where the CLI encodes a simulator's or an emulator's PNG again. `png` is exact, and only for frames that two runs compare pixel for pixel. |
@@ -1401,6 +1403,7 @@ It reads the `ci` section of `lynkeus.config.json` (see [CI configuration](/refe
 
 | Flag | Default | Meaning |
 |---|---|---|
+| `--keep-base-frames` | | On the base branch: keep each passing case's frames in `.lynkeus/base-frames`, for a pull request's failure to be shown beside the same step there. |
 | `--affected` | | Run only the cases that the changes against `--base` reach, as `case impact` finds them. It builds the route graph first if there is none. With no case to run, it says so and exits with 0. |
 | `--base <ref>` | `origin/main` | The git ref `--affected` diffs against. |
 | `--on-diff-error <fail\|all>` | `fail` | What `--affected` does when git cannot diff against `--base` (an unknown ref, a shallow checkout without the base): fail the job with git's message and the fix, or run every case. |
@@ -1430,6 +1433,7 @@ Proposes how CI runs the cases on each pull request: the CI found (GitHub Action
 |---|---|
 | `--write` | Write `.github/workflows/lynkeus.yml`. |
 | `--force` | Overwrite it, or write it beside another workflow that runs Lynkeus. |
+| `--base-frames` | Run the cases on pushes to the default branch too, so the comment shows a failure beside how that step looked there. One more job per merge. |
 
 ### `lynkeus fixtures describe`
 
