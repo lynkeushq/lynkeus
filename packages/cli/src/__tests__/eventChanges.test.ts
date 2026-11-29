@@ -112,6 +112,6 @@ test('case run says what a passing case stopped sending, in its answer, run.json
   assert.match(fs.readFileSync(path.join(root, 'two', 'report.html'), 'utf8'), /changed since the last pass<\/b><ul><li>⚠ code no longer sends/);
   assert.match(
     commentOf({ lanes: [{ dir: path.join(root, 'two') }], picked: 'x' }),
-    /\*\*Events and errors\*\*[^\n]*\n\n- code no longer sends app: code_sent/,
+    /\*\*Also changed while passing\*\*\n\n- code no longer sends app: code_sent/,
   );
 });
