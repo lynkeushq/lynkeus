@@ -55,7 +55,7 @@ import {
   staleJsWarning,
   startsFastsim,
 } from '../cases/staleBundle.js';
-import { fastsimCacheNote, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
+import { fastsimCacheNote, fastsimRefusal, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
 import { writeRunReport } from './localReport.js';
 import { pushes, redact, reportProject, service, type Service } from '../reportsConfig.js';
 import { describeChanges, type LiveRun, pushRun, startLiveRun, describeLeftOut } from './report.js';
@@ -1621,6 +1621,22 @@ export const fastsimHostCommand = (
 };
 
 /**
+ * `fastsimHostCommand`, with the grant asked before a bundle is: an organization that cannot start a host was told to
+ * make one first (trial run 21).
+ */
+export const fastsimTarget = async (
+  root: string,
+  o: Parameters<typeof fastsimHostCommand>[1] = {},
+  refusal: (kits: string[]) => Promise<string | undefined> = fastsimRefusal,
+): Promise<{ command: string } | { unavailable: string }> => {
+  const found = fastsimHostCommand(root, o);
+  if (!('unavailable' in found) || !found.unavailable.startsWith('no ')) return found;
+  const kits = (['ios', 'android'] as const).flatMap((p) => installedKit(p, o.kits) ?? []);
+  const refused = await refusal(kits);
+  return refused ? { unavailable: `installed, but it cannot start: ${refused}` } : found;
+};
+
+/**
  * Each case's declared targets (`--on targets`), in the order of `cases`; a sentence when a case declares none and
  * the project neither, or one names something that is not a target.
  */
@@ -1729,7 +1745,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
       if (!check.ok) return { unavailable: `not set up${check.fix ? `: ${check.fix}` : ''}` };
       return onHosts(t, `LYNKEUS_PORT={port} ${JSON.stringify(process.execPath)} ${JSON.stringify(process.argv[1] ?? 'lynkeus')} headless start`);
     }
-    const found = fastsimHostCommand(ctx.root, {
+    const found = await fastsimTarget(ctx.root, {
       bundle: typeof ctx.flags.bundle === 'string' ? ctx.flags.bundle : undefined,
       configured: ctx.config.ci?.hosts?.command,
       ...(t === 'fastsim:ios' ? { platform: 'ios' as const } : t === 'fastsim:android' ? { platform: 'android' as const } : {}),

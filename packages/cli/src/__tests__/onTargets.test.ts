@@ -373,6 +373,14 @@ test('the FastSim target runs the installed kit on the last bundle under .lynkeu
   );
 });
 
+test('an organization that cannot start FastSim is told that, not to make a bundle', async () => {
+  const kits = tmp('lynkeus-on-kits-');
+  kit(kits, 'ios');
+  const { fastsimTarget } = await import('../commands/cases.js');
+  const said = await fastsimTarget(tmp('lynkeus-on-fastsim-'), { kits }, async () => 'this organization has no Lynkeus FastSim entitlement');
+  assert.deepEqual(said, { unavailable: 'installed, but it cannot start: this organization has no Lynkeus FastSim entitlement' });
+});
+
 /** A project with one case, and an app on a Simulator that answers every step at once. */
 const simulatorProject = (hello: Record<string, unknown> | null) => {
   const root = tmp('lynkeus-on-run-');

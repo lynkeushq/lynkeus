@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `case run --on all` told an organization with no FastSim entitlement to make a bundle first. The grant is asked before. Unit test.
 - `screen` right after a screen change could report a native view covering the app while the screen was still landing. It now says so only of a cover still there after 2 s. Unit test; not run on a device.
 - Lynkeus's own writes under `.lynkeus/` made Metro show "Refreshing..." over the app, in frames and films. `init` now adds a `blockList` for it (FastSim folders excepted) and `status` flags an app that lacks it. Unit test; not run against a live Metro.
 - A file the reports service refused stopped the whole upload, so a failed case with video could not be uploaded to a service without the failure GIF. A refused file is now left out and named, and the GIF goes only to a service that says it takes it. Pushing a folder again after a failure continues the same report. Unit tests.
