@@ -12,7 +12,7 @@ import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
-import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, NO_FILM } from '../cases/runner.js';
+import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, NO_FILM, SHORT_FILM } from '../cases/runner.js';
 import { targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
@@ -65,8 +65,9 @@ export const filmLine = (runs: TargetRun[]): string | undefined => {
   if (all.length === 0) return undefined;
   const without = all.filter(({ c }) => !c.video);
   const cut = all.filter(({ c }) => c.videoParts?.length).length;
+  const short = all.filter(({ c }) => c.warnings?.some((w) => w.startsWith(SHORT_FILM))).map(({ c }) => c.id);
   if (without.length === 0)
-    return `film: every case has one (${all.length})${cut ? `; ${cut} in parts, cut where a relaunch started the host again (report.html shows them; ffmpeg would join them)` : ''}`;
+    return `film: every case has one (${all.length})${cut ? `; ${cut} in parts, cut where a relaunch started the host again (report.html shows them; ffmpeg would join them)` : ''}${short.length ? `; ⚠ ${short.length} end before their last step: ${[...new Set(short)].slice(0, 5).join(', ')}` : ''}`;
   const why = without.flatMap(({ c }) => c.warnings ?? []).find((w) => w.startsWith(NO_FILM));
   const names = without.slice(0, 5).map(({ label, c }) => (runs.length > 1 ? `${c.id} (${label})` : c.id));
   return `⚠ film missing for ${without.length} of ${all.length} case(s): ${names.join(', ')}${without.length > 5 ? ', …' : ''}${why ? ` — ${why.slice(NO_FILM.length + 2)}` : ' — the host or device does not film'}`;
