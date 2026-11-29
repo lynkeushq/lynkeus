@@ -251,7 +251,9 @@ test('a stale bundle bundled again keeps the inputs it was made from, read befor
     return { code: 0, output: '' };
   };
   const command = `${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`;
-  assert.equal((await freshBundle(command, root, { bundle })).ok, true);
+  // Refused: the bundle may hold the file as it was before the edit.
+  const fresh = await freshBundle(command, root, { bundle });
+  assert.match(fresh.ok ? '' : fresh.text, /still older than App\.js[^\n]*change while bundling/);
   const kept = JSON.parse(fs.readFileSync(path.join(root, '.lynkeus', 'fastsim-ios', 'inputs.json'), 'utf8')) as {
     built: number;
     files: Record<string, string>;
@@ -347,4 +349,11 @@ test('a bundle with no Lynkeus token is bundled again with the project token in 
   };
   assert.deepEqual(await freshBundle(command, root, { bundle: never, token: 'tok-123' }), { ok: true });
   assert.equal(called, false);
+});
+
+test('a changed input with an older date is still a change: content decides, not dates', () => {
+  const root = app({ 'index.js': "import './About'\n", 'About.js': 'export const text = 1\n', 'package.json': '{}' });
+  assert.equal(staleBundle(RUN, root), undefined);
+  at(path.join(root, 'About.js'), 500, 'export const text = 2\n');
+  assert.equal(staleBundle(RUN, root)?.newest, 'About.js');
 });

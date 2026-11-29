@@ -280,7 +280,7 @@ export const freshBundle = async (
   if (still)
     return {
       ok: false,
-      text: `the FastSim bundle at ${still.bundle} is still older than ${still.newest} after bundling it again (is that file dated in the future?); the run would test old code`,
+      text: `the FastSim bundle at ${still.bundle} is still older than ${still.newest} after bundling it again (did it change while bundling, or is it dated in the future?); run again: this run would test old code`,
     };
   return {
     ok: true,

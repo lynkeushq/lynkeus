@@ -2,8 +2,8 @@
  * The files a FastSim bundle was made from, and whether any of them changed since: a bundle is stale when one of its
  * own inputs changed in content, not when any file in the app's folder is newer (lynkeus.config.json, a file nothing
  * imports). The list comes from the bundle's source map when it has one (Metro's own), else from the app's imports
- * walked from its entry. Kept with each input's hash in `<bundle>/inputs.json`, so a check is a stat per input and a
- * hash only of those dated after the bundle.
+ * walked from its entry. Kept with each input's hash in `<bundle>/inputs.json`, and every input is hashed at a check:
+ * a date says nothing, as `cp -p`, `rsync -a`, an archive or a restored cache keep an older one (trial run 26).
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -293,12 +293,7 @@ export const changedInput = (bundle: string, app: string, built: number): string
     keepInputs(bundle, built, snapshotInputs(app, inputs));
     return null;
   }
-  for (const [file, sum] of Object.entries(kept.files)) {
-    const full = path.join(app, file);
-    const at = stat(full);
-    if (!at) return file;
-    if (at.mtimeMs > built && hash(full) !== sum) return file;
-  }
+  for (const [file, sum] of Object.entries(kept.files)) if (hash(path.join(app, file)) !== sum) return file;
   // A config file added since (an app.config.ts, a .env.local).
   const config = configFiles(app).find((f) => !(rel(app, f) in kept.files));
   if (config) return rel(app, config);
@@ -313,7 +308,6 @@ export const changedInput = (bundle: string, app: string, built: number): string
   for (const file of Object.keys(kept.files)) byDir.set(path.dirname(file), [...(byDir.get(path.dirname(file)) ?? []), path.basename(file)]);
   const stem = (name: string) => name.replace(/(\.(?:ios|android|native))?\.[cm]?[jt]sx?$/, '');
   for (const [dir, names] of byDir) {
-    if ((stat(path.join(app, dir))?.mtimeMs ?? 0) <= built) continue;
     const stems = new Set(names.map(stem));
     const added = sourcesIn(path.join(app, dir)).find((n) => !names.includes(n) && CODE.some((ext) => n.endsWith(ext)) && stems.has(stem(n)));
     if (added) return path.join(dir, added);
