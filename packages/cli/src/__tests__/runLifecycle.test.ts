@@ -389,9 +389,13 @@ test('why reads the case of the attached app’s platform, not the other app on 
   });
   assert.match((await execute(['why'], base('ios'))).text ?? '', /^the last case \(login\) failed at app\.press #go: ios broke/);
   assert.match((await execute(['why'], base('android'))).text ?? '', /^the last case \(checkout\) failed at app\.press #pay: android broke/);
-  const picked = (await execute(['why', '--on', 'ios'], base('android'))).text ?? '';
-  assert.match(picked, /case is ios's/);
-  assert.match(picked, /the last case \(login\) failed/);
+  // No iOS app to read here: its last failure is said, and the Android app is not analysed.
+  const picked = await execute(['why', '--on', 'ios'], base('android'));
+  assert.equal(picked.code, 1);
+  assert.match(
+    picked.text ?? '',
+    /^the last case \(login\) there failed at app\.press #go: ios broke\nthe app attached here runs on android, and no ios app is attached/,
+  );
 });
 
 test('why with no target explains the last failed case of the last run on its own lane, a FastSim host gone since', async () => {

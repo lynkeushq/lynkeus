@@ -581,11 +581,14 @@ export const driveCommands = [
       try {
         if (on && attachedOn && on !== attachedOn) {
           const found = await other?.base.device().catch(() => undefined);
-          if (!found)
+          if (!found) {
+            const kept = whyScope(device.server.port, on);
+            const last = kept?.failed ? `the last ${kept.case ? `case (${kept.case})` : 'command'} there failed at ${kept.failed}\n` : '';
             return {
-              text: `the app attached here runs on ${attachedOn}, and no ${on} app is attached to read: open it there, or leave out --on`,
+              text: `${last}the app attached here runs on ${attachedOn}, and no ${on} app is attached to read: open it there, or leave out --on`,
               code: 1,
             };
+          }
           base = { ...ctx, ...other!.base } as Ctx;
           device = found;
         }
