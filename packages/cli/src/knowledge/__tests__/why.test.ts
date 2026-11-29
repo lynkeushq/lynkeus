@@ -141,7 +141,9 @@ test('a diff that took the sought text out names its file and line, and what rep
     before: 'title: "Community",',
     after: 'title: "Meet the community",',
   });
+  // Still there in another case: nothing took it out. Gone in any case: the same line.
   assert.equal(textChangeIn(DIFF, 'community'), undefined);
+  assert.equal(textChangeIn('+++ b/en.ts\n@@ -3 +3 @@\n-  ready: "Your app, almost ready",\n+  ready: "Ready",\n', 'your app, almost ready')?.line, 3);
   assert.equal(textChangeIn(DIFF, 'Podcasts'), undefined);
   const s = screen([el({ kind: 'text', text: 'Meet the community' }, 0)], 'Home');
   const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Community' }, sourceDiff: DIFF });

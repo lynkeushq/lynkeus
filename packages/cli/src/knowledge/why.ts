@@ -168,15 +168,24 @@ const clip = (line: string) => {
  * Where a diff took a text out: the file and line it was on, and the line that replaced it. Read from `git diff -U0`,
  * so each hunk's removed lines are followed by the lines put in their place.
  */
-export const textChangeIn = (diff: string, text: string): { file: string; line: number; before: string; after?: string } | undefined => {
+export const textChangeIn = (diff: string, text: string): TextChange | undefined => {
   if (!text.trim()) return undefined;
+  // As written first: "Community" replaced by "Meet the community" is a change, which ignoring case would hide. Then
+  // ignoring it, as text checks do.
+  const wanted = text.toLowerCase();
+  return changeIn(diff, (l) => l.includes(text)) ?? changeIn(diff, (l) => l.toLowerCase().includes(wanted));
+};
+
+type TextChange = { file: string; line: number; before: string; after?: string };
+
+const changeIn = (diff: string, holds: (line: string) => boolean): TextChange | undefined => {
   let file = '';
   let removed: string[] = [];
   let added: string[] = [];
   let at = 0;
   const found = () => {
-    const i = removed.findIndex((l) => l.includes(text));
-    if (i < 0 || added.some((l) => l.includes(text))) return undefined;
+    const i = removed.findIndex(holds);
+    if (i < 0 || added.some(holds)) return undefined;
     const after = added[i] ?? added[0];
     return { file, line: at + Math.min(i, Math.max(added.length - 1, 0)), before: clip(removed[i]!), ...(after !== undefined ? { after: clip(after) } : {}) };
   };
