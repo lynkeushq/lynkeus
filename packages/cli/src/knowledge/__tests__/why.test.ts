@@ -352,3 +352,18 @@ test('a contains check finds the element that holds the text, not a changed one'
   const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'cards are useful for displaying related information', contains: true } });
   assert.ok(!rules(found).includes('near-match'), JSON.stringify(found));
 });
+
+test('an error logged before an answer came is not blamed on it', () => {
+  const asked = [
+    { ...req(503, 'http://x/v1/api.json'), id: 1, startedAt: 1000 },
+    { ...req(200, 'http://x/v1/api.json'), id: 2, startedAt: 5000, mocked: true },
+  ];
+  const found = explain({
+    screen: screen([el({ kind: 'text', text: 'So empty' }, 0)], 'Podcast'),
+    requests: asked,
+    inFlight: 0,
+    target: { testId: 'favorite-button-ep-1' },
+    logs: [{ level: 'error', text: 'Error fetching episodes: {"kind":"server"}', at: 1020 }],
+  });
+  assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
+});
