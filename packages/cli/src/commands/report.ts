@@ -137,6 +137,16 @@ const statInsideRun = (dir: string, file: string): fs.Stats => {
   }
 };
 
+/** What the service did not keep (a film or GIF on Free), beside the run, so a comment links nothing missing. */
+export const REFUSED_FILE = 'not-kept.json';
+const noteRefused = (dir: string, refused: string[]) => {
+  try {
+    if (refused.length) fs.writeFileSync(path.join(dir, REFUSED_FILE), `${JSON.stringify(refused)}\n`);
+  } catch {
+    // The run folder may be gone already (report.afterPush: delete).
+  }
+};
+
 /**
  * What a run's upload sends besides its cases, shared by a push at the end and a report filled as the run goes:
  * a case's frames as one tar, its film on its own, each tried again on a dropped connection, a 5xx or a 429. A
@@ -205,14 +215,17 @@ const uploader = (o: Target, id: string, dir: string) => {
     for (const file of frames.filter((f) => !fitsTar(f))) await sendFile(file);
   };
   /** What a case's line names that is on disk: its frames, once each, and its film. */
-  const filesOf = (c: { video?: string; steps?: { screenshot?: string }[] }) => {
+  const filesOf = (c: { video?: string; gif?: string; steps?: { screenshot?: string }[] }) => {
     const frames = (c.steps ?? []).map((s) => s.screenshot).filter((p): p is string => !!p && existsInsideRun(dir, p));
     const film = c.video && existsInsideRun(dir, c.video) ? c.video : undefined;
-    return { frames: [...new Set(frames)], ...(film ? { film } : {}) };
+    const gif = c.gif && existsInsideRun(dir, c.gif) ? c.gif : undefined;
+    return { frames: [...new Set(frames)], ...(film ? { film } : {}), ...(gif ? { gif } : {}) };
   };
-  const sendCase = async (c: { frames: string[]; film?: string }) => {
+  const sendCase = async (c: { frames: string[]; film?: string; gif?: string }) => {
     await sendFrames(c.frames);
+    // A film and its GIF are kept on the plans that keep films; each goes on its own.
     if (c.film) await sendFile(c.film);
+    if (c.gif) await sendFile(c.gif);
   };
   /** One part of the run file; false when the service takes the file only whole (one from before parts). */
   const sendPart = async (n: number, text: string): Promise<boolean> => {
@@ -282,13 +295,14 @@ export const pushRun = async (
   const work = cases
     .split('\n')
     .filter((line) => line.trim())
-    .map((line) => up.filesOf(JSON.parse(line) as { video?: string; steps?: { screenshot?: string }[] }));
+    .map((line) => up.filesOf(JSON.parse(line) as { video?: string; gif?: string; steps?: { screenshot?: string }[] }));
   const queue = [...work];
   const total = work.length;
   let sent = 0;
   let bytes = 0;
   const started = Date.now();
-  const sizeOf = (c: { frames: string[]; film?: string }) => [...c.frames, ...(c.film ? [c.film] : [])].reduce((n, f) => n + statInsideRun(dir, f).size, 0);
+  const sizeOf = (c: { frames: string[]; film?: string; gif?: string }) =>
+    [...c.frames, ...(c.film ? [c.film] : []), ...(c.gif ? [c.gif] : [])].reduce((n, f) => n + statInsideRun(dir, f).size, 0);
   await Promise.all(
     Array.from({ length: Math.min(UPLOADS_AT_ONCE, queue.length) }, async () => {
       for (let c = queue.shift(); c !== undefined; c = queue.shift()) {
@@ -301,6 +315,7 @@ export const pushRun = async (
     }),
   );
   const changes = finished.changes as Pushed['changes'] | undefined;
+  noteRefused(dir, up.done.refused);
   return { url: String(finished.url), files: up.done.files, refused: up.done.refused, ...(changes ? { changes } : {}) };
 };
 
@@ -308,7 +323,7 @@ export type LiveRun = {
   /** The report's address, open from the start. */
   url: string;
   /** An attempt's line and what it names, sent behind the run: the run never waits for it. */
-  add: (line: { video?: string; steps?: { screenshot?: string }[] }) => void;
+  add: (line: { video?: string; gif?: string; steps?: { screenshot?: string }[] }) => void;
   /** Everything sent, the run closed with its final manifest: the report as `pushRun` leaves it. */
   finish: (manifest: unknown) => Promise<Pushed>;
 };
@@ -328,7 +343,7 @@ export const startLiveRun = async (dir: string, o: Target & { project: string; p
   let parts = true;
   const lines: string[] = [];
   const unsent = new Map<number, string>();
-  const filesLeft: { frames: string[]; film?: string }[] = [];
+  const filesLeft: { frames: string[]; film?: string; gif?: string }[] = [];
   let chain: Promise<void> = Promise.resolve();
   const add: LiveRun['add'] = (line) => {
     const text = JSON.stringify(line);
@@ -359,6 +374,7 @@ export const startLiveRun = async (dir: string, o: Target & { project: string; p
     for (const files of filesLeft) await up.sendCase(files);
     const finished = await up.finish(manifest);
     const changes = finished.changes as Pushed['changes'] | undefined;
+    noteRefused(dir, up.done.refused);
     return { url: String(finished.url ?? created.url), files: up.done.files, refused: up.done.refused, ...(changes ? { changes } : {}) };
   };
   return { url: String(created.url), add, finish };

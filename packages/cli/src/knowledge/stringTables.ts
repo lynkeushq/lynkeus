@@ -71,6 +71,8 @@ export type StringNarrowing = {
   showing: SourcePath[];
   /** testIDs on the elements that show a changed key, for the cases that find them by id. */
   ids: { id: string; file: SourcePath }[];
+  /** Each string that changed, by its key, for a comment to say which one broke a case. */
+  changes: { file: SourcePath; key: string; before?: string; after?: string }[];
   /** One line per string table: what it was narrowed to, or why it was not. */
   notes: string[];
 };
@@ -113,6 +115,7 @@ export const narrowStringTables = async (
   const notes: string[] = [];
   const showing = new Set<SourcePath>();
   const ids: StringNarrowing['ids'] = [];
+  const strings: StringNarrowing['changes'] = [];
   const contents = new Map<SourcePath, string | undefined>();
   const contentOf = (f: SourcePath) => {
     if (!contents.has(f)) contents.set(f, read.now(f));
@@ -133,6 +136,7 @@ export const narrowStringTables = async (
       continue;
     }
     const changes = diffStringTables(before, after);
+    strings.push(...changes.map((c) => ({ file, key: shown(c.key), before: c.before, after: c.after })));
     if (!changes.length) {
       notes.push(`${file}: a string table, and none of its strings changed`);
       continue;
@@ -165,7 +169,7 @@ export const narrowStringTables = async (
       `${file}: only strings changed (${keys.slice(0, 3).join(', ')}${keys.length > 3 ? `, ${keys.length - 3} more` : ''}), shown by ${users.size} file(s): it reaches the cases whose steps name an old or new text, or a testID on the element showing it, not every case on those screens`,
     );
   }
-  return { files: [...files], texts, showing: [...showing], ids, notes };
+  return { files: [...files], texts, showing: [...showing], ids, changes: strings, notes };
 };
 
 const normalize = (t: string) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();

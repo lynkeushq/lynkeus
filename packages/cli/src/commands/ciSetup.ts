@@ -161,12 +161,6 @@ ${plan.dir ? `    defaults:\n      run:\n        working-directory: ${plan.dir}\
       - run: ${plan.install}
 ${bundleSteps(plan.cli, plan.job.targets)}${seenCache(at)}      - name: Run the cases this diff reaches
 ${secretEnv(plan.job.secrets)}        run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
-      - name: Screens this diff reaches
-        if: always()
-        continue-on-error: true
-        run: |
-          ${npx} map build > /dev/null
-          ${npx} map check --base origin/\${{ github.base_ref }} > map-check.txt
       - name: Keep the run
         if: always()
         uses: actions/upload-artifact@v4
@@ -185,9 +179,6 @@ ${secretEnv(plan.job.secrets)}        run: ${npx} ci --affected --base origin/\$
           body="$RUNNER_TEMP/lynkeus-comment.md"
           if [ -f lynkeus-run/${COMMENT_FILE} ]; then cp lynkeus-run/${COMMENT_FILE} "$body"
           else printf '%s\\n### lynkeus did not finish: see the job log\\n' '${COMMENT_MARKER}' > "$body"; fi
-          if [ -s map-check.txt ]; then
-            { printf '\\n<details><summary>Screens this diff reaches</summary>\\n\\n\\140\\140\\140\\n'; cat map-check.txt; printf '\\140\\140\\140\\n</details>\\n'; } >> "$body"
-          fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("${COMMENT_MARKER}")) | .id' | head -n 1)
           if [ -n "$id" ]; then gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
           else gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$body"; fi
@@ -270,7 +261,7 @@ export const setupCi = (root: string, config: LynkeusConfig, o: { write?: boolea
     `CI: ${found.providers.length ? found.providers.map((p) => PROVIDERS[p]).join(', ') : 'none found (GitHub Actions is written)'}${found.easBuild && !found.providers.includes('eas') ? '; eas.json is EAS Build, not a pull request job' : ''}`,
     ...(found.wired.length ? [`already runs Lynkeus: ${found.wired.join(', ')}`] : []),
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
-    `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, the screens it reaches, and one comment with the results`,
+    `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, and one comment that says what broke and which change caused it`,
     `runner: ${plan.runner}${plan.runner.startsWith('macos') ? ' (FastSim iOS needs Apple Silicon)' : ''}`,
     `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (from this machine's runs; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}`,
     config.ci?.backend
@@ -307,7 +298,9 @@ export const setupCi = (root: string, config: LynkeusConfig, o: { write?: boolea
     lines: [
       ...lines,
       `wrote ${WORKFLOW}: commit it on a branch and open a pull request to see it run`,
-      ...(fs.existsSync(old) ? ['lynkeus-map-check.yml now repeats the screens part: delete it if one comment is enough (left as it is)'] : []),
+      ...(fs.existsSync(old)
+        ? ['lynkeus-map-check.yml comments the screens too, which the results comment already says: delete it if one comment is enough (left as it is)']
+        : []),
     ],
   };
 };
@@ -350,7 +343,7 @@ export const ciSetupCommands = [
     group: 'runs',
     summary: 'Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees',
     details:
-      'Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the screens the diff reaches, the run kept as an artifact, and one pull request comment, updated each push, with the failed cases, their step, their picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).',
+      'Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the run kept as an artifact, and one pull request comment, updated each push: what broke and which change caused it, expected against on screen, the steps, how to reproduce it, and the picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).',
     flags: {
       write: { type: 'boolean', help: 'write the workflow, once the person agreed to the plan' },
       force: { type: 'boolean', help: 'overwrite the workflow, or write it beside another that runs Lynkeus' },

@@ -58,6 +58,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
   });
   const description = typeof c.meta.description === 'string' ? c.meta.description : undefined;
   const video = within(dir, report.video);
+  const gif = within(dir, report.gif);
   return {
     id: report.id,
     ...(report.title ? { title: report.title } : {}),
@@ -73,6 +74,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     ...(report.diagnosis ? { diagnosis: report.diagnosis } : {}),
     ...(report.evidence ? { evidence: report.evidence } : {}),
     ...(video ? { video } : {}),
+    ...(gif ? { gif } : {}),
     ...(report.videoParts?.length ? { videoParts: report.videoParts.map((p) => ({ file: within(dir, p.file)!, fromStep: p.fromStep })) } : {}),
     ...(report.warnings?.length ? { warnings: report.warnings } : {}),
   };

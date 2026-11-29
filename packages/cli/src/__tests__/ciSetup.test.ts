@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { failureGif, GIF_FILE } from '../cases/failureGif.js';
 import { commentOf } from '../commands/ciComment.js';
 import { ciCheck, detectCi, planCi, setupCi, WORKFLOW, workflowOf } from '../commands/ciSetup.js';
 import { ciInstall } from '../commands/init.js';
@@ -124,38 +125,114 @@ test("the workflow's comment step creates one comment and updates it after", () 
     return fs.readFileSync(ghLog, 'utf8');
   };
   fs.rmSync(path.join(bin, 'existing'), { force: true });
-  fs.writeFileSync(path.join(root, 'map-check.txt'), 'Home\n');
   assert.match(run(), /^pr comment 7 --repo acme\/shop --body-file/m);
   const body = fs.readFileSync(path.join(root, 'lynkeus-comment.md'), 'utf8');
   assert.match(body, /^<!-- lynkeus results -->\n### lynkeus did not finish/);
-  assert.match(body, /<summary>Screens this diff reaches<\/summary>\n\n```\nHome\n```\n<\/details>/);
   fs.writeFileSync(path.join(bin, 'existing'), '41\n');
   assert.match(run(), /api --method PATCH repos\/acme\/shop\/issues\/comments\/41 -F body=@/);
 });
 
-test('the comment names each failure with its step, picture and report, and pings nobody', () => {
+const runDir = (cases: object[], target = 'fastsim-ios') => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-comment-'));
-  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ schema: 1, target: 'fastsim-ios' }));
-  const step = { step: 'app.see Hi @team | now', status: 'failed', error: 'no <b> here\nsecond line', screenshot: 'pay/01-failed.avif' };
-  fs.writeFileSync(
-    path.join(dir, 'cases.jsonl'),
-    [
-      { id: 'pay', title: 'Pay @owner | card', result: 'failed', steps: [step] },
-      { id: 'home', result: 'passed', steps: [] },
-    ]
-      .map((l) => JSON.stringify(l))
-      .join('\n'),
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ schema: 1, target }));
+  fs.writeFileSync(path.join(dir, 'cases.jsonl'), cases.map((l) => JSON.stringify(l)).join('\n'));
+  return dir;
+};
+const welcome = {
+  id: 'sign-in',
+  title: 'Signing in shows the welcome screen',
+  file: 'cases/sign-in.md',
+  result: 'failed',
+  ms: 3200,
+  diagnosis: ['"Your app, almost ready for launch!" is not on screen; "Your app is ready!" is (the text may have changed)'],
+  evidence: { screen: 'Welcome\n    text "Your app is ready!"\n    button "Let\'s go!"' },
+  steps: [
+    { step: 'app.press #login-button', status: 'passed', ms: 300 },
+    {
+      step: 'app.see text: Your app, almost ready for launch!',
+      status: 'failed',
+      ms: 3000,
+      error: 'not on screen: {"text":"Your app, almost ready for launch!"}',
+      screenshot: 'sign-in/02.avif',
+    },
+  ],
+};
+const change = {
+  files: ['app/i18n/en.ts'],
+  strings: [{ file: 'app/i18n/en.ts', key: 'welcomeScreen.readyForLaunch', before: 'Your app, almost ready for launch!', after: 'Your app is ready!' }],
+  ids: [],
+  screens: ['Welcome'],
+  ran: 1,
+  total: 3,
+  notRun: ['podcasts', 'demo'],
+};
+
+test('one failure is told whole: the change behind it, expected against on screen, the picture, the steps and what to do', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-root-'));
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'sign-in.md'), '---\nid: sign-in\n---\nsteps:\n  - app.see: { text: "Your app, almost ready for launch!" }\n');
+  const text = commentOf({
+    lanes: [{ dir: runDir([welcome]), report: 'https://lynkeus.io/r/abc' }],
+    change,
+    root,
+    artifactUrl: 'https://github.com/a/b/actions/runs/7',
+  });
+  assert.match(
+    text,
+    /^<!-- lynkeus results -->\n### ❌ lynkeus: 1 case broke: “Signing in shows the welcome screen”\n\nThis PR changed `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`, and the case still checks the old text\./,
   );
-  const text = commentOf({ lanes: [{ dir, report: 'https://lynkeus.io/r/abc' }], picked: '2 of 9 case files.' });
-  assert.match(text, /^<!-- lynkeus results -->\n### lynkeus: 1\/2 cases passed, 1 failed/);
-  assert.match(text, /\[`pay`\]\(https:\/\/lynkeus\.io\/r\/abc\/#pay\)/);
-  assert.match(text, /<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/pay\/01-failed\.avif" width="120"/);
-  assert.match(text, /fastsim-ios \| `app\.see Hi @team \\\| now`<br>`no <b> here`/);
-  // Outside a code span, an @name would notify a person.
-  assert.doesNotMatch(text.replace(/`[^`]*`/g, ''), /@[a-z]/i);
-  const unpushed = commentOf({ lanes: [{ dir }], picked: 'x', artifact: true });
-  assert.match(unpushed, /artifact holds each run/);
-  assert.doesNotMatch(unpushed, /<img/);
+  assert.match(text, /```diff\n- expected {3}"Your app, almost ready for launch!"\n\+ on screen {2}"Your app is ready!"\n```/);
+  assert.match(text, /<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/02\.avif" width="220"/);
+  assert.match(text, /✓ 1 {2}press #login-button\n✗ 2 {2}see Your app, almost ready for launch! {3}\(waited 3\.0 s\)/);
+  assert.match(text, /\*\*Is the new text intended\?\*\*\n- Yes → update line 5 of `cases\/sign-in\.md`/);
+  assert.match(text, /- No → restore it in `app\/i18n\/en\.ts`\.\n```sh\nnpx lynkeus case run cases\/sign-in\.md --on fastsim:ios\n```/);
+  assert.match(
+    text,
+    /\nRan 1 of 3 cases · FastSim iOS · 3\.2 s · \[Report\]\(https:\/\/lynkeus\.io\/r\/abc\) · \[Download this run\]\(https:\/\/github\.com\/a\/b\/actions\/runs\/7\) \(report\.html, with the screen at each failure\)/,
+  );
+  assert.match(text, /<details><summary>2 not affected<\/summary>/);
+  assert.doesNotMatch(text, /No screenshot/);
+});
+
+test('headless says why there is no picture and shows the screen as text instead; several failures are grouped by cause', () => {
+  const one = commentOf({ lanes: [{ dir: runDir([welcome], 'headless') }], change });
+  assert.match(one, /On screen at the failure \(Welcome\):\n```\ntext "Your app is ready!"\nbutton "Let's go!"\n```/);
+  assert.match(one, /No screenshot: headless draws no screen\. Run on FastSim or a device to see it\./);
+  assert.doesNotMatch(one, /<img/);
+  const gone = (id: string) => ({
+    id,
+    file: `cases/${id}.md`,
+    result: 'failed',
+    steps: [{ step: 'app.press #login-button', status: 'failed', ms: 100, error: 'No element matches {"testId":"login-button"}' }],
+  });
+  const renamed = { ...change, ids: [{ id: 'login-button', file: 'app/Login.tsx' }], ran: 3 };
+  const several = commentOf({ lanes: [{ dir: runDir([welcome, gone('sign-out'), gone('demo-tabs')]) }], change: renamed });
+  assert.match(several, /### ❌ lynkeus: 3 of 3 cases broke, from 2 causes\n\nChanged: `app\/i18n\/en\.ts` \(1 string\) → screen `Welcome` → 3 of 3 cases\./);
+  assert.match(several, /\*\*2\. testID changed: `#login-button` in `app\/Login\.tsx`\*\*/);
+  assert.match(several, /\| `sign-out` \| FastSim iOS \| step 1, `press #login-button` \|/);
+  assert.match(several, /No screenshot here: the runs are not pushed/);
+});
+
+test('a pass says what was reached in a sentence; titles and errors ping nobody', () => {
+  const passed = commentOf({ lanes: [{ dir: runDir([{ id: 'a', result: 'passed', steps: [], ms: 900 }], 'headless') }], change });
+  assert.match(passed, /### ✅ lynkeus: all 1 affected cases pass\n\nChanged: `app\/i18n\/en\.ts` \(1 string\) → screen `Welcome` → 1 of 3 cases\./);
+  const loud = commentOf({
+    lanes: [
+      {
+        dir: runDir([
+          {
+            id: 'pay',
+            title: 'Pay @owner <b>',
+            file: 'c.md',
+            result: 'failed',
+            steps: [{ step: 'app.see Hi @team | now', status: 'failed', ms: 1, error: 'no <b> @here' }],
+          },
+        ]),
+      },
+    ],
+    picked: '2 of 9 case files.',
+  });
+  assert.doesNotMatch(loud.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, ''), /@[a-z]|<b>/i);
 });
 
 test('an app that depends on lynkeus runs what it installed, an unpublished tarball too', () => {
@@ -209,4 +286,36 @@ test('ci setup does not write a workflow whose install the CI registry cannot se
   fs.writeFileSync(path.join(top, '.npmrc'), 'node-linker=hoisted\nregistry=http://localhost:4873/\n');
   assert.match(setupCi(root, config).lines[0]!, /installs from http:\/\/localhost:4873\/, which CI cannot reach/);
   registry.published = () => ({ matches: true });
+});
+
+test('the seconds before a failure become a GIF within its cap, shown in the comment unless the plan did not keep it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-gif-'));
+  const film = path.join(dir, 'video.mp4');
+  fs.writeFileSync(film, '');
+  const tried: string[][] = [];
+  const gif = failureGif(
+    film,
+    9,
+    (args) => {
+      tried.push(args);
+      fs.writeFileSync(args.at(-1)!, Buffer.alloc(tried.length < 2 ? 3000 : 900));
+    },
+    1000,
+  );
+  assert.equal(gif, path.join(dir, GIF_FILE));
+  assert.equal(tried.length, 2);
+  assert.deepEqual(tried[0]!.slice(0, 4), ['-ss', '5.00', '-t', '4.50']);
+  assert.equal(
+    failureGif(film, 9, (args) => fs.writeFileSync(args.at(-1)!, Buffer.alloc(5000)), 1000),
+    undefined,
+  );
+  assert.ok(!fs.existsSync(path.join(dir, GIF_FILE)));
+
+  const run = runDir([{ ...welcome, gif: 'sign-in/before-failure.gif' }]);
+  const shown = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
+  assert.match(shown, /<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/before-failure\.gif" width="220"[^>]*>\n\nThe seconds before it failed\./);
+  fs.writeFileSync(path.join(run, 'not-kept.json'), JSON.stringify(['sign-in/before-failure.gif']));
+  const free = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
+  assert.doesNotMatch(free, /before-failure/);
+  assert.match(free, /A GIF of the seconds before it is kept on the Team plan\./);
 });

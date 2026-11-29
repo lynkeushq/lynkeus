@@ -21,7 +21,7 @@ import { runtimeAt } from '../runtimes/index.js';
 import { REPORT_FILE } from './localReport.js';
 import { changedCases } from '../cases/changedCases.js';
 import { pushes } from '../reportsConfig.js';
-import { COMMENT_FILE, commentOf } from './ciComment.js';
+import { COMMENT_FILE, commentOf, type CommentChange } from './ciComment.js';
 import { changedSources, DiffError, reachOfChanges } from './map.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -77,6 +77,8 @@ export const suiteArgs = (o: {
   /** Case runs push by themselves here and this job does not: said to the run. */
   noPush?: boolean;
   extra?: string[];
+  /** Film each case, and keep it (`--video`). */
+  film?: boolean;
 }): string[] => [
   'case',
   'run',
@@ -94,6 +96,7 @@ export const suiteArgs = (o: {
   '--out',
   o.out,
   ...(o.ownHosts ? ['--screenshots'] : []),
+  ...(o.film ? ['--video'] : []),
   ...(o.push ? ['--push'] : o.noPush ? ['--no-push'] : []),
   ...(o.extra ?? []).filter((arg) => arg !== '--push' && arg !== '--no-push'),
 ];
@@ -248,9 +251,12 @@ export const ciCommands = [
       const jobs = Math.max(1, Number(ctx.flags.jobs ?? ci.hosts?.count ?? 2));
       const out = path.resolve(ctx.root, String(ctx.flags.out));
       // The pull request comment, beside the run, whatever becomes of the job: an old one must not stand for this one.
-      const comment = (o: Omit<Parameters<typeof commentOf>[0], 'picked'> & { picked: string }) => {
+      const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: runId } = process.env;
+      const artifactUrl = server && repo && runId ? `${server}/${repo}/actions/runs/${runId}` : undefined;
+      let change: CommentChange | undefined;
+      const comment = (o: Parameters<typeof commentOf>[0]) => {
         fs.mkdirSync(out, { recursive: true });
-        fs.writeFileSync(path.join(out, COMMENT_FILE), commentOf({ ...o, artifact: true }));
+        fs.writeFileSync(path.join(out, COMMENT_FILE), commentOf({ ...o, root: ctx.root, ...(artifactUrl ? { artifactUrl } : {}) }));
       };
       fs.rmSync(path.join(out, COMMENT_FILE), { force: true });
       // A run on someone's machine must not leave the folder as files to commit.
@@ -311,9 +317,20 @@ export const ciCommands = [
           ? `All ${files.length} case files: ${impact.reason}.`
           : `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach${own.cases.length ? `, and ${own.cases.length} the diff edits (case files or macros)` : ''}.`;
         if (!impact.reason && impact.unrecorded.length) picked += ` ${unrecordedNote(impact.unrecorded.length)}.`;
+        const running = new Set(impact.cases.map((c) => c.id));
+        change = {
+          files: changed,
+          strings: reach.strings,
+          ids: reach.ids,
+          screens: [...new Set(reach.code.map((a) => a.route).concat(reach.affected.map((a) => a.route)))].filter((r) => !coverage.navigators.includes(r)),
+          ran: running.size,
+          total: cases.length,
+          ...(impact.reason ? { everything: impact.reason } : {}),
+          notRun: cases.map((c) => c.id).filter((id) => !running.has(id)),
+        };
         if (files.length === 0) {
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: no case to run\n\n${picked}\n`);
-          comment({ lanes: [], headline: 'lynkeus: no case to run', picked });
+          comment({ lanes: [], headline: 'lynkeus: no case to run', change });
           return { text: `no case to run: ${picked}`, json: { files } };
         }
       }
@@ -342,6 +359,8 @@ export const ciCommands = [
           timeoutMs: ci.hosts?.timeoutMs,
           out: outOf(lane),
           push,
+          // A GIF of the seconds before a failure is cut from the film, on hosts that draw, when the run is pushed.
+          film: push && startsFastsim(lane.hostCommand) && !ci.run?.includes('--video'),
           noPush: !push && (!!ctx.flags['no-push'] || pushes(ctx.config, 'caseRun')),
           extra: ci.run,
         });
@@ -434,7 +453,7 @@ export const ciCommands = [
         if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
         comment({
           lanes: runs.map(({ lane, report }) => ({ dir: outOf(lane), target: targetSlug(lane.target), ...(report ? { report } : {}) })),
-          picked,
+          ...(change ? { change } : { picked }),
           notes: [...notes, ...missed],
         });
         const code = runs.find((r) => r.code !== 0)?.code ?? (declared?.missing.length ? 1 : 0);

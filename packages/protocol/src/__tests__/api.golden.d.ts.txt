@@ -504,6 +504,7 @@ export type RunCase = {
         why?: string;
     };
     video?: string;
+    gif?: string;
     videoParts?: {
         file: string;
         fromStep: number;

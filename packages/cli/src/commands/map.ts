@@ -122,6 +122,7 @@ export const reachOfChanges = async (
   code: Affected[];
   texts: StringNarrowing['texts'];
   ids: IdentifierNarrowing['ids'];
+  strings: StringNarrowing['changes'];
   notes: string[];
 }> => {
   const { stringTable: table, identifierChange } = options.runtime;
@@ -160,6 +161,7 @@ export const reachOfChanges = async (
     ),
     texts: [...(narrowed?.texts ?? []), ...(identifiers?.labels ?? [])],
     ids: [...(identifiers?.ids ?? []), ...(narrowed?.ids ?? [])],
+    strings: narrowed?.changes ?? [],
     notes: [...(identifiers?.notes ?? []), ...(narrowed?.notes ?? [])],
   };
 };
