@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- FastSim was asked at the reports service when `LYNKEUS_REPORTS_URL` pointed reports elsewhere, and so was lost. `login`, `fastsim install` and grants now use lynkeus.io or the service signed in to (`--cloud` names another), and the reports key is sent only to its own service. Unit test.
 - In `ci`, a failed case's `why` said nothing explained it while the pull request comment named the change: the run now gives `why` the branch's changes against its base. Unit test.
 - `init` proposed FastSim targets to an organization that cannot start them, where `status` proposed others. Both now ask. Unit test.
 - `case run --on all` told an organization with no FastSim entitlement to make a bundle first. The grant is asked before. Unit test.
