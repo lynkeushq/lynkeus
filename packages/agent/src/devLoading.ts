@@ -9,10 +9,13 @@ type DevLoadingView = { showMessage?: (...args: unknown[]) => unknown; hide?: (.
 const HIDING_MS = 900;
 // A banner nobody hid (a show the native side ended itself) stops counting after this.
 const AT_MOST_MS = 5000;
+// One still up this long while a driver waits for the screen is stuck (a Fast Refresh with no end said, trial run 18).
+const STUCK_MS = 1500;
 
 let shownAt: number | undefined;
 let hiddenAt: number | undefined;
 let watched = false;
+let dismiss: (() => void) | undefined;
 
 const load = (): DevLoadingView | undefined => {
   try {
@@ -40,9 +43,17 @@ export const watchDevLoading = (view: DevLoadingView | undefined = typeof __DEV_
         shownAt = undefined;
         return hide.apply(view, args);
       };
+    dismiss = () => {
+      (view.hide as (() => unknown) | undefined)?.call(view);
+    };
   } catch {
     // A frozen module: the banner goes unwatched, as before.
   }
+};
+
+/** Takes down a banner left up, so the frame taken next shows the app; it is only ever a development message. */
+export const dismissStuckBanner = (now: number = Date.now()): void => {
+  if (shownAt !== undefined && now - shownAt >= STUCK_MS) dismiss?.();
 };
 
 /** Whether the development banner is in front of the app now, or still sliding away. */

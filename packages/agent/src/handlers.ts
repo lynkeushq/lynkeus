@@ -4,7 +4,7 @@ import { type Backend, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
 import { openedSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
-import { devLoadingShowing } from './devLoading';
+import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
 import { host } from './registry';
 import { recentRequests, requestsHeld, requestsInFlight } from './requests';
@@ -521,6 +521,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       const commit = backend.commitCount();
       if (after !== undefined && commit > after) arrived = true;
       // React Native's "Refreshing..." banner over the app is not the app at rest: a frame taken now would show it.
+      dismissStuckBanner();
       if (commit !== lastCommit || devLoadingShowing() || (await busy())) {
         lastCommit = commit;
         quietSince = Date.now();
