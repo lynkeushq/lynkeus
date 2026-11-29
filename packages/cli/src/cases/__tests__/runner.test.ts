@@ -275,6 +275,32 @@ test('a run that asks for routes keeps the screen each step left the app on, rea
   assert.ok(plain.steps.every((s) => s.route === undefined));
 });
 
+test('a relaunch starts the app’s trace over, and the screens on both sides of it are kept', async () => {
+  const c = parseCase('---\nid: again\n---\nsteps:\n  - app.press: "#refresh"\n  - app.relaunch\n  - app.press: "#refresh"\n', 'again.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  let events: { seq: number; t: number; kind: 'route'; route: string; path: string[] }[] = [];
+  const reach = (route: string) => events.push({ seq: events.length + 1, t: 0, kind: 'route', route, path: [] });
+  device.trace = async (since?: number) => ({ last: events.length, events: events.filter((e) => e.seq > (since ?? 0)) });
+  const press = device.press.bind(device);
+  const routes = ['Home.Main', 'Settings.Main'];
+  device.press = async (params) => {
+    const done = await press(params);
+    reach(routes.shift()!);
+    return done;
+  };
+  const relaunch = async () => {
+    events = [];
+    (device as unknown as { attachedAt: number }).attachedAt = Date.now() + 1;
+  };
+  const report = await runCase(c, { base, config, fixtures, routes: 'fresh', relaunch });
+  assert.deepEqual(report.routes, ['Home.Main', 'Settings.Main']);
+  assert.deepEqual(
+    report.steps.map((s) => s.route),
+    ['Home.Main', 'Home.Main', 'Settings.Main'],
+  );
+});
+
 test('a step that only looked keeps the screen it found; one skipped gets none', () => {
   const ran: StepReport[] = [
     { step: 'a', status: 'passed', ms: 0 },
@@ -1940,4 +1966,12 @@ test('a run that asked for frames says which steps the host left without one', a
     ['frame', 'no frame was kept for this step', 'no frame was kept for this step', 'frame'],
   );
   assert.ok(report.warnings?.includes('no frame at step(s) 2-3: --screenshots asked for one and none was kept'), JSON.stringify(report.warnings));
+});
+
+test('a dry run refuses a step the run would', async () => {
+  const c = parseCase('---\nid: back\n---\nsteps:\n  - app.back: true\n  - app.back\n', 'back.md');
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, dry: true });
+  assert.equal(report.result, 'failed');
+  assert.match(JSON.stringify(report.steps), /unexpected argument/);
 });

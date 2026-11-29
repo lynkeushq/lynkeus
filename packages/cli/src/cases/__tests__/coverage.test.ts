@@ -113,7 +113,8 @@ test('a case with no record of its screens runs when the change reaches one: a p
     c('pressed', [{ verb: 'app.press', value: 'Podcast' }]),
     c('recorded', [{ verb: 'app.press', value: 'x' }]),
   ];
-  const seen = { recorded: ['Home'] };
+  // A record with no screen counts as none.
+  const seen = { recorded: ['Home'], pressed: [] };
   const coverage = coverageOf(cases, ['Home', 'List'], seen);
   const impact = impactOf([{ route: 'List', distance: 0, via: 'List.tsx', through: [] }], coverage);
   const told = withUnrecorded(impact, coverage, seen, true);

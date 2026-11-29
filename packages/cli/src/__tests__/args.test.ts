@@ -86,6 +86,7 @@ test('MCP serves a small core by default and everything else on request', () => 
     'map plan',
     'map show',
     'mock',
+    'os appstate',
     'os deeplink',
     'os language',
     'press',

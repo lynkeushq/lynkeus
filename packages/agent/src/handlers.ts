@@ -4,7 +4,7 @@ import { type Backend, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
 import { openedSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
-import { devLoadingShowing } from './devLoading';
+import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
 import { host } from './registry';
 import { recentRequests, requestsHeld, requestsInFlight } from './requests';
@@ -58,8 +58,13 @@ const insideOf = (elements: Element[], e: Element, ancestor: number): boolean =>
 
 // `nth` counts the elements that say the whole text first, then those that only contain it: the second "Favorite"
 // button is not a card whose label holds the word (trial run 17). Exact scores are 3 and 4.
-const nthOf = (matches: Element[], target: Target, nth: number): Element | undefined =>
-  [...matches.filter((e) => score(e, target) >= 3), ...matches.filter((e) => score(e, target) < 3)][nth];
+// A control's own text is the control, not a second match: a device lists only the control, headless both
+// (trial run 18).
+const nthOf = (elements: Element[], matches: Element[], target: Target, nth: number): Element | undefined => {
+  const controls = matches.filter((e) => e.kind === 'button' || e.kind === 'input');
+  const own = matches.filter((e) => e.kind === 'button' || e.kind === 'input' || !controls.some((c) => insideOf(elements, e, c.i)));
+  return [...own.filter((e) => score(e, target) >= 3), ...own.filter((e) => score(e, target) < 3)][nth];
+};
 
 // Of several rows with a "like" button, the one that goes with a text shares
 // the smallest container with it, and within that container is nearest to it.
@@ -73,7 +78,7 @@ const pickWithin = (elements: Element[], { within, ...target }: Target & { withi
     const level: Element | undefined = container;
     const here = level ? matches.filter((e) => e.i === level.i || insideOf(elements, e, level.i)) : matches;
     if (here.length > 0) {
-      if (nth !== undefined) return nthOf(here, target as Target, nth);
+      if (nth !== undefined) return nthOf(elements, here, target as Target, nth);
       // A card made accessible reads its children's words run together, so it contains the text of every button in
       // it: an exact label beats one that only contains the text, and of matches nested in one another the innermost wins.
       const top = Math.max(...here.map((e) => score(e, target as Target)));
@@ -101,6 +106,7 @@ export const pick = (elements: Element[], target: Target): Element | undefined =
   if ('within' in target && target.within) return pickWithin(elements, target as Target & { within: Scope });
   if ('nth' in target && target.nth !== undefined)
     return nthOf(
+      elements,
       elements.filter((e) => matchable(e) && score(e, target) > 0),
       target,
       target.nth,
@@ -515,6 +521,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       const commit = backend.commitCount();
       if (after !== undefined && commit > after) arrived = true;
       // React Native's "Refreshing..." banner over the app is not the app at rest: a frame taken now would show it.
+      dismissStuckBanner();
       if (commit !== lastCommit || devLoadingShowing() || (await busy())) {
         lastCommit = commit;
         quietSince = Date.now();

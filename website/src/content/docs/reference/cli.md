@@ -1332,7 +1332,7 @@ When git cannot make the diff (a `--base` that is not a ref in the checkout, or 
 
 Cases the diff edits itself run too, whatever screens they cover: case files changed or new, cases calling a macro whose steps changed in `lynkeus.config.json`, and every case when that file changes what they run with (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` and the like) or a fixtures server or headless entry does. Reports-only settings (`report`, `ci`, `device`) change nothing. `lynkeus ci --affected` does the same.
 
-When the change reaches any screen, a case with no record in `--seen` (it never passed here, or the checkout is fresh) is listed too, as `no record of the screens it passes`: a case can reach a screen by pressing, which its source does not say. `ci --affected` does the same.
+When the change reaches any screen, a case with no record in `--seen`, or one that kept no screen (it never passed here, or the checkout is fresh), is listed too, as `no record of the screens it passes`: a case can reach a screen by pressing, which its source does not say. `ci --affected` does the same.
 
 | Flag | Default | Meaning |
 |---|---|---|

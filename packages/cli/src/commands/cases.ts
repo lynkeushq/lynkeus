@@ -655,9 +655,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const files = caseFiles(ctx.args, home, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
   const target = as.target ? undefined : ctx.flags.host && typeof ctx.flags['host-command'] !== 'string' ? 'headless' : undefined;
+  // Said in the answer, and counted: a case left out without a word reads as one that does not exist (trial run 18).
+  const left: string[] = [];
   const cases = files.flatMap(readCases).filter((c) => {
     const skip = target && skippedOn(c.meta, target);
-    if (skip) ctx.err(`${c.id}: ${skip}`);
+    if (skip) left.push(`⏭️ ${c.id}: ${skip}`);
     return !skip;
   });
   const dry = !!ctx.flags['dry-run'];
@@ -1494,7 +1496,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             : '') +
         (dry ? `\n${expandSteps(cases.find((c) => c.id === r.id)!, config).join('\n')}` : ''),
     ),
-    `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+    ...left,
+    `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     ...notes,
     ...uploadedUnder,
   ].join('\n');

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { AgentServer } from 'lynkeus-client';
 import type { HelloEvent } from 'lynkeus-protocol';
 
-import { appDevice, type DeviceInfo, type Platform } from '../device/devices.js';
+import { appDevice, type DeviceInfo, type Platform, simulatorOfPeer } from '../device/devices.js';
 import { Device } from '../device/driver.js';
 
 const sim = (id: string, name = 'iPhone 17 Pro'): DeviceInfo => ({ id, name, platform: 'ios', type: 'simulator', connected: true });
@@ -93,4 +93,20 @@ test('a screenshot after the switch goes through adb to the emulator, not simctl
     process.env.PATH = saved;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the Simulator the app dialed from wins when several run it', async () => {
+  const both = machine([sim('AAAA'), sim('BBBB')], { AAAA: ['com.shop'], BBBB: ['com.shop'] });
+  assert.equal((await appDevice('ios', 'com.shop', undefined, { ...both, peer: async () => 'BBBB' })).id, 'BBBB');
+  assert.equal((await appDevice('ios', 'com.shop', undefined, { ...both, peer: async () => undefined })).id, 'AAAA');
+});
+
+test('the process holding the app’s port says its Simulator', async (t) => {
+  if (process.platform !== 'darwin') return t.skip('lsof of Simulator processes is macOS only');
+  const udid = 'FCF4CB05-1111-2222-3333-444455556666';
+  const exec = (async (cmd: string) =>
+    cmd === 'lsof'
+      ? { stdout: 'p100\nn127.0.0.1:8123->127.0.0.1:52000\np200\nn127.0.0.1:52000->127.0.0.1:8123\n', stderr: '' }
+      : { stdout: `/Users/x/Library/Developer/CoreSimulator/Devices/${udid}/data/Containers/Bundle/Application/A/Shop.app/Shop\n`, stderr: '' }) as never;
+  assert.equal(await simulatorOfPeer(52000, exec), udid);
 });

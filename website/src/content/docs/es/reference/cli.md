@@ -1344,7 +1344,7 @@ Si git no puede hacer el diff (porque `--base` no es una referencia de ese check
 
 También corren los casos que el diff toca directamente, cubran las pantallas que cubran: los archivos de casos cambiados o nuevos, los que llaman a una macro cuyos pasos cambiaron en `lynkeus.config.json`, y todos cuando ese archivo cambia con qué corren (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` y similares) o cambia el servidor de fixtures o la entrada del host sin pantalla. Lo que solo usan los reportes (`report`, `ci`, `device`) no cambia nada. `lynkeus ci --affected` hace lo mismo.
 
-Si el cambio alcanza alguna pantalla, también se listan los casos sin registro en `--seen` (porque nunca pasaron aquí o porque el checkout es nuevo), con el motivo `no record of the screens it passes`: un caso puede llegar a una pantalla tocando botones, y eso no se ve en su texto. `ci --affected` hace lo mismo.
+Si el cambio alcanza alguna pantalla, también se listan los casos sin registro en `--seen`, o cuyo registro no guardó ninguna pantalla (porque nunca pasaron aquí o porque el checkout es nuevo), con el motivo `no record of the screens it passes`: un caso puede llegar a una pantalla tocando botones, y eso no se ve en su texto. `ci --affected` hace lo mismo.
 
 | Opción | Qué hace |
 |---|---|

@@ -21,6 +21,7 @@ import type {
   RunStepPhase as StepPhase,
   Screen,
   Target,
+  TraceEvent,
 } from 'lynkeus-protocol';
 
 import { lynkeusDir } from '../config.js';
@@ -32,6 +33,7 @@ import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { leafOf } from '../knowledge/nesting.js';
 import { type Base, type Command, find } from '../registry.js';
+import { parseFor } from '../registry.js';
 import { execute, laneLabel, markLogs, noteCaseEnd, notePrinted, onPhone, platformOf, scopeWhy, targetOf, unreachable, whyFor } from '../runtime.js';
 import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
@@ -654,7 +656,10 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   const command = find(name) ?? find(`os ${name}`);
   if (!command) return `${step.verb} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`;
   try {
-    argvFor(command, step.value);
+    const argv = argvFor(command, step.value);
+    // Parsed as the run parses it: a dry run refuses what the run would (`app.back: true`). A reference is only
+    // known at run time.
+    if (!JSON.stringify(step.value ?? null).includes('{{')) parseFor(command, argv.slice(command.name.split(' ').length));
   } catch (error) {
     return (error as Error).message;
   }
@@ -839,6 +844,38 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // With routes asked for, where the trace stood as each step first acted, by its place among the steps run: the
   // screens reached before the next one acted are where that step left the app. Read off marks the steps take anyway.
   const actedAt: (number | undefined)[] = [];
+  // The screens the case went through, gathered as it goes: a relaunch starts the app's trace over, and a long case
+  // pushes its first screens out of it. `seq` keeps growing across both.
+  const routeLog: { seq: number; route: string }[] = [];
+  const routeTrace: { cursor?: number; offset: number; app?: number } = { offset: 0 };
+  // A process started again counts its trace from 1: told by a new attach, or a count behind the one read.
+  const restarted = (last: number, d: Device) => routeTrace.cursor !== undefined && (last < routeTrace.cursor || d.attachedAt !== routeTrace.app);
+  const harvest = (t: { last: number; events: TraceEvent[] }, d: Device): void => {
+    if (routeTrace.cursor === undefined) return;
+    if (restarted(t.last, d)) {
+      routeTrace.offset += routeTrace.cursor + 1;
+      routeTrace.cursor = 0;
+      routeTrace.app = d.attachedAt;
+    }
+    for (const e of t.events) {
+      if (e.seq <= routeTrace.cursor) continue;
+      if (e.kind === 'route' && e.route) routeLog.push({ seq: e.seq + routeTrace.offset, route: e.route });
+      routeTrace.cursor = e.seq;
+    }
+  };
+  const gather = async (): Promise<void> => {
+    if (routeTrace.cursor === undefined) return;
+    await device()
+      .then(async (d) => {
+        const t = await d.trace(routeTrace.cursor);
+        harvest(restarted(t.last, d) ? await d.trace(0) : t, d);
+      })
+      .catch(() => undefined);
+  };
+  // A screen a check read counts too: an app may not say its first route again after a relaunch.
+  const onRoute = (route: string | undefined): void => {
+    if (route && routeTrace.cursor !== undefined && routeLog.at(-1)?.route !== route) routeLog.push({ seq: routeTrace.cursor + routeTrace.offset, route });
+  };
   let stepAt = -1;
   let lastFrame: { file: string; shape?: string } | undefined;
   // The app numbers its requests as they start. A step that looks for one counts only those started after the
@@ -1020,6 +1057,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const seen = async (params: Record<string, unknown>): Promise<string | undefined> => {
     const d = await device();
     const screen = await d.screen();
+    onRoute(screen.route);
     const elements = presented(screen);
     if (typeof params.route === 'string' && screen.route !== params.route) return `on ${screen.route ?? 'no route'}, not ${params.route}`;
     if ('layer' in params) {
@@ -1396,13 +1434,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       away
         ? Promise.resolve(undefined)
         : d.trace().then(
-            (t) => t.last,
+            (t) => {
+              harvest(t, d);
+              return t.last;
+            },
             () => undefined,
           );
     await timed('marks', async () => {
       mark ??= await lastSeq();
       if (!LOOKING.has(name)) actedFrom = await lastSeq();
-      if (options.routes && stepAt >= 0 && actedAt[stepAt] === undefined && !LOOKING.has(name)) actedAt[stepAt] = actedFrom;
+      if (options.routes && stepAt >= 0 && actedAt[stepAt] === undefined && !LOOKING.has(name))
+        actedAt[stepAt] = actedFrom === undefined ? undefined : actedFrom + routeTrace.offset;
       // An interruption handled inside a wait is not the action the wait is about.
       if (!away && ((!LOOKING.has(name) && !handling && macroDepth === 0) || requestsAfter === undefined)) await markRequests(d).catch(() => undefined);
     });
@@ -1568,6 +1610,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    */
   const relaunch = async (): Promise<string> => {
     let how: string;
+    // The trace goes with the process: what it holds of the case is read before it starts over.
+    await gather();
     // The same process goes on, and so does its film.
     const remounted = !!options.remount && (await options.remount());
     if (remounted) how = 'mounted the app again (the host is kept for the run)';
@@ -2264,7 +2308,6 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // A setup that failed leaves the steps nothing to stand on, with or without `continue`.
   let setupFailed = false;
   let unsupported = false;
-  let routesFrom: number | undefined;
   // The screen a reused app was left on: a reset reports it once more before the case's own screens.
   let routesStale: string | undefined;
   if (options.prepared) {
@@ -2400,10 +2443,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     options.onStep?.(place);
     const ended = (status: StepReport['status']) => options.onStep?.({ ...place, status, ms: Date.now() - t0 });
     // Where the app's trace stood before the case first touched it: the screens after it are the case's.
-    if (options.routes && routesFrom === undefined && (step.verb.startsWith('app.') || config.macros?.[step.verb])) {
+    if (options.routes && routeTrace.cursor === undefined && (step.verb.startsWith('app.') || config.macros?.[step.verb])) {
       const d = await device().catch(() => undefined);
-      routesFrom = await d?.trace().then(
-        (t) => t.last,
+      await d?.trace().then(
+        (t) => {
+          routeTrace.cursor = t.last;
+          routeTrace.app = d.attachedAt;
+        },
         () => undefined,
       );
       // An app started for this case begins where it begins; one reused from a case before was left elsewhere.
@@ -2555,19 +2601,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     ...(warnings.length ? { warnings } : {}),
   };
   if (options.events) report.events = recorded;
-  if (routesFrom !== undefined) {
-    const events = await device()
-      .then((d) => d.trace(routesFrom))
-      .then((t) => t.events)
-      .catch(() => []);
-    const walked = events.flatMap((e) => (e.kind === 'route' && e.route ? [e.route] : []));
+  if (routeTrace.cursor !== undefined) {
+    await gather();
+    const walked = routeLog.map((e) => e.route);
     while (walked.length > 0 && walked[0] === routesStale) walked.shift();
     report.routes = [...new Set(walked)].sort();
-    stepRoutes(
-      steps.slice(firstRun),
-      actedAt,
-      events.flatMap((e) => (e.kind === 'route' && e.route ? [{ seq: e.seq, route: e.route }] : [])),
-    );
+    stepRoutes(steps.slice(firstRun), actedAt, routeLog);
   }
   if (!options.dry && !options.setupOnly && (await offers('nativeValues'))) {
     const reads = readsOf(await (await device().catch(() => undefined))?.command('nativeValues').catch(() => undefined));

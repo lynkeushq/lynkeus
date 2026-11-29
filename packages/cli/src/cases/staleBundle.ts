@@ -66,7 +66,8 @@ export const newestSource = (appDir: string, skip: string[] = [], ignore?: (file
       if (entry.name.startsWith('.')) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!NOT_APP_CODE.has(entry.name) && !skipped.has(full)) walk(full);
+        // A run's folder (`--out`, `ci`'s lynkeus-run) is output, however recently written.
+        if (!NOT_APP_CODE.has(entry.name) && !skipped.has(full) && !fs.existsSync(path.join(full, 'run.json'))) walk(full);
       } else if (entry.isFile() && SOURCE.test(entry.name) && !TEST.test(entry.name) && !ignore?.(full)) {
         const { mtimeMs } = fs.statSync(full);
         if (!newest || mtimeMs > newest.mtimeMs) newest = { file: full, mtimeMs };

@@ -84,7 +84,7 @@ export const awayNote = (server: Partial<Pick<AgentServer, 'appState' | 'hello'>
   if (!onPhone(server)) return undefined;
   const state = server?.appState;
   if (state !== 'background' && state !== 'inactive') return undefined;
-  const back = 'what it lists is not what is on screen; relaunch it (or `lynkeus os appstate active` in a terminal)';
+  const back = 'what it lists is not what is on screen; bring it back with os appstate active (the os_appstate tool over MCP), or relaunch it';
   if (opened)
     return `the app went to the background: it opened ${opened}, and ${/^https?:/i.test(opened) ? 'the browser' : 'another app'} is in front; ${back}`;
   if (state === 'inactive') return `the app is inactive: a system screen is in front of it (a permission prompt, Control Center); ${back}`;

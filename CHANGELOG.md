@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The old-JavaScript warning no longer counts a run folder (`lynkeus-run/run.json`) as app code. Unit test.
+- A case whose own `targets:` leave out headless disappeared from a `host` run's answer; it is now listed as skipped and counted on the result line. Unit test.
+- `case run --dry-run` accepted steps the run refuses (`app.back: true`); each step's command is now parsed as the run parses it. Unit test.
+- A "Refreshing..." banner left up (an update that never says it ended) got into frames; while a driver waits for a still screen, one up for more than 1.5 s is taken down. A banner the native side draws by itself is not seen. Unit test; not run on a device.
+- `report.html` showed launch settings a target could not apply (`launch.unsupported`) as if it had; they are struck out and marked not applied. Unit test.
+- The app-in-background message suggested a CLI command that crashed with a Node stack trace under a running MCP server: `os appstate` is now an MCP tool (`os_appstate`), and a port another process holds is said in one line instead of crashing any command. Unit tests.
+- With two Simulators running the same app, `os language` (and other OS commands and films) could act on the other one: the Simulator is now told by the process holding the attached app's connection. Unit tests.
+- `nth` counted a button and its own text as two matches on headless, so `nth: 1` pressed another row than on a device; a control's own text is no longer counted apart. Unit test.
+- `case impact` missed cases that relaunch: the app's trace starts over, so their `.lynkeus/seen` records kept no screens. Screens are now gathered across relaunches and from what checks read, and a record with no screen counts as none, so its case runs. Unit tests.
 - A run on a Simulator, emulator or phone says when frames take much of its time (`--frames-on-change`), and when it repeats cases already run there it suggests headless or Lynkeus FastSim for iterating (once per process). With `--frames-on-change`, a step that shared a frame no longer loses it when the frame is re-encoded to AVIF. Unit tests.
 - The comment follows the approved design: base branch beside the pull request when `ci setup --base-frames` keeps the default branch's frames, a renamed testID named with both ids, a macro that stops several cases named as the one fix, the GIF folded. `ci --keep-base-frames`, `case run --keep-frames` and `--base-frames`. Unit tests.
 - The CI pull request comment was redone: what broke and which change caused it come first, then expected against on screen, the steps, whether a new text was intended and how to reproduce it; failures grouped by cause; headless shows the screen as text and says why there is no picture; one line says how many cases ran and links the run's artifact and report. The raw map-check block is gone. A failed case that was filmed gets a GIF of the 4 s before the failure (ffmpeg, under 1 MB), shown in the comment when the run is pushed; `ci` films FastSim lanes it pushes. Unit tests; not run on GitHub.

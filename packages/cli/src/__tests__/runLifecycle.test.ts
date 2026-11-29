@@ -553,6 +553,13 @@ test('a case under a system alert fails instead of passing on what nobody can se
   assert.equal((await run()).result, 'passed');
 });
 
+test('a case its targets leave out of a host run is listed as skipped and counted', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'cases', 'device.md'), '---\nid: device\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
+  const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
+  assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1\/1 passed, 1 skipped/);
+});
+
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
   const sharp = await import('sharp').then((m) => m.default).catch(() => undefined);
   if (!sharp) return t.skip('sharp is not installed');
@@ -645,4 +652,14 @@ test('an answer about the app says once when the app it drives changed, and when
     'now driving the Android emulator app; the iOS Simulator app the answers came from before left (closed, relaunched or sent away)',
   );
   assert.equal(say({ key: android.key, lane: android.lane, away: [], port: 8123 }), undefined);
+});
+
+test('a run folder is no app code, however new: no stale JavaScript warning for it', async () => {
+  const { newestSource } = await import('../cases/staleBundle.js');
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-stale-'));
+  fs.writeFileSync(path.join(app, 'App.tsx'), '');
+  fs.mkdirSync(path.join(app, 'lynkeus-run'));
+  fs.writeFileSync(path.join(app, 'lynkeus-run', 'run.json'), '{}');
+  fs.utimesSync(path.join(app, 'lynkeus-run', 'run.json'), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
+  assert.equal(path.basename(newestSource(app)?.file ?? ''), 'App.tsx');
 });
