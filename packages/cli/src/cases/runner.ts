@@ -232,6 +232,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
+  /** Told what each frame (and what the step sent) took after its step, with screenshots. */
+  onFrames?: (ms: number) => void;
 };
 
 /**
@@ -1965,7 +1967,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // Frames the host is still encoding: the case waits for them before it says it is done.
   const encoding: string[] = [];
   // Frames a simulator or emulator gave as PNG, being encoded again as AVIF while the case goes on.
-  const compacting: Promise<void>[] = [];
+  const compacting: Promise<[string, string]>[] = [];
   // A JavaScript SDK's events are read from its requests' bodies, which the app keeps only when asked.
   if ((keeping || checksEvents) && (await offers('networkBodies'))) {
     const d = await device();
@@ -1998,7 +2000,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
   // What a step leaves for a report: the frame after it and what it sent. Nothing here may fail the case.
-  const record = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, commitBefore?: number) => {
+  const record = async (...args: Parameters<typeof keep>): Promise<void> => {
+    if (!evidence?.screenshots || !options.onFrames) return keep(...args);
+    const from = Date.now();
+    await keep(...args);
+    options.onFrames(Date.now() - from);
+  };
+  const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, commitBefore?: number) => {
     if (startedAt !== undefined) report.videoS = startedAt;
     if (config.serverEvents && options.fixtures) {
       const { fixture: name, provider } = config.serverEvents;
@@ -2200,11 +2208,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           warn(`${FRAME_NOT_APP} at step ${index} (${report.step}): the app was ${state}, so a system view or another app is in front`);
         if (file.endsWith('.png') && evidence.frames !== 'png') {
           const taken = file;
-          compacting.push(
-            compactFrame(taken).then((compact) => {
-              if (report.screenshot === taken) report.screenshot = compact;
-            }),
-          );
+          compacting.push(compactFrame(taken).then((compact): [string, string] => [taken, compact]));
         }
         // What each pixel shows: comparing two runs' frames needs to tell the data they were given (a name,
         // a balance) from how it was drawn.
@@ -2501,7 +2505,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     await d?.command('networkBodies', { on: false }).catch(() => undefined);
   }
-  await Promise.all(compacting);
+  // Every step that shares a frame (one that only looked, with `onChange`) follows it to its new name.
+  const compacted = new Map(await Promise.all(compacting));
+  for (const step of steps) if (step.screenshot && compacted.has(step.screenshot)) step.screenshot = compacted.get(step.screenshot);
   if (encoding.length > 0) {
     const until = Date.now() + 15_000;
     while (encoding.some((f) => !fs.existsSync(f)) && Date.now() < until) await sleep(25);

@@ -141,6 +141,11 @@ export class Flakes {
     ].slice(-KEPT);
   }
 
+  /** Whether the ledger has the case on a Simulator, emulator or phone already. */
+  ranOnDevice(id: string): boolean {
+    return !!this.ledger[id]?.last.some((o) => o.where === 'ios' || o.where === 'android');
+  }
+
   /** How long a case took when it last passed, if the ledger has seen it pass. */
   lastMs(id: string): number | undefined {
     return [...(this.ledger[id]?.last ?? [])].reverse().find((o) => o.result === 'passed' && o.ms !== undefined)?.ms;
