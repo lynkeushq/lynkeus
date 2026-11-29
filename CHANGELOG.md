@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Headless passed `app.see { scroll: false }` for content out of view. Where its layout puts the element outside the window, the step is now unsupported on headless. Unit test.
 - A Simulator or emulator running older JavaScript than the source passed its cases with only a warning. The app is now relaunched before the first case, and if it still runs the old code, no case runs and the run fails. Unit test; not run on a device.
 - `setup` called an attached app connected with Metro stopped, and the next run failed every case: it now checks Metro, starts it and launches the app again; a phone app that is gone says Metro may be why. Unit tests; not run on a device.
 - `why` on something scrolled out of the window says so and which way; the no-app message says `setup` opens a closed app; `smoke` no longer cuts an error mid-sentence, and the agent's no-such-screen error mentions screens only a signed-in or signed-out app has; `status --offline` says FastSim was not checked. Unit test for `why`.

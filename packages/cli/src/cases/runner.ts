@@ -1076,7 +1076,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // An `absent` check is about what the app lists, or with `scroll: false` what is in the window; a positive one about
     // what a person sees, where the host draws.
     const unseen = (e: Element) => {
-      if (!d.server.hello?.native) return undefined;
+      // Headless lays out what no window shows; asked what is in view, what its layout puts outside is not seen.
+      if (!d.server.hello?.native) return params.absent !== true && params.scroll === false && outOfWindow(screen, e) ? 'outside the window' : undefined;
       if (params.absent !== true) return unseenBecause(screen, e, params.scroll === false);
       return params.scroll === false && outOfWindow(screen, e) ? 'outside the window' : undefined;
     };
@@ -1239,6 +1240,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         continue;
       }
       if (Date.now() > deadline) {
+        // Headless lays out approximately and scrolls nothing: it cannot judge what is in view, either way.
+        if (!absent && params.scroll === false && missing!.endsWith('(outside the window)') && (await device()).server.hello?.native === false)
+          throw new HostLacks('window', `headless cannot tell what is in view: its layout puts this outside the window; check it on a device or FastSim`);
         if (!absent) throw new Error(`${missing!}${targetIn(params) && missing!.startsWith('not on screen') ? sightingNote(trail) : ''}`);
         const { absent: _, ...what } = params;
         const named = label({ verb: '', value: what as StepValue }).trim();

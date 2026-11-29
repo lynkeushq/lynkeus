@@ -1989,3 +1989,15 @@ test('an absent check with scroll: false does not count what is out of the windo
   // Without it the check is about what the app lists.
   assert.equal((await run('{ text: "Scrolled away", absent: true, timeoutMs: 50 }')).result, 'failed');
 });
+
+test('headless does not pass a scroll: false check for what its layout puts out of the window', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const away = { i: 0, kind: 'text', text: 'Further down', enabled: true, depth: 0, offscreen: true, frame: { x: 0, y: 2000, w: 100, h: 20 } };
+  const screen = await d.screen();
+  Object.assign(d, { screen: async () => ({ ...screen, elements: [away] }) });
+  (d as unknown as { server: { hello: unknown } }).server.hello = { native: false, commands: [] };
+  const run = (step: string) => runCase(parseCase(`---\nid: a\n---\nsteps:\n  - app.see: ${step}\n`, 'a.md'), { base, config, fixtures });
+  assert.equal((await run('{ text: "Further down", scroll: false, timeoutMs: 50 }')).result, 'unsupported');
+  assert.equal((await run('{ text: "Further down", timeoutMs: 50 }')).result, 'passed');
+});
