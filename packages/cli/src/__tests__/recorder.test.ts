@@ -183,3 +183,33 @@ test('a tap into an input known only by its placeholder is the field, typed once
   await recorder.stop();
   assert.deepEqual(recorder.recorded, [{ kind: 'type', at: { target: 'Password' }, text: '••••••', secret: true, replaced: false }]);
 });
+
+test('a recording stops where another app took the port: the other app’s touches are not stitched into the draft', async () => {
+  const library = screen('Books', [el(1, 'button', { testId: 'open-library', text: 'Open library' })]);
+  const a = app(
+    [
+      { screen: login('') },
+      { screen: welcome, events: [touch(180, { testId: 'login-button', text: 'Sign in' }), { kind: 'route', route: 'Welcome' }] },
+      // The Simulator's app was relaunched; the emulator's answered on the port, and the person was not using it.
+      { screen: library, events: [touch(60, { testId: 'open-library', route: 'Books' }), { kind: 'route', route: 'Books' }] },
+    ],
+    { platform: 'ios', appId: 'com.readinglist', native: true, commands: [] },
+  );
+  const server = (a.device as unknown as { server: { hello: object | null } }).server;
+  const recorder = new Recorder(a.device);
+  await recorder.start(0);
+  a.next();
+  await recorder.tick();
+  server.hello = null;
+  await recorder.tick();
+  server.hello = { platform: 'android', appId: 'com.readinglist', native: true, commands: [] };
+  a.next();
+  await recorder.tick();
+  await recorder.stop();
+  assert.equal(recorder.switched, 'android com.readinglist');
+  assert.deepEqual(
+    recorder.recorded.map((r) => (r.kind === 'press' ? r.at.target : r.kind === 'route' ? r.route : r.kind)),
+    ['#login-button', 'Welcome'],
+  );
+  assert.equal(recorder.last?.route, 'Welcome');
+});

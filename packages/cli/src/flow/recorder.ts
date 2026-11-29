@@ -11,7 +11,13 @@ import { parseTarget } from '../targets.js';
 export type RecorderDevice = {
   trace: (since?: number) => Promise<{ events: TraceEvent[]; last: number }>;
   screen: () => Promise<Screen>;
+  /** The app that said hello on the port: another one (an emulator's, once the Simulator's app went) is not recorded. */
+  server?: { hello?: { platform?: string; appId?: string; app?: Record<string, unknown> } | null };
 };
+
+type Hello = NonNullable<NonNullable<RecorderDevice['server']>['hello']>;
+const appOf = (hello: Hello | null | undefined): string | undefined =>
+  hello ? `${hello.platform ?? ''} ${hello.appId ?? String(hello.app?.name ?? '')}`.trim() : undefined;
 
 type Selector = { target: string; nth?: number };
 
@@ -69,10 +75,14 @@ export class Recorder {
   #typed: { key: string; at: Selector; text: string; secret: boolean; replaced: boolean } | undefined;
   /** The press of a field, kept back until it is known whether something was typed into it. */
   #fieldPress: { key: string; press: Recorded } | undefined;
+  #app: string | undefined;
+  /** Which app took the port from the one recorded, when one did: nothing after that is in the draft. */
+  switched: string | undefined;
 
   constructor(private readonly device: RecorderDevice) {}
 
   async start(intervalMs = 400): Promise<void> {
+    this.#app = appOf(this.device.server?.hello);
     this.#since = (await this.device.trace()).last;
     this.last = await this.device.screen();
     this.startRoute = this.last.route;
@@ -94,6 +104,15 @@ export class Recorder {
   }
 
   async #read(): Promise<void> {
+    if (this.switched) return;
+    // Two device apps share a port: when the recorded one went (relaunched), the other answered in its place, and its
+    // touches and screens were stitched into the draft (trial run 31). A reconnect of the same app goes on.
+    const now = appOf(this.device.server?.hello);
+    if (now === undefined) return;
+    if (this.#app !== undefined && now !== this.#app) {
+      this.switched = now;
+      return;
+    }
     const fresh = await this.device.trace(this.#since);
     // The app started again: its trace counts from the beginning.
     if (fresh.last < this.#since) this.#since = 0;
