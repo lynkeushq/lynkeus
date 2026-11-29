@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `smoke` (and `nav` from the route map) still could not open a tab of a navigator declared in the root navigator's own file: every route of that file read as the nested navigator's, so no way through its parent was found. The map now records which component declares each route, and a map an older Lynkeus wrote is built again. Tested on the trial app's navigator shape.
 - `ci setup` on a project that pins a Lynkeus pre-release said "Publish it first", and with `--force` wrote a workflow running `lynkeus@^0.7.6` against agent `0.7.7-dev`. It now says a pre-release missing from the registry is expected, and the workflow runs that same pre-release. Unit tests.
 - `smoke` asked for a screen inside a nested navigator by its name alone, which the root navigator does not have, and called the screen it stayed on "landed on". It now goes through the screen's parents, as `nav` does, and says "could not open it: still on …" when nothing moved. Unit test.
 - `case impact` listed screens a changed string reaches as "touched by no case" when cases touched them but none checked that string, against what `case coverage` said. Those are now listed apart, with the cases that touch them. Unit test.

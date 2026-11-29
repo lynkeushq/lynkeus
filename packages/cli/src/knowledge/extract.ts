@@ -56,7 +56,7 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
 
   const screens: Record<string, ScreenNode> = {};
   for (const navigator of navigators) {
-    for (const { route, component } of screenDeclarations(navigator)) {
+    for (const { route, component, declaredBy } of screenDeclarations(navigator)) {
       if (!component) {
         warnings.push(`${rel(navigator)}: route "${route}" has no resolvable component`);
         continue;
@@ -77,6 +77,7 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
         component,
         file: file ? rel(file) : null,
         declaredIn: rel(navigator),
+        ...(declaredBy ? { declaredBy } : {}),
       };
     }
   }
@@ -100,9 +101,18 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
   };
 };
 
-type ScreenElement = { attr: (name: string) => JsxAttribute | undefined };
+type ScreenElement = { attr: (name: string) => JsxAttribute | undefined; node: Node };
 
-export type ScreenDeclaration = { route: string; component: string | null };
+export type ScreenDeclaration = { route: string; component: string | null; declaredBy?: string };
+
+/** The name of the top-level function or variable a node sits in (`function LibraryTabs()`, `const Tabs = () =>`). */
+const topLevelName = (node: Node): string | undefined => {
+  const statement = node.getAncestors().find((a) => Node.isSourceFile(a.getParent() ?? a));
+  if (!statement) return undefined;
+  if (Node.isFunctionDeclaration(statement)) return statement.getName();
+  if (Node.isVariableStatement(statement)) return statement.getDeclarations()[0]?.getName();
+  return undefined;
+};
 
 /** Routes in either of React Navigation's shapes: `<Stack.Screen name component />`, or `screens: { 'A.B': { screen: AB } }`. */
 const usesExpoRouter = (root: string): boolean => {
@@ -128,7 +138,8 @@ export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
   const out: ScreenDeclaration[] = [];
   for (const element of findScreenElements(source)) {
     const route = stringAttribute(element.attr('name'));
-    if (route) out.push({ route, component: identifierAttribute(element.attr('component')) });
+    const declaredBy = topLevelName(element.node);
+    if (route) out.push({ route, component: identifierAttribute(element.attr('component')), ...(declaredBy ? { declaredBy } : {}) });
   }
   for (const prop of source.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
     const value = prop.getInitializer();
@@ -154,16 +165,16 @@ export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
 const findScreenElements = (source: SourceFile): ScreenElement[] => {
   const elements: ScreenElement[] = [];
 
-  const consider = (tagName: string, attributes: JsxAttribute[]) => {
+  const consider = (node: Node, tagName: string, attributes: JsxAttribute[]) => {
     if (!tagName.endsWith('.Screen') && tagName !== 'Screen') return;
-    elements.push({ attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
+    elements.push({ node, attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
   };
 
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)) {
-    consider(node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
+    consider(node, node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
   }
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxOpeningElement)) {
-    consider(node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
+    consider(node, node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
   }
 
   return elements;

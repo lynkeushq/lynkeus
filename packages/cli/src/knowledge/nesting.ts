@@ -13,8 +13,10 @@ const fromGraph = (route: string, graph: ScreenGraph): string[] | undefined => {
   if (!graph.screens[route]) return undefined;
   const chain = [route];
   for (let current = graph.screens[route]; current; ) {
-    const declaredIn = current.declaredIn;
-    const parents = Object.values(graph.screens).filter((s) => s.file === declaredIn);
+    const { declaredIn, declaredBy } = current;
+    // Bound to the component that declares it: one file may hold the root navigator and a nested one (trial run 31:
+    // RootNavigator.tsx declared Library and, in LibraryTabs, Books; every route there read as Library's).
+    const parents = Object.values(graph.screens).filter((s) => s.file === declaredIn && (!declaredBy || s.component === declaredBy));
     if (parents.length === 0) return chain;
     // The same navigator bound under two routes: which one the screen is meant under cannot be told.
     if (parents.length > 1 || chain.includes(parents[0]!.route)) return undefined;

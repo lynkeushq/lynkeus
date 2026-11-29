@@ -83,3 +83,18 @@ test('a screen a passing case run went through is not told as never opened', asy
   assert.doesNotMatch(shown, /never opened/);
   assert.match((await execute(['map', 'screens'], base)).text ?? '', /Home\.Main {2}opened by 1 passing case\(s\)/);
 });
+
+test('a graph an older Lynkeus wrote is built again, though the source is unchanged', async () => {
+  const { root, base } = project();
+  await execute(['map', 'screens'], base);
+  const file = graphFile(root);
+  const graph = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: number; screens: Record<string, { declaredBy?: string }> };
+  assert.equal(graph.screens['Home.Main']?.declaredBy, 'Nav');
+  // As 0.7.6 left it: no format, no declaredBy; and newer than every source.
+  delete graph.format;
+  delete graph.screens['Home.Main']!.declaredBy;
+  fs.writeFileSync(file, JSON.stringify(graph));
+  later(file, 60_000);
+  await execute(['map', 'screens'], base);
+  assert.equal(loadGraph(root)?.screens['Home.Main']?.declaredBy, 'Nav');
+});
