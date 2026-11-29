@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The app-in-background message suggested a CLI command that crashed with a Node stack trace under a running MCP server: `os appstate` is now an MCP tool (`os_appstate`), and a port another process holds is said in one line instead of crashing any command. Unit tests.
 - With two Simulators running the same app, `os language` (and other OS commands and films) could act on the other one: the Simulator is now told by the process holding the attached app's connection. Unit tests.
 - `nth` counted a button and its own text as two matches on headless, so `nth: 1` pressed another row than on a device; a control's own text is no longer counted apart. Unit test.
 - `case impact` missed cases that relaunch: the app's trace starts over, so their `.lynkeus/seen` records kept no screens. Screens are now gathered across relaunches and from what checks read, and a record with no screen counts as none, so its case runs. Unit tests.

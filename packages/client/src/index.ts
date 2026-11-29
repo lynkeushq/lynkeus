@@ -284,6 +284,9 @@ export class AgentServer extends EventEmitter {
       response.end('Upgrade Required');
     });
     const wss = new WebSocketServer({ server: http, maxPayload: MAX_FRAME });
+    // ws repeats the HTTP server's errors here, and one with nobody listening ends the process with a stack trace (a
+    // port another driver holds): the listen below says them.
+    wss.on('error', () => undefined);
     const hub: Hub = { key, http, wss, servers: [this], token: this.#token, seen: new Map() };
     hubs.set(key, hub);
     this.#hub = hub;

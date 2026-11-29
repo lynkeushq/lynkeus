@@ -566,3 +566,11 @@ test('a pinned server takes only its app, even while it is gone; a relaunch wait
   assert.equal((await any.waitForApp(2000)).platform, 'android');
   again.socket.close();
 });
+
+test('a port another process holds is refused as port-in-use, not thrown past the caller', async () => {
+  const held = net.createServer();
+  await new Promise<void>((r) => held.listen(0, '127.0.0.1', r));
+  const { port } = held.address() as net.AddressInfo;
+  await assert.rejects(new AgentServer({ port }).listen(), (error: unknown) => error instanceof AgentError && error.code === 'port-in-use');
+  held.close();
+});

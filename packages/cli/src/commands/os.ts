@@ -46,6 +46,7 @@ export const osCommands = [
   define({
     name: 'os appstate',
     group: 'os',
+    mcp: 'core',
     summary:
       'AppState listeners see the change (background, then active: what refetches or re-locks); a host answers it, a simulator or an emulator does it for real',
     positionals: [{ name: 'state', help: 'active | background | inactive (inactive: a host only)', required: true }],
