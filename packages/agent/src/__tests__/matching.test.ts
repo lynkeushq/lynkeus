@@ -161,4 +161,14 @@ describe('nth', () => {
     ];
     expect([0, 1, 2, 3].map((nth) => pick(elements, { text: 'Favorite', nth })?.i)).toEqual([1, 3, 0, 2]);
   });
+
+  it('counts a button and its own text once, as a device lists them', () => {
+    const elements = [
+      el({ i: 0, kind: 'button', text: 'Favorite' }),
+      el({ i: 1, kind: 'text', text: 'Favorite', parent: 0 }),
+      el({ i: 2, kind: 'button', text: 'Favorite' }),
+      el({ i: 3, kind: 'text', text: 'Favorite', parent: 2 }),
+    ];
+    expect([0, 1, 2].map((nth) => pick(elements, { text: 'Favorite', nth })?.i)).toEqual([0, 2, undefined]);
+  });
 });
