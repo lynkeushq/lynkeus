@@ -191,6 +191,8 @@ An upload never decides how the run went. Without a usable key the run says so b
 ⚠ the report was not uploaded: creating the run: the service refused the key (revoked or mistyped). The results above stand; retry with `lynkeus report push /path/to/run`
 ```
 
+A file the service does not take (a kind or size it refuses) is left out and named; the rest of the run goes up. If an upload stops halfway (the network, a server error), `report push` on the same folder goes on filling the same report instead of making another one.
+
 After a push the output ends with a line such as `run folder: 48 MB on disk` and the `report prune` command that frees old ones. What happens to the run folder afterward is up to `report.afterPush` in `lynkeus.config.json`: `"keep"` (the default) leaves it, `"delete"` removes it once the service took every file. `npx lynkeus report prune <dir> --older 7d` deletes old run folders either way.
 
 ## What the hosted report shows

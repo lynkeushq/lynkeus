@@ -58,7 +58,7 @@ import {
 import { fastsimCacheNote, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
 import { writeRunReport } from './localReport.js';
 import { pushes, redact, reportProject, service, type Service } from '../reportsConfig.js';
-import { describeChanges, type LiveRun, pushRun, startLiveRun } from './report.js';
+import { describeChanges, type LiveRun, pushRun, startLiveRun, describeLeftOut } from './report.js';
 import { TraceSink } from '../cases/traces.js';
 import { megabytes, sizeOf } from '../cases/runDirs.js';
 import { type NativeLogs, startNativeLogs } from '../cases/nativeLogs.js';
@@ -536,7 +536,7 @@ const pushed = async (
     const run = live
       ? await live.run.finish(live.manifest)
       : await pushRun(dir, { ...to, project, onReady: (url) => err(`report: ${url} (its frames are on their way)`), onProgress: err });
-    const refused = run.refused.length ? `not kept on this plan: ${run.refused.join(', ')}` : undefined;
+    const refused = describeLeftOut(run);
     // The service compared with its own last passes (a CI machine has none of its own): kept beside the run, for the
     // pull request comment and anyone reading the folder.
     const local = keepServiceChanges(dir, run.changes?.events);
@@ -546,7 +546,7 @@ const pushed = async (
       lines: [
         `report: ${run.url}${refused ? ` (${refused})` : ''}`,
         ...describeChanges(run.changes && local ? { ...run.changes, events: undefined } : run.changes),
-        keptOrDeleted(dir, afterPush, run.refused.length === 0),
+        keptOrDeleted(dir, afterPush, run.refused.length + run.skipped.length === 0),
       ],
     };
   } catch (error) {

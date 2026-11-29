@@ -364,3 +364,68 @@ test('serviceBase accepts an IPv6 loopback over plain HTTP and nothing else', ()
   assert.equal(serviceBase('http://[::1]:8787/'), 'http://[::1]:8787');
   assert.throws(() => serviceBase('http://[2001:db8::1]/'), /HTTPS/);
 });
+
+// What a test service answers, by what was asked; anything else goes through.
+const serviceThat = (answers: (method: string, url: URL) => [number, unknown] | undefined, created: object = {}) => {
+  const asked: string[] = [];
+  const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? 'GET';
+    asked.push(`${method} ${url.pathname}`);
+    const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    const said = answers(method, url);
+    if (said) return reply(said[0], said[1]);
+    if (url.pathname === '/v1/runs') return reply(201, { id: 'r1', url: 'https://reports.test/r/abc', ...created });
+    if (url.pathname.endsWith('/finish')) return reply(200, { url: 'https://reports.test/r/abc' });
+    if (url.searchParams.has('part')) return reply(200, { cases: 1, part: 0 });
+    return reply(200, {});
+  }) as typeof fetch;
+  return { fake, asked };
+};
+const withGif = () => {
+  const dir = runDir();
+  const line = {
+    id: 'home',
+    result: 'failed',
+    video: 'home/video.mp4',
+    gif: 'home/before-failure.gif',
+    steps: [{ step: 'a', screenshot: 'home/01-app-login.png' }],
+  };
+  fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${JSON.stringify(line)}\n`);
+  fs.writeFileSync(path.join(dir, 'home/before-failure.gif'), 'gif');
+  return dir;
+};
+const to = (fake: typeof fetch) => ({ url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: fake });
+
+test('the failure GIF goes only to a service that says it takes it', async () => {
+  const old = serviceThat(() => undefined);
+  const dir = withGif();
+  await pushRun(dir, to(old.fake));
+  assert.ok(!old.asked.some((a) => a.endsWith('.gif')), old.asked.join('; '));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'not-kept.json'), 'utf8')), ['home/before-failure.gif']);
+  const newer = serviceThat(() => undefined, { accepts: ['before-failure.gif'] });
+  await pushRun(withGif(), to(newer.fake));
+  assert.ok(newer.asked.includes('PUT /v1/runs/r1/files/home/before-failure.gif'), newer.asked.join('; '));
+});
+
+test('a file the service refuses is left out and said, and the run is finished', async () => {
+  const refusing = serviceThat((method, url) =>
+    method === 'PUT' && (url.pathname.endsWith('/bundle') || url.pathname.endsWith('.png') || url.pathname.endsWith('.mp4'))
+      ? [415, { error: 'frames are jpeg here' }]
+      : undefined,
+  );
+  const pushed = await pushRun(runDir(), to(refusing.fake));
+  assert.deepEqual(pushed.skipped, ['home/01-app-login.png: frames are jpeg here', 'home/video.mp4: frames are jpeg here']);
+  assert.ok(refusing.asked.includes('PUT /v1/runs/r1/files/home/01-app-login.png'), 'the bundle’s files went one by one');
+});
+
+test('pushing again after a failure goes on with the same report', async () => {
+  let broken = true;
+  const service = serviceThat((_, url) => (broken && url.pathname.endsWith('/finish') ? [503, { error: 'busy' }] : undefined));
+  const dir = runDir();
+  await assert.rejects(pushRun(dir, to(service.fake)), /finishing the run/);
+  broken = false;
+  await pushRun(dir, to(service.fake));
+  assert.equal(service.asked.filter((a) => a === 'POST /v1/runs').length, 1);
+  assert.ok(!fs.existsSync(path.join(dir, 'push.json')));
+});

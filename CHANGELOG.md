@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A file the reports service refused stopped the whole upload, so a failed case with video could not be uploaded to a service without the failure GIF. A refused file is now left out and named, and the GIF goes only to a service that says it takes it. Pushing a folder again after a failure continues the same report. Unit tests.
 - `case new` drafted a press from a screen behind sign-in without signing in. A macro that lands where the way begins is now taken. Unit test.
 - `app.language` failed on headless asking for `--app`. A host now passes the language it already runs in and marks another unsupported. Unit test.
 - `os language` (and `app.language`) did not restart an Android app already in that language, so it reset nothing. It now stops and launches it, as on iOS. Unit test; not run on an emulator.
