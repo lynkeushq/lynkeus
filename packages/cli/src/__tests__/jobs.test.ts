@@ -249,6 +249,22 @@ test("setup on a set-up app takes the booted Simulator, starts Metro, builds wit
   assert.deepEqual(again.streamed, []);
   assert.deepEqual(again.detached, []);
   assert.match(second.lines.at(-1)!.text, /^already attached/);
+
+  // Attached with Metro stopped: Metro is started and the app launched again, not called connected.
+  let up = false;
+  const stopped = fakeDeps({ answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined), metro: () => up, attach: () => hello });
+  const started = stopped.detach;
+  stopped.detach = (c, a, o) => {
+    up = true;
+    return started(c, a, o);
+  };
+  const third = await runSetup(ctxFor(root, []), {}, stopped);
+  assert.equal(stopped.detached.length, 1);
+  assert.ok(
+    stopped.calls.some((c) => c.startsWith('xcrun simctl launch')),
+    stopped.calls.join('; '),
+  );
+  assert.match(third.lines.at(-1)!.text, /^was attached while Metro was not running/);
 });
 
 test("a new Expo development build's dev-menu onboarding sheet is marked seen after it attaches, and the app launched once more without it", async () => {

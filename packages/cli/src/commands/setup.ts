@@ -418,7 +418,26 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     // An app of this platform already dialing in has a build with the agent: nothing to build or launch.
     const already = changed || o.rebuild ? undefined : await deps.attach(platform, 3000);
     if (already) {
-      done(`${platform} app`, `already attached: ${said(already)}`);
+      // Attached says nothing about Metro: an app that loaded before it stopped still dials in, and its next
+      // relaunch would find no JavaScript (trial run 20).
+      if (await deps.metroUp(metroPort)) {
+        done(`${platform} app`, `already attached: ${said(already)}`);
+        continue;
+      }
+      if (!(await ensureMetro())) return { lines, ok: false, booted };
+      if (!appId) {
+        done(`${platform} app`, `attached while Metro was not running: reload it so it reads this Metro: ${said(already)}`);
+        continue;
+      }
+      await launch(deps, device, appId, metroPort, devClient);
+      const hello = await attached(60_000);
+      if (!hello)
+        return fail(
+          `${platform} app`,
+          `it was attached while Metro was not running; Metro was started and the app launched again, but it did not attach on port ${driverPort}`,
+          path.join(dir, 'metro.log'),
+        );
+      done(`${platform} app`, `was attached while Metro was not running: launched again on the Metro just started, attached: ${said(hello)}`);
       continue;
     }
     if (!(await ensureMetro())) return { lines, ok: false, booted };

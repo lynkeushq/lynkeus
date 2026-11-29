@@ -434,7 +434,13 @@ export class AgentServer extends EventEmitter {
         `the app is still running but its JavaScript has not attached again: ${left} (Metro still bundling, a red screen, or a reload that left the agent out)`,
         'loading',
       );
-    return new AgentError(`the app is gone (crashed or closed): ${left}`, 'gone');
+    // A phone's dev build loads its JavaScript from Metro: with Metro stopped, a relaunch never comes back.
+    const was = this.#lastHello;
+    const phone = was?.native === true && !was.commands?.includes('clock');
+    return new AgentError(
+      `the app is gone (crashed or closed): ${left}${phone ? '. If Metro is not running, the app cannot load its JavaScript again: `setup` starts it' : ''}`,
+      'gone',
+    );
   }
 
   // Why a call got no answer, when the app says or its silence does.
