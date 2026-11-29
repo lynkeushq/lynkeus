@@ -1975,3 +1975,17 @@ test('a dry run refuses a step the run would', async () => {
   assert.equal(report.result, 'failed');
   assert.match(JSON.stringify(report.steps), /unexpected argument/);
 });
+
+test('an absent check with scroll: false does not count what is out of the window', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const away = { i: 0, kind: 'text', text: 'Scrolled away', enabled: true, depth: 0, frame: { x: 0, y: 2000, w: 100, h: 20 } };
+  const screen = await d.screen();
+  Object.assign(d, { screen: async () => ({ ...screen, elements: [away] }) });
+  (d as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: [] };
+  const run = (step: string) => runCase(parseCase(`---\nid: a\n---\nsteps:\n  - app.see: ${step}\n`, 'a.md'), { base, config, fixtures });
+  assert.equal((await run('{ text: "scrolled", contains: true, absent: true, scroll: false, timeoutMs: 50 }')).result, 'passed');
+  assert.equal((await run('{ text: "Scrolled away", absent: true, scroll: false, timeoutMs: 50 }')).result, 'passed');
+  // Without it the check is about what the app lists.
+  assert.equal((await run('{ text: "Scrolled away", absent: true, timeoutMs: 50 }')).result, 'failed');
+});

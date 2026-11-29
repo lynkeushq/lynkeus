@@ -350,7 +350,9 @@ export const runsCommands = [
       const bad = results.filter((r) => !r.ok);
       const skipped = Object.keys(graph.screens).filter((r) => !ctx.args.length || ctx.args.some((o) => r === o || r.startsWith(o))).length - results.length;
       // Asked by an agent, the answer carries what failed: it saw none of the progress lines.
-      const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${r.problems.join('; ').slice(0, 200)}`) : [];
+      // Cut between words, and only past a whole message: half a sentence lost what to do (trial run 19).
+      const fit = (t: string) => (t.length > 600 ? `${t.slice(0, t.lastIndexOf(' ', 600))} …` : t);
+      const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${fit(r.problems.join('; '))}`) : [];
       return {
         text: [
           '',

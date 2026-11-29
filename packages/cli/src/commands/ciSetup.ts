@@ -271,6 +271,7 @@ export const setupCi = (
   const others = found.providers.filter((p) => p !== 'github');
   const github = found.providers.includes('github') || found.providers.length === 0;
   const targets = plan.job.declared ? plan.job.targets : [];
+  const headlessOnly = targets.every((t) => t === 'headless');
   const time = caseSeconds(root, config, targets);
   const jobs = Math.max(1, config.ci?.hosts?.count ?? 2);
   const fastsim = targets.filter((t) => t.startsWith('fastsim')).length;
@@ -290,9 +291,11 @@ export const setupCi = (
         ? `backend: the app reads ${api} and no ci.backend is declared: declare one ({ up, down, ready }) unless the cases mock every request`
         : 'backend: none needed as far as the source says',
     pushes(config, 'ci')
-      ? 'reports: pushed, so the comment links each failed case and shows its screen'
-      : 'reports: not pushed: the comment lists failures; report.push.ci (or `reports setup`) adds report links and pictures',
-    ...(targets.some((t) => t === 'headless') || !targets.length ? ['headless draws no screen: its failures carry no picture'] : []),
+      ? `reports: pushed, so the comment links each failed case${headlessOnly ? '' : ' and shows its screen'}`
+      : `reports: not pushed: the comment lists failures; report.push.ci (or \`reports setup\`) adds report links${headlessOnly ? '' : ' and pictures'}`,
+    ...(targets.includes('headless') || !targets.length
+      ? [`headless draws no screen: ${headlessOnly ? 'the comment carries no picture' : 'its failures carry no picture'}`]
+      : []),
     ...(plan.job.declared && !plan.job.targets.length ? ['cases.targets has only device targets: a CI job would run nothing; add headless or FastSim'] : []),
     o.baseFrames
       ? `base frames: every push to ${plan.baseBranch} runs all the cases and keeps their frames, so a failure is shown beside how that step looked there (one more job per merge)`

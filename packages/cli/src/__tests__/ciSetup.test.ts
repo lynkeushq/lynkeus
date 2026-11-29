@@ -370,3 +370,18 @@ test('ci setup --base-frames also runs the default branch, keeping its frames, a
   assert.match(workflow, /if \[ "\$GITHUB_EVENT_NAME" = push \]; then .* ci --keep-base-frames\n {10}else .* ci --affected/);
   assert.match(workflow, /if: always\(\) && github\.event_name == 'pull_request'/);
 });
+
+test('a headless-only plan promises no picture', () => {
+  const { root, config } = repo('', { cases: { targets: ['headless'] }, report: { push: { ci: true } } });
+  const said = setupCi(root, config).lines.join('\n');
+  assert.match(said, /reports: pushed, so the comment links each failed case\n/);
+  assert.match(said, /headless draws no screen: the comment carries no picture/);
+});
+
+test('a run that stopped says so, and claims nothing passed', () => {
+  const dir = runDir([]);
+  fs.writeFileSync(path.join(dir, 'progress.ndjson'), JSON.stringify({ type: 'run-end', stopped: 'the host on port 8123 exited (1)' }));
+  const text = commentOf({ lanes: [{ dir }], change: { files: ['a.ts'], strings: [], ids: [], screens: ['Welcome'], ran: 1, total: 3 } as never });
+  assert.match(text, /### ⚪ No case ran\n\nThe run could not finish: the host on port 8123 exited \(1\)\. The job log says why\./);
+  assert.doesNotMatch(text, /ran and passed/);
+});

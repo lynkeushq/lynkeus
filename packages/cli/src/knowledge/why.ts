@@ -168,15 +168,34 @@ const clip = (line: string) => {
  * Where a diff took a text out: the file and line it was on, and the line that replaced it. Read from `git diff -U0`,
  * so each hunk's removed lines are followed by the lines put in their place.
  */
-export const textChangeIn = (diff: string, text: string): { file: string; line: number; before: string; after?: string } | undefined => {
+const whereOff = (el: Element, window: Screen['window'] | undefined): string | undefined => {
+  if (!window) return el.offscreen ? 'outside' : undefined;
+  const x = el.frame.x + el.frame.w / 2;
+  const y = el.frame.y + el.frame.h / 2;
+  if (y > window.h) return 'below';
+  if (y < 0) return 'above';
+  if (x < 0 || x > window.w) return 'beside';
+  return el.offscreen ? 'outside' : undefined;
+};
+
+export const textChangeIn = (diff: string, text: string): TextChange | undefined => {
   if (!text.trim()) return undefined;
+  // As written first: "Community" replaced by "Meet the community" is a change, which ignoring case would hide. Then
+  // ignoring it, as text checks do.
+  const wanted = text.toLowerCase();
+  return changeIn(diff, (l) => l.includes(text)) ?? changeIn(diff, (l) => l.toLowerCase().includes(wanted));
+};
+
+type TextChange = { file: string; line: number; before: string; after?: string };
+
+const changeIn = (diff: string, holds: (line: string) => boolean): TextChange | undefined => {
   let file = '';
   let removed: string[] = [];
   let added: string[] = [];
   let at = 0;
   const found = () => {
-    const i = removed.findIndex((l) => l.includes(text));
-    if (i < 0 || added.some((l) => l.includes(text))) return undefined;
+    const i = removed.findIndex(holds);
+    if (i < 0 || added.some(holds)) return undefined;
     const after = added[i] ?? added[0];
     return { file, line: at + Math.min(i, Math.max(added.length - 1, 0)), before: clip(removed[i]!), ...(after !== undefined ? { after: clip(after) } : {}) };
   };
@@ -346,6 +365,12 @@ export const explain = (e: Evidence): Finding[] => {
         message: `${testId ? `#${testId}` : JSON.stringify(text)} is in the tree but not presented (${sought.hidden}): something hides it, such as a screen the app is not showing, a closed drawer or a sheet over it. Open what holds it, or close what is over it.`,
       });
     }
+    const away = sought && !sought.hidden ? whereOff(sought, e.screen.window) : undefined;
+    if (away)
+      out.push({
+        rule: 'off-window',
+        message: `${testId ? `#${testId}` : JSON.stringify(text)} is in the tree but ${away} the window: it is on screen only after scrolling there (app.see scrolls on its own; \`scroll: false\` looks only at what is in view)`,
+      });
     if (sought?.covered)
       out.push({
         rule: 'covered',

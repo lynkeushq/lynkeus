@@ -260,6 +260,11 @@ export const trackRequests = (): void => {
 
 export const recentRequests = (since?: number): RequestRecord[] => (since === undefined ? [...records] : records.filter((r) => r.id > since));
 
+// A host's reset stands for a new process: what the case before asked for is not this one's. Ids keep counting.
+export const forgetRequests = (): void => {
+  records.length = 0;
+};
+
 // A held request is kept out of this count: the point of holding it is to look at the loading state, so `idle`, a
 // frame's settle and `clock --settle` must not wait for it. It is reported apart, by `requestsHeld`.
 export const requestsInFlight = (): number => Math.max(0, inFlight - heldCount());

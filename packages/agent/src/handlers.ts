@@ -7,7 +7,7 @@ import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from '
 import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
 import { host } from './registry';
-import { recentRequests, requestsHeld, requestsInFlight } from './requests';
+import { forgetRequests, recentRequests, requestsHeld, requestsInFlight } from './requests';
 import { lastSeq, traceSince } from './trace';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -620,6 +620,7 @@ export const dispatch = async (handlers: Handlers, method: string, params: unkno
     if (!custom && !host.resetsItself())
       throw new Error(unregistered(`no command reset registered; registered: ${host.commands().join(', ') || 'none'}`, 'reset'));
     const result = custom ? ((await custom(params)) ?? null) : null;
+    if (host.resetsItself()) forgetRequests();
     await host.runReset();
     navigation?.resetToRoot?.();
     return result;

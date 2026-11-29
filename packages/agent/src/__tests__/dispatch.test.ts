@@ -3,6 +3,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { fabricBackend } from '../backends/fabric';
 import { createHandlers, dispatch } from '../handlers';
 import { noNavigation } from '../navigation';
+import * as requests from '../requests';
 import { host, qa } from '../registry';
 import { lastSeq, record } from '../trace';
 
@@ -28,9 +29,11 @@ describe('dispatch', () => {
     off();
     const remount = jest.fn(async () => undefined);
     host.onReset(remount);
+    const forget = jest.spyOn(requests, 'forgetRequests');
     try {
       expect(await dispatch(handlers, 'reset', undefined)).toBeNull();
       expect(remount).toHaveBeenCalled();
+      expect(forget).toHaveBeenCalled();
     } finally {
       host.onReset(undefined);
     }

@@ -514,14 +514,18 @@ const tabBarOver = (screen: Screen, el: Element): number | undefined => {
   return undefined;
 };
 
+const outOfWindow = (screen: Screen, el: Element): boolean => {
+  const x = el.frame.x + el.frame.w / 2;
+  const y = el.frame.y + el.frame.h / 2;
+  return !!el.offscreen || x < 0 || y < 0 || x > screen.window.w || y > screen.window.h;
+};
+
 /** Why a listed element is not one a person sees, on a host that draws: something over it, or (`scroll: false`) its middle out of the window. */
 const unseenBecause = (screen: Screen, el: Element, here: boolean): string | undefined => {
   if (el.covered) return 'covered: something is over it';
-  const x = el.frame.x + el.frame.w / 2;
-  const y = el.frame.y + el.frame.h / 2;
   const bar = tabBarOver(screen, el);
-  if (bar !== undefined && y >= bar) return 'under the tab bar';
-  if (here && (el.offscreen || x < 0 || y < 0 || x > screen.window.w || y > screen.window.h)) return 'outside the window';
+  if (bar !== undefined && el.frame.y + el.frame.h / 2 >= bar) return 'under the tab bar';
+  if (here && outOfWindow(screen, el)) return 'outside the window';
   return undefined;
 };
 
@@ -1041,16 +1045,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * `contains: true`: the element whose own text holds the target's, ignoring case, where a target otherwise matches
    * a whole text. Inside `within`'s element when it names one; `nth` counts among those that hold it.
    */
-  const containing = async (screen: Screen, target: Extract<Target, { text: string }>): Promise<Element | null> => {
+  const containing = async (screen: Screen, target: Extract<Target, { text: string }>): Promise<Element[]> => {
     const d = await device();
     const scope = target.within ? ((await d.server.call('find', target.within)) as Element | null) : undefined;
-    if (scope === null) return null;
+    if (scope === null) return [];
     const inside = (e: Element) => {
       if (!scope) return true;
       for (let at: number | undefined = e.i; at !== undefined; at = screen.elements[at]?.parent) if (at === scope.i) return true;
       return false;
     };
-    return presented(screen).filter((e) => inside(e) && says(e, target.text))[target.nth ?? 0] ?? null;
+    const all = presented(screen).filter((e) => inside(e) && says(e, target.text));
+    return target.nth === undefined ? all : all.slice(target.nth, target.nth + 1);
   };
 
   /** Every condition a `see` names, read off one screen and the trace since the mark; what is missing, or nothing. */
@@ -1068,11 +1073,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     const target = targetIn(params);
     const text = typeof params.text === 'string' ? params.text : undefined;
-    // An `absent` check is about what the app lists; a positive one about what a person sees, where the host draws.
-    const drawn = params.absent !== true && !!d.server.hello?.native;
-    const unseen = (e: Element) => (drawn ? unseenBecause(screen, e, params.scroll === false) : undefined);
+    // An `absent` check is about what the app lists, or with `scroll: false` what is in the window; a positive one about
+    // what a person sees, where the host draws.
+    const unseen = (e: Element) => {
+      if (!d.server.hello?.native) return undefined;
+      if (params.absent !== true) return unseenBecause(screen, e, params.scroll === false);
+      return params.scroll === false && outOfWindow(screen, e) ? 'outside the window' : undefined;
+    };
     if (target && params.contains === true && 'text' in target) {
-      const found = await containing(screen, target);
+      const matches = await containing(screen, target);
+      // Present: the first that holds it. Absent: any of them still seen is enough to say it is there.
+      const found = (params.absent === true ? matches.find((e) => !unseen(e)) : undefined) ?? matches[0] ?? null;
       note(found, screen.window);
       if (!found) return `not on screen: ${JSON.stringify(target)} (inside any text)`;
       const why = unseen(found);
@@ -1083,7 +1094,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!found || (found.hidden && found.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
       // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
       const listed = elements.find((e) => (found.tag !== undefined ? e.tag === found.tag : e.i === found.i)) ?? found;
-      const why = unseen(listed);
+      const twin = (e: Element) => (listed.testId ? e.testId === listed.testId : textOf(e) === textOf(listed));
+      // `find` may answer the one scrolled away while another like it is in view.
+      const why = params.absent === true && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (text !== undefined && !says(found, text) && !elements.some((e) => e.parent === found.i && says(e, text))) {
         return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}`;

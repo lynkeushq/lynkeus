@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `why` on something scrolled out of the window says so and which way; the no-app message says `setup` opens a closed app; `smoke` no longer cuts an error mid-sentence, and the agent's no-such-screen error mentions screens only a signed-in or signed-out app has; `status --offline` says FastSim was not checked. Unit test for `why`.
+- The pull request comment of a run that stopped before any case (a host that would not start, as without a token on a fork) said the reached cases ran and passed. It now says the run could not finish, and why. Unit test.
+- The `ci setup` plan said the comment shows each failed case's screen and, two lines later, that headless failures carry no picture. With only headless it now promises no picture. Unit test.
+- `evidence` said no frame was taken while the screen moved for Simulator and emulator runs, which never check that; it now says a mid-transition frame is not detected there. The frames themselves are taken as before.
+- `record` wrote the taps Lynkeus's own `type` made on inputs given by placeholder as touches that hit nothing, and could write a typed value twice. Such a tap is now the field's. Unit test; not run on a device.
+- `why` left out the changed line when the case's text differed from the source only in letter case. Unit test.
+- `case impact` left out the reached screens no case covers when a change reached every case (an app entry or settings change). Unit test.
+- `why` blamed requests an earlier case had made on a shared headless host: a host's reset now empties the app's request log, as a new process would. Unit test.
+- The old-JavaScript warning asked the app before the first case, so cases that relaunch it were warned about code they then did not run. It now asks once the first case has run. Not run on a device.
+- `app.see { absent: true, scroll: false }` counted elements out of the window as still on screen, while the same check without `absent` said they were outside it. Unit test.
 - The old-JavaScript warning no longer counts a run folder (`lynkeus-run/run.json`) as app code. Unit test.
 - A case whose own `targets:` leave out headless disappeared from a `host` run's answer; it is now listed as skipped and counted on the result line. Unit test.
 - `case run --dry-run` accepted steps the run refuses (`app.back: true`); each step's command is now parsed as the run parses it. Unit test.

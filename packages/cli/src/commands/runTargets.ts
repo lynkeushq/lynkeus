@@ -43,6 +43,8 @@ export type RunFacts = {
   fastsim: { version: string; variant: string }[];
   /** Why the installed FastSim cannot start here (no entitlement, no sign-in), when lynkeus.io said so. */
   fastsimRefused?: string;
+  /** Installed, but whether it may start was not asked (`--offline`). */
+  fastsimUnchecked?: boolean;
   /** The FastSim folder those were read from, with the variable that moved it. */
   fastsimCache?: string;
   /** What `cases.targets` says and what to propose without it; left out, status says nothing of the project's targets. */
@@ -156,7 +158,7 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
         }
       : facts.fastsim.length
         ? {
-            what: `Lynkeus FastSim: ${facts.fastsim.map((h) => `${h.version}, ${h.variant}`).join('; ')}${facts.fastsimCache ? `, in ${facts.fastsimCache}` : ''}`,
+            what: `Lynkeus FastSim: ${facts.fastsim.map((h) => `${h.version}, ${h.variant}`).join('; ')}${facts.fastsimCache ? `, in ${facts.fastsimCache}` : ''}${facts.fastsimUnchecked ? '; whether it may start was not checked (--offline)' : ''}`,
             ok: true,
             group,
           }

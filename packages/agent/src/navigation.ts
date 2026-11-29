@@ -88,7 +88,7 @@ export const mountedRouteNames = (state: NavState | undefined): Set<string> | un
 // React Navigation drops a navigate to a screen no mounted navigator declares (a dev warning, nothing else), which
 // would leave the caller waiting for a screen that never comes.
 const unreachable = (name: string, state: NavState | undefined): string =>
-  `No mounted navigator has a screen named ${name} (the root's: ${(state?.routeNames ?? []).join(', ')}). A screen in a navigator that is not open yet is reached through its parent: navigate to the parent route with { screen: '${name}' } in its params. Lynkeus's nav finds the parent itself once a run has seen the screen or the route graph is built (lynkeus map build).`;
+  `No mounted navigator has a screen named ${name} (the root's: ${(state?.routeNames ?? []).join(', ')}). A screen in a navigator that is not open yet is reached through its parent: navigate to the parent route with { screen: '${name}' } in its params. A screen only a signed-in (or signed-out) app has is not there in this session. Lynkeus's nav finds the parent itself once a run has seen the screen or the route graph is built (lynkeus map build).`;
 
 /** Adapter for a `NavigationContainer` ref from `@react-navigation/native`. */
 export const reactNavigationAdapter = (ref: ContainerRef): NavigationAdapter => {

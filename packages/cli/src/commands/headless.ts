@@ -384,6 +384,7 @@ export const headlessCommands = [
       const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
       const where = runTargets({
         ...(refused ? { fastsimRefused: refused } : {}),
+        ...(offline ? { fastsimUnchecked: true } : {}),
         attached,
         port,
         simulators: found?.simulators,
