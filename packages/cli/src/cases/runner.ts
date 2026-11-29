@@ -876,9 +876,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       })
       .catch(() => undefined);
   };
-  // A screen a check read counts too: an app may not say its first route again after a relaunch.
+  // A screen a check read counts too: an app may not say its first route again after a relaunch. It was read after the
+  // last action, whose mark the trace may not have been read past yet: placed at that mark, it was taken as reached
+  // before the action and given to the step before (trial run 20).
   const onRoute = (route: string | undefined): void => {
-    if (route && routeTrace.cursor !== undefined && routeLog.at(-1)?.route !== route) routeLog.push({ seq: routeTrace.cursor + routeTrace.offset, route });
+    if (!route || routeTrace.cursor === undefined || routeLog.at(-1)?.route === route) return;
+    const marks = actedAt.slice(0, stepAt + 1).filter((at): at is number => at !== undefined);
+    const read = routeTrace.cursor + routeTrace.offset;
+    routeLog.push({ seq: marks.length ? Math.max(read, ...marks) + 0.5 : read, route });
   };
   let stepAt = -1;
   let lastFrame: { file: string; shape?: string } | undefined;

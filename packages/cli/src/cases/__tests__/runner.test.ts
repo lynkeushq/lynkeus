@@ -2001,3 +2001,26 @@ test('headless does not pass a scroll: false check for what its layout puts out 
   assert.equal((await run('{ text: "Further down", scroll: false, timeoutMs: 50 }')).result, 'unsupported');
   assert.equal((await run('{ text: "Further down", timeoutMs: 50 }')).result, 'passed');
 });
+
+test('a screen a check reads after a press is that step’s, not the one before', async () => {
+  const c = parseCase('---\nid: late\n---\nsteps:\n  - app.see: "#refresh"\n  - app.press: "#refresh"\n  - app.see: "#refresh"\n', 'late.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  const events: { seq: number; t: number; kind: 'route'; route: string; path: string[] }[] = [];
+  device.trace = async (since?: number) => ({ last: events.length, events: since === undefined ? [] : events.filter((e) => e.seq > since) });
+  const shown = await device.screen();
+  let route = 'Login';
+  device.screen = async () => ({ ...shown, route });
+  const press = device.press.bind(device);
+  device.press = async (params) => {
+    const done = await press(params);
+    route = 'Welcome';
+    events.push({ seq: events.length + 1, t: 0, kind: 'route', route, path: [] });
+    return done;
+  };
+  const report = await runCase(c, { base, config, fixtures, routes: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.route),
+    ['Login', 'Welcome', 'Welcome'],
+  );
+});
