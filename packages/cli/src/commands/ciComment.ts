@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import type { RunCase, RunEventChange, RunManifest, RunStep } from 'lynkeus-protocol';
 
+import { PROGRESS_FILE } from '../cases/progress.js';
 import { describeEventChanges } from '../knowledge/eventChanges.js';
 import { REFUSED_FILE } from './report.js';
 
@@ -73,6 +74,17 @@ const manifestOf = (lane: CommentLane): Partial<RunManifest> => {
     return JSON.parse(fs.readFileSync(path.join(lane.dir, 'run.json'), 'utf8')) as RunManifest;
   } catch {
     return {};
+  }
+};
+
+// Why a lane's run ended early (a host that would not start, a budget), from the last line of its progress.
+const stoppedOf = (lane: CommentLane): string | undefined => {
+  try {
+    const lines = fs.readFileSync(path.join(lane.dir, PROGRESS_FILE), 'utf8').trim().split('\n');
+    const last = JSON.parse(lines.at(-1)!) as { type?: string; stopped?: string };
+    return last.type === 'run-end' ? last.stopped : undefined;
+  } catch {
+    return undefined;
   }
 };
 
@@ -364,6 +376,7 @@ export const commentOf = (o: {
     }
   }
   const events = o.lanes.flatMap((lane) => manifestOf(lane).eventChanges ?? []) as RunEventChange[];
+  const stopped = [...new Set(o.lanes.flatMap((lane) => stoppedOf(lane) ?? []))];
   const targets = [...new Set(o.lanes.map(targetOf).filter(Boolean))];
   const drawn = (target: string) => target !== '' && target !== 'headless';
 
@@ -386,12 +399,15 @@ export const commentOf = (o: {
         ? `${failures.length} of ${total} cases broke${causes.length < failures.length ? `, from ${causes.length} ${changes}${causes.length === 1 ? '' : 's'}` : ''}`
         : total === 0
           ? 'No case ran'
-          : passed === total
-            ? total === 1
-              ? `1 ${o.change && !o.change.everything ? 'affected ' : ''}case passes`
-              : `All ${total} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
-            : `${passed} of ${total} cases passed, the rest could not run here`);
-  const mark = failures.length ? '❌' : passed === total && total > 0 ? '✅' : '⚪';
+          : stopped.length
+            ? `The run stopped after ${total} case${total === 1 ? '' : 's'}`
+            : passed === total
+              ? total === 1
+                ? `1 ${o.change && !o.change.everything ? 'affected ' : ''}case passes`
+                : `All ${total} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
+              : `${passed} of ${total} cases passed, the rest could not run here`);
+  const allPassed = passed === total && total > 0 && !stopped.length;
+  const mark = failures.length ? '❌' : allPassed ? '✅' : '⚪';
 
   const body = one
     ? detailed({ root: o.root, f: one, cause: causeOf(one, o.change), drawn: drawn(one.target) })
@@ -435,7 +451,9 @@ export const commentOf = (o: {
   return [
     COMMENT_MARKER,
     `### ${mark} ${headline}`,
-    ...(!failures.length && o.change && !o.change.everything ? ['', passedSentence(o.change, events.length > 0)] : []),
+    // Said only of cases that ran and passed: a run that stopped checked nothing it did not reach.
+    ...(allPassed && o.change && !o.change.everything ? ['', passedSentence(o.change, events.length > 0)] : []),
+    ...(stopped.length ? ['', `The run could not finish: ${plain(stopped.join('; '))}. The job log says why.`] : []),
     ...(failures.length && o.change && !(one && whyChanged(causeOf(one, o.change))) ? ['', changedSentence(o.change)] : []),
     ...body,
     ...(failures.length > ROWS ? ['', `and ${failures.length - ROWS} more: see the report.`] : []),

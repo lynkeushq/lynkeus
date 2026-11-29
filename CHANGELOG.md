@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The pull request comment of a run that stopped before any case (a host that would not start, as without a token on a fork) said the reached cases ran and passed. It now says the run could not finish, and why. Unit test.
 - The `ci setup` plan said the comment shows each failed case's screen and, two lines later, that headless failures carry no picture. With only headless it now promises no picture. Unit test.
 - `evidence` said no frame was taken while the screen moved for Simulator and emulator runs, which never check that; it now says a mid-transition frame is not detected there. The frames themselves are taken as before.
 - `record` wrote the taps Lynkeus's own `type` made on inputs given by placeholder as touches that hit nothing, and could write a typed value twice. Such a tap is now the field's. Unit test; not run on a device.
