@@ -101,6 +101,16 @@ test('an MCP client cancelling case_run stops it at once: its port is let go and
   assert.deepEqual(p.pressed, []);
 });
 
+test('each line of a run written out says which version of the case ran', async () => {
+  const p = project();
+  const run = execute(['case', 'run', '--once', '--out', path.join(p.root, 'out')], p.base);
+  await until(() => running(p.root));
+  p.free();
+  await run;
+  const line = JSON.parse(fs.readFileSync(path.join(p.root, 'out', 'cases.jsonl'), 'utf8').split('\n')[0]!) as { version?: string };
+  assert.match(line.version ?? '', /^[0-9a-f]{12}$/);
+});
+
 test('a second case run on the port a run is driving is refused, naming it and how to stop it; case stop stops it', async () => {
   const p = project();
   const first = execute(['case', 'run', '--once'], p.base);
@@ -518,6 +528,29 @@ test('see does not count what the tab bar or another view covers, and scroll: fa
   screen.elements.splice(4);
   assert.equal((await see('text: Description')).status, 'passed');
   assert.match((await see('text: Peeking')).error ?? '', /\(outside the window\)/);
+});
+
+test('a case under a system alert fails instead of passing on what nobody can see', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const server = { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, appState: 'inactive', call: async () => null };
+  const app = {
+    server,
+    info: { type: 'simulator' },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = () => runCase(parseCase('---\nid: smoke\n---\nsteps:\n  - app.see: { route: Home }\n', 'smoke.md'), { base, config: {} });
+  const covered = await run();
+  assert.equal(covered.result, 'failed');
+  assert.match(covered.steps[0]?.error ?? '', /^the app is inactive: a system alert or prompt is in front of it/);
+  server.appState = 'active';
+  assert.equal((await run()).result, 'passed');
 });
 
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {

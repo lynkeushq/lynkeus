@@ -243,7 +243,7 @@ React Native or Expo (an Expo Router app gets an entry of its own). Safe to run 
 
 What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports
 
-The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. `--offline` skips waiting for the app and that call.
+The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With a licensed FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.
 
 | Flag | |
 |---|---|
@@ -630,9 +630,9 @@ The same flow n times: how often it passes, and the step and error it dies on
 
 ### `lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]`
 
-Open every parameter-free route (or the prefixes given) and record what renders
+Open every route that needs no params (or the prefixes given) and record what renders
 
-Jumps to each route that takes no parameters (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.
+Jumps to each route not known to require params, as the app’s param list types say (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.
 
 | Argument | |
 |---|---|

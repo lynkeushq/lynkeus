@@ -111,14 +111,16 @@ export type CiLane = { target: TargetName; files: string[]; hostCommand: string;
 export const ciLanes = (
   files: string[],
   o: { root: string; config: LynkeusConfig; headless: string; kits?: string },
-): { lanes: CiLane[]; device: string[]; missing: string[] } | string | undefined => {
+): { lanes: CiLane[]; device: string[]; missing: string[]; deviceOnly: string[] } | string | undefined => {
   const project = o.config.cases?.targets;
   if (project === undefined) return undefined;
   const byTarget = new Map<TargetName, Set<string>>();
+  const deviceOnly: string[] = [];
   for (const file of files)
     for (const c of readCases(file)) {
       const targets = declaredTargets(c.meta, project, path.basename(file));
       if (typeof targets === 'string') return targets;
+      if (targets?.length && targets.every((t) => DEVICE_TARGETS.includes(t) || !CI_TARGETS.includes(t))) deviceOnly.push(c.id);
       for (const t of targets ?? []) byTarget.set(t, (byTarget.get(t) ?? new Set()).add(file));
     }
   const configured = o.config.ci?.hosts?.command;
@@ -144,7 +146,7 @@ export const ciLanes = (
     if ('unavailable' in found) missing.push(`${count}: ${found.unavailable}`);
     else lanes.push({ target, files: [...taken], hostCommand: found.command, ownHosts: true });
   }
-  return { lanes, device, missing };
+  return { lanes, device, missing, deviceOnly };
 };
 
 const waitFor = async (ok: () => boolean | Promise<boolean>, timeoutMs: number, every = 3000): Promise<boolean> => {
@@ -251,6 +253,9 @@ export const ciCommands = [
         fs.writeFileSync(path.join(out, COMMENT_FILE), commentOf({ ...o, artifact: true }));
       };
       fs.rmSync(path.join(out, COMMENT_FILE), { force: true });
+      // A run on someone's machine must not leave the folder as files to commit.
+      fs.mkdirSync(out, { recursive: true });
+      if (!fs.existsSync(path.join(out, '.gitignore'))) fs.writeFileSync(path.join(out, '.gitignore'), '*\n');
 
       // Which cases: all, or the ones the branch's changes reach.
       const all = caseFiles([], home, config.dir);
@@ -341,6 +346,11 @@ export const ciCommands = [
           extra: ci.run,
         });
       const notes = [
+        ...(declared?.deviceOnly.length
+          ? [
+              `run nowhere in CI, their targets being devices only: ${declared.deviceOnly.slice(0, 10).join(', ')}${declared.deviceOnly.length > 10 ? ` and ${declared.deviceOnly.length - 10} more` : ''}`,
+            ]
+          : []),
         ...(declared?.device.length
           ? [`not run in CI, as they need a device: ${declared.device.join(', ')}; check them with \`case run --on targets\` where one is`]
           : []),

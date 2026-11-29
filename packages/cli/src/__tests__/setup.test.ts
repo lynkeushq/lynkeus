@@ -12,6 +12,7 @@ import { freePorts } from '../cases/portClaim.js';
 import { agentInstallCommand, headlessSpecs, importStyle, managerCommand, mountAgent, type PathProbe } from '../commands/init.js';
 import { caseCommands } from '../commands/cases.js';
 import { proposeCasesTargets } from '../commands/headless.js';
+import { fastsimRefusal } from '../commands/fastsim.js';
 import { appPlatforms, proposeTargets, runTargets, targetGap } from '../commands/runTargets.js';
 import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
@@ -419,4 +420,46 @@ test('a view the app did not draw is named for what Lynkeus can do with it', () 
   // Another process draws it (iOS's Save Password prompt): nothing to read, nothing a touch from the app reaches.
   const remote = { ...screenOf([{ testId: 'login', covered: true }, { testId: 'signup' }]), system: { frame } };
   assert.match(nativeCover(remote) ?? '', /drawn by another process.*relaunch the app/);
+});
+
+test('FastSim the organization cannot use, or the targets leave out, is not where status says to write cases', async () => {
+  const facts = {
+    port: 8123,
+    simulators: [],
+    android: [],
+    headless: { what: 'h', ok: true },
+    fastsim: [{ version: '2026.11.17', variant: 'darwin-arm64-ios' }],
+  };
+  const targets = { platforms: ['ios' as const], kits: ['ios' as const], bundles: [] };
+  assert.match(runTargets({ ...facts, targets: { ...targets, declared: undefined } }).advice, /^write cases on FastSim/);
+  assert.match(runTargets({ ...facts, targets: { ...targets, declared: ['headless', 'ios'] } }).advice, /^write cases on headless/);
+  const refused = runTargets({ ...facts, fastsimRefused: 'no entitlement', targets: { ...targets, declared: undefined } });
+  assert.match(refused.advice, /^write cases on headless/);
+  assert.doesNotMatch(refused.advice, /fastsim/i);
+  assert.ok(refused.checks.some((c) => c.what === 'Lynkeus FastSim: installed, but it cannot start' && c.fix?.startsWith('no entitlement')));
+
+  const kit = tmp('lynkeus-kit-');
+  write(kit, { 'share/licensed': 'darwin-arm64-ios\n' });
+  const env = { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME, LYNKEUS_CLOUD_KEY: process.env.LYNKEUS_CLOUD_KEY, FASTSIM_GRANT: process.env.FASTSIM_GRANT };
+  process.env.XDG_CACHE_HOME = tmp('lynkeus-cache-');
+  process.env.LYNKEUS_CLOUD_KEY = 'lyn_test';
+  delete process.env.FASTSIM_GRANT;
+  try {
+    const answering = (status: number, body: object) => ({
+      cloud: 'http://localhost:9',
+      fetchImpl: (async () => new Response(JSON.stringify(body), { status })) as typeof fetch,
+    });
+    assert.match(
+      (await fastsimRefusal([kit], answering(403, { error: 'this organization has no Lynkeus FastSim entitlement' }))) ?? '',
+      /no Lynkeus FastSim entitlement/,
+    );
+    assert.equal(await fastsimRefusal([kit], answering(500, {})), undefined);
+    assert.equal(await fastsimRefusal([tmp('lynkeus-dev-kit-')], answering(403, {})), undefined);
+    assert.equal(await fastsimRefusal([kit], answering(200, { grant: 'v1.x', expiresAt: new Date(Date.now() + 3_600_000).toISOString() })), undefined);
+  } finally {
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });

@@ -184,7 +184,7 @@ export const recordedSteps = (recorded: Recorded[]): string[] =>
     if (r.kind === 'type') {
       const clear = r.replaced ? ', clear: true' : '';
       return r.secret
-        ? [`  # A masked field: put the value the case should type.`, `  - app.type: { target: ${stepTarget(r.at)}, text: "TODO"${clear} }`]
+        ? [`  # A masked field: put the value the case should type.`, `  - app.type: { target: ${stepTarget(r.at)}, text: "{{todo.value}}"${clear} }`]
         : [`  - app.type: { target: ${stepTarget(r.at)}, text: ${yaml(r.text)}${clear} }`];
     }
     if (r.kind === 'unnamed')

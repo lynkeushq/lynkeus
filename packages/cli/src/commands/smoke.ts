@@ -42,7 +42,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
   const params = new Map(read.map((p) => [p.route, p]));
   const routes = Object.keys(graph.screens)
     .filter((r) => (options.only ? options.only.some((o) => r === o || r.startsWith(o)) : true))
-    .filter((r) => params.get(r)?.free ?? false)
+    // A route whose params are unknown is tried: what it cannot do without one shows as its problem.
+    .filter((r) => params.get(r)?.free ?? true)
     .sort();
   fs.mkdirSync(options.outDir, { recursive: true });
   const results: SmokeResult[] = [];

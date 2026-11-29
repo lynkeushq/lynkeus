@@ -467,7 +467,7 @@ Says what the project has of Lynkeus and what is missing, and where cases can ru
 - CI runs the cases on pull requests, and with `gh` how its last run ended. Optional.
 - Runs can be pushed to the report service. With a key (`LYNKEUS_REPORTS_KEY`, or `.lynkeus/reports.env`), one call checks that the service takes it and that the organization's plan takes this project, and the line says why when not: refused, or the Free plan already keeping another project. Without a key it is optional, unless the configuration says runs are pushed. The key is never printed.
 
-Then, under **Where cases can run on this machine**: the booted iOS Simulators, the Android emulators and phones `adb devices` lists, whether the app can run headless (jest, Testing Library and `lynkeus-headless` installed and the entry written), and whether Lynkeus FastSim is installed. The last line recommends one for day-to-day work and one for CI. Without `--offline`, `status` also:
+Then, under **Where cases can run on this machine**: the booted iOS Simulators, the Android emulators and phones `adb devices` lists, whether the app can run headless (jest, Testing Library and `lynkeus-headless` installed and the entry written), and whether Lynkeus FastSim is installed. With a licensed FastSim installed, one call asks lynkeus.io for its grant (none while one is cached): a FastSim the organization cannot use, or with nothing to sign in with, is said with the reason and not recommended. The last line recommends one for day-to-day work and one for CI, and FastSim only when the project's targets, if declared, include it. Without `--offline`, `status` also:
 
 - runs `adb reverse tcp:<port> tcp:<port>` on every Android emulator and phone, so the app reaches Lynkeus at `localhost` as well as at `10.0.2.2`, and says which it reversed;
 - in an app with `expo-dev-client`, marks the dev menu's onboarding sheet as seen and hides its floating button on each booted simulator and emulator where the app is installed. Both are native views over the app that no step can press through. They take effect at the app's next launch. The same happens once when an app attaches on a simulator or emulator.
@@ -1018,7 +1018,7 @@ lynkeus flake flows/login.json --times 10
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Opens every route that needs no params (or only the routes under the prefixes given) and records what renders. It jumps with `app.nav`, so sign in first for the screens behind it. Each screen is written under `.lynkeus/runs/smoke/<time>`, with `summary.json`. Over MCP it is the `smoke` tool: it answers how many screens are clean, the ones with problems and where the files are.
+Opens every route not known to require params (or only the routes under the prefixes given) and records what renders. Which ones require them is read from the app's `…ParamList` types (`--params`, else `app/navigation/types.d.ts`, else wherever the sources declare them): a route typed `undefined` or with only optional keys is opened, and so is one whose params cannot be read, which then shows as a problem if it needs them. It jumps with `app.nav`, so sign in first for the screens behind it. Each screen is written under `.lynkeus/runs/smoke/<time>`, with `summary.json`. Over MCP it is the `smoke` tool: it answers how many screens are clean, the ones with problems and where the files are.
 
 | Argument | Meaning |
 |---|---|

@@ -86,14 +86,14 @@ test('an absent check of something still in a list is unsupported headless, wher
     },
   );
   assert.equal(inList.result, 'unsupported');
-  assert.match(inList.steps[0]?.error ?? '', /^this host has no window \(headless renders every item of a list and scrolls none, so .*Renders a boolean input/);
+  assert.match(inList.steps[0]?.error ?? '', /^this host has no window \(headless moves no row out of a list, so .*Renders a boolean input/);
   const alone = await runCase(parseCase('---\nid: sign-in\n---\nsteps:\n  - app.see: { text: "Invalid email", absent: true, timeoutMs: 50 }\n', 'sign-in.md'), {
     base,
     config: {},
   });
   assert.equal(alone.result, 'failed');
-  assert.match(alone.steps[0]?.error ?? '', /^still on screen: .*\(headless renders every item of a list: see why\)/);
-  assert.match(alone.evidence?.why ?? alone.diagnosis?.join('\n') ?? '', /headless lays out everything and scrolls nothing/);
+  assert.match(alone.steps[0]?.error ?? '', /^still on screen: .*\(headless moves no row out of a list: see why\)/);
+  assert.match(alone.evidence?.why ?? alone.diagnosis?.join('\n') ?? '', /headless has no window to leave/);
 });
 
 test("a failed case's why reads only what the app logged during that case, not an earlier case's lines in the same app log", async () => {

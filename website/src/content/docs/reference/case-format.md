@@ -166,7 +166,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `testId` | string | | In place of `target`: the element with that `testID`. Since 0.3.0. |
 | `text` | string | | In place of `target`: the element with that text. Used only when neither `target` nor `testId` is given. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
-| `nth` | number | | Take the nth match, counted from 0. |
+| `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
 | `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
@@ -192,7 +192,7 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 | `text` | string | required | What to type. A plain string value is the text, typed into the focused input. |
 | `target` | target | | The field to tap first. `testId` is accepted in its place. |
 | `within` | target | | Among several matches, take the one nearest this target. |
-| `nth` | number | | Take the nth match, counted from 0. |
+| `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `submit` | boolean | `false` | Press the return key afterwards. |
 | `clear` | boolean | `false` | Clear the field first. |
 | `paste` | boolean | `false` | Insert the whole text at once instead of key by key. |
@@ -246,7 +246,7 @@ Waits for something. The value decides for what.
 |---|---|---|---|
 | `target` | route or target | | What to wait for. |
 | `within` | target | | Among several matches, take the one nearest this target. |
-| `nth` | number | | Take the nth match, counted from 0. |
+| `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `gone` | boolean | `false` | Wait until it leaves the screen. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
 | `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or an object: `{ testId }`, or `{ text, nth? }` with `nth` counted from 0. `gone` cannot be combined with it. |
@@ -286,7 +286,7 @@ Letter case never matters, and spaces around a text do not count. A target that 
 |---|---|---|---|
 | `target` | target | | The element must be on screen. `testId: total` is accepted in place of `target: "#total"`. |
 | `within` | target | | Among several matches, take the one nearest this target. |
-| `nth` | number | | Take the nth match, counted from 0. |
+| `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `text` | string | | With a target: the element, or an element inside it, must contain this text. Alone: some element on screen must contain it. |
 | `contains` | boolean | `false` | With a target that is a text: an element whose text contains it matches, inside `within` when given; `nth` counts among those. |
 | `route` | string | | The app must be on this route. |
@@ -383,6 +383,8 @@ Starts the app again, as a fresh case finds it. It takes no value.
 The case's mocks go with the app on a device: set them again after the relaunch. The config's `nativeMocks` are sent again.
 
 Before the first step, a case on a simulator or emulator also relaunches the app by itself when a view the app did not draw covers it: iOS's Save Password prompt left after the case before signed in, a permission prompt, an alert left open. The case's result carries a warning that says so, and says when the view came back after the relaunch, which means the launch itself shows it.
+
+A prompt another process draws (iOS's "Open in …?", some permission prompts) cannot be read or pressed, and leaves the app inactive while its screen still answers. A case that finds the app inactive when it first reads or touches the screen fails and says so, instead of passing on what nobody can see; one that ends inactive carries a warning. `setup` says it too.
 
 ### `app.run`
 

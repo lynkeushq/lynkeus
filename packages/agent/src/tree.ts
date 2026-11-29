@@ -95,6 +95,12 @@ const liveA11yProps = (fiber: Fiber): Record<string, unknown> | undefined => {
       try {
         const now = initial.updater() as Record<string, unknown> | null;
         if (now && typeof now === 'object') for (const key of A11Y_KEYS) if (key in now) live[key] = now[key];
+        // View renders `aria-hidden` as the two props below and never passes it on: what the first render made of it
+        // would keep an opened drawer's "Close drawer" hidden (trial run 17).
+        if (now && typeof now === 'object' && 'aria-hidden' in now) {
+          live.accessibilityElementsHidden = now['aria-hidden'];
+          live.importantForAccessibility = now['aria-hidden'] === true ? 'no-hide-descendants' : 'auto';
+        }
       } catch {
         // An updater that cannot run off the UI thread leaves React's props as the answer.
       }

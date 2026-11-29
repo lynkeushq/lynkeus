@@ -309,13 +309,13 @@ export const runsCommands = [
   define({
     name: 'smoke',
     group: 'runs',
-    summary: 'Open every parameter-free route (or the prefixes given) and record what renders',
+    summary: 'Open every route that needs no params (or the prefixes given) and record what renders',
     details:
-      'Jumps to each route that takes no parameters (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
+      'Jumps to each route not known to require params, as the app’s param list types say (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
     mcp: 'core',
     mcpOmit: ['params', ...Object.keys(OVERLAY_FLAGS)],
     mcpDetails:
-      'Opens every parameter-free route (or the prefixes given) and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it.',
+      'Opens every route not known to require params, read from the app’s param list types (or the prefixes given), and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it.',
     positionals: [{ name: 'Route.Prefix', help: 'only routes under these prefixes', rest: true }],
     flags: {
       params: { type: 'string', help: 'route params type map, relative to the app', value: 'file' },
@@ -354,7 +354,7 @@ export const runsCommands = [
       return {
         text: [
           '',
-          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped > 0 ? `; ${skipped} route(s) take parameters and were not opened` : ''}`,
+          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped > 0 ? `; ${skipped} route(s) require params and were not opened` : ''}`,
           ...shown,
           ...(ctx.attached && bad.length > SMOKE_SHOWN ? [`  … ${bad.length - SMOKE_SHOWN} more in summary.json`] : []),
           `  artifacts: ${outDir}`,

@@ -414,7 +414,7 @@ Por último deja el skill de Lynkeus en `.claude/skills/lynkeus` y dos subagente
 lynkeus status [--offline]
 ```
 
-Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué: la rechaza, o el plan Free ya guarda otro proyecto. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla.
+Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué: la rechaza, o el plan Free ya guarda otro proyecto. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla. Con un FastSim con licencia instalado, sin `--offline` pide su permiso a lynkeus.io (ninguna llamada mientras haya uno guardado): si la organización no puede usarlo, o no hay con qué iniciar sesión, lo dice con el motivo y no lo recomienda. Además, solo recomienda FastSim si los destinos declarados del proyecto lo incluyen.
 
 | Opción | Qué hace |
 |---|---|
@@ -964,7 +964,7 @@ Ejecuta el mismo flow varias veces y dice cuántas pasó, y en qué paso y con q
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Abre todas las rutas que no necesitan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos.
+Abre todas las rutas de las que no consta que exijan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Cuáles los exigen se lee de los tipos `…ParamList` de la app (`--params`, si no `app/navigation/types.d.ts`, y si no, de donde el código los declare): se abre una ruta tipada `undefined` o con todas las claves opcionales, y también una cuyos parámetros no se pueden leer, que aparece como problema si los necesitaba. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos.
 
 | Argumento | Qué es |
 |---|---|

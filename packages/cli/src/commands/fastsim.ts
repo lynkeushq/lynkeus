@@ -301,6 +301,38 @@ export const licensedFastsimVariant = (command: string, cwd: string): string | u
   }
 };
 
+/**
+ * Why the installed licensed Lynkeus FastSim cannot start here, as lynkeus.io answers a grant (no entitlement, no
+ * seat, a refused key, nothing to sign in with); undefined when it can, when no kit is licensed, or when the service
+ * cannot be asked. Never opens a browser, and asks nothing while a grant is cached.
+ */
+export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchImpl?: typeof fetch } = {}): Promise<string | undefined> => {
+  const variant = kits.flatMap((kit) => {
+    try {
+      const named = fs.readFileSync(path.join(kit, 'share', 'licensed'), 'utf8').trim();
+      return RELEASE_PART.test(named) ? [named] : [];
+    } catch {
+      return [];
+    }
+  })[0];
+  if (!variant || process.env.FASTSIM_GRANT) return undefined;
+  const cloud = o.cloud ?? cloudUrl(undefined);
+  let refused = false;
+  const asked: typeof fetch = async (input, init) => {
+    const response = await (o.fetchImpl ?? fetch)(input, { ...init, signal: AbortSignal.timeout(4000) });
+    refused = response.status >= 401 && response.status <= 403;
+    return response;
+  };
+  try {
+    const key = process.env.LYNKEUS_CLOUD_KEY ?? process.env.LYNKEUS_REPORTS_KEY ?? (await signedInToken(cloud, asked));
+    if (!key) return 'no sign-in or key to start it with (the person runs `lynkeus login`; CI sets LYNKEUS_CLOUD_KEY)';
+    await fetchGrant({ cloud, key, variant, fetchImpl: asked });
+    return undefined;
+  } catch (error) {
+    return refused ? (error as Error).message.split('\n')[0] : undefined;
+  }
+};
+
 export type HostGrantOptions = { deps?: SignInDeps; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number };
 
 /**

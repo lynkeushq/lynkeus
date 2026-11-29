@@ -137,6 +137,8 @@ export type CaseReport = {
   id: string;
   title?: string;
   file: string;
+  /** What the case ran, as a hash (`caseVersion`). */
+  version?: string;
   /** `unsupported`: a step could not be done on this host, so the case proved nothing here; it did not fail. */
   result: 'passed' | 'failed' | 'unsupported';
   ms: number;
@@ -1179,16 +1181,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const named = label({ verb: '', value: what as StepValue }).trim();
         // Headless lays out every item of a list and scrolls nothing: what a device's window lost is still there.
         if (await inListHeadless(what)) {
-          throw new HostLacks(
-            'window',
-            `headless renders every item of a list and scrolls none, so ${named} cannot leave the window here; check it on a device or FastSim`,
-          );
+          throw new HostLacks('window', `headless moves no row out of a list, so ${named} cannot leave the window here; check it on a device or FastSim`);
         }
         // The agent lists a scroll container only when it has a testID or a label, so a list without one goes unseen
         // above: say what headless does, or the reader is left with nothing that explains it (trial run 15).
         if ((await device()).server.hello?.native === false) {
-          why = `  • headless lays out everything and scrolls nothing: a list item a device would leave below the window is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
-          throw new Error(`still on screen: ${named} (headless renders every item of a list: see why)`);
+          why = `  • headless has no window to leave: a list item a device would leave below it is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
+          throw new Error(`still on screen: ${named} (headless moves no row out of a list: see why)`);
         }
         throw new Error(`still on screen: ${named}`);
       }
@@ -1789,7 +1788,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
     return true;
   };
+  // An alert another process draws (SpringBoard's "Open in …?", a permission prompt) leaves the app inactive while its
+  // tree still answers: a case would pass on what nobody can see (trial run 17). Looked at once, before the first step
+  // that reads or touches the screen.
+  let lookedInFront = false;
+  const assertInFront = async (verb: string): Promise<void> => {
+    if (lookedInFront || options.dry || !/^app\.(see|wait|press|type|swipe)$/.test(verb)) return;
+    lookedInFront = true;
+    const d = await device().catch(() => undefined);
+    if (!d || !onPhone(d.server) || d.server.appState !== 'inactive') return;
+    // A launch passes through inactive for a moment.
+    for (let i = 0; i < 20 && d.server.appState === 'inactive'; i++) await sleep(100);
+    if (d.server.appState === 'inactive')
+      throw new Error(
+        'the app is inactive: a system alert or prompt is in front of it, so nothing this case reads is on screen. Answer it on the device (a permission can be granted beforehand), or restart the Simulator if it does not go away',
+      );
+  };
+
   const performClear = async (step: Step): Promise<'skipped' | undefined> => {
+    await assertInFront(step.verb);
     const actedBefore = acted;
     const setUp = [...replay];
     try {
@@ -2573,6 +2590,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A step that failed on its own reading of the screen left no reasons; ask for them, about this case only.
     if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}`;
     else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
+    // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
+    const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
+    if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
       const screen = await d.screen().catch(() => undefined);
       const events = await d.trace(mark).catch(() => undefined);
@@ -2593,6 +2613,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   if (!failed && !options.dry) {
     const d = await device().catch(() => undefined);
     if (d?.inBackground) log(`  ↪ ${leftOutside(d.opened)}`);
+    else if (!failed && d && onPhone(d.server) && d.server.appState === 'inactive')
+      warn('the app is inactive at the end of the case: a system alert or prompt is in front of it, so the last checks may have read what was not visible');
   }
   if (!options.dry && !options.setupOnly) {
     const broke = steps.find((s) => s.status === 'failed');

@@ -391,6 +391,47 @@ describe('snapshotElements', () => {
     expect(open['menu-button']?.hidden).toBe('a11y');
   });
 
+  // The drawer's overlay animates `aria-hidden`, which View turns into other props on the host at the first render.
+  it('reads an animated aria-hidden over the props View made of its first value', () => {
+    const progress = { value: 0 };
+    const updater = () => ({ 'aria-hidden': progress.value < 1 });
+    const view = link(
+      {
+        tag: 11,
+        type: {},
+        stateNode: null,
+        memoizedProps: {},
+        child: null,
+        sibling: null,
+        return: null,
+      },
+      [
+        host(
+          'RCTView',
+          { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' },
+          [0, 0, 400, 800],
+          [host('RCTView', { testID: 'overlay', onClick: () => null }, [0, 0, 400, 800])],
+        ),
+      ],
+    );
+    const owner = link(
+      {
+        tag: 1,
+        type: {},
+        stateNode: {},
+        memoizedProps: { animatedProps: { viewDescriptors: {}, initial: { value: updater(), updater } } },
+        child: null,
+        sibling: null,
+        return: null,
+      },
+      [view],
+    );
+    install(composite([host('RCTView', {}, [0, 0, 400, 800], [owner])]));
+    expect(byTestId(snapshotElements().elements).overlay?.hidden).toBe('a11y');
+    progress.value = 1;
+    expect(byTestId(snapshotElements().elements).overlay?.hidden).toBeUndefined();
+  });
+
   it('keeps React props when an animated updater cannot run here', () => {
     const updater = () => {
       throw new Error('UI thread only');

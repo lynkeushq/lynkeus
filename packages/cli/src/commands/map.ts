@@ -597,6 +597,7 @@ export const bundleSteps = (npx: string, targets: TargetName[]): string => {
         # The bundle carries the token its agent proves to the run: .env.local is not in the checkout.
         env:
           EXPO_PUBLIC_LYNKEUS_TOKEN: \${{ secrets.LYNKEUS_TOKEN }}
+          LYNKEUS_CLOUD_KEY: \${{ secrets.LYNKEUS_CLOUD_KEY }}
         run: |
           kit=$(${npx} fastsim install --platform ${p} --json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0, 'utf8')).dir)")
           "$kit/bin/fastsim-bundle" . .lynkeus/fastsim-${p} ${p}
@@ -604,6 +605,9 @@ export const bundleSteps = (npx: string, targets: TargetName[]): string => {
     )
     .join('');
 };
+
+/** The secrets of the one step that uses them: in the job's environment, every dependency's install script reads them. */
+export const secretEnv = (secrets: string[]): string => `        env:\n${secrets.map((s) => `          ${s}: \${{ secrets.${s} }}\n`).join('')}`;
 
 /** Keeps `.lynkeus/seen` between jobs: without a record of a case's screens, `ci --affected` runs it. */
 export const seenCache = (at = ''): string => `      - name: Keep which screens each case passes
@@ -623,8 +627,6 @@ const casesJob = (version: string, o: CasesJobPlan & { install: string }): strin
   return `
   cases:
     runs-on: ${runner}
-    env:
-${o.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -634,7 +636,7 @@ ${o.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
           node-version: 22
       - run: ${o.install}
 ${bundles}${seenCache()}      - name: Run the cases this diff reaches
-        run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
+${secretEnv(o.secrets)}        run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
 `;
 };
 

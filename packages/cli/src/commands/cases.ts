@@ -1253,9 +1253,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                 await scoped.stop();
               }
             };
+            const version = caseVersion(c, config.macros);
             const firstTry = await attempt(1, store?.take(c));
             // What a stopped case did after the stop is not a result: it ran only until its step ended.
             if (!firstTry || halt.signal.aborted) break;
+            firstTry.report.version = version;
             let {
               report,
               startedAt,
@@ -1283,7 +1285,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               log(`  retrying ${c.id} once`);
               const again = await attempt(2);
               if (!again || halt.signal.aborted) break;
-              report = { ...again.report, retried: true };
+              report = { ...again.report, retried: true, version };
               startedAt = again.startedAt;
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
@@ -1295,7 +1297,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
-            if (hello) ledger?.note(report, new Date(), caseVersion(c, config.macros), { where: whereOf(hello), app: stamp, launch: overridden });
+            if (hello) ledger?.note(report, new Date(), version, { where: whereOf(hello), app: stamp, launch: overridden });
             if (typeof ctx.flags.events === 'string' && report.events) {
               const dir = path.resolve(ctx.flags.events as string, caseArtifactId(c.id));
               fs.mkdirSync(dir, { recursive: true });
@@ -1390,6 +1392,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
   ];
   const notes = [
+    // Over MCP the line said when the run began went by as progress; the answer says it too.
+    ...(ctx.attached && notApplied?.length && !dry
+      ? [`launch: ${notApplied.join(', ')} not applied on this target (run.json lists them under launch.unsupported)`]
+      : []),
     ...(fatal
       ? [`✖ the run could not go on after ${reports.length} of ${cases.length} cases: ${fatal}`]
       : stoppedBy

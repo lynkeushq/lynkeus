@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { HelloEvent } from 'lynkeus-protocol';
 
 import { declaredTargets } from '../cases/onTargets.js';
-import { DEFAULT_PORT, portFromEnv, runsDir } from '../config.js';
+import { DEFAULT_PORT, loadConfig, portFromEnv, runsDir } from '../config.js';
 import { appIdsOf, type DevMenuOutcome, finishDevMenuOnboarding, usesDevClient } from '../device/devMenu.js';
 import { type DeviceInfo, parseAdbDevices } from '../device/devices.js';
 import { iosLaunchArgv } from '../device/launchArgs.js';
@@ -245,6 +245,18 @@ const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metro
   // The app reaches Metro and the driver at its own localhost on a phone; an emulator reaches them either way.
   await deps.exec('adb', ['-s', device.id, 'reverse', `tcp:${metroPort}`, `tcp:${metroPort}`]);
   await deps.exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
+  // A dev client started from its icon shows its launcher; given its URL, it loads this Metro (trial run 17).
+  if (devClient) {
+    const resolved = await deps.exec('adb', [
+      ...['-s', device.id, 'shell', 'cmd', 'package', 'resolve-activity', '--brief'],
+      ...['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', appId],
+    ]);
+    const activity = resolved.stdout.trim().split('\n').at(-1)?.trim();
+    if (resolved.code === 0 && activity?.startsWith(`${appId}/`)) {
+      const url = `'exp+lynkeus://expo-development-client/?url=${encodeURIComponent(`http://localhost:${metroPort}`)}'`;
+      return deps.exec('adb', ['-s', device.id, 'shell', 'am', 'start', '-n', activity, '-a', 'android.intent.action.VIEW', '-d', url]);
+    }
+  }
   return deps.exec('adb', ['-s', device.id, 'shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1']);
 };
 
@@ -399,7 +411,9 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       return deps.attach(platform, ms);
     };
     const said = (hello: HelloEvent) =>
-      `${String(hello.app?.name ?? hello.appId ?? platform)}${hello.agentVersion ? ` (agent ${hello.agentVersion})` : ''} on port ${driverPort}`;
+      `${String(hello.app?.name ?? hello.appId ?? platform)}${hello.agentVersion ? ` (agent ${hello.agentVersion})` : ''} on port ${driverPort}${
+        hello.appState === 'inactive' ? '; ! a system alert or prompt is in front of it: answer it on the device before running cases' : ''
+      }`;
 
     // An app of this platform already dialing in has a build with the agent: nothing to build or launch.
     const already = changed || o.rebuild ? undefined : await deps.attach(platform, 3000);
@@ -650,7 +664,8 @@ export const setupCommands = [
       let status: string | undefined;
       let statusFile: string | undefined;
       if (result.ok) {
-        const r = await execute(['status'], ctx);
+        // Read again: setup may just have written cases.targets.
+        const r = await execute(['status'], { ...ctx, config: loadConfig(ctx.root) });
         status = r.text ?? r.error ?? '';
         statusFile = path.join(dir, 'status.txt');
         fs.writeFileSync(statusFile, status);

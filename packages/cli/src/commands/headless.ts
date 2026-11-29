@@ -17,7 +17,7 @@ import { type Ctx, define } from '../registry.js';
 import { laneLabel } from '../runtime.js';
 import { doctor } from './doctor.js';
 import { runtimeAt } from '../runtimes/index.js';
-import { fastsimCacheNote, installedFastsim, installedKit } from './fastsim.js';
+import { fastsimCacheNote, installedFastsim, installedKit, fastsimRefusal } from './fastsim.js';
 import { runHost } from './hostProcess.js';
 import { ciCheck } from './ciSetup.js';
 import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } from './init.js';
@@ -327,7 +327,7 @@ export const headlessCommands = [
     group: 'drive',
     summary: 'What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports',
     details:
-      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. `--offline` skips waiting for the app and that call.',
+      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With a licensed FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.',
     flags: { offline: { type: 'boolean', help: 'check the files only; do not wait for a running app' } },
     needs: 'nothing',
     mcp: 'core',
@@ -381,7 +381,9 @@ export const headlessCommands = [
       const found = machine ? await machine : undefined;
       const reversed = found ? await reverseAndroid(port, found.android) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
+      const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
       const where = runTargets({
+        ...(refused ? { fastsimRefused: refused } : {}),
         attached,
         port,
         simulators: found?.simulators,
