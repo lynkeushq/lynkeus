@@ -569,7 +569,8 @@ let suggestedFasterRuns = false;
 
 /** Ways to make runs on a Simulator, emulator or phone quicker, when this one shows they matter. */
 export const iterationHints = (o: {
-  reports: Pick<CaseReport, 'ms' | 'framesMs'>[];
+  reports: Pick<CaseReport, 'ms'>[];
+  framesMs: number;
   target: string | undefined;
   /** These cases had run on a device before: someone is fixing and running again, or comparing runs. */
   rerun: boolean;
@@ -577,7 +578,7 @@ export const iterationHints = (o: {
 }): string[] => {
   if (o.target !== 'ios' && o.target !== 'android') return [];
   const total = o.reports.reduce((sum, r) => sum + r.ms, 0);
-  const frames = o.reports.reduce((sum, r) => sum + (r.framesMs ?? 0), 0);
+  const frames = o.framesMs;
   const lines: string[] = [];
   if (!o.framesOnChange && frames > 10_000 && frames > total * 0.3)
     lines.push(
@@ -713,6 +714,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : undefined;
   // Asked before this run writes itself in.
   let ranOnDevice = false;
+  let framesMs = 0;
   let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
@@ -1202,6 +1204,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   dry,
                   events,
                   evidence: evidenceOf(c.id, n),
+                  onFrames: (ms: number) => {
+                    framesMs += ms;
+                  },
                   // A failed step keeps a picture of the screen in the run folder, frames asked for or not.
                   ...(out ? { failureShot: out.evidenceDir(c.id, n) } : {}),
                   keep: out !== undefined,
@@ -1458,6 +1463,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
     ...iterationHints({
       reports,
+      framesMs,
       target: ranOn,
       rerun: ranOnDevice,
       framesOnChange: !!ctx.flags['frames-on-change'],

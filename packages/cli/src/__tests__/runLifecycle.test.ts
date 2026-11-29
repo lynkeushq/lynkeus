@@ -574,7 +574,11 @@ test('a step that shares a device frame follows it when the frame is encoded aga
   } as unknown as Device;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-frames-'));
   const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  let frames = 0;
   const report = await runCase(parseCase('---\nid: f\n---\nsteps:\n  - app.see: { route: Home }\n  - app.see: { route: Home }\n', 'f.md'), {
+    onFrames: () => {
+      frames += 1;
+    },
     base,
     config: {},
     evidence: { dir, screenshots: true, onChange: true },
@@ -583,17 +587,17 @@ test('a step that shares a device frame follows it when the frame is encoded aga
   assert.equal(shots[0], shots[1]);
   assert.match(shots[0] ?? '', /\.avif$/);
   assert.ok(fs.existsSync(shots[1]!));
-  assert.ok((report.framesMs ?? 0) >= 0);
+  assert.equal(frames, 2);
 });
 
 test('a device run that ran before, or spent much of it on frames, says how to go faster; once per process', async () => {
   const { iterationHints } = await import('../commands/cases.js');
-  const slow = [{ ms: 50_000, framesMs: 30_000 }];
-  assert.deepEqual(iterationHints({ reports: slow, target: 'headless', rerun: true, framesOnChange: false }), []);
-  const first = iterationHints({ reports: slow, target: 'ios', rerun: true, framesOnChange: false });
+  const slow = { reports: [{ ms: 50_000 }], framesMs: 30_000 };
+  assert.deepEqual(iterationHints({ ...slow, target: 'headless', rerun: true, framesOnChange: false }), []);
+  const first = iterationHints({ ...slow, target: 'ios', rerun: true, framesOnChange: false });
   assert.match(first[0]!, /^frames took 30 s of the cases' 50 s; --frames-on-change/);
   assert.match(first[1]!, /keep the Simulator or emulator for the final check$/);
-  assert.deepEqual(iterationHints({ reports: [{ ms: 6000, framesMs: 500 }], target: 'android', rerun: true, framesOnChange: false }), []);
+  assert.deepEqual(iterationHints({ reports: [{ ms: 6000 }], framesMs: 500, target: 'android', rerun: true, framesOnChange: false }), []);
 });
 
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {

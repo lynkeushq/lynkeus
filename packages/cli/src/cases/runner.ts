@@ -137,8 +137,6 @@ export type CaseReport = {
   id: string;
   title?: string;
   file: string;
-  /** What the run spent after its steps on their frames and what they sent, with `screenshots`. */
-  framesMs?: number;
   /** What the case ran, as a hash (`caseVersion`). */
   version?: string;
   /** `unsupported`: a step could not be done on this host, so the case proved nothing here; it did not fail. */
@@ -234,6 +232,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
+  /** Told what each frame (and what the step sent) took after its step, with screenshots. */
+  onFrames?: (ms: number) => void;
 };
 
 /**
@@ -1968,7 +1968,6 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const encoding: string[] = [];
   // Frames a simulator or emulator gave as PNG, being encoded again as AVIF while the case goes on.
   const compacting: Promise<[string, string]>[] = [];
-  let framesMs = 0;
   // A JavaScript SDK's events are read from its requests' bodies, which the app keeps only when asked.
   if ((keeping || checksEvents) && (await offers('networkBodies'))) {
     const d = await device();
@@ -2002,9 +2001,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   // What a step leaves for a report: the frame after it and what it sent. Nothing here may fail the case.
   const record = async (...args: Parameters<typeof keep>): Promise<void> => {
+    if (!evidence?.screenshots || !options.onFrames) return keep(...args);
     const from = Date.now();
     await keep(...args);
-    if (evidence?.screenshots) framesMs += Date.now() - from;
+    options.onFrames(Date.now() - from);
   };
   const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, commitBefore?: number) => {
     if (startedAt !== undefined) report.videoS = startedAt;
@@ -2544,7 +2544,6 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     steps,
     ...(warnings.length ? { warnings } : {}),
   };
-  if (framesMs) report.framesMs = framesMs;
   if (options.events) report.events = recorded;
   if (routesFrom !== undefined) {
     const events = await device()
