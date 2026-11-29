@@ -41,6 +41,38 @@ const devBuild = (root: string, device: BuildDevice): string[] => {
     : ['npx', 'react-native', 'run-android', '--deviceId', device.id, '--no-packager'];
 };
 
+/**
+ * Why a bare app's CocoaPods need `pod install` before an iOS build, or undefined: no Pods, no Podfile.lock, Pods out
+ * of step with it, or a native module of the app's dependencies (lynkeus-agent, once init added it) that the lock does
+ * not have. An Expo app's `run:ios` installs them itself.
+ */
+export const podsStale = (root: string): string | undefined => {
+  const ios = path.join(root, 'ios');
+  if (isExpo(root) || !fs.existsSync(path.join(ios, 'Podfile'))) return undefined;
+  if (!fs.existsSync(path.join(ios, 'Pods'))) return 'ios/Pods is missing';
+  const lock = path.join(ios, 'Podfile.lock');
+  if (!fs.existsSync(lock)) return 'ios/Podfile.lock is missing';
+  const locked = fs.readFileSync(lock, 'utf8');
+  const manifest = path.join(ios, 'Pods', 'Manifest.lock');
+  if (!fs.existsSync(manifest) || fs.readFileSync(manifest, 'utf8') !== locked) return 'ios/Pods is out of step with ios/Podfile.lock';
+  let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } = {};
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+  const missing = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).flatMap((name) => {
+    let specs: string[] = [];
+    try {
+      specs = fs.readdirSync(path.join(root, 'node_modules', name)).filter((f) => f.endsWith('.podspec'));
+    } catch {
+      return [];
+    }
+    return specs.map((f) => f.replace(/\.podspec$/, '')).filter((pod) => !new RegExp(`^\\s*- ${pod}[ (/:]`, 'm').test(locked));
+  });
+  return missing.length ? `ios/Podfile.lock lacks ${missing.join(', ')}` : undefined;
+};
+
 export const reactNative: RuntimeAdapter = {
   id: 'react-native',
   init: (root, { install }) => {
@@ -75,6 +107,19 @@ export const reactNative: RuntimeAdapter = {
   },
   hostCommandEnv: () => ({}),
   devBuild,
+  beforeBuild: (root, device) => {
+    const why = device.platform === 'ios' ? podsStale(root) : undefined;
+    if (!why) return [];
+    const ios = path.join(root, 'ios');
+    // The template pins CocoaPods in a Gemfile: Bundler's, not whatever pod is on the PATH.
+    const gemfile = [root, ios].find((dir) => fs.existsSync(path.join(dir, 'Gemfile')));
+    return gemfile
+      ? [
+          { argv: ['bundle', 'install'], cwd: gemfile, why },
+          { argv: ['bundle', 'exec', 'pod', 'install'], cwd: ios, why },
+        ]
+      : [{ argv: ['pod', 'install'], cwd: ios, why }];
+  },
   bundler: (root, { port, resetCache }) =>
     isExpo(root)
       ? ['npx', 'expo', 'start', '--dev-client', '--port', String(port), ...(resetCache ? ['--clear'] : [])]
