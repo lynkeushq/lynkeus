@@ -389,9 +389,13 @@ test('why reads the case of the attached app’s platform, not the other app on 
   });
   assert.match((await execute(['why'], base('ios'))).text ?? '', /^the last case \(login\) failed at app\.press #go: ios broke/);
   assert.match((await execute(['why'], base('android'))).text ?? '', /^the last case \(checkout\) failed at app\.press #pay: android broke/);
-  const picked = (await execute(['why', '--on', 'ios'], base('android'))).text ?? '';
-  assert.match(picked, /case is ios's/);
-  assert.match(picked, /the last case \(login\) failed/);
+  // No iOS app to read here: its last failure is said, and the Android app is not analysed.
+  const picked = await execute(['why', '--on', 'ios'], base('android'));
+  assert.equal(picked.code, 1);
+  assert.match(
+    picked.text ?? '',
+    /^the last case \(login\) there failed at app\.press #go: ios broke\nthe app attached here runs on android, and no ios app is attached/,
+  );
 });
 
 test('why with no target explains the last failed case of the last run on its own lane, a FastSim host gone since', async () => {
@@ -763,4 +767,31 @@ test('os language on a closed Android app takes its id from app.json, names the 
   } finally {
     process.env.PATH = PATH;
   }
+});
+
+test('why --on the other platform reads that app, or refuses, and never analyses the attached one', async () => {
+  const appOn = (platform: string, route: string) =>
+    ({
+      server: { connected: true, hello: { platform, native: true, commands: [] }, port: nextPort++ },
+      screen: async () => ({ route, path: [route], elements: [], commit: 1, costMs: 1, window: { w: 390, h: 844 } }),
+      requests: async () => ({ inFlight: 0, requests: [] }),
+      trace: async () => ({ last: 0, events: [] }),
+      command: async () => ({}),
+    }) as unknown as Device;
+  const android = appOn('android', 'AndroidScreen');
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => android };
+  const none = await execute(['why', '#x', '--on', 'ios'], {
+    ...base,
+    forApp: (() => ({ base: { ...base, device: async () => Promise.reject(new Error('none')) }, stop: async () => undefined })) as never,
+  });
+  assert.equal(none.code, 1);
+  assert.match(none.text ?? '', /no ios app is attached to read/);
+  let stopped = 0;
+  const ios = appOn('ios', 'IosScreen');
+  const both = await execute(['why', '#x', '--on', 'ios'], {
+    ...base,
+    forApp: (() => ({ base: { ...base, device: async () => ios }, stop: async () => void stopped++ })) as never,
+  });
+  assert.doesNotMatch(both.text ?? '', /runs on android/);
+  assert.equal(stopped, 1);
 });

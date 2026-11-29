@@ -304,7 +304,7 @@ lynkeus why [target] [--route <Route>] [--on <lane>]
 
 Explica por qué falló lo último que intentaste. Lee la pantalla, las últimas peticiones y la traza, y les aplica una serie de reglas: el objetivo está tapado, la sesión venció, el backend respondió 500. Las reglas sobre el backend (5xx, 401, 403, 429) leen solo lo que el servidor respondió: una respuesta que dio un mock tuyo no se le atribuye al backend.
 
-Se ejecuta solo después de un `press`, `wait`, `type`, `swipe` o `nav` que falla. Si le dices qué buscabas, la respuesta es más precisa. Lo que buscas se lee en una app viva: con `--on` un host que la corrida ya apagó, la respuesta lo dice y da la falla que esa corrida guardó.
+Se ejecuta solo después de un `press`, `wait`, `type`, `swipe` o `nav` que falla. Si le dices qué buscabas, la respuesta es más precisa. Lo que buscas se lee en una app viva (con `--on ios` o `android` y la app de la otra plataforma conectada, se lee la de la plataforma pedida, y si no hay ninguna conectada, lo dice); con `--on` un host que la corrida ya apagó, la respuesta lo dice y da la falla que esa corrida guardó.
 
 Sin argumentos, `why` se ocupa del último caso que falló en el `case run` más reciente, sin importar dónde corrió: en un host de FastSim, en el host headless o en un simulador, emulador o teléfono. La respuesta empieza por ese carril (`[FastSim iOS]`) y muestra lo que la corrida leyó en el momento del fallo; el host que levantó la corrida ya no existe cuando preguntas. Si después de la corrida diste un comando tú (`press`, `wait`), `why` vuelve a hablar de ese comando y de la app conectada. Si la última corrida no tuvo fallos, lo dice, en vez de rescatar un fallo anterior.
 

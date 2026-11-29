@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `why --on` the other platform analysed the attached app; it now reads that platform's app, or says none is attached. A single reworded text is said to have changed, not to be another item of a list. Unit tests.
+- `why` blamed a mocked 200 for an error the app had logged for an earlier answer. Only what was logged after an answer is attributed to it. Unit test.
+- A FastSim bundle was taken as current when a changed file carried an older date (`cp -p`, `rsync -a`, a restored cache), so a run tested old code. Every input's content is checked now. Unit test.
 - `smoke` could read a screen mid-transition and mark a button covered that was not. It waits for the screen to stop moving. Unit test.
 - `app.relaunch` on a Simulator, emulator or a host started again dropped the case's mocks without a word, so the app went to the real backend. They are set again in the new process. Unit test; not run on a device.
 - `why` read a failed `contains: true` check as an exact one and said the text had changed. It now finds the element that holds the text. Unit test.

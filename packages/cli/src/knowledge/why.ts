@@ -25,7 +25,8 @@ export type Evidence = {
   /** `sourceDiff` is against the branch's base (CI), not the working tree alone. */
   sinceBase?: boolean;
   /** What the app wrote to its console while the command ran (warnings and errors are read), oldest first. */
-  logs?: { level: string; text: string }[];
+  /** `at` on the requests' clock: what was logged before an answer is not about it. */
+  logs?: { level: string; text: string; at?: number }[];
   /**
    * The host has no network beyond this machine (a FastSim host reaches only localhost and 10.0.2.2): a request to any
    * other host failed there by design, not because a server or the connection broke.
@@ -403,11 +404,13 @@ export const explain = (e: Evidence): Finding[] => {
             text,
             els.map((el) => el.text ?? el.accessibilityLabel).filter((t): t is string => !!t),
           );
-      const alike = kin.length >= 2 || !near ? kin : [];
-      if (near && !alike.length)
+      // Only a list is of items to pick among: one text of its kind is the same one reworded (trial run 26).
+      const alike = kin.length >= 2 ? kin : [];
+      const reworded = near ?? (kin.length === 1 ? kin[0] : undefined);
+      if (reworded && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(near)} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded)} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)
@@ -505,8 +508,11 @@ export const explain = (e: Evidence): Finding[] => {
 
   // A 2xx whose body the app could not use: it logs the parse or type error, and shows its empty state.
   const answered = done.filter((r) => r.status !== undefined && r.status >= 200 && r.status < 300);
+  // An error logged before the first of these answers came is about an earlier one (trial run 26: a 503's, blamed on
+  // the 200 that replaced it).
+  const since = Math.min(...answered.slice(-3).map((r) => r.startedAt + (r.ms ?? 0)));
   const complaints = (e.logs ?? [])
-    .filter((l) => (l.level === 'error' || l.level === 'warn') && !ACT_WARNING.test(l.text))
+    .filter((l) => (l.level === 'error' || l.level === 'warn') && !ACT_WARNING.test(l.text) && !(answered.length && l.at !== undefined && l.at < since - 50))
     .map((l) => clip(l.text.split('\n')[0]!));
   if (
     missing &&
