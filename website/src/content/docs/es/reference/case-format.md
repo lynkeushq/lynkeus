@@ -326,7 +326,7 @@ La excepción es un comando propio de Lynkeus llamado con `app.call` (`clock`, `
 
 ### `app.relaunch`
 
-Vuelve a abrir la app. No lleva valor. Lo que la app guardó (MMKV, AsyncStorage, el keychain) sobrevive, como en un dispositivo; solo un host headless que se arranca de nuevo (`--host-command` sin `--keep-hosts`) empieza sin nada.
+Vuelve a abrir la app. No lleva valor. Lo que la app guardó (MMKV, AsyncStorage, el keychain) sobrevive, como en un dispositivo; solo un host que se arranca de nuevo empieza sin nada: uno headless (`--host-command` sin `--keep-hosts`), o Lynkeus FastSim mientras no conserve el almacenamiento (en ese caso avisa que lo que se compruebe sobre datos guardados después del relanzamiento no prueba nada).
 
 ```yaml
 - app.relaunch

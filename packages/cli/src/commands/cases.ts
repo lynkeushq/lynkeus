@@ -1176,8 +1176,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                 return mine && !swapping && port !== undefined ? hostGone(mine, port) : undefined;
               };
               const checked = keepHosts && port !== undefined ? await keptUp(index, port, log, ended) : undefined;
+              // Where a FastSim host keeps the app's storage across this case's relaunches (a kit with `keep-storage`):
+              // its own, empty when the case begins.
+              const storage = fastsimHosts ? path.join(os.tmpdir(), `lynkeus-storage-${process.pid}-${index}-${n}.json`) : undefined;
+              if (storage) fs.rmSync(storage, { force: true });
+              const caseEnv = async () => ({ ...(await hostEnv()), ...(storage ? { FASTSIM_STORAGE: storage } : {}) });
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
-                const env = await hostEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
+                const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
                 if (env) host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n));
               }
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
@@ -1281,13 +1286,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                       }
                     : {}),
                   // A host the run started is started again for a relaunch, as the next case would find it.
+                  ...(fastsimHosts && !kitCapabilities(hostCommand, ctx.root).includes('keep-storage') ? { forgetsStorage: true } : {}),
                   ...(hostCommand && port !== undefined
                     ? {
                         relaunch: async () => {
                           const attached = nextHello((await scoped.base.device()).server, HOST_RELAUNCH_MS);
                           swapping = true;
                           try {
-                            const env = await hostEnv();
+                            const env = await caseEnv();
                             if (keepHosts) {
                               if (kept[index]) await stopHost(kept[index]!);
                               kept[index] = spawnHost(hostCommand, port, index, ctx.root, env, launch);
@@ -1328,6 +1334,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                 }
                 return { report, startedAt, hello: (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined };
               } finally {
+                if (storage) fs.rmSync(storage, { force: true });
                 if (host) {
                   await stopHost(host);
                   perCase.delete(host);

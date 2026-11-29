@@ -795,3 +795,21 @@ test('why --on the other platform reads that app, or refuses, and never analyses
   assert.doesNotMatch(both.text ?? '', /runs on android/);
   assert.equal(stopped, 1);
 });
+
+test('a FastSim host is given a file of its own to keep the app’s storage in', async () => {
+  const p = project();
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
+  const said = path.join(kit, 'env.txt');
+  fs.mkdirSync(path.join(kit, 'bin'));
+  fs.writeFileSync(path.join(kit, 'bin', 'fastsim-run'), `#!/bin/sh\necho "$FASTSIM_STORAGE" > "${said}"\nexit 3\n`, { mode: 0o755 });
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(bundle, { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  const forPort = () => ({ base: { ...p.base, device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined });
+  await execute(['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], {
+    ...p.base,
+    forPort: forPort as never,
+  });
+  assert.match(fs.readFileSync(said, 'utf8'), /lynkeus-storage-\d+-0-1\.json/);
+});

@@ -367,7 +367,7 @@ The exception is a command of Lynkeus's own called through `app.call` (`clock`, 
 
 ### `app.relaunch`
 
-Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage, the keychain) survives it, as on a device; only a headless host started again (`--host-command` without `--keep-hosts`) starts with none.
+Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage, the keychain) survives it, as on a device; only a host started again starts with none: a headless one (`--host-command` without `--keep-hosts`), or Lynkeus FastSim before it keeps storage (the case then warns that checks about saved state after the relaunch prove nothing).
 
 ```yaml
 - app.relaunch

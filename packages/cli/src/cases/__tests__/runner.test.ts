@@ -2071,3 +2071,10 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.deepEqual(added, ['/v1/api.json', '/v1/api.json']);
 });
+
+test('a host that starts again with empty storage says so after app.relaunch', async () => {
+  const { base } = fakeApp();
+  const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined, forgetsStorage: true });
+  assert.match((report.warnings ?? []).join('\n'), /starts the relaunched app with empty storage/);
+});

@@ -241,6 +241,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
+  /** A host started again begins with empty storage, where a device keeps it. */
+  forgetsStorage?: boolean;
   /** Told what each frame (and what the step sent) took after its step, with screenshots. */
   onFrames?: (ms: number) => void;
 };
@@ -1677,6 +1679,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       await options.relaunch();
       how = 'started the host again';
+      // A check after it about what was saved would pass or fail on nothing (trial run 27).
+      if (options.forgetsStorage)
+        warn(
+          'this Lynkeus FastSim starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch proves nothing (a newer FastSim keeps it)',
+        );
     } else {
       const d = await device();
       if (onWallClock(d)) {
