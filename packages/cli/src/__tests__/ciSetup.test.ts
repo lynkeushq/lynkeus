@@ -299,10 +299,16 @@ test('ci setup does not write a workflow whose install the CI registry cannot se
   const refused = setupCi(root, config, { write: true });
   assert.equal(refused.ok, false);
   assert.match(refused.lines[0]!, /would fail at install: https:\/\/registry\.npmjs\.org\/ has no lynkeus-agent@0\.7\.7-dev\.20261128182530, which/);
-  assert.match(refused.lines.join('\n'), /runs lynkeus@\^0\.7\.6, the last release[\s\S]*not written/);
+  // A pre-release missing from the registry is expected, and said so: never "publish it first" (trial run 29).
+  assert.match(refused.lines[0]!, /that is a pre-release of Lynkeus[^;]*, as expected for a pre-release/);
+  assert.doesNotMatch(refused.lines.join('\n'), /[Pp]ublish it first/);
+  assert.match(refused.lines.join('\n'), /runs lynkeus@0\.7\.7-dev\.20261128182530, the same build[\s\S]*not written/);
   assert.ok(!fs.existsSync(path.join(top, WORKFLOW)));
-  assert.deepEqual(asked.sort(), [`lynkeus-agent@${dev} https://registry.npmjs.org/`, 'lynkeus@^0.7.7 https://registry.npmjs.org/']);
+  assert.deepEqual(asked.sort(), [`lynkeus-agent@${dev} https://registry.npmjs.org/`, `lynkeus@${dev} https://registry.npmjs.org/`]);
   assert.equal(setupCi(root, config, { write: true, force: true }).ok, true);
+  // Forced, the workflow runs the CLI build the agent is.
+  assert.match(fs.readFileSync(path.join(top, WORKFLOW), 'utf8'), new RegExp(`'lynkeus@${dev.replaceAll('.', '\\.')}'`));
+  assert.doesNotMatch(fs.readFileSync(path.join(top, WORKFLOW), 'utf8'), /lynkeus@\^0\.7\.6/);
   fs.writeFileSync(path.join(top, '.npmrc'), 'node-linker=hoisted\nregistry=http://localhost:4873/\n');
   assert.match(setupCi(root, config).lines[0]!, /installs from http:\/\/localhost:4873\/, which CI cannot reach/);
   registry.published = () => ({ matches: true });
