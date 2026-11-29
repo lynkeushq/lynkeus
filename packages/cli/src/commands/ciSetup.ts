@@ -166,6 +166,7 @@ ${plan.dir ? `    defaults:\n      run:\n        working-directory: ${plan.dir}\
 ${bundleSteps(plan.cli, plan.job.targets)}${seenCache(at, base ? ['base-frames', 'events-baseline.json'] : [])}      - name: Run the cases this diff reaches
 ${secretEnv(plan.job.secrets)}        run: ${base ? `|\n          if [ "$GITHUB_EVENT_NAME" = push ]; then ${npx} ci --keep-base-frames\n          else ${affected}; fi` : affected}
       - name: Keep the run
+        id: run
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -179,10 +180,15 @@ ${secretEnv(plan.job.secrets)}        run: ${base ? `|\n          if [ "$GITHUB_
         env:
           GH_TOKEN: \${{ github.token }}
           PR: \${{ github.event.pull_request.number }}
+          ARTIFACT: \${{ steps.run.outputs.artifact-url }}
         run: |
           body="$RUNNER_TEMP/lynkeus-comment.md"
           if [ -f lynkeus-run/${COMMENT_FILE} ]; then cp lynkeus-run/${COMMENT_FILE} "$body"
           else printf '%s\\n### lynkeus did not finish: see the job log\\n' '${COMMENT_MARKER}' > "$body"; fi
+          # The zip itself, which exists only once the step above has uploaded it; without one, the run's page stays.
+          if [ -n "$ARTIFACT" ]; then
+            sed "s#\\[Download this run (zip)\\]([^)]*)#[Download this run (zip)]($ARTIFACT)#" "$body" > "$body.new" && mv "$body.new" "$body"
+          fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("${COMMENT_MARKER}")) | .id' | head -n 1)
           if [ -n "$id" ]; then gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
           else gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$body"; fi
