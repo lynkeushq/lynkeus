@@ -404,11 +404,13 @@ export const explain = (e: Evidence): Finding[] => {
             text,
             els.map((el) => el.text ?? el.accessibilityLabel).filter((t): t is string => !!t),
           );
-      const alike = kin.length >= 2 || !near ? kin : [];
-      if (near && !alike.length)
+      // Only a list is of items to pick among: one text of its kind is the same one reworded (trial run 26).
+      const alike = kin.length >= 2 ? kin : [];
+      const reworded = near ?? (kin.length === 1 ? kin[0] : undefined);
+      if (reworded && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(near)} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded)} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)

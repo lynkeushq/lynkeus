@@ -14,7 +14,7 @@ import { leafOf, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { describePerf, summarize, visitsFrom } from '../knowledge/perf.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
-import { type Base, define } from '../registry.js';
+import { type Base, type Ctx, define } from '../registry.js';
 import { awayNote, describeKept, keptFailure, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
@@ -573,19 +573,31 @@ export const driveCommands = [
         };
       }
       const expected = { ...expectedOf(ctx.args[0]), ...(ctx.flags.route ? { route: ctx.flags.route as string } : {}) };
-      const device = await ctx.device();
-      // About the last case or command run on this app, not whatever failed before it.
-      const lane = on ?? platformOf(device);
-      const scope = whyScope(device.server.port, lane);
-      const read = await whyFor(ctx, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
+      let base: Ctx = ctx;
+      let device = await ctx.device();
       const attachedOn = platformOf(device);
-      const elsewhere =
-        lane && attachedOn && lane !== attachedOn
-          ? `the app attached here runs on ${attachedOn}; the screen, requests and trace below are its, the case is ${lane}'s`
-          : undefined;
-      const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
-      const word = ctx.args[0] ? await bareWordOnScreen(ctx, device, ctx.args[0]) : undefined;
-      return [elsewhere, failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+      // `--on` the other platform reads that app, not the one attached here (trial run 26: the wrong app was analysed).
+      const other = on && attachedOn && on !== attachedOn ? ctx.forApp?.((hello) => hello.platform === on && onPhone({ hello }), on) : undefined;
+      try {
+        if (on && attachedOn && on !== attachedOn) {
+          const found = await other?.base.device().catch(() => undefined);
+          if (!found)
+            return {
+              text: `the app attached here runs on ${attachedOn}, and no ${on} app is attached to read: open it there, or leave out --on`,
+              code: 1,
+            };
+          base = { ...ctx, ...other!.base } as Ctx;
+          device = found;
+        }
+        // About the last case or command run on this app, not whatever failed before it.
+        const scope = whyScope(device.server.port, on ?? platformOf(device));
+        const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
+        const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
+        const word = ctx.args[0] ? await bareWordOnScreen(base, device, ctx.args[0]) : undefined;
+        return [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+      } finally {
+        await other?.stop().catch(() => undefined);
+      }
     },
   }),
   define({

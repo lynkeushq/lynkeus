@@ -367,3 +367,10 @@ test('an error logged before an answer came is not blamed on it', () => {
   });
   assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
 });
+
+test('one reworded heading is a changed text, not another item of a list', () => {
+  const s = screen([el({ kind: 'text', text: 'Your shop is almost ready to open!' }, 0)], 'Welcome');
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Your app, almost ready for launch!' } });
+  assert.deepEqual(rules(found), ['near-match']);
+  assert.match(found[0]!.message, /"Your shop is almost ready to open!" is \(the text may have changed\)/);
+});
