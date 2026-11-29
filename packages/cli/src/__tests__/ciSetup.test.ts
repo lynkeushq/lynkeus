@@ -114,11 +114,13 @@ test("the workflow's comment step creates one comment and updates it after", () 
   assert.notEqual(typeof plan, 'string');
   const workflow = workflowOf(plan as Exclude<typeof plan, string>);
   const script = workflow.slice(workflow.indexOf('run: |', workflow.indexOf('Comment on the pull request')) + 'run: |\n'.length).replace(/^ {10}/gm, '');
-  const run = () => {
+  assert.match(workflow, /id: run\n {8}if: always\(\)\n {8}uses: actions\/upload-artifact@v4/);
+  assert.match(workflow, /ARTIFACT: \$\{\{ steps\.run\.outputs\.artifact-url \}\}/);
+  const run = (artifact = '') => {
     fs.rmSync(ghLog, { force: true });
     const r = spawnSync('bash', ['-e', '-c', script], {
       cwd: root,
-      env: { ...process.env, RUNNER_TEMP: root, GITHUB_REPOSITORY: 'acme/shop', PR: '7' },
+      env: { ...process.env, RUNNER_TEMP: root, GITHUB_REPOSITORY: 'acme/shop', PR: '7', ARTIFACT: artifact },
       encoding: 'utf8',
     });
     assert.equal(r.status, 0, r.stderr);
@@ -130,6 +132,19 @@ test("the workflow's comment step creates one comment and updates it after", () 
   assert.match(body, /^<!-- lynkeus results -->\n### lynkeus did not finish/);
   fs.writeFileSync(path.join(bin, 'existing'), '41\n');
   assert.match(run(), /api --method PATCH repos\/acme\/shop\/issues\/comments\/41 -F body=@/);
+  // The comment links the artifact's zip once it is uploaded, and the run's page without it.
+  fs.mkdirSync(path.join(root, 'lynkeus-run'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'lynkeus-run', 'comment.md'),
+    '<!-- lynkeus results -->\n· [Download this run (zip)](https://github.com/acme/shop/actions/runs/9) (report.html) · lynkeus\n',
+  );
+  run('https://github.com/acme/shop/actions/runs/9/artifacts/42');
+  assert.match(
+    fs.readFileSync(path.join(root, 'lynkeus-comment.md'), 'utf8'),
+    /\[Download this run \(zip\)\]\(https:\/\/github\.com\/acme\/shop\/actions\/runs\/9\/artifacts\/42\) \(report\.html\)/,
+  );
+  run();
+  assert.match(fs.readFileSync(path.join(root, 'lynkeus-comment.md'), 'utf8'), /actions\/runs\/9\) \(report\.html\)/);
 });
 
 const runDir = (cases: object[], target = 'fastsim-ios') => {
@@ -188,7 +203,7 @@ test('one failure is told whole: the change behind it, expected against on scree
   assert.match(text, /- No → restore it in `app\/i18n\/en\.ts`\.\n```sh\nnpx lynkeus case run cases\/sign-in\.md --on fastsim:ios\n```/);
   assert.match(
     text,
-    /\nRan 1 of 3 cases: only what checks the change · FastSim iOS · 3\.2 s · \[Report\]\(https:\/\/lynkeus\.io\/r\/abc\) · \[Download this run\]\(https:\/\/github\.com\/a\/b\/actions\/runs\/7\) \(report\.html, with the screen at each failure\) · lynkeus/,
+    /\nRan 1 of 3 cases: only what checks the change · FastSim iOS · 3\.2 s · \[Report\]\(https:\/\/lynkeus\.io\/r\/abc\) · \[Download this run \(zip\)\]\(https:\/\/github\.com\/a\/b\/actions\/runs\/7\) \(report\.html, with the screen at each failure\) · lynkeus/,
   );
   assert.match(text, /<details><summary>2 not affected<\/summary>/);
   assert.doesNotMatch(text, /No screenshot/);

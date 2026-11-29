@@ -443,7 +443,7 @@ export const commentOf = (o: {
     total ? `${(ms / 1000).toFixed(1)} s` : undefined,
     ...o.lanes.flatMap((lane) => (lane.report ? [`[${o.lanes.length > 1 ? `${named(targetOf(lane))} report` : 'Report'}](${lane.report})`] : [])),
     o.artifactUrl && total
-      ? `[Download this run](${o.artifactUrl}) (report.html${targets.some(drawn) ? ', with the screen at each failure' : ': steps and screens as text'})`
+      ? `[Download this run (zip)](${o.artifactUrl}) (report.html${targets.some(drawn) ? ', with the screen at each failure' : ': steps and screens as text'})`
       : undefined,
   ].filter(Boolean);
   const notRun = o.change?.notRun ?? [];
