@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `app.wait: { anyOf: [...] }` read route names as texts, so it never matched them, and its timeout named nothing (`Timed out waiting for   (on SignIn)`). A capitalized word the app has as a route is now that route, and the timeout names every target. Unit tests.
 - `app.see { testId, text }` passed when the element's text only began with the one asked for ("Enter your" against "Enter your email"). It now wants the whole text, case aside, as documented; `contains: true` checks part of it, and the error says so. Unit test.
 - lynkeus-agent's Android module did not compile on React Native 0.88 (`currentActivity` is a function there) nor, through its package's named arguments, on 0.76. It now compiles on 0.76 to 0.88, and `scripts/check-android.sh` compiles it against React Native 0.76 and the newest release on every native change, on main and weekly (`Android compatibility` workflow). Guide and docs say what to do when the native build fails.
 - A case that passed only on its retry said just "passed on retry", which hid state leaking into its first try. It now says how the first try failed and, when the two were on different screens at that step, that it began in another state. Unit test.

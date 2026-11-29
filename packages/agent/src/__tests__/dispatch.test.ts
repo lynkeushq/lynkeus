@@ -72,6 +72,12 @@ describe('dispatch', () => {
     expect(passed.passed).toBe(true);
     await expect(dispatch(handlers, 'waitFor', { route: 'Pay.Success', since: lastSeq(), timeoutMs: 100 })).rejects.toThrow(/Timed out/);
   });
+
+  it('names the targets of an anyOf it timed out on', async () => {
+    await expect(dispatch(handlers, 'waitFor', { anyOf: [{ testId: 'a' }, { text: 'B' }], timeoutMs: 50 })).rejects.toThrow(
+      /^Timed out waiting for\s+any of \{"testId":"a"\}, \{"text":"B"\} \(on /,
+    );
+  });
 });
 
 describe('a relaunch on a host that resets itself', () => {

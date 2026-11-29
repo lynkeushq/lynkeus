@@ -137,6 +137,26 @@ export const awayAfter = async (device: Device, opened: string | undefined): Pro
   return awayNote(device.server, opened);
 };
 
+/**
+ * `wait --anyOf` with routes among its targets: the agent's anyOf takes elements only, so the routes are read off the
+ * screen here, and the elements asked of the agent a moment at a time, until one holds.
+ */
+const anyRouteOrTarget = async (device: Device, routes: string[], targets: Target[], timeoutMs: number, said: string[]) => {
+  const started = Date.now();
+  let route: string | undefined;
+  for (;;) {
+    const screen = await device.screen();
+    route = screen.route;
+    const reached = routes.find((r) => screen.route === r || screen.path.includes(r));
+    if (reached) return { route, matched: { route: reached }, waitedMs: Date.now() - started };
+    if (targets.length) {
+      const hit = await device.waitFor({ anyOf: targets, timeoutMs: 250 }).catch(() => undefined);
+      if (hit) return hit;
+    } else await new Promise((r) => setTimeout(r, 100));
+    if (Date.now() - started > timeoutMs) throw new Error(`Timed out waiting for any of ${said.join(', ')} (on ${route ?? 'no route'})`);
+  }
+};
+
 const graphOrNull = (ctx: Base) => {
   try {
     return ctx.graph();
@@ -360,11 +380,15 @@ export const driveCommands = [
         await new Promise((r) => setTimeout(r, Number(raw)));
         return { json: { waitedMs: Number(raw) } };
       }
-      const anyOf = (ctx.flags.anyOf as string[] | undefined)?.map((target) => scopedTarget(target, ctx.flags));
-      if (!raw && !anyOf?.length) throw new Error('wait needs a route, target, milliseconds, or --anyOf');
+      const given = (ctx.flags.anyOf as string[] | undefined) ?? [];
+      // A route among them is a route, as anywhere else (trial run 30: `anyOf: [SignIn, Welcome]` was two texts).
+      const routes = given.filter(isRoute).map(routeOf);
+      const anyOf = given.filter((t) => !isRoute(t)).map((target) => scopedTarget(target, ctx.flags));
+      if (!raw && !given.length) throw new Error('wait needs a route, target, milliseconds, or --anyOf');
       // Which of several should leave? Ambiguous, and the agent would wait for presence instead.
-      if (anyOf?.length && ctx.flags.gone) throw new Error('wait --gone takes one target, not --anyOf');
+      if (given.length && ctx.flags.gone) throw new Error('wait --gone takes one target, not --anyOf');
       const device = await ctx.device();
+      if (routes.length && !raw) return { json: await anyRouteOrTarget(device, routes, anyOf, ctx.flags.timeout as number, given) };
       try {
         return {
           json: await device.waitFor({

@@ -467,7 +467,13 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
     if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);
-    else if (Array.isArray(v)) for (const item of v) argv.push(`--${flag}`, targetArg(item));
+    else if (Array.isArray(v))
+      // A capitalized word in a list is a route the app has, else a text, as a single target is.
+      for (const item of v)
+        argv.push(
+          `--${flag}`,
+          typeof item === 'string' && known && isRoute(item) && !item.startsWith('route:') && !known(item) ? `"${item}"` : targetArg(item),
+        );
     else argv.push(`--${flag}`, typeof v === 'object' ? JSON.stringify(v) : String(v));
   }
   return argv;

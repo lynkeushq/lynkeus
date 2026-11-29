@@ -495,7 +495,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       }
       if (Date.now() > deadline) {
         throw new Error(
-          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})`,
+          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})`,
         );
       }
       // The next swipe waits for the scroll to stop, so that whether one more is needed is decided where it

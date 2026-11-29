@@ -2116,3 +2116,14 @@ test('app.see with a testId and a text wants its whole text; contains: true take
   assert.equal((await run('app.see: { testId: email-error, text: "enter your email" }')).result, 'passed');
   assert.equal((await run('app.see: { testId: email-error, text: "Enter your", contains: true }')).result, 'passed');
 });
+
+test('a wait’s anyOf takes route names as routes, and a timeout names what it waited for', async () => {
+  const { base } = fakeApp();
+  base.graph = () => ({ screens: { Login: {}, Welcome: {}, 'Profile.Main': {} } }) as never;
+  const reached = parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { anyOf: [Login, Profile.Main], timeoutMs: 300 }\n', 'r.md');
+  assert.equal((await runCase(reached, { base, config, fixtures })).result, 'passed');
+  const missed = parseCase('---\nid: m\n---\nsteps:\n  - app.wait: { anyOf: [Login, Welcome], timeoutMs: 300 }\n', 'm.md');
+  const report = await runCase(missed, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error ?? '', /Timed out waiting for any of Login, Welcome \(on Profile\.Main\)/);
+});
