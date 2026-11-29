@@ -138,7 +138,9 @@ test('map ci --cases adds a job that runs the affected cases on the CI targets, 
   });
   const yml = mapCheckWorkflow(4, '^0.7.7', { ...plan, install: 'corepack enable && pnpm install --frozen-lockfile' });
   // FastSim iOS draws as the Simulator does only on a Mac.
-  assert.match(yml, /\n {2}cases:\n {4}runs-on: macos-latest\n {4}env:\n {6}LYNKEUS_TOKEN: \$\{\{ secrets\.LYNKEUS_TOKEN \}\}/);
+  // Secrets go to the steps that use them, never the job, where every install script would read them.
+  assert.match(yml, /\n {2}cases:\n {4}runs-on: macos-latest\n {4}steps:\n/);
+  assert.match(yml, /Run the cases this diff reaches\n {8}env:\n {10}LYNKEUS_TOKEN: \$\{\{ secrets\.LYNKEUS_TOKEN \}\}/);
   const android = casesJobPlan({ cases: { targets: ['fastsim:android', 'headless'] } });
   assert.ok(typeof android !== 'string');
   assert.match(mapCheckWorkflow(4, '^0.7.7', { ...android, install: 'npm ci' }), /\n {2}cases:\n {4}runs-on: ubuntu-latest\n/);
@@ -146,7 +148,7 @@ test('map ci --cases adds a job that runs the affected cases on the CI targets, 
   assert.match(yml, /'lynkeus@\^0\.7\.7' fastsim install --platform ios --json/);
   assert.match(yml, /"\$kit\/bin\/fastsim-bundle" \. \.lynkeus\/fastsim-android android/);
   // The bundle carries the token: the checkout has no .env.local.
-  assert.match(yml, /bundle the app\n {8}# .*\n {8}env:\n {10}EXPO_PUBLIC_LYNKEUS_TOKEN: \$\{\{ secrets\.LYNKEUS_TOKEN \}\}\n {8}run: \|/);
+  assert.match(yml, /bundle the app\n {8}# .*\n {8}env:\n {10}EXPO_PUBLIC_LYNKEUS_TOKEN: \$\{\{ secrets\.LYNKEUS_TOKEN \}\}\n {10}LYNKEUS_CLOUD_KEY: \$\{\{ secrets\.LYNKEUS_CLOUD_KEY \}\}\n {8}run: \|/);
   assert.match(yml, /run: npx --yes 'lynkeus@\^0\.7\.7' ci --affected --base origin\/\$\{\{ github\.base_ref \}\}/);
   assert.doesNotMatch(mapCheckWorkflow(4, '^0.7.7'), /cases:/);
   const headless = casesJobPlan({ cases: { targets: ['headless'] }, ci: { backend: { up: 'up' } } });

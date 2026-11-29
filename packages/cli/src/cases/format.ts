@@ -95,8 +95,16 @@ export const caseArtifactId = (id: string) => {
 export const parseCase = (text: string, file: string): Case => {
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   if (!match) throw new Error(`${file}: no frontmatter (a case starts with --- and its id)`);
-  const meta = (parse(match[1]!) ?? {}) as Record<string, unknown>;
-  const body = (parse(match[2]!) ?? {}) as Record<string, unknown>;
+  // YAML's own error names a line and column but no file, and one bad case stops the suite that reads them all.
+  const yaml = (text: string): Record<string, unknown> => {
+    try {
+      return (parse(text) ?? {}) as Record<string, unknown>;
+    } catch (error) {
+      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const meta = yaml(match[1]!);
+  const body = yaml(match[2]!);
   const id = typeof meta.id === 'string' ? meta.id : file.replace(/^.*\//, '').replace(/\.md$/, '');
   return {
     file,
@@ -234,6 +242,7 @@ export const interpolate = <T>(value: T, scope: Scope): T => {
     const lookup = (name: string, path: string): unknown => {
       if (name === 'random') return random(path, scope);
       if (name === 'env') return process.env[path];
+      if (name === 'todo' && !(name in scope)) throw new Error('a recorded draft left this value to fill: write what the case should type here');
       if (!(name in scope)) throw new Error(`no alias '${name}' (add \`as: ${name}\` to the step that creates it)`);
       return dig(scope[name], path);
     };

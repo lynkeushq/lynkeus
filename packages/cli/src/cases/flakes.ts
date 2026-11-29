@@ -95,6 +95,7 @@ const STEADY = [
   /is not a step/,
   /\bneeds an? /,
   /^no alias /,
+  /^a recorded draft left this value to fill/,
   /declares no fixtures/,
   /declares none/,
   /^no command \S+ registered/,

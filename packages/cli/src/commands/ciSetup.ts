@@ -18,7 +18,7 @@ import { detectApiEnv } from './appEnv.js';
 import { caseFiles } from './cases.js';
 import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
 import { ciInstall, managerOf } from './init.js';
-import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, seenCache, uninstallable } from './map.js';
+import { bundleSteps, casesJobPlan, type CasesJobPlan, ciVersion, secretEnv, seenCache, uninstallable } from './map.js';
 
 export const WORKFLOW = path.join('.github', 'workflows', 'lynkeus.yml');
 
@@ -151,9 +151,7 @@ concurrency:
 jobs:
   cases:
     runs-on: ${plan.runner}
-${plan.dir ? `    defaults:\n      run:\n        working-directory: ${plan.dir}\n` : ''}    env:
-${plan.job.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
-    steps:
+${plan.dir ? `    defaults:\n      run:\n        working-directory: ${plan.dir}\n` : ''}    steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -162,7 +160,7 @@ ${plan.job.secrets.map((s) => `      ${s}: \${{ secrets.${s} }}`).join('\n')}
           node-version: 22
       - run: ${plan.install}
 ${bundleSteps(plan.cli, plan.job.targets)}${seenCache(at)}      - name: Run the cases this diff reaches
-        run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
+${secretEnv(plan.job.secrets)}        run: ${npx} ci --affected --base origin/\${{ github.base_ref }}
       - name: Screens this diff reaches
         if: always()
         continue-on-error: true

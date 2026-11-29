@@ -1392,6 +1392,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
   ];
   const notes = [
+    // Over MCP the line said when the run began went by as progress; the answer says it too.
+    ...(ctx.attached && notApplied?.length && !dry
+      ? [`launch: ${notApplied.join(', ')} not applied on this target (run.json lists them under launch.unsupported)`]
+      : []),
     ...(fatal
       ? [`✖ the run could not go on after ${reports.length} of ${cases.length} cases: ${fatal}`]
       : stoppedBy

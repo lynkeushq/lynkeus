@@ -104,7 +104,7 @@ test('a recording drafts a case: stable selectors, what was typed, the screens a
     '  # Recorded from Login: add the setup that gets there.',
     '  - app.type: { target: "#email", text: "ana@x.io", clear: true }',
     '  # A masked field: put the value the case should type.',
-    '  - app.type: { target: "#password", text: "TODO" }',
+    '  - app.type: { target: "#password", text: "{{todo.value}}" }',
     '  - app.press: "#login-button"',
     '  - app.wait: { request: "POST /session" }',
     '  - app.wait: Welcome',
