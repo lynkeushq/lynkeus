@@ -526,5 +526,25 @@
   "surface/mcp/tool/fastsim_install": {
     "why": "FastSim and lynkeus login use the service signed in to (lynkeus.io), not the reports one.",
     "now": "f84b47cbc6e6920e"
+  },
+  "surface/fails/help for press": {
+    "why": "press --settle now says it also waits for nothing to move.",
+    "now": "e95db7c667c43300"
+  },
+  "surface/fails/press with an unknown flag": {
+    "why": "press --settle now says it also waits for nothing to move.",
+    "now": "58fafd0f6879a730"
+  },
+  "surface/fails/press without a target": {
+    "why": "press --settle now says it also waits for nothing to move.",
+    "now": "e95db7c667c43300"
+  },
+  "surface/help/press": {
+    "why": "press --settle now says it also waits for nothing to move.",
+    "now": "21033088e4c37666"
+  },
+  "surface/mcp/tool/press": {
+    "why": "press --settle now says it also waits for nothing to move.",
+    "now": "24878afdbe9ff233"
   }
 }
