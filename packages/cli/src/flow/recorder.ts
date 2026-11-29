@@ -143,7 +143,12 @@ export class Recorder {
   #event(event: TraceEvent, before: Screen | undefined, after: Screen | undefined) {
     if (event.kind === 'touch') {
       this.touches += 1;
-      const { at, element } = selectorFor(before, event);
+      const named = selectorFor(before, event);
+      // An input with no testID or text of its own, only a placeholder or a label (Lynkeus's own `type` taps one):
+      // the field the touch landed in, so what is typed there is its step, not a touch that hit nothing.
+      const field = named.at || !before ? undefined : shown(before).find((e) => e.kind === 'input' && inside(e, event.x, event.y));
+      const element = named.element ?? field;
+      const at = named.at ?? (field && (field.testId ?? field.accessibilityLabel ?? field.placeholder) !== undefined ? fieldSelector(field) : undefined);
       const key = element?.kind === 'input' ? fieldKey(before?.route, element) : undefined;
       if (key && (this.#typed?.key === key || this.#fieldPress?.key === key)) return;
       this.#flushTyped();

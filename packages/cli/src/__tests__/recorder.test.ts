@@ -165,3 +165,21 @@ test('a host that traces no touches says so, and start/stop need a process that 
   await execute(['record', 'start'], base);
   assert.match((await execute(['record', 'stop'], base)).text ?? '', /no touch was traced/);
 });
+
+test('a tap into an input known only by its placeholder is the field, typed once, not a touch that hit nothing', async () => {
+  const form = (value: string, focused: boolean) => screen('Login', [el(1, 'input', { placeholder: 'Password', value, focused })]);
+  const a = app([
+    { screen: form('', false) },
+    { screen: form('••', true), events: [touch(80)] },
+    { screen: form('••••', true), events: [touch(80)] },
+    { screen: form('••••••', true) },
+  ]);
+  const recorder = new Recorder(a.device);
+  await recorder.start(0);
+  for (let i = 0; i < 3; i++) {
+    a.next();
+    await recorder.tick();
+  }
+  await recorder.stop();
+  assert.deepEqual(recorder.recorded, [{ kind: 'type', at: { target: 'Password' }, text: '••••••', secret: true, replaced: false }]);
+});

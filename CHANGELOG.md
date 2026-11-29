@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `record` wrote the taps Lynkeus's own `type` made on inputs given by placeholder as touches that hit nothing, and could write a typed value twice. Such a tap is now the field's. Unit test; not run on a device.
 - `why` left out the changed line when the case's text differed from the source only in letter case. Unit test.
 - `case impact` left out the reached screens no case covers when a change reached every case (an app entry or settings change). Unit test.
 - `why` blamed requests an earlier case had made on a shared headless host: a host's reset now empties the app's request log, as a new process would. Unit test.
