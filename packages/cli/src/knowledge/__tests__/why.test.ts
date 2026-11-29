@@ -300,3 +300,33 @@ test('a target scrolled out of the window is said to be, and which way', () => {
   const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Color' } });
   assert.match(found.find((f) => f.rule === 'off-window')?.message ?? '', /^"Color" is in the tree but below the window/);
 });
+
+test('in CI, why reads the branch’s committed changes against its base', async () => {
+  const { changesSinceBase } = await import('../../runtime.js');
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-why-base-'));
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  fs.writeFileSync(path.join(root, 'en.ts'), 'ready: "Almost ready",\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(root, 'en.ts'), 'ready: "Ready",\n');
+  git('commit', '-qam', 'change');
+  assert.equal(changesSinceBase(root, undefined), '');
+  const found = explain({
+    screen: screen([], 'Home'),
+    requests: [],
+    inFlight: 0,
+    target: { text: 'Almost ready' },
+    sourceDiff: changesSinceBase(root, base),
+    sinceBase: true,
+  });
+  assert.ok(
+    found.some((f) => /en\.ts:1 changed it on this branch/.test(f.message)),
+    JSON.stringify(found),
+  );
+});

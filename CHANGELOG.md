@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In `ci`, a failed case's `why` said nothing explained it while the pull request comment named the change: the run now gives `why` the branch's changes against its base. Unit test.
 - `init` proposed FastSim targets to an organization that cannot start them, where `status` proposed others. Both now ask. Unit test.
 - `case run --on all` told an organization with no FastSim entitlement to make a bundle first. The grant is asked before. Unit test.
 - `screen` right after a screen change could report a native view covering the app while the screen was still landing. It now says so only of a cover still there after 2 s. Unit test; not run on a device.
