@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A Simulator or emulator running older JavaScript than the source passed its cases with only a warning. The app is now relaunched before the first case, and if it still runs the old code, no case runs and the run fails. Unit test; not run on a device.
 - `setup` called an attached app connected with Metro stopped, and the next run failed every case: it now checks Metro, starts it and launches the app again; a phone app that is gone says Metro may be why. Unit tests; not run on a device.
 - `why` on something scrolled out of the window says so and which way; the no-app message says `setup` opens a closed app; `smoke` no longer cuts an error mid-sentence, and the agent's no-such-screen error mentions screens only a signed-in or signed-out app has; `status --offline` says FastSim was not checked. Unit test for `why`.
 - The pull request comment of a run that stopped before any case (a host that would not start, as without a token on a fork) said the reached cases ran and passed. It now says the run could not finish, and why. Unit test.
@@ -11,7 +12,6 @@
 - `why` left out the changed line when the case's text differed from the source only in letter case. Unit test.
 - `case impact` left out the reached screens no case covers when a change reached every case (an app entry or settings change). Unit test.
 - `why` blamed requests an earlier case had made on a shared headless host: a host's reset now empties the app's request log, as a new process would. Unit test.
-- The old-JavaScript warning asked the app before the first case, so cases that relaunch it were warned about code they then did not run. It now asks once the first case has run. Not run on a device.
 - `app.see { absent: true, scroll: false }` counted elements out of the window as still on screen, while the same check without `absent` said they were outside it. Unit test.
 - The old-JavaScript warning no longer counts a run folder (`lynkeus-run/run.json`) as app code. Unit test.
 - A case whose own `targets:` leave out headless disappeared from a `host` run's answer; it is now listed as skipped and counted on the result line. Unit test.

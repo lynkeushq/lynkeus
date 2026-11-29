@@ -617,10 +617,10 @@ type ActiveRun = { label: string; progress?: string; stop: (why: string) => void
 const active = new Set<ActiveRun>();
 
 /**
- * A warning when the app on a Simulator, emulator or phone runs JavaScript older than the app's source (an edit Fast
- * Refresh did not apply); undefined when its code is current, it runs on a host, or its agent does not say how old it is.
+ * The app's source newer than the JavaScript the app on a Simulator, emulator or phone runs (an edit Fast Refresh did
+ * not apply); undefined when its code is current, it runs on a host, or its agent does not say how old it is.
  */
-const deviceJsWarning = async (device: Device, root: string, skip: string[]): Promise<string | undefined> => {
+const staleOnDevice = async (device: Device, root: string, skip: string[]) => {
   if (!onPhone(device.server)) return undefined;
   const ask = async () => {
     const at = Date.now();
@@ -633,7 +633,29 @@ const deviceJsWarning = async (device: Device, root: string, skip: string[]): Pr
     await new Promise((resolve) => setTimeout(resolve, 2000));
     stale = await ask();
   }
-  return stale ? staleJsWarning(stale, device.info.name) : undefined;
+  return stale;
+};
+
+/**
+ * A device run on code older than the source proves nothing, so the app is relaunched to load it before the first
+ * case (trial run 20: 11/11 passed on the old code). `refused` when even then it runs the old code; `note` when a
+ * relaunch fixed it.
+ */
+const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<{ note?: string; refused?: string }> => {
+  const device = await base.device().catch(() => undefined);
+  if (!device) return {};
+  const stale = await staleOnDevice(device, root, skip).catch(() => undefined);
+  if (!stale) return {};
+  const failed = await device.relaunch().then(
+    () => undefined,
+    (error: unknown) => (error as Error).message,
+  );
+  const still = failed ? stale : await staleOnDevice(device, root, skip).catch(() => undefined);
+  if (still)
+    return {
+      refused: `${staleJsWarning(still, device.info.name)}. No case was run${failed ? `: relaunching it failed (${failed})` : ': a relaunch did not load the new code'}`,
+    };
+  return { note: `↺ the app on ${device.info.name} ran JavaScript older than ${stale.newest}: relaunched it before the first case` };
 };
 
 const STOP_POLL_MS = 500;
@@ -874,9 +896,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
-  // An app on a device running JavaScript older than the source, said again with the summary.
+  // An app on a device relaunched to load newer source, said again with the summary.
   let staleJs: string | undefined;
-  let staleJsCheck: Promise<void> | undefined;
+  let freshJs: Promise<boolean> | undefined;
   try {
     // A case that names a fixture the server does not have fails halfway, after it has changed the backend. Better not to start.
     const described = await fixtures?.describe();
@@ -1163,6 +1185,21 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   return undefined;
                 }
               }
+              if (!dry && !hostCommand && !ctx.flags.host) {
+                freshJs ??= freshDeviceJs(scoped.base, ctx.root, [path.resolve(home, config.dir ?? 'cases')]).then(
+                  ({ note, refused }) => {
+                    staleJs = note;
+                    if (note) ctx.err(note);
+                    if (refused) {
+                      fatal ??= refused;
+                      stopWith(fatal);
+                    }
+                    return !refused;
+                  },
+                  () => true,
+                );
+                if (!(await freshJs)) return undefined;
+              }
               const startedAt = new Date();
               emit({
                 type: 'case-start',
@@ -1282,19 +1319,6 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             const firstTry = await attempt(1, store?.take(c));
             // What a stopped case did after the stop is not a result: it ran only until its step ended.
             if (!firstTry || halt.signal.aborted) break;
-            // Asked after a case, not before the first: one that relaunches the app loads the new code itself (trial
-            // run 19 was warned about old code by runs that then showed the new one).
-            if (!staleJsCheck && !dry && !hostCommand && !ctx.flags.host)
-              staleJsCheck = ctx
-                .device()
-                .then((d) => deviceJsWarning(d, ctx.root, [path.resolve(home, config.dir ?? 'cases')]))
-                .then(
-                  (warning) => {
-                    staleJs = warning;
-                    if (warning) ctx.err(warning);
-                  },
-                  () => undefined,
-                );
             firstTry.report.version = version;
             let {
               report,
@@ -1425,7 +1449,6 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     ...(uploaded?.url ? { report: uploaded.url } : {}),
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });
-  await staleJsCheck;
   const nativeReads = mergeNativeValues(reports.map((r) => r.nativeValues));
   const nativeNotice = [
     ...describeNativeValues(nativeReads, {
