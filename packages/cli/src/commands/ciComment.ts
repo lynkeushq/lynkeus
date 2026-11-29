@@ -124,11 +124,12 @@ const soughtBy = (step: RunStep): { expected?: string; testId?: string } => {
   return { ...(expected ? { expected } : {}), ...(testId ? { testId } : {}) };
 };
 
+// The text the changed string became, when the screen shows it, before the nearest text the run guessed: a guess by
+// likeness took the header "Books" for "Could not load books", where the screen said "Books are unavailable" (trial run 31).
 const onScreenFor = (c: RunCase, expected: string | undefined, change?: CommentChange): string | undefined => {
-  const near = (c.diagnosis ?? []).map((d) => /^"(?:[^"\\]|\\.)*" is not on screen; "((?:[^"\\]|\\.)*)" is\b/.exec(d)?.[1]).find(Boolean);
-  if (near) return near;
   const after = change?.strings.find((s) => s.before === expected)?.after;
-  return after && c.evidence?.screen?.includes(after) ? after : undefined;
+  if (after && c.evidence?.screen?.includes(after)) return after;
+  return (c.diagnosis ?? []).map((d) => /^"(?:[^"\\]|\\.)*" is not on screen; "((?:[^"\\]|\\.)*)" is\b/.exec(d)?.[1]).find(Boolean);
 };
 
 const notKept = (dir: string): Set<string> => {
