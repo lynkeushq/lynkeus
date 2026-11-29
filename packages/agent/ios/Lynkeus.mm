@@ -199,6 +199,24 @@ static void QaAfterSequence(RCTPromiseResolveBlock resolve) {
   });
 }
 
+// Each move is scheduled by the one before it, never all up front: with the main thread busy, moves due together ran
+// in one turn of the run loop, and a recognizer that claims the drag (a drawer, a pager) told React Native to drop the
+// press only after the finger had lifted, which pressed the row under it.
+static void QaDrag(UITouch *touch, CGPoint from, CGPoint to, NSInteger step, NSInteger steps, double stepSeconds,
+                   RCTPromiseResolveBlock resolve) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(stepSeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    double t = (double)step / steps;
+    CGPoint p = CGPointMake(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+    QaSend(touch, UITouchPhaseMoved, p);
+    if (step < steps) {
+      QaDrag(touch, from, to, step + 1, steps, stepSeconds, resolve);
+    } else {
+      QaSend(touch, UITouchPhaseEnded, p);
+      QaAfterSequence(resolve);
+    }
+  });
+}
+
 static UIView *QaFirstResponder(UIView *view) {
   if (view.isFirstResponder) return view;
   for (UIView *child in view.subviews) {
@@ -264,18 +282,7 @@ static id<UIKeyInput> QaKeyInput(void) {
     QaSend(touch, UITouchPhaseBegan, from);
     double duration = durationMs > 0 ? durationMs : 250;
     NSInteger steps = MAX(4, (NSInteger)(duration / 16.0));
-    double stepSeconds = (duration / 1000.0) / steps;
-    for (NSInteger i = 1; i <= steps; i++) {
-      double t = (double)i / steps;
-      CGPoint p = CGPointMake(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(stepSeconds * i * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        QaSend(touch, UITouchPhaseMoved, p);
-        if (i == steps) {
-          QaSend(touch, UITouchPhaseEnded, p);
-          QaAfterSequence(resolve);
-        }
-      });
-    }
+    QaDrag(touch, from, to, 1, steps, (duration / 1000.0) / steps, resolve);
   });
 #else
   reject(@"unavailable", @"Lynkeus touch synthesis is compiled out of release builds", nil);
