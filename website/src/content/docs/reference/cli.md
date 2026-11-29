@@ -1018,7 +1018,7 @@ lynkeus flake flows/login.json --times 10
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Opens every route that needs no params (or only the routes under the prefixes given) and records what renders. It jumps with `app.nav`, so sign in first for the screens behind it. Each screen is written under `.lynkeus/runs/smoke/<time>`, with `summary.json`. Over MCP it is the `smoke` tool: it answers how many screens are clean, the ones with problems and where the files are.
+Opens every route not known to require params (or only the routes under the prefixes given) and records what renders. Which ones require them is read from the app's `…ParamList` types (`--params`, else `app/navigation/types.d.ts`, else wherever the sources declare them): a route typed `undefined` or with only optional keys is opened, and so is one whose params cannot be read, which then shows as a problem if it needs them. It jumps with `app.nav`, so sign in first for the screens behind it. Each screen is written under `.lynkeus/runs/smoke/<time>`, with `summary.json`. Over MCP it is the `smoke` tool: it answers how many screens are clean, the ones with problems and where the files are.
 
 | Argument | Meaning |
 |---|---|

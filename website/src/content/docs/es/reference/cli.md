@@ -964,7 +964,7 @@ Ejecuta el mismo flow varias veces y dice cuántas pasó, y en qué paso y con q
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Abre todas las rutas que no necesitan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos.
+Abre todas las rutas de las que no consta que exijan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Cuáles los exigen se lee de los tipos `…ParamList` de la app (`--params`, si no `app/navigation/types.d.ts`, y si no, de donde el código los declare): se abre una ruta tipada `undefined` o con todas las claves opcionales, y también una cuyos parámetros no se pueden leer, que aparece como problema si los necesitaba. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos.
 
 | Argumento | Qué es |
 |---|---|
