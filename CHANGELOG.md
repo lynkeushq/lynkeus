@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report media is smaller: a Simulator's or emulator's frames are kept at most 804 px wide, and with ffmpeg each film is encoded again as H.264 at that width with its index first, kept only when smaller. `report.html` shows a film's first frame until it plays and says it is loading instead of a black box, and asks for a case's film and frames when it is chosen. `--frames png` is untouched. Unit tests.
 - Smaller things from a trial: a case file that is not valid YAML names itself; a `record` draft with a masked field fails until it is filled instead of typing `TODO`; launch facts a target did not apply are said in the answer over MCP too; the CI comment names the cases no CI target runs; `ci` leaves its run folder ignored by git; the generated workflows give secrets to the steps that use them, not to the whole job (so an install script cannot read them); the app-in-background message no longer names a command MCP lacks.
 - `setup` launches an Android dev client with Metro's URL, so a force-stopped app comes back instead of stopping at the dev launcher; not run on an emulator. A failed case's `why` starts with the mock rules nothing matched. Unit tests.
 - Docs: the headless host does not render every list item, as the guide said; a list renders its first rows until it is scrolled, `app.see` does not scroll there, and `app.wait` with `scroll: true` reaches further rows.

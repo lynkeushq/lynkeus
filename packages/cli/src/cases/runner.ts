@@ -26,7 +26,7 @@ import type {
 import { lynkeusDir } from '../config.js';
 import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
-import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm } from './film.js';
+import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { leafOf } from '../knowledge/nesting.js';
@@ -218,6 +218,8 @@ export type RunOptions = {
   ownHost?: boolean;
   /** Where a failed step keeps a picture of the screen when no frame was taken for it: the case's folder of the run. */
   failureShot?: string;
+  /** Makes a film smaller once the case ends; ffmpeg unless a test says otherwise. */
+  shrinkFilm?: typeof shrinkFilm;
   /** Joins the parts of a film a relaunch cut; ffmpeg unless a test says otherwise. */
   joinFilms?: (parts: string[], destination: string) => Promise<boolean>;
   /** Aborted when the run is stopped: no step after it starts, and the case ends without its teardown. */
@@ -787,6 +789,9 @@ export const fileRequestsByTrace = (steps: StepReport[], spans: Map<string, { in
 /** Why a case failed when it ended with another app in front of its app: this case, not the ones after it. */
 export const leftOutside = (opened: string | undefined): string =>
   `this case left the app in the background${opened ? `: a press opened ${opened}` : ' (another app or a system screen is in front)'}; the next case brings it back to the front before it starts`;
+
+// Said once per process: the advice is the same for every case.
+let saidNoFfmpeg = false;
 
 export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport> => {
   const { base, config } = options;
@@ -2581,6 +2586,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     await osFilm.stop().catch(() => false);
     if (keepFilm(osFilm.file, await settledFilm(osFilm.file))) report.video = osFilm.file;
     for (const note of osFilm.notes ?? []) warn(note);
+  }
+  for (const film of [report.video, ...(report.videoParts ?? []).map((p) => p.file)]) {
+    if (film && (await (options.shrinkFilm ?? shrinkFilm)(film)) === 'no-ffmpeg' && !saidNoFfmpeg) {
+      saidNoFfmpeg = true;
+      warn('films are kept as recorded: with ffmpeg installed they are about a tenth of the size');
+    }
   }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
