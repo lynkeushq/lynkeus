@@ -24,6 +24,8 @@ Un caso que falla se ejecuta una vez más antes de contarse como fallido. Si pas
 
 La ejecución termina bien, pero esa marca es información: algo en ese caso no es estable. No la dejes pasar.
 
+Entre paréntesis, después de la marca, va en qué paso falló el primer intento y con qué error. Si en ese paso el primer intento estaba en otra pantalla que el reintento, la línea lo dice; y si era el primer paso, avisa que el caso empezó en otro estado. Eso casi nunca es un test intermitente: algo quedó de antes, como datos guardados por la app, datos del backend o un host compartido con otra ejecución.
+
 Cuando estás investigando, el reintento estorba, porque oculta justo el fallo que quieres ver. Quítalo con `--once`:
 
 ```bash

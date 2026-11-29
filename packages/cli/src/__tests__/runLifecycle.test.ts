@@ -811,5 +811,5 @@ test('a FastSim host is given a file of its own to keep the app’s storage in',
     ...p.base,
     forPort: forPort as never,
   });
-  assert.match(fs.readFileSync(said, 'utf8'), /lynkeus-storage-\d+-0-1\.json/);
+  assert.match(fs.readFileSync(said, 'utf8'), /lynkeus-storage-[^/]+\/storage\.json/);
 });
