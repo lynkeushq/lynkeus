@@ -48,6 +48,7 @@ export const fabricBackend = (): Backend => {
     swipe: async (from, to, durationMs) => {
       await touch.swipe(from.x, from.y, to.x, to.y, durationMs);
     },
+    drawerOpen: () => openDrawerOnClose() !== undefined,
     closeDrawer: () => {
       const close = openDrawerOnClose();
       close?.();

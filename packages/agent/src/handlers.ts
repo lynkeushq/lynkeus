@@ -410,7 +410,10 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const win = backend.window();
     let scroller: Element | undefined;
     for (let p = target?.parent; p !== undefined && !scroller; p = all[p]?.parent) if (all[p]?.kind === 'scroll') scroller = all[p];
-    scroller ??= all.filter((e) => e.kind === 'scroll' && !e.hidden).sort((a, b) => b.frame.w * b.frame.h - a.frame.w * a.frame.h)[0];
+    // A found target whose own scroller is not listed is not in another one: the biggest may sit behind a drawer,
+    // where a drag lands on what closes it (trial run 24). Not found yet, the biggest one nothing covers.
+    if (!target)
+      scroller ??= all.filter((e) => e.kind === 'scroll' && !e.hidden && !e.covered).sort((a, b) => b.frame.w * b.frame.h - a.frame.w * a.frame.h)[0];
     const box = scroller?.frame ?? { x: 0, y: 0, w: win.w, h: win.h };
     const left = Math.max(box.x, 0);
     const top = Math.max(box.y, 0);
@@ -454,9 +457,13 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     let movedAt = 0;
     const shape = (all: Element[]) => all.map((e) => `${e.testId ?? e.text ?? ''}@${Math.round(e.frame.y)}`).join('|');
     if (params.anyOf && params.gone) throw new Error('waitFor: gone takes one target, not anyOf');
+    let drawer = false;
     const started = Date.now();
     const deadline = started + (params.timeoutMs ?? 5000);
     while (true) {
+      // What a swipe closed is not where the target was looked for: found or not, the wait fails and says so.
+      if (drawer && !backend.drawerOpen?.())
+        throw new Error(`scrolling for ${describeTarget(params.target!)} closed the open drawer: swipe inside it, or open it again after scrolling`);
       const route = navigation.currentRoute()?.name;
       // A navigator's own name (a tab or stack nested in the root) is reached once the focused screen is inside it.
       const routeOk = params.route === undefined || route === params.route || navigation.path().includes(params.route);
@@ -499,6 +506,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
           back = true;
         }
         before = shape(all);
+        drawer ||= backend.drawerOpen?.() ?? false;
         await swipeTowards(all, found, back);
         swipes += 1;
         lastSwipe = Date.now();

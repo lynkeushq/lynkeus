@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `wait { scroll: true }` for a row in a drawer could swipe on the screen behind it, closing the drawer, and still pass. It now drags along the target's own column, and a wait that closes a drawer fails saying so. Unit test; not run on a device.
 - `report push` of a folder `evidence` had already pushed added a second run to the project's history; it now goes on with the same report. A case no longer names a failure GIF that is not uploaded (a 404 on the report). Unit tests.
 - `why <target> --on <host lane>` said no failed case was kept when one was, under the attached app's name. It now answers with the kept failure, under the host's. Unit test.
 - `status` called CI fine when its workflow did not pass a secret the job now needs (reports set up after `ci setup`). It names the missing ones. Unit test.
