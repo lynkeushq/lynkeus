@@ -179,7 +179,13 @@ export const coverageCommands = [
         relative: runtime.sources.relative,
       });
       const impact = withIdCases(
-        withTextCases(impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed))), read.cases, texts, ctx.config.cases?.macros),
+        withTextCases(
+          impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed))),
+          read.cases,
+          texts,
+          ctx.config.cases?.macros,
+          read.coverage,
+        ),
         read.cases,
         ids,
         ctx.config.cases?.macros,

@@ -240,3 +240,20 @@ test('a changed string counts for the cases naming its text, through a macro too
   );
   assert.deepEqual(withId.ids, [{ id: 'favorites-switch', file: 'Filter.tsx' }]);
 });
+
+test('a route a case waits for, or a testID, is no text: it does not make the case check a changed string', () => {
+  const step = (verb: string, value: unknown) => ({ verb, value });
+  const cases = [
+    { id: 'tabs', file: 'tabs.md', setup: [], steps: [step('app.wait', 'Books'), step('app.see', '#empty-state')] },
+    { id: 'books-error', file: 'books-error.md', setup: [], steps: [step('app.see', { text: 'Could not load books' })] },
+  ];
+  const texts = [
+    { text: 'Could not load books', file: 'src/strings.ts' },
+    { text: 'Books are unavailable', file: 'src/strings.ts' },
+  ];
+  const routes = new Set(['Books', 'Genres']);
+  assert.deepEqual(
+    casesNamingText(cases, texts, {}, routes).map((hit) => hit.case.id),
+    ['books-error'],
+  );
+});
