@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: the headless host does not render every list item, as the guide said; a list renders its first rows until it is scrolled, `app.see` does not scroll there, and `app.wait` with `scroll: true` reaches further rows.
 - `status` no longer recommends a Lynkeus FastSim the organization cannot use (it asks for the grant and says why it was refused), nor FastSim when the declared `cases.targets` leave it out. `setup` reads the config again before its closing `status`, so it no longer says no targets are declared right after writing them. Unit tests.
 - Each line of `cases.jsonl` says which `version` of the case ran (a hash of its steps and macros as the file was, uncommitted edits included), so the reports service no longer calls a case flaky for failing after it was edited. Unit test; the service side is a separate change.
 - A device refused to press what a person can, such as a `react-native-drawer-layout` overlay ("Close drawer") once the drawer is open, while headless pressed it: its animated `aria-hidden` was read, but the props React Native made of its first value still hid it. Unit test.

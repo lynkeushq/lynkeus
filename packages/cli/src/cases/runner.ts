@@ -1183,14 +1183,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (await inListHeadless(what)) {
           throw new HostLacks(
             'window',
-            `headless renders every item of a list and scrolls none, so ${named} cannot leave the window here; check it on a device or FastSim`,
+            `headless moves no row out of a list, so ${named} cannot leave the window here; check it on a device or FastSim`,
           );
         }
         // The agent lists a scroll container only when it has a testID or a label, so a list without one goes unseen
         // above: say what headless does, or the reader is left with nothing that explains it (trial run 15).
         if ((await device()).server.hello?.native === false) {
-          why = `  • headless lays out everything and scrolls nothing: a list item a device would leave below the window is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
-          throw new Error(`still on screen: ${named} (headless renders every item of a list: see why)`);
+          why = `  • headless has no window to leave: a list item a device would leave below it is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
+          throw new Error(`still on screen: ${named} (headless moves no row out of a list: see why)`);
         }
         throw new Error(`still on screen: ${named}`);
       }
