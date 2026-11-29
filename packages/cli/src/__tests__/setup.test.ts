@@ -18,7 +18,7 @@ import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { appIdsOf, finishDevMenuOnboarding, onboardedPrefs, usesDevClient } from '../device/devMenu.js';
 import type { DeviceInfo } from '../device/devices.js';
-import { describeScreen, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, nativeCover } from '../device/driver.js';
 import { register } from '../registry.js';
 import { reactNative } from '../runtimes/react-native/index.js';
 import { execute } from '../runtime.js';
@@ -461,5 +461,38 @@ test('FastSim the organization cannot use, or the targets leave out, is not wher
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+  }
+});
+
+test('a cover that goes once the screen lands is not called a native view', async () => {
+  const { confirmedScreen } = await import('../commands/drive.js');
+  const button = (covered: boolean) => ({
+    route: 'Home',
+    path: ['Home'],
+    elements: [{ i: 0, kind: 'button', covered, enabled: true, depth: 0, frame: { x: 0, y: 0, w: 1, h: 1 } }],
+  });
+  let reads = 0;
+  const device = { screen: async () => button(++reads < 3), idle: async () => ({ idle: true }), server: {} } as unknown as Device;
+  assert.equal(nativeCover(await confirmedScreen(device)), undefined);
+});
+
+test('init proposes no FastSim target to an organization that cannot start it', async () => {
+  const { proposeStartableTargets } = await import('../commands/headless.js');
+  const kits = tmp('lynkeus-init-kits-');
+  write(kits, {
+    '2026.1.1.1/darwin-arm64-ios/.sha256': '0',
+    '2026.1.1.1/darwin-arm64-ios/bin/fastsim-run': '',
+    '2026.1.1.1/darwin-arm64-ios/share/platform': 'ios',
+  });
+  const root = tmp('lynkeus-init-refused-');
+  write(root, { 'package.json': '{}', 'ios/Podfile': '' });
+  const before = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => 'no entitlement')) ?? '', /proposed \["headless","ios"\]/);
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => undefined)) ?? '', /proposed \["fastsim:ios"/);
+  } finally {
+    if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = before;
   }
 });

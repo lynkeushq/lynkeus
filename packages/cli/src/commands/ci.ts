@@ -62,6 +62,14 @@ export const summaryOf = (
 };
 
 /** testIDs a file lost and gained one for one against `base`: a rename, as the comment says it. */
+const mergeBase = (root: string, base: string): string | undefined => {
+  try {
+    return execFileSync('git', ['merge-base', base, 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return undefined;
+  }
+};
+
 export const renamedIds = (root: string, base: string, ids: { id: string; file: string }[]): { from: string; to: string; file: string }[] => {
   const files = [...new Set(ids.map((i) => i.file))];
   return files.flatMap((file) => {
@@ -198,9 +206,10 @@ export const runSuite = async (
   cwd: string,
   hostsFile: string,
   say: (line: string) => void,
+  env?: Record<string, string>,
 ): Promise<{ code: number; signal?: NodeJS.Signals; report?: string; notUploaded?: string }> => {
   fs.rmSync(hostsFile, { force: true });
-  const child = spawn(node, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(node, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'], ...(env ? { env: { ...process.env, ...env } } : {}) });
   let report: string | undefined;
   let notUploaded: string | undefined;
   let partial = '';
@@ -473,7 +482,16 @@ export const ciCommands = [
         const runs: { lane: CiLane; code: number; report?: string; notUploaded?: string }[] = [];
         for (const lane of lanes) {
           say(`running ${lane.files.length} case file(s)${declared ? ` on ${lane.target}` : ''} on ${jobs} host(s): ${lane.hostCommand}`);
-          const run = await runSuite(process.execPath, [self, ...argsOf(lane)], ctx.root, hostsFileOf(path.join(outOf(lane), PROGRESS_FILE)), say);
+          // So a failed case's `why` reads the branch's changes, as the comment does.
+          const since = mergeBase(ctx.root, String(ctx.flags.base));
+          const run = await runSuite(
+            process.execPath,
+            [self, ...argsOf(lane)],
+            ctx.root,
+            hostsFileOf(path.join(outOf(lane), PROGRESS_FILE)),
+            say,
+            since ? { LYNKEUS_DIFF_BASE: since } : undefined,
+          );
           if (run.signal) return { text: `stopped by ${run.signal}`, code: run.signal === 'SIGINT' ? 130 : 143 };
           runs.push({ lane, code: run.code, ...(run.report ? { report: run.report } : {}), ...(run.notUploaded ? { notUploaded: run.notUploaded } : {}) });
         }

@@ -205,6 +205,40 @@ const giveExpoTheToken = (root: string, token: string): string[] => {
   return [`wrote ${EXPO_TOKEN} to ${EXPO_ENV}`, ignored];
 };
 
+const METRO_CONFIGS = ['metro.config.js', 'metro.config.cjs'];
+// Runs, records and caches, which Lynkeus writes as the app runs. Not the FastSim folders: a bundle's entry is
+// written there, and Metro has to read it.
+const METRO_BLOCK = String.raw`/[\\/]\.lynkeus[\\/](?!fastsim)/`;
+const METRO_LINES = [
+  '// Lynkeus writes in .lynkeus as the app runs: Metro watching it shows "Refreshing..." over the app.',
+  `module.exports.resolver = { ...module.exports.resolver, blockList: [].concat(module.exports.resolver?.blockList ?? [], ${METRO_BLOCK}) };`,
+].join('\n');
+
+/** Whether Metro watches .lynkeus: false when its config already leaves it out, or the folder has no Metro app. */
+const metroWatches = (root: string, expo: boolean): boolean => {
+  const file = findFirst(root, METRO_CONFIGS);
+  return file ? !fs.readFileSync(path.join(root, file), 'utf8').includes('.lynkeus') : expo;
+};
+
+/** Tells Metro to leave .lynkeus alone, in the app's config or one made for an Expo app that has none. */
+export const keepMetroOff = (root: string, expo: boolean): string | undefined => {
+  if (!metroWatches(root, expo)) return undefined;
+  const file = findFirst(root, METRO_CONFIGS);
+  const manual = `add to your Metro config, or its writes show "Refreshing..." over the app: resolver.blockList with ${METRO_BLOCK}`;
+  if (!file) {
+    fs.writeFileSync(
+      path.join(root, 'metro.config.js'),
+      `const { getDefaultConfig } = require('expo/metro-config');\n\nmodule.exports = getDefaultConfig(__dirname);\n\n${METRO_LINES}\n`,
+    );
+    return 'wrote metro.config.js so Metro leaves .lynkeus alone';
+  }
+  const text = fs.readFileSync(path.join(root, file), 'utf8');
+  // An async or function config has no object to add to here.
+  if (!/^module\.exports\s*=/m.test(text) || /^module\.exports\s*=\s*(async\b|function\b|\(|.*=>)/m.test(text)) return manual;
+  fs.writeFileSync(path.join(root, file), `${text}${text.endsWith('\n') ? '' : '\n'}\n${METRO_LINES}\n`);
+  return `told Metro to leave .lynkeus alone (${file}); restart Metro`;
+};
+
 /**
  * Mounts the agent from the app's entry, before anything registers the root component. An Expo Router app
  * has no entry of its own (`"main": "expo-router/entry"`), so it gets one that mounts the agent and then
@@ -242,6 +276,8 @@ export const mountAgent = (root: string): string[] => {
   if (made) notes.push('made a token for this project in .lynkeus/token; the CLI, the MCP server and the app all read it', ...WHAT_TO_COMMIT);
   // A project set up before .lynkeus/.gitignore covered runs and bundles gets the fuller one.
   else ensureLynkeusIgnore(root);
+  const metro = keepMetroOff(root, expo);
+  if (metro) notes.push(metro);
   if (!expo) {
     notes.push(addTokenPlugin(root));
     notes.push('restart Metro with --reset-cache so the bundle picks the token up; LYNKEUS_TOKEN in the environment still wins over the file');
@@ -467,6 +503,13 @@ export const setupChecks = (root: string): SetupCheck[] => {
     const given = !!process.env[EXPO_TOKEN] || (fs.existsSync(env) && new RegExp(`^${EXPO_TOKEN}=`, 'm').test(fs.readFileSync(env, 'utf8')));
     checks.push({ what: `Expo is given the token (${EXPO_TOKEN})`, ok: given, fix: '`lynkeus init` writes it to .env.local' });
   }
+  if (mounted && metroWatches(root, expo))
+    checks.push({
+      what: 'Metro watches .lynkeus: what Lynkeus writes there shows "Refreshing..." over the app and its frames',
+      ok: false,
+      optional: true,
+      fix: '`lynkeus init` tells Metro to leave it alone; restart Metro after',
+    });
   return checks;
 };
 

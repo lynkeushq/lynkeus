@@ -22,6 +22,8 @@ export type Evidence = {
   fetchedBefore?: boolean;
   /** The app's uncommitted source changes as `git diff -U0` prints them, to find where a sought text was rewritten. */
   sourceDiff?: string;
+  /** `sourceDiff` is against the branch's base (CI), not the working tree alone. */
+  sinceBase?: boolean;
   /** What the app wrote to its console while the command ran (warnings and errors are read), oldest first. */
   logs?: { level: string; text: string }[];
   /**
@@ -388,7 +390,9 @@ export const explain = (e: Evidence): Finding[] => {
         els.map((el) => el.text ?? el.accessibilityLabel).filter((t): t is string => !!t),
       );
       const change = e.sourceDiff ? textChangeIn(e.sourceDiff, text) : undefined;
-      const where = change && `${change.file}:${change.line} changed it in the working tree: ${change.before}${change.after ? ` → ${change.after}` : ''}`;
+      const where =
+        change &&
+        `${change.file}:${change.line} changed it ${e.sinceBase ? 'on this branch' : 'in the working tree'}: ${change.before}${change.after ? ` → ${change.after}` : ''}`;
       // Several of its kind on screen is a list showing other items: no text changed, the case picked another one.
       const kin = where
         ? []

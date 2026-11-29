@@ -20,7 +20,7 @@ import { iosLaunchArgv } from '../device/launchArgs.js';
 import { type Ctx, define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
 import { type BuildDevice, runtimeAt } from '../runtimes/index.js';
-import { proposeCasesTargets } from './headless.js';
+import { proposeStartableTargets } from './headless.js';
 import { appPlatforms, type Platform } from './runTargets.js';
 
 export type Ran = { code: number; stdout: string };
@@ -302,16 +302,17 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
   };
 
   const runtime = await runtimeAt(ctx.root);
+  // An optional line (status says it) is no reason to run init again, which would ask for a Metro restart.
   const before = runtime.setupChecks(ctx.root);
   let changed = false;
-  if (before.every((c) => c.ok)) done('init', 'already set up');
+  if (before.every((c) => c.ok || c.optional)) done('init', 'already set up');
   else {
     say('init: installing lynkeus-agent and mounting it');
     const r = await execute(['init', ...(o.targets ? ['--targets', o.targets] : [])], ctx);
     const said = r.error ?? r.text ?? '';
     const file = path.join(dir, 'init.txt');
     fs.writeFileSync(file, said);
-    const still = runtime.setupChecks(ctx.root).filter((c) => !c.ok);
+    const still = runtime.setupChecks(ctx.root).filter((c) => !c.ok && !c.optional);
     if (r.error || still.length)
       return fail('init', `${still.map((c) => `${c.what}${c.fix ? ` (${c.fix})` : ''}`).join('; ') || r.error} — init said: ${rel(ctx.root, file)}`);
     changed = true;
@@ -326,7 +327,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
 
   // Already set up: the targets the person named are written all the same.
   if (o.targets && !changed) {
-    const said = proposeCasesTargets(ctx.root, ctx.config, undefined, o.targets);
+    const said = await proposeStartableTargets(ctx.root, ctx.config, o.targets);
     if (said) done('cases.targets', said);
   }
   const written = o.targets ? (readConfigTargets(ctx.root) ?? ctx.config.cases?.targets) : ctx.config.cases?.targets;

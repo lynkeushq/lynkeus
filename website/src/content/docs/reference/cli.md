@@ -425,7 +425,7 @@ Reports what React spent rendering, per route, as measured by the Profiler that 
 lynkeus init [--no-install] [--no-skill] [--targets <proposed|list>]
 ```
 
-Sets Lynkeus up in the app, in a React Native or an Expo app: it installs `lynkeus-agent`, mounts the agent from the app's entry file and makes the project's token. Run it from the app's folder. It does not need the app to be running.
+Sets Lynkeus up in the app, in a React Native or an Expo app: it installs `lynkeus-agent`, mounts the agent from the app's entry file and makes the project's token. It also tells Metro to leave `.lynkeus/` alone (`resolver.blockList` in `metro.config.js`, which it writes for an Expo app without one): Lynkeus writes there as the app runs, and Metro watching it shows "Refreshing..." over the app. Restart Metro after. Run it from the app's folder. It does not need the app to be running.
 
 | Flag | Meaning |
 |---|---|

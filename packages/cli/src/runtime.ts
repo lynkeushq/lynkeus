@@ -243,7 +243,8 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     const away = unreachable(device.server);
     if (away) return `  • ${away}: nothing on its screen can be read`;
     const [screen, requests, trace] = await Promise.all([device.screen(), device.requests(), device.trace(since)]);
-    const sourceDiff = expected?.text ? uncommittedDiff(base.root) : undefined;
+    const branch = diffBase();
+    const sourceDiff = expected?.text ? changesSinceBase(base.root, branch) : undefined;
     const lastSeen = expected?.text && screen.route ? screens.lastRead(lynkeusDir(base.root), screen.route) : undefined;
     const during = duringCommand(requests.requests, startedAt);
     const logs = await printedSince(device, startedAt).catch(() => []);
@@ -259,7 +260,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         target: expected,
         fetchedBefore: during.length < requests.requests.length,
         ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
-        ...(sourceDiff ? { sourceDiff } : {}),
+        ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
       }),
@@ -269,10 +270,13 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
   }
 };
 
-/** The app folder's uncommitted changes, staged or not, with no context lines; undefined outside a git checkout or when git is slow. */
-const uncommittedDiff = (root: string): string | undefined => {
+/** `ci` says what the branch is compared with: its changes are committed, and `why` reads them too. A sha only. */
+const diffBase = (): string | undefined => (/^[0-9a-f]{7,40}$/.test(process.env.LYNKEUS_DIFF_BASE ?? '') ? process.env.LYNKEUS_DIFF_BASE : undefined);
+
+/** The app folder's changes since `base`, else uncommitted, with no context lines; undefined outside a git checkout or when git is slow. */
+export const changesSinceBase = (root: string, base: string | undefined): string | undefined => {
   try {
-    return execFileSync('git', ['diff', '-U0', '--no-color', '--no-ext-diff', '--relative', 'HEAD'], {
+    return execFileSync('git', ['diff', '-U0', '--no-color', '--no-ext-diff', '--relative', base ?? 'HEAD'], {
       cwd: root,
       encoding: 'utf8',
       timeout: 3000,
