@@ -294,3 +294,9 @@ test('a request is judged by its latest answer: a failure asked again with succe
   });
   assert.ok(rules(later).includes('request-failed') && rules(later).includes('backend-error'));
 });
+
+test('a target scrolled out of the window is said to be, and which way', () => {
+  const s = { ...screen([el({ kind: 'text', text: 'Color', frame: { x: 0, y: 1400, w: 100, h: 20 } }, 0)], 'Home'), window: { w: 390, h: 844 } };
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Color' } });
+  assert.match(found.find((f) => f.rule === 'off-window')?.message ?? '', /^"Color" is in the tree but below the window/);
+});

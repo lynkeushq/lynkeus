@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `why` on something scrolled out of the window says so and which way; the no-app message says `setup` opens a closed app; `smoke` no longer cuts an error mid-sentence, and the agent's no-such-screen error mentions screens only a signed-in or signed-out app has; `status --offline` says FastSim was not checked. Unit test for `why`.
 - The pull request comment of a run that stopped before any case (a host that would not start, as without a token on a fork) said the reached cases ran and passed. It now says the run could not finish, and why. Unit test.
 - The `ci setup` plan said the comment shows each failed case's screen and, two lines later, that headless failures carry no picture. With only headless it now promises no picture. Unit test.
 - `evidence` said no frame was taken while the screen moved for Simulator and emulator runs, which never check that; it now says a mid-transition frame is not detected there. The frames themselves are taken as before.

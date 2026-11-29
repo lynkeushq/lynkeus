@@ -361,7 +361,7 @@ export class AgentServer extends EventEmitter {
           ? ` An app dialed in ${this.#refused === 1 ? 'once' : `${this.#refused} times`} with another token and was refused: it is another project's app (each project has its own .lynkeus/token), or its bundle carries an older token. Open this project's development build, or restart Metro with --reset-cache.`
           : this.#unanswered
             ? ' An app connected but did not answer: its token is not this one. Start Metro with the LYNKEUS_TOKEN this driver has (.lynkeus/token or the environment), with --reset-cache.'
-            : ' Is a dev build running with <Lynkeus>?';
+            : ' Is a dev build running with <Lynkeus>? `setup` opens an installed one that is closed.';
         reject(
           new AgentError(
             `No app attached on ${this.host}:${this.port} within ${timeoutMs}ms.${why}`,
