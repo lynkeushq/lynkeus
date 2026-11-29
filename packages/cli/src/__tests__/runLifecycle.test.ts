@@ -663,3 +663,40 @@ test('a run folder is no app code, however new: no stale JavaScript warning for 
   fs.utimesSync(path.join(app, 'lynkeus-run', 'run.json'), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
   assert.equal(path.basename(newestSource(app)?.file ?? ''), 'App.tsx');
 });
+
+test('old JavaScript on a device is asked about after the first case, which may have relaunched the app', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-stale-run-'));
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'App.tsx'), '');
+  fs.writeFileSync(path.join(root, 'cases', 'one.md'), '---\nid: one\n---\nsteps:\n  - app.press: "#go"\n');
+  let pressed = false;
+  const asked: boolean[] = [];
+  const app = {
+    server: {
+      connected: true,
+      hello: { platform: 'ios', native: true, commands: [] },
+      port: nextPort++,
+      // A load older than the file before the case; the case's step reloads it.
+      call: async (method: string) => {
+        if (method !== 'ping') return null;
+        asked.push(pressed);
+        return { js: { loadedMs: pressed ? 0 : 600_000 } };
+      },
+    },
+    info: { type: 'simulator', name: 'iPhone' },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    press: async () => {
+      pressed = true;
+      return { x: 0, y: 0, mode: 'native' };
+    },
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = await execute(['case', 'run', '--once'], base);
+  assert.deepEqual(asked, [true]);
+  assert.doesNotMatch(run.text ?? '', /older than/);
+});

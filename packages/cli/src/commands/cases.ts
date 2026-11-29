@@ -1057,20 +1057,6 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             .then((info) => startNativeLogs(info, ctx.config.app as string))
             .catch(() => undefined)
         : undefined;
-    // Checked beside the first case, once the app attaches: waiting for it here would add the attach wait twice when no app comes.
-    staleJsCheck =
-      !dry && !hostCommand && !ctx.flags.host
-        ? ctx
-            .device()
-            .then((d) => deviceJsWarning(d, ctx.root, [path.resolve(home, config.dir ?? 'cases')]))
-            .then(
-              (warning) => {
-                staleJs = warning;
-                if (warning) ctx.err(warning);
-              },
-              () => undefined,
-            )
-        : undefined;
     // Several jobs finish together only if the longest cases start first: one left for the end runs alone
     // while the other jobs wait. A case the ledger has not timed goes first too, as it may be long.
     if (jobs > 1 && ledger && !ctx.flags['in-order']) {
@@ -1296,6 +1282,19 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             const firstTry = await attempt(1, store?.take(c));
             // What a stopped case did after the stop is not a result: it ran only until its step ended.
             if (!firstTry || halt.signal.aborted) break;
+            // Asked after a case, not before the first: one that relaunches the app loads the new code itself (trial
+            // run 19 was warned about old code by runs that then showed the new one).
+            if (!staleJsCheck && !dry && !hostCommand && !ctx.flags.host)
+              staleJsCheck = ctx
+                .device()
+                .then((d) => deviceJsWarning(d, ctx.root, [path.resolve(home, config.dir ?? 'cases')]))
+                .then(
+                  (warning) => {
+                    staleJs = warning;
+                    if (warning) ctx.err(warning);
+                  },
+                  () => undefined,
+                );
             firstTry.report.version = version;
             let {
               report,
