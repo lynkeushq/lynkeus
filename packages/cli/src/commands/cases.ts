@@ -564,6 +564,34 @@ const keepServiceChanges = (dir: string, events: RunEventChange[] | undefined): 
   return false;
 };
 
+// Said once per process: a server answers many runs, and the same advice on each is noise.
+let suggestedFasterRuns = false;
+
+/** Ways to make runs on a Simulator, emulator or phone quicker, when this one shows they matter. */
+export const iterationHints = (o: {
+  reports: Pick<CaseReport, 'ms' | 'framesMs'>[];
+  target: string | undefined;
+  /** These cases had run on a device before: someone is fixing and running again, or comparing runs. */
+  rerun: boolean;
+  framesOnChange: boolean;
+}): string[] => {
+  if (o.target !== 'ios' && o.target !== 'android') return [];
+  const total = o.reports.reduce((sum, r) => sum + r.ms, 0);
+  const frames = o.reports.reduce((sum, r) => sum + (r.framesMs ?? 0), 0);
+  const lines: string[] = [];
+  if (!o.framesOnChange && frames > 10_000 && frames > total * 0.3)
+    lines.push(
+      `frames took ${Math.round(frames / 1000)} s of the cases' ${Math.round(total / 1000)} s; --frames-on-change gives a step that only looks at an unchanged screen the last frame`,
+    );
+  if (o.rerun && !suggestedFasterRuns) {
+    suggestedFasterRuns = true;
+    lines.push(
+      'these cases ran on a device before: to iterate on a fix or compare runs, headless (`on: headless`) or Lynkeus FastSim take seconds a case; keep the Simulator or emulator for the final check',
+    );
+  }
+  return lines;
+};
+
 // After a push: the folder deleted when the config asks and the service took every file, else how much it holds.
 export const keptOrDeleted = (dir: string, afterPush: 'keep' | 'delete', complete: boolean): string => {
   const bytes = sizeOf(dir);
@@ -683,6 +711,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             : {}),
         }
       : undefined;
+  // Asked before this run writes itself in.
+  let ranOnDevice = false;
+  let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
   const stamp = ledger ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [casesAt] : [])]) : undefined;
@@ -1313,6 +1344,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (own !== fixtures) own?.close();
       }
     };
+    ranOnDevice = cases.some((c) => ledger?.ranOnDevice(c.id));
     let seen: { platform?: string; native?: boolean; commands?: string[] } | undefined;
     // A stop does not wait for the case on the app to reach the end of its step: the hosts and ports are let go
     // now, and that case ends on its own, starting no other step.
@@ -1322,6 +1354,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     });
     await Promise.race([Promise.all(Array.from({ length: jobs }, (_, i) => job(i))), halted]);
     if (!halt.signal.aborted) await preparing;
+    ranOn = runTargetOf(seen);
     if (out) {
       const target = runTargetOf(seen);
       // Without the app's events kept, every event of the last pass would read as gone.
@@ -1423,6 +1456,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
+    ...iterationHints({
+      reports,
+      target: ranOn,
+      rerun: ranOnDevice,
+      framesOnChange: !!ctx.flags['frames-on-change'],
+    }),
     ...describeEventChanges(eventChanges),
   ];
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
