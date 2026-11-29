@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `smoke` asked for a screen inside a nested navigator by its name alone, which the root navigator does not have, and called the screen it stayed on "landed on". It now goes through the screen's parents, as `nav` does, and says "could not open it: still on …" when nothing moved. Unit test.
 - `case impact` listed screens a changed string reaches as "touched by no case" when cases touched them but none checked that string, against what `case coverage` said. Those are now listed apart, with the cases that touch them. Unit test.
 - `app.wait: { anyOf: [...] }` read route names as texts, so it never matched them, and its timeout named nothing (`Timed out waiting for   (on SignIn)`). A capitalized word the app has as a route is now that route, and the timeout names every target. Unit tests.
 - `app.see { testId, text }` passed when the element's text only began with the one asked for ("Enter your" against "Enter your email"). It now wants the whole text, case aside, as documented; `contains: true` checks part of it, and the error says so. Unit test.

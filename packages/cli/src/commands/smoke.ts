@@ -2,10 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { lynkeusDir } from '../config.js';
 import type { Device } from '../device/driver.js';
 import { writeJson } from '../files.js';
+import { nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { problemsOf } from '../knowledge/problems.js';
 import { type RouteParamsInfo, readRouteParams } from '../knowledge/route-params.js';
+import * as screens from '../knowledge/screens.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { onPhone } from '../runtime.js';
 import { settledScreen } from './drive.js';
@@ -75,19 +78,26 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
   };
 
   await clearOverlayIfShown(device, options.overlay);
+  const observed = screens.observed(lynkeusDir(options.appRoot));
   for (const route of routes) {
     const t0 = performance.now();
     const result: SmokeResult = { route, ok: true, elements: 0, ms: 0, problems: [] };
     try {
       if (!device.server.connected) await recover();
       const before = await device.requests();
-      await device.navigate(route);
+      const from = (await device.screen()).route;
+      // A screen inside a nested navigator (a tab of Library) is reached through its parents, as `nav` reaches it
+      // (trial run 30: smoke asked for Books by name and the root navigator has no such screen).
+      const chain = routeChain(route, { graph, observed });
+      const call = chain && chain.length > 1 ? nestedNavigate(chain) : { name: route };
+      await device.navigate(call.name, call.params);
       // A screen still sliding in reads its controls as covered (trial run 25: About's back arrow).
       const screen = await settledScreen(device, 1500);
       const { requests } = await device.requests(before.requests.at(-1)?.id);
       result.reached = screen.route;
       result.elements = screen.elements.length;
-      if (screen.route !== route && !screen.path.includes(route)) result.problems.push(`landed on ${screen.route ?? '?'}`);
+      if (screen.route !== route && !screen.path.includes(route))
+        result.problems.push(screen.route === from ? `could not open it: still on ${from ?? '?'}` : `landed on ${screen.route ?? '?'}`);
       if (screen.elements.length && screen.elements.every((e) => e.kind === 'text' || !e.enabled)) result.problems.push('nothing to interact with');
       result.problems.push(...problemsOf(screen, requests, options.errorCopy));
       const slug = route.replace(/[^\w.]+/g, '_');
