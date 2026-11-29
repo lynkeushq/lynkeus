@@ -663,7 +663,9 @@ const REGISTRATION_MS = 5000;
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
-  if (BUILT_IN.includes(name)) return undefined;
+  // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
+  const waits = name === 'wait' && !(step.value && typeof step.value === 'object' && 'request' in step.value);
+  if (BUILT_IN.includes(name) && !waits) return undefined;
   const command = find(name) ?? find(`os ${name}`);
   if (!command) return `${step.verb} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`;
   try {

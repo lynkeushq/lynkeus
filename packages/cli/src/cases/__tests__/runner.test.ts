@@ -2085,3 +2085,13 @@ test('the time app.relaunch takes is one of the step’s phases', async () => {
   const report = await runCase(c, { base, config, fixtures, relaunch: () => new Promise<void>((done) => setTimeout(done, 40)) });
   assert.ok((report.steps[0]!.phases?.relaunch ?? 0) >= 30, JSON.stringify(report.steps[0]));
 });
+
+test('a dry run refuses the key app.wait would refuse', () => {
+  const c = parseCase(
+    '---\nid: w\n---\nsteps:\n  - app.wait: { text: "Log", contains: true }\n  - app.wait: { what: "#a", gone: true, timeoutMs: 500 }\n  - app.wait: 800\n',
+    'w.md',
+  );
+  const listed = expandSteps(c, config).join('\n');
+  assert.match(listed, /✗ wait has no contains/);
+  assert.equal(listed.match(/✗/g)?.length, 1, listed);
+});

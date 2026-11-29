@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A case dry run passed an `app.wait` with a key `wait` does not have (`contains`), which the run then refused. Unit test.
 - A step's `phases` left out the time `app.relaunch` took, often the largest part of `app.signIn`. There is now a `relaunch` phase. Unit test.
 - The route map missed the control behind `onPress={goAbout}` when `goAbout` was a `function`, so `case new` drafted a wait with no press. Unit test.
 - `report html --embed` carried each picture at least twice, and once per step showing it (23 MB for 2.5 MB of pictures). Each is embedded once. Unit test.
