@@ -26,12 +26,8 @@ import type {
 import { lynkeusDir } from '../config.js';
 import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
-<<<<<<< HEAD
 import { failureGif } from './failureGif.js';
-import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm } from './film.js';
-=======
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
->>>>>>> origin/dev/077-media
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { leafOf } from '../knowledge/nesting.js';
@@ -2602,18 +2598,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (keepFilm(osFilm.file, await settledFilm(osFilm.file))) report.video = osFilm.file;
     for (const note of osFilm.notes ?? []) warn(note);
   }
-<<<<<<< HEAD
   const brokeAt = report.video ? steps.find((s) => s.status === 'failed') : undefined;
   if (brokeAt?.videoS !== undefined) {
     const gif = failureGif(report.video!, brokeAt.videoS + brokeAt.ms / 1000);
     if (gif) report.gif = gif;
-=======
+  }
   for (const film of [report.video, ...(report.videoParts ?? []).map((p) => p.file)]) {
     if (film && (await (options.shrinkFilm ?? shrinkFilm)(film)) === 'no-ffmpeg' && !saidNoFfmpeg) {
       saidNoFfmpeg = true;
       warn('films are kept as recorded: with ffmpeg installed they are about a tenth of the size');
     }
->>>>>>> origin/dev/077-media
   }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
