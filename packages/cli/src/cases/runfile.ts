@@ -37,6 +37,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     }));
     const events = [...told, ...sent];
     const screenshot = within(dir, s.screenshot);
+    const baseScreenshot = within(dir, s.baseScreenshot);
     return {
       step: s.step,
       status: s.status,
@@ -48,6 +49,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
       ...(index >= c.setup.length && c.sections?.[index - c.setup.length] ? { heading: c.sections[index - c.setup.length] } : {}),
       ...(events.length > 0 ? { events } : {}),
       ...(screenshot ? { screenshot } : {}),
+      ...(baseScreenshot ? { baseScreenshot } : {}),
       ...(s.videoS !== undefined ? { videoS: s.videoS } : {}),
       ...(s.noShot ? { noShot: s.noShot } : {}),
       ...(s.backend?.length ? { backend: s.backend } : {}),
@@ -58,6 +60,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
   });
   const description = typeof c.meta.description === 'string' ? c.meta.description : undefined;
   const video = within(dir, report.video);
+  const gif = within(dir, report.gif);
   return {
     id: report.id,
     ...(report.title ? { title: report.title } : {}),
@@ -73,6 +76,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     ...(report.diagnosis ? { diagnosis: report.diagnosis } : {}),
     ...(report.evidence ? { evidence: report.evidence } : {}),
     ...(video ? { video } : {}),
+    ...(gif ? { gif } : {}),
     ...(report.videoParts?.length ? { videoParts: report.videoParts.map((p) => ({ file: within(dir, p.file)!, fromStep: p.fromStep })) } : {}),
     ...(report.warnings?.length ? { warnings: report.warnings } : {}),
   };

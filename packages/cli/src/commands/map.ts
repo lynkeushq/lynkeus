@@ -122,6 +122,7 @@ export const reachOfChanges = async (
   code: Affected[];
   texts: StringNarrowing['texts'];
   ids: IdentifierNarrowing['ids'];
+  strings: StringNarrowing['changes'];
   notes: string[];
 }> => {
   const { stringTable: table, identifierChange } = options.runtime;
@@ -160,6 +161,7 @@ export const reachOfChanges = async (
     ),
     texts: [...(narrowed?.texts ?? []), ...(identifiers?.labels ?? [])],
     ids: [...(identifiers?.ids ?? []), ...(narrowed?.ids ?? [])],
+    strings: narrowed?.changes ?? [],
     notes: [...(identifiers?.notes ?? []), ...(narrowed?.notes ?? [])],
   };
 };
@@ -610,10 +612,13 @@ export const bundleSteps = (npx: string, targets: TargetName[]): string => {
 export const secretEnv = (secrets: string[]): string => `        env:\n${secrets.map((s) => `          ${s}: \${{ secrets.${s} }}\n`).join('')}`;
 
 /** Keeps `.lynkeus/seen` between jobs: without a record of a case's screens, `ci --affected` runs it. */
-export const seenCache = (at = ''): string => `      - name: Keep which screens each case passes
+export const seenCache = (
+  at = '',
+  more: string[] = [],
+): string => `      - name: Keep which screens each case passes${more.length ? ', and what the base branch showed' : ''}
         uses: actions/cache@v4
         with:
-          path: ${at}.lynkeus/seen
+          path: ${more.length ? `|\n${['seen', ...more].map((f) => `            ${at}.lynkeus/${f}`).join('\n')}` : `${at}.lynkeus/seen`}
           key: lynkeus-seen-\${{ github.run_id }}
           restore-keys: lynkeus-seen-
 `;

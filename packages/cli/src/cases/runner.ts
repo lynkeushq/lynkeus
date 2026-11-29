@@ -26,6 +26,7 @@ import type {
 import { lynkeusDir } from '../config.js';
 import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
+import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm } from './film.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
@@ -113,6 +114,8 @@ export type StepReport = {
   screenshot?: string;
   /** On a failed step with no `screenshot`: why the screen at the failure could not be kept. */
   noShot?: string;
+  /** The same step's frame from a run of the base branch, an absolute path. */
+  baseScreenshot?: string;
   /** The second of the case's film at which the step began. */
   videoS?: number;
   /** What the step made the app send its analytics SDKs, where the host captures them. */
@@ -154,6 +157,8 @@ export type CaseReport = {
   events?: RunEvent[];
   /** The native properties the app read that this host could not answer, when it says (`nativeValues`). */
   nativeValues?: RunNativeValue[];
+  /** A GIF of the seconds before the failure, an absolute path, cut from the film. */
+  gif?: string;
   /** The case's film, an absolute path, where the host films. */
   video?: string;
   /** Parts of the film from before a relaunch, when they could not be joined into `video`. */
@@ -2587,6 +2592,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     await osFilm.stop().catch(() => false);
     if (keepFilm(osFilm.file, await settledFilm(osFilm.file))) report.video = osFilm.file;
     for (const note of osFilm.notes ?? []) warn(note);
+  }
+  const brokeAt = report.video ? steps.find((s) => s.status === 'failed') : undefined;
+  if (brokeAt?.videoS !== undefined) {
+    const gif = failureGif(report.video!, brokeAt.videoS + brokeAt.ms / 1000);
+    if (gif) report.gif = gif;
   }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
