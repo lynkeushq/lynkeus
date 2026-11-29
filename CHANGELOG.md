@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A device refused to press what a person can, such as a `react-native-drawer-layout` overlay ("Close drawer") once the drawer is open, while headless pressed it: its animated `aria-hidden` was read, but the props React Native made of its first value still hid it. Unit test.
 - A case on a Simulator or phone that finds the app inactive (a system alert another process draws is over it) when it first reads the screen fails and says what to do, instead of passing on a screen nobody sees; one that ends inactive is warned, and `setup` says it. Unit test; not run against a real alert.
 - `smoke` opened nothing in an app whose routes are typed with `createNativeStackNavigator<AppStackParamList>()` outside `app/navigation/types.d.ts`. The `…ParamList` types are now read wherever the sources declare them, and only a route known to require a param is left out. Unit test.
 - `nth` counts the elements that say the whole text before those whose label only contains it, so `nth: 1` on "Favorite" is the second "Favorite" button, not a card that holds the word. A press that matched only part of a label is now said under its line in a `on:` targets summary too, passed or not. Unit tests.
