@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `crawl` could blame the next control when the app left for another one after a press had answered (a link opened after an await). The press that did it is reported, and the next control is tried once the app is back. Unit test.
 - `fastsim install` reported an older FastSim than the one runs used, when a newer one was already installed. It now also names that one. Unit test.
 - A FastSim bundle at `.lynkeus/fastsim/<platform>` was not found. Bundles one level into a `fastsim*` folder of `.lynkeus` are now found. Unit test.
 - A case dry run passed an `app.wait` with a key `wait` does not have (`contains`), which the run then refused. Unit test.

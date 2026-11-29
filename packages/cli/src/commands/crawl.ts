@@ -213,6 +213,25 @@ export const crawl = async (
     );
   };
 
+  // A link opened after an await puts the other app up once the press is long answered: the press before sent the
+  // app out, not the control that was about to be pressed (trial run 27).
+  let last: { transition: Transition; button: Element; node: string } | undefined;
+  const blameLast = async (): Promise<boolean> => {
+    if (!last || !device.inBackground) return false;
+    const { transition, button, node } = last;
+    last = undefined;
+    const opened = device.opened;
+    const how = await back();
+    transition.to = OUTSIDE;
+    transition.toRoute = undefined;
+    transition.toLayer = undefined;
+    transition.outside = { ...(opened ? { opened } : {}), ...(how === 'relaunched' ? { relaunched: true } : {}) };
+    left.add(pattern(button));
+    memory?.record(node, { tried: [controlName(button)] });
+    options.log?.(`${controlName(button)} left the app after it had answered (${opened ?? 'another app came to the front'}); brought it back`);
+    return true;
+  };
+
   /** With a goal, whatever the directions say leads towards it goes first. */
   const ordered = (buttons: Element[], next: string | undefined): Element[] => {
     const toward = next ? buttons.filter((b) => b.testId === next) : [];
@@ -249,7 +268,7 @@ export const crawl = async (
       const transition: Transition = { from: key, fromRoute: origin.route, fromLayer: layer, button: label(button), to: '', ms: 0, problems: [] };
       let sent = false;
       try {
-        if (device.inBackground) await back();
+        if (!(await blameLast()) && device.inBackground) await back();
         if (!device.server.connected) {
           await recover();
           if (!(await restore(origin, layer))) return;
@@ -259,12 +278,18 @@ export const crawl = async (
           () => true,
           () => false,
         );
+        if (!present && (await blameLast())) {
+          if (!(await restore(origin, layer))) await goTo(origin.route);
+          buttons.push(button);
+          continue;
+        }
         if (!present) {
           options.log?.(`skip ${controlName(button)}: no longer on screen`);
           continue;
         }
         actions++;
         sent = true;
+        last = undefined;
         const { opened } = await device.press(targetOf(button));
         await awayAfter(device, opened);
         if (device.inBackground) {
@@ -285,6 +310,7 @@ export const crawl = async (
           wrote.add(pattern(button));
         }
         report(transition, t0);
+        last = { transition, button, node };
         memory?.record(node, { tried: [controlName(button)] });
         if (options.goal && after.route === options.goal) {
           options.log?.(`reached ${options.goal}`);
@@ -315,6 +341,12 @@ export const crawl = async (
         if (sent && device.inBackground) {
           await wentOutside(transition, button, node, t0);
           if (!(await restore(origin, layer).catch(() => false))) await goTo(origin.route).catch(() => undefined);
+          continue;
+        }
+        // Not this control's doing: it is tried again once the app is back.
+        if (!sent && (await blameLast())) {
+          if (!(await restore(origin, layer).catch(() => false))) await goTo(origin.route).catch(() => undefined);
+          buttons.push(button);
           continue;
         }
         transition.problems.push(error instanceof Error ? error.message : String(error));
@@ -462,12 +494,16 @@ export const describeCrawl = (r: {
     .filter((t) => t.problems.length)
     .map((t) => `${placeOf(t.fromRoute, t.fromLayer)} ${buttonOf(t)} → ${placeOf(t.toRoute, t.toLayer)}: ${t.problems.join('; ')}`);
   const wrote = r.transitions.filter((t) => t.wrote).map((t) => `${placeOf(t.fromRoute, t.fromLayer)} ${buttonOf(t)}: ${t.wrote!.join(', ')}`);
-  const outside = r.transitions
-    .filter((t) => t.outside)
-    .map(
-      (t) =>
-        `${placeOf(t.fromRoute, t.fromLayer)} ${buttonOf(t)} → ${t.outside!.opened ?? 'another app'}${t.outside!.relaunched ? ' (it did not come back: relaunched)' : ''}`,
-    );
+  const outside = [
+    ...new Set(
+      r.transitions
+        .filter((t) => t.outside)
+        .map(
+          (t) =>
+            `${placeOf(t.fromRoute, t.fromLayer)} ${buttonOf(t)} → ${t.outside!.opened ?? 'another app'}${t.outside!.relaunched ? ' (it did not come back: relaunched)' : ''}`,
+        ),
+    ),
+  ];
   return [
     `  ${r.transitions.length} presses on ${places.size} screens in ${r.seconds}s; ${r.learned.length} new edges (${r.reinforced} seen again), ${problems.length} problems`,
     ...(places.size ? [`  screens: ${[...places].sort().join(', ')}`] : []),
