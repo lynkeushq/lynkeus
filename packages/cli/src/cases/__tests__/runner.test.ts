@@ -1967,3 +1967,11 @@ test('a run that asked for frames says which steps the host left without one', a
   );
   assert.ok(report.warnings?.includes('no frame at step(s) 2-3: --screenshots asked for one and none was kept'), JSON.stringify(report.warnings));
 });
+
+test('a dry run refuses a step the run would', async () => {
+  const c = parseCase('---\nid: back\n---\nsteps:\n  - app.back: true\n  - app.back\n', 'back.md');
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, dry: true });
+  assert.equal(report.result, 'failed');
+  assert.match(JSON.stringify(report.steps), /unexpected argument/);
+});

@@ -32,6 +32,7 @@ import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { leafOf } from '../knowledge/nesting.js';
 import { type Base, type Command, find } from '../registry.js';
+import { parseFor } from '../registry.js';
 import { execute, laneLabel, markLogs, noteCaseEnd, notePrinted, onPhone, platformOf, scopeWhy, targetOf, unreachable, whyFor } from '../runtime.js';
 import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
@@ -646,7 +647,10 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   const command = find(name) ?? find(`os ${name}`);
   if (!command) return `${step.verb} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`;
   try {
-    argvFor(command, step.value);
+    const argv = argvFor(command, step.value);
+    // Parsed as the run parses it: a dry run refuses what the run would (`app.back: true`). A reference is only
+    // known at run time.
+    if (!JSON.stringify(step.value ?? null).includes('{{')) parseFor(command, argv.slice(command.name.split(' ').length));
   } catch (error) {
     return (error as Error).message;
   }
