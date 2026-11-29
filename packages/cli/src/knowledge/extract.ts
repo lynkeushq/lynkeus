@@ -212,7 +212,7 @@ const collectSelectors = (source: SourceFile): Selector[] => {
   return selectors;
 };
 
-const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
+export const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
   const handlerTriggers = mapHandlersToTriggers(source);
   const edges: NavigationEdge[] = [];
 
@@ -289,9 +289,12 @@ const triggerFor = (call: Node, handlers: Map<string, NavigationTrigger>): { via
   const direct = owningElementTestId(call);
   if (direct) return { via: direct, linkage: 'element' };
 
-  const declaration = call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
-  const viaHandler = declaration && handlers.get(declaration.getName());
-  if (viaHandler) return { via: viaHandler, linkage: 'handler' };
+  // `const goAbout = () => …` and `function goAbout() { … }` alike (trial run 27: the draft had no press).
+  for (const at of call.getAncestors()) {
+    const name = Node.isVariableDeclaration(at) || Node.isFunctionDeclaration(at) ? at.getName() : undefined;
+    const viaHandler = name ? handlers.get(name) : undefined;
+    if (viaHandler) return { via: viaHandler, linkage: 'handler' };
+  }
 
   return { via: { kind: 'unknown' } };
 };
