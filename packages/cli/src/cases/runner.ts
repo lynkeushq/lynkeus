@@ -1181,10 +1181,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const named = label({ verb: '', value: what as StepValue }).trim();
         // Headless lays out every item of a list and scrolls nothing: what a device's window lost is still there.
         if (await inListHeadless(what)) {
-          throw new HostLacks(
-            'window',
-            `headless moves no row out of a list, so ${named} cannot leave the window here; check it on a device or FastSim`,
-          );
+          throw new HostLacks('window', `headless moves no row out of a list, so ${named} cannot leave the window here; check it on a device or FastSim`);
         }
         // The agent lists a scroll container only when it has a testID or a label, so a list without one goes unseen
         // above: say what headless does, or the reader is left with nothing that explains it (trial run 15).
@@ -2593,6 +2590,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A step that failed on its own reading of the screen left no reasons; ask for them, about this case only.
     if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}`;
     else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
+    // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
+    const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
+    if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
       const screen = await d.screen().catch(() => undefined);
       const events = await d.trace(mark).catch(() => undefined);

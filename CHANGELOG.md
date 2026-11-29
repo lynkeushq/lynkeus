@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `setup` launches an Android dev client with Metro's URL, so a force-stopped app comes back instead of stopping at the dev launcher; not run on an emulator. A failed case's `why` starts with the mock rules nothing matched. Unit tests.
 - Docs: the headless host does not render every list item, as the guide said; a list renders its first rows until it is scrolled, `app.see` does not scroll there, and `app.wait` with `scroll: true` reaches further rows.
 - `status` no longer recommends a Lynkeus FastSim the organization cannot use (it asks for the grant and says why it was refused), nor FastSim when the declared `cases.targets` leave it out. `setup` reads the config again before its closing `status`, so it no longer says no targets are declared right after writing them. Unit tests.
 - Each line of `cases.jsonl` says which `version` of the case ran (a hash of its steps and macros as the file was, uncommitted edits included), so the reports service no longer calls a case flaky for failing after it was edited. Unit test; the service side is a separate change.

@@ -245,6 +245,18 @@ const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metro
   // The app reaches Metro and the driver at its own localhost on a phone; an emulator reaches them either way.
   await deps.exec('adb', ['-s', device.id, 'reverse', `tcp:${metroPort}`, `tcp:${metroPort}`]);
   await deps.exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
+  // A dev client started from its icon shows its launcher; given its URL, it loads this Metro (trial run 17).
+  if (devClient) {
+    const resolved = await deps.exec('adb', [
+      ...['-s', device.id, 'shell', 'cmd', 'package', 'resolve-activity', '--brief'],
+      ...['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', appId],
+    ]);
+    const activity = resolved.stdout.trim().split('\n').at(-1)?.trim();
+    if (resolved.code === 0 && activity?.startsWith(`${appId}/`)) {
+      const url = `'exp+lynkeus://expo-development-client/?url=${encodeURIComponent(`http://localhost:${metroPort}`)}'`;
+      return deps.exec('adb', ['-s', device.id, 'shell', 'am', 'start', '-n', activity, '-a', 'android.intent.action.VIEW', '-d', url]);
+    }
+  }
   return deps.exec('adb', ['-s', device.id, 'shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1']);
 };
 

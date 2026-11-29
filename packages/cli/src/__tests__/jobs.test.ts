@@ -324,6 +324,37 @@ test('setup opens a dev client itself on the Simulator it built for, when Expoâ€
   assert.match(again.lines.at(-1)!.text, /installed and was launched, but it did not attach.*rebuild: true/);
 });
 
+test('a dev client on Android is launched with Metroâ€™s URL, not from its icon', async () => {
+  const root = readyApp();
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies?: object };
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, 'expo-dev-client': '~55.0.0' } }));
+  fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify({ expo: { android: { package: 'com.shop' } } }));
+  let built = false;
+  const deps = fakeDeps({
+    answer: (a) =>
+      a.includes('devices')
+        ? { code: 0, stdout: 'List of devices attached\nemulator-5554\tdevice\n' }
+        : a.includes('resolve-activity')
+          ? { code: 0, stdout: 'priority=0 preferredOrder=0\ncom.shop/.MainActivity\n' }
+          : undefined,
+    metro: () => true,
+    attach: () => (built ? { ...hello, platform: 'android' } : undefined),
+    build: () => {
+      built = true;
+      return 0;
+    },
+  });
+  deps.devMenu = async () => 'done';
+  const result = await runSetup(ctxFor(root, []), { platforms: ['android'] }, deps);
+  assert.equal(result.ok, true, JSON.stringify(result.lines));
+  assert.ok(
+    deps.calls.includes(
+      "adb -s emulator-5554 shell am start -n com.shop/.MainActivity -a android.intent.action.VIEW -d 'exp+lynkeus://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081'",
+    ),
+    deps.calls.join('\n'),
+  );
+});
+
 test('a failed build answers with its step, the log lines that say why and the log path', async () => {
   const root = readyApp();
   const deps = fakeDeps({

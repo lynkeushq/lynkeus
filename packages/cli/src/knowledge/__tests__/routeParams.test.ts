@@ -29,9 +29,15 @@ export type AppStackParamList = {
 `,
   );
   const read = readRouteParams(root);
-  assert.deepEqual(
-    Object.fromEntries(read.map((p) => [p.route, p.free])),
-    { DemoCommunity: true, DemoShowroom: true, Episode: false, Welcome: true, Login: true, Demo: true, Detail: true, Profile: true },
-  );
+  assert.deepEqual(Object.fromEntries(read.map((p) => [p.route, p.free])), {
+    DemoCommunity: true,
+    DemoShowroom: true,
+    Episode: false,
+    Welcome: true,
+    Login: true,
+    Demo: true,
+    Detail: true,
+    Profile: true,
+  });
   assert.deepEqual(readRouteParams(root, 'missing.ts'), []);
 });
