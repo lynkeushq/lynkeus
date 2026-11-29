@@ -427,5 +427,28 @@ test('pushing again after a failure goes on with the same report', async () => {
   broken = false;
   await pushRun(dir, to(service.fake));
   assert.equal(service.asked.filter((a) => a === 'POST /v1/runs').length, 1);
-  assert.ok(!fs.existsSync(path.join(dir, 'push.json')));
+});
+
+test('pushing a folder that already went up goes on with its report, unless a newer run wrote into it', async () => {
+  const service = serviceThat(() => undefined);
+  const dir = runDir();
+  const first = await startLiveRun(dir, { ...to(service.fake), planned: 1 });
+  first.add(JSON.parse(fs.readFileSync(path.join(dir, 'cases.jsonl'), 'utf8')) as never);
+  await first.finish({ schema: 1 });
+  await pushRun(dir, to(service.fake));
+  assert.equal(service.asked.filter((a) => a === 'POST /v1/runs').length, 1, service.asked.join('; '));
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ schema: 1, startedAt: '2026-10-11T00:00:00Z' }));
+  await pushRun(dir, to(service.fake));
+  assert.equal(service.asked.filter((a) => a === 'POST /v1/runs').length, 2);
+});
+
+test('a case never names the GIF a service is not offered', async () => {
+  const bodies: string[] = [];
+  const service = serviceThat(() => undefined);
+  const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (new URL(String(input)).searchParams.has('part')) bodies.push(Buffer.from(init?.body as Uint8Array).toString());
+    return service.fake(input, init);
+  }) as typeof fetch;
+  await pushRun(withGif(), to(fake));
+  assert.ok(bodies.length > 0 && bodies.every((b) => !b.includes('before-failure.gif')), bodies.join());
 });

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `report push` of a folder `evidence` had already pushed added a second run to the project's history; it now goes on with the same report. A case no longer names a failure GIF that is not uploaded (a 404 on the report). Unit tests.
 - `why <target> --on <host lane>` said no failed case was kept when one was, under the attached app's name. It now answers with the kept failure, under the host's. Unit test.
 - `status` called CI fine when its workflow did not pass a secret the job now needs (reports set up after `ci setup`). It names the missing ones. Unit test.
 - A Simulator or emulator film could end before the case did. The recorder now gets a second after the last step, and a film that still ends before a step says so (`evidence` too). Unit test; not run on a device.
