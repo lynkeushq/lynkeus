@@ -199,6 +199,12 @@ export const coverageCommands = [
             ]
           : ['no case touches them, and no case, macro or setting of theirs changed']),
         ...(told.untested.length ? [`reached, and touched by no case (${told.untested.length}):`, ...told.untested.map((r) => `  ${r}`)] : []),
+        ...(told.unchecked?.length
+          ? [
+              `reached by a changed string, and touched by cases that do not check it, so none of them runs (${told.unchecked.length}):`,
+              ...told.unchecked.map((r) => `  ${r} (${read.coverage.byRoute[r]!.join(', ')})`),
+            ]
+          : []),
       ];
       return { text: lines.join('\n'), json: { base, changed, ...told, notes } };
     },

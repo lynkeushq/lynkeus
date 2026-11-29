@@ -121,6 +121,8 @@ export type Impact = {
   cases: { id: string; file: string; routes: string[]; distance: number; via: string }[];
   /** Routes the change reaches that no case touches. */
   untested: string[];
+  /** Routes a changed string reaches that cases touch, none of them checking that string: none of them runs. */
+  unchecked?: string[];
   /** Why every case is here, when a change reaches the whole app rather than a screen. */
   reason?: string;
 };
@@ -184,15 +186,27 @@ export const UNRECORDED = 'no record of the screens it passes';
 export const unrecordedNote = (count: number): string =>
   `${count} of them run only because .lynkeus/seen has no record of the screens they pass (\`case run\` writes it when a case passes; cache that folder in CI)`;
 
-/** Screens reached only by a changed string that no case among those to run is on: listed as reached, untested. */
+/**
+ * Screens reached only by a changed string that no case among those to run is on: untested when no case touches them,
+ * else unchecked, as cases touch them without checking that string (trial run 30 called these "touched by no case",
+ * where case coverage counted them).
+ */
 export const withTextScreens = (impact: Impact, affected: Affected[], code: Affected[], coverage: Coverage): Impact => {
   if (impact.reason) return impact;
   const byCode = new Set(code.map((a) => a.route));
   const running = new Set(impact.cases.map((c) => c.id));
-  const unchecked = [...new Set(affected.map((a) => a.route))].filter(
+  const reached = [...new Set(affected.map((a) => a.route))].filter(
     (r) => !byCode.has(r) && !coverage.navigators.includes(r) && !(coverage.byRoute[r] ?? []).some((id) => running.has(id)),
   );
-  return unchecked.length ? { ...impact, untested: [...new Set([...impact.untested, ...unchecked])].sort() } : impact;
+  if (!reached.length) return impact;
+  const touched = (r: string) => (coverage.byRoute[r] ?? []).length > 0;
+  const untested = reached.filter((r) => !touched(r));
+  const unchecked = reached.filter(touched);
+  return {
+    ...impact,
+    untested: [...new Set([...impact.untested, ...untested])].sort(),
+    ...(unchecked.length ? { unchecked: [...new Set([...(impact.unchecked ?? []), ...unchecked])].sort() } : {}),
+  };
 };
 
 /** The impact, with the cases whose steps (or the macros they call) name a testID that went or came (`casesNamingIds`). */

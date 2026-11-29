@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { coverageOf, impactOf, routesNamed, UNRECORDED, withUnrecorded } from '../coverage.js';
+import { coverageOf, impactOf, routesNamed, UNRECORDED, withTextScreens, withUnrecorded } from '../coverage.js';
 import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
@@ -128,4 +128,19 @@ test('a case with no record of its screens runs when the change reaches one: a p
   );
   assert.deepEqual(told.unrecorded, ['pressed']);
   assert.deepEqual(withUnrecorded(impactOf([], coverage), coverage, seen, false).cases, []);
+});
+
+test('a screen a changed string reaches is touched by no case only when coverage says so; else its cases are named as not checking it', () => {
+  const cov = coverageOf([c('genres', [{ verb: 'app.nav', value: 'Genres' }])], ['Genres', 'Settings', 'Books']);
+  const impact = withTextScreens(
+    { cases: [], untested: [] },
+    [
+      { route: 'Genres', distance: 1, via: 'strings.ts', through: [] },
+      { route: 'Settings', distance: 1, via: 'strings.ts', through: [] },
+    ],
+    [],
+    cov,
+  );
+  assert.deepEqual(impact.untested, ['Settings']);
+  assert.deepEqual(impact.unchecked, ['Genres']);
 });

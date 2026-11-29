@@ -52,6 +52,7 @@
     "build": "bob build",
     "typecheck": "tsc",
     "test": "jest",
+    "check:android": "scripts/check-android.sh 0.76.9 latest",
     "clean": "del-cli lib"
   },
   "keywords": [

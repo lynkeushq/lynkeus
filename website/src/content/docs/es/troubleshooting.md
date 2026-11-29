@@ -144,6 +144,20 @@ Con `--host-command`, `case run` revisa los puertos de `--ports` antes de arranc
 
 **Cómo se arregla.** Instala en la app la misma versión de `lynkeus-agent` que la del CLI y vuelve a compilarla. La alternativa es usar la versión del CLI que corresponde al agente.
 
+### La app no compila después de agregar el agente
+
+**Qué ves.** En Android, la compilación se corta con `Execution failed for task ':lynkeus-agent:compileDebugKotlin'`, y más arriba aparece un error en `LynkeusModule.kt`, como `Function invocation 'getCurrentActivity()' expected`. En iOS, Xcode dice `Unable to load contents of file list: '…/Pods-<App>-frameworks-Debug-input-files.xcfilelist'` o falla dentro del pod `LynkeusAgent`.
+
+**Por qué pasa.** `lynkeus-agent` tiene código nativo que se compila dentro de tu app, contra la versión de React Native que usa. Una versión nueva de React Native puede cambiar algo que el agente necesita: pasó con la 0.88, que no compila con agentes anteriores a la 0.7.7. Antes de publicar cada versión, el agente se compila contra React Native 0.76 y contra la última que haya salido, y esa comprobación se repite todas las semanas. En iOS, el error de la lista de archivos indica que los Pods no están instalados o quedaron viejos respecto del `Podfile`.
+
+**Cómo se arregla.** Busca el primer error del log de compilación; la última línea casi nunca dice la causa.
+
+- En Android, actualiza `lynkeus-agent` y `lynkeus` juntos a la última versión, ejecuta `cd android && ./gradlew clean` y vuelve a compilar.
+- En iOS, ejecuta `cd ios && bundle exec pod install` (o `pod install` si no usas Bundler) y vuelve a compilar.
+- No hay soporte para React Native anterior a la 0.76 ni para apps con la Nueva Arquitectura desactivada.
+
+Si con el agente más nuevo sigue fallando, abre un issue con ese primer error y lo que imprime `npx react-native --version`. Un parche local al agente (con `patch-package`, por ejemplo) sirve para salir del paso, pero quítalo cuando una versión traiga el arreglo.
+
 ## Una pulsación no hace nada
 
 **Qué ves.** `lynkeus press` termina sin error, o falla, y la app no reacciona.

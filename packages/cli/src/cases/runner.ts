@@ -467,7 +467,13 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
     if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);
-    else if (Array.isArray(v)) for (const item of v) argv.push(`--${flag}`, targetArg(item));
+    else if (Array.isArray(v))
+      // A capitalized word in a list is a route the app has, else a text, as a single target is.
+      for (const item of v)
+        argv.push(
+          `--${flag}`,
+          typeof item === 'string' && known && isRoute(item) && !item.startsWith('route:') && !known(item) ? `"${item}"` : targetArg(item),
+        );
     else argv.push(`--${flag}`, typeof v === 'object' ? JSON.stringify(v) : String(v));
   }
   return argv;
@@ -496,6 +502,10 @@ const soughtBy = (step: Step): Expected | undefined => {
 };
 
 const says = (e: Element, text: string) => textOf(e).toLowerCase().includes(text.toLowerCase());
+// A text matches an element's whole text, case aside, as the agent's own targets do (trial run 30: "Enter your" passed
+// against "Enter your email"); `contains: true` asks for part of it.
+const saysAll = (e: Element, text: string) =>
+  [textOf(e), e.accessibilityLabel].some((v) => typeof v === 'string' && v.trim().toLowerCase() === text.trim().toLowerCase());
 
 const MAX_SCROLLS_KEPT = 20;
 const MAX_SIGHTINGS_KEPT = 8;
@@ -1126,8 +1136,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // `find` may answer the one scrolled away while another like it is in view.
       const why = params.absent === true && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
-      if (text !== undefined && !says(found, text) && !elements.some((e) => e.parent === found.i && says(e, text))) {
-        return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}`;
+      const holds = params.contains === true ? says : saysAll;
+      if (text !== undefined && !holds(found, text) && !elements.some((e) => e.parent === found.i && holds(e, text))) {
+        const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
+        return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}`;
       }
     } else if (text !== undefined) {
       const said = elements.filter((e) => says(e, text));

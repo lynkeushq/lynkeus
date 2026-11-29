@@ -2095,3 +2095,35 @@ test('a dry run refuses the key app.wait would refuse', () => {
   assert.match(listed, /✗ wait has no contains/);
   assert.equal(listed.match(/✗/g)?.length, 1, listed);
 });
+
+test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
+  const error = { i: 0, kind: 'text', testId: 'email-error', text: 'Enter your email', enabled: true, depth: 0, frame: { x: 0, y: 50, w: 200, h: 20 } };
+  const screen = { route: 'SignIn', path: ['SignIn'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements: [error] };
+  const device = {
+    server: { connected: true, hello: { native: true }, call: async (method: string) => (method === 'find' ? error : null) },
+    screen: async () => screen,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => ({ waitedMs: 0 }),
+    idle: async () => ({ settled: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device };
+  const run = (step: string) => runCase(parseCase(`---\nid: e\n---\nsteps:\n  - ${step}\n`, 'e.md'), { base, config, fixtures });
+  const part = await run('app.see: { testId: email-error, text: "Enter your", timeoutMs: 200 }');
+  assert.equal(part.result, 'failed');
+  assert.match(part.steps[0]!.error ?? '', /says "Enter your email", not "Enter your" \(a text matches the whole text; `contains: true` checks part of it\)/);
+  assert.equal((await run('app.see: { testId: email-error, text: "enter your email" }')).result, 'passed');
+  assert.equal((await run('app.see: { testId: email-error, text: "Enter your", contains: true }')).result, 'passed');
+});
+
+test('a wait’s anyOf takes route names as routes, and a timeout names what it waited for', async () => {
+  const { base } = fakeApp();
+  base.graph = () => ({ screens: { Login: {}, Welcome: {}, 'Profile.Main': {} } }) as never;
+  const reached = parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { anyOf: [Login, Profile.Main], timeoutMs: 300 }\n', 'r.md');
+  assert.equal((await runCase(reached, { base, config, fixtures })).result, 'passed');
+  const missed = parseCase('---\nid: m\n---\nsteps:\n  - app.wait: { anyOf: [Login, Welcome], timeoutMs: 300 }\n', 'm.md');
+  const report = await runCase(missed, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error ?? '', /Timed out waiting for any of Login, Welcome \(on Profile\.Main\)/);
+});

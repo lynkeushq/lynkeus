@@ -79,3 +79,6 @@ android/generated
 nitrogen/
 lib/
 client/lib/
+
+# The Android compile check's downloads (packages/agent/scripts/check-android.sh).
+.android-check/
