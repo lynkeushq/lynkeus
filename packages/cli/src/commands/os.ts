@@ -4,7 +4,8 @@
  * and adb do it); each command's summary says which it supports.
  */
 import { type Ctx, define } from '../registry.js';
-import { onPhone } from '../runtime.js';
+import { laneLabel, onPhone } from '../runtime.js';
+import { appIdsOf } from '../device/devMenu.js';
 import { pickAgentDevice } from '../device/devices.js';
 import { simulatorCommand } from './device.js';
 
@@ -32,8 +33,11 @@ const simulator = (sub: string) => async (ctx: Ctx) => {
   const info = wanted ? await pickAgentDevice(wanted) : await device.resolved();
   // The app is relaunched: the other device's app, dialing the same port, must not take its place meanwhile.
   if (sub === 'language' && !wanted) device.expectRelaunch?.();
-  const lines = await simulatorCommand(info.platform, info.id, sub, ctx.args, (ctx.flags.app as string | undefined) ?? device.appId ?? undefined);
-  return { text: lines.join('\n'), json: { ran: lines } };
+  // A closed app says no id: the project's own app.json or native files do.
+  const appId = (ctx.flags.app as string | undefined) ?? device.appId ?? appIdsOf(ctx.root, ctx.config.app)[info.platform];
+  const lines = await simulatorCommand(info.platform, info.id, sub, ctx.args, appId);
+  // Said of the device acted on, which with `device` is not the one the attached app runs on.
+  return { text: lines.join('\n'), json: { ran: lines }, lane: laneLabel({ platform: info.platform, native: true }, info.type) };
 };
 
 export const osCommands = [
