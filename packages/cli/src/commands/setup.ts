@@ -302,16 +302,17 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
   };
 
   const runtime = await runtimeAt(ctx.root);
+  // An optional line (status says it) is no reason to run init again, which would ask for a Metro restart.
   const before = runtime.setupChecks(ctx.root);
   let changed = false;
-  if (before.every((c) => c.ok)) done('init', 'already set up');
+  if (before.every((c) => c.ok || c.optional)) done('init', 'already set up');
   else {
     say('init: installing lynkeus-agent and mounting it');
     const r = await execute(['init', ...(o.targets ? ['--targets', o.targets] : [])], ctx);
     const said = r.error ?? r.text ?? '';
     const file = path.join(dir, 'init.txt');
     fs.writeFileSync(file, said);
-    const still = runtime.setupChecks(ctx.root).filter((c) => !c.ok);
+    const still = runtime.setupChecks(ctx.root).filter((c) => !c.ok && !c.optional);
     if (r.error || still.length)
       return fail('init', `${still.map((c) => `${c.what}${c.fix ? ` (${c.fix})` : ''}`).join('; ') || r.error} — init said: ${rel(ctx.root, file)}`);
     changed = true;

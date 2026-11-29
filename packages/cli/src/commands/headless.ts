@@ -348,7 +348,7 @@ export const headlessCommands = [
     run: async (ctx) => {
       const runtime = await runtimeAt(ctx.root);
       const checks = runtime.setupChecks(ctx.root);
-      const ready = checks.every((c) => c.ok);
+      const ready = checks.every((c) => c.ok || c.optional);
       const port = portFromEnv(ctx.config) ?? DEFAULT_PORT;
       const offline = !!ctx.flags.offline;
       // Asked while the app is waited for: the simulators, emulators and phones this machine has up.
