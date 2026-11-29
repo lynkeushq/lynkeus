@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A case relaunched past iOS's Save Password prompt set its mocks twice (the relaunch gave them again, and so did the setup it reran), then warned "mock rule … never matched" for a rule its requests used. The setup no longer sets them again, and a rule set twice counts as matched when either copy is. Unit test.
 - `case impact` and `ci --affected` ran every case that waited for a route whose name was a word of a changed string (`app.wait: Books` for "Books are unavailable"). A route the app has, or a testID, no longer counts as naming a text. Unit test, and the trial app's change now reaches only the case that checks the title.
 - `setup` built a bare React Native app for iOS without its CocoaPods (`Unable to load contents of file list … Pods-….xcfilelist`). It now runs `pod install` first (through Bundler when there is a Gemfile) when `ios/Pods` or `Podfile.lock` is missing, out of step, or lacks a native module of the app's dependencies, such as the agent init added; a build that still fails on Pods names the command. Unit test.
 - `smoke` (and `nav` from the route map) still could not open a tab of a navigator declared in the root navigator's own file: every route of that file read as the nested navigator's, so no way through its parent was found. The map now records which component declares each route, and a map an older Lynkeus wrote is built again. Tested on the trial app's navigator shape.
