@@ -553,6 +553,13 @@ test('a case under a system alert fails instead of passing on what nobody can se
   assert.equal((await run()).result, 'passed');
 });
 
+test('a case its targets leave out of a host run is listed as skipped and counted', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'cases', 'device.md'), '---\nid: device\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
+  const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
+  assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1\/1 passed, 1 skipped/);
+});
+
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {
   const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'ShopTrial' } });
   const devices = [

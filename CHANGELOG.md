@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A case whose own `targets:` leave out headless disappeared from a `host` run's answer; it is now listed as skipped and counted on the result line. Unit test.
 - `case run --dry-run` accepted steps the run refuses (`app.back: true`); each step's command is now parsed as the run parses it. Unit test.
 - A "Refreshing..." banner left up (an update that never says it ended) got into frames; while a driver waits for a still screen, one up for more than 1.5 s is taken down. A banner the native side draws by itself is not seen. Unit test; not run on a device.
 - `report.html` showed launch settings a target could not apply (`launch.unsupported`) as if it had; they are struck out and marked not applied. Unit test.
