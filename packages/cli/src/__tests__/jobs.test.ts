@@ -473,3 +473,19 @@ test('evidence answers a line per case with its result on each target and where 
     ['login: ios ✅ · android ❌ — android step 2: not on screen: Welcome'],
   );
 });
+
+test('a devDependency with no native code asks setup for no new build', async () => {
+  const { buildKey } = await import('../commands/setup.js');
+  const root = tmp('lynkeus-buildkey-');
+  write(root, {
+    'package.json': JSON.stringify({ dependencies: { expo: '55' } }),
+    'node_modules/jest/package.json': '{}',
+    'node_modules/native-tool/ios/Tool.m': '',
+  });
+  const device = { platform: 'ios' as const, id: UDID, name: 'iPhone', type: 'simulator' as const, only: true };
+  const before = buildKey(root, device);
+  write(root, { 'package.json': JSON.stringify({ dependencies: { expo: '55' }, devDependencies: { jest: '29' } }) });
+  assert.equal(buildKey(root, device), before);
+  write(root, { 'package.json': JSON.stringify({ dependencies: { expo: '55' }, devDependencies: { 'native-tool': '1' } }) });
+  assert.notEqual(buildKey(root, device), before);
+});

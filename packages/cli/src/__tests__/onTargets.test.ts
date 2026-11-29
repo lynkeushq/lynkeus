@@ -634,3 +634,26 @@ test('the native values notice two targets give word for word is said once for b
   assert.equal(text.split(note).length, 2);
   assert.match(text, /^ios, headless: native values/m);
 });
+
+test('an app alive on the Simulator but not attached is launched again before ios is called unavailable', async () => {
+  const p = simulatorProject({ native: true, commands: [], platform: 'ios' });
+  const app = await p.base.device();
+  let relaunched = 0;
+  const base: Base = {
+    ...p.base,
+    config: { ...p.base.config, app: 'com.shop' },
+    forApp: (() => ({
+      base: { ...p.base, device: async () => (relaunched ? app : Promise.reject(new Error('No app attached'))) },
+      stop: async () => undefined,
+    })) as never,
+  };
+  const outcome = await withDevices(1, 0, () => {
+    deviceProbes.runs = async () => true;
+    deviceProbes.relaunch = async () => {
+      relaunched += 1;
+    };
+    return execute(['case', 'run', '--on', 'ios', '--once'], base);
+  });
+  assert.equal(relaunched, 1);
+  assert.match(outcome.text ?? '', /✅ ios\s+one/);
+});

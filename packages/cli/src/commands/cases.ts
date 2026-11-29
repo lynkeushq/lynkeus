@@ -1,3 +1,5 @@
+import { lifecycleFor } from '../device/platform.js';
+import { appIdsOf } from '../device/devMenu.js';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +30,7 @@ import { compareWithLastPass, describeEventChanges } from '../knowledge/eventCha
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
-import { androidDevices, bootedSimulators } from '../device/devices.js';
+import { androidDevices, bootedSimulators, type DeviceInfo, runsApp } from '../device/devices.js';
 import { noteRunStart, onPhone } from '../runtime.js';
 import { runtimeAt } from '../runtimes/index.js';
 import type { FlagValues } from '../args.js';
@@ -72,7 +74,25 @@ let started = 0;
 const QUICK_ATTACH_MS = 3000;
 
 /** What the device targets ask the OS for; tests stand in for the Simulators and emulators of the machine. */
-export const deviceProbes = { ios: bootedSimulators, android: androidDevices };
+export const deviceProbes = {
+  ios: bootedSimulators,
+  android: androidDevices,
+  runs: runsApp,
+  relaunch: (device: DeviceInfo, appId: string) => lifecycleFor(device.platform).launchApp(device.id, appId, true),
+};
+
+/** Relaunches the app on the first device of `platform` where it has a process; false when none does. */
+const relaunchStuck = async (ctx: Ctx, platform: 'ios' | 'android'): Promise<boolean> => {
+  const appId = appIdsOf(ctx.root, ctx.config.app)[platform];
+  if (!appId || ctx.flags.launch) return false;
+  for (const device of await deviceProbes[platform]().catch(() => [])) {
+    if (!(await deviceProbes.runs(device, appId))) continue;
+    ctx.err(`${platform}: ${appId} is running on ${device.name} but has not attached: launching it again`);
+    await deviceProbes.relaunch(device, appId);
+    return true;
+  }
+  return false;
+};
 
 /** Why a device target cannot be there, decided without waiting for an app: no Simulator or emulator (of the platform asked for) is up. */
 const phoneProbe = async (ctx: Ctx, platform?: 'ios' | 'android'): Promise<string | undefined> => {
@@ -1718,12 +1738,15 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
       ctx.flags['attach-timeout'] !== undefined ||
       process.env.LYNKEUS_ATTACH_TIMEOUT_MS !== undefined ||
       ctx.config.attachTimeout !== undefined;
-    const device = patient
+    let device = patient
       ? await asking
       : await Promise.race([
           asking,
           new Promise<string>((resolve) => setTimeout(() => resolve(`none within ${QUICK_ATTACH_MS / 1000} s`), QUICK_ATTACH_MS).unref()),
         ]);
+    // An app alive but not attached (stuck on "Refreshing..." after a change, trial run 24) is launched again once.
+    if (typeof device === 'string' && platform && (await relaunchStuck(ctx, platform).catch(() => false)))
+      device = await base.device().catch((error: unknown) => (error as Error).message.split('\n')[0] ?? 'no app');
     if (typeof device === 'string') return unavailable(`no app attached from ${where} on port ${port} (${device}): open the development build there`);
     const hello = device.server.connected ? device.server.hello : await device.server.waitForApp(3000).catch(() => null);
     if (!hello) return unavailable(`the app on port ${port} is gone: open the development build on ${where} again`);
