@@ -9,7 +9,7 @@ import { freshBundle } from '../cases/staleBundle.js';
 import { portFromEnv, readToken } from '../config.js';
 import { define, type Ctx, type Result } from '../registry.js';
 import { runtimeAt } from '../runtimes/index.js';
-import { cloudUrl, credentialsPath, login, openInBrowser, signedInToken, type Credential, type LoginOptions } from './login.js';
+import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, signedInToken, type Credential, type LoginOptions } from './login.js';
 import { stopHost } from './cases.js';
 import { serviceBase } from './report.js';
 
@@ -267,6 +267,10 @@ const PERSON_ONLY = 'A step only the person can do: run `lynkeus login` in a ter
 const CI_KEY =
   'in CI, set LYNKEUS_CLOUD_KEY to an API key an owner of your organization made with "May download Lynkeus FastSim" on lynkeus.io (in your CI secrets or mise.local.toml).';
 
+// The reports key belongs to the reports service: it is not sent to another.
+const environmentKey = (cloud: string): string | undefined =>
+  process.env.LYNKEUS_CLOUD_KEY ?? (serviceBase(cloud) === cloudUrl(undefined) ? process.env.LYNKEUS_REPORTS_KEY : undefined);
+
 const NO_CREDENTIALS = (cloud: string) => `${PERSON_ONLY}\nno way to sign in to ${cloud}: no saved sign-in and no key; ${CI_KEY}`;
 
 /** A sign-in that has ended, with nobody here to sign in again: only the person can, so the message leads with that. */
@@ -316,7 +320,7 @@ export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchI
     }
   })[0];
   if (!variant || process.env.FASTSIM_GRANT) return undefined;
-  const cloud = o.cloud ?? cloudUrl(undefined);
+  const cloud = o.cloud ?? fastsimCloud(undefined);
   let refused = false;
   const asked: typeof fetch = async (input, init) => {
     const response = await (o.fetchImpl ?? fetch)(input, { ...init, signal: AbortSignal.timeout(4000) });
@@ -324,7 +328,7 @@ export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchI
     return response;
   };
   try {
-    const key = process.env.LYNKEUS_CLOUD_KEY ?? process.env.LYNKEUS_REPORTS_KEY ?? (await signedInToken(cloud, asked));
+    const key = environmentKey(cloud) ?? (await signedInToken(cloud, asked));
     if (!key) return 'no sign-in or key to start it with (the person runs `lynkeus login`; CI sets LYNKEUS_CLOUD_KEY)';
     await fetchGrant({ cloud, key, variant, fetchImpl: asked });
     return undefined;
@@ -349,7 +353,7 @@ export const hostGrantEnv = async (
   const variant = licensedFastsimVariant(command, ctx.root);
   if (!variant || base.FASTSIM_GRANT) return { env: base };
   try {
-    const cloud = cloudUrl(undefined);
+    const cloud = fastsimCloud(undefined);
     const got = await withCredentials(ctx, o.deps ?? {}, cloud, async (key, signedIn) => {
       const grant = await fetchGrant({ cloud, key, variant, signedIn, fetchImpl: o.fetchImpl, ...(o.now ? { now: o.now() } : {}) });
       if (grant.warning) ctx.err(`warning: ${grant.warning}`);
@@ -400,7 +404,7 @@ const withCredentials = async <T>(
   cloud: string,
   attempt: (key: string, signedIn: boolean) => Promise<T>,
 ): Promise<T | undefined> => {
-  const envKey = process.env.LYNKEUS_CLOUD_KEY ?? process.env.LYNKEUS_REPORTS_KEY;
+  const envKey = environmentKey(cloud);
   const mayAsk = !ctx.attached && !process.env.CI && (deps.tty ?? bothTty)();
   const signIn = async (): Promise<string> => {
     const credential = await (deps.signIn ?? login)({
@@ -490,7 +494,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       version: { type: 'string', help: 'release to install', default: 'latest', value: 'version' },
       platform: { type: 'string', help: 'the platform it draws: ios or android', default: 'ios', value: 'ios|android' },
       variant: { type: 'string', help: "a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android)", value: 'name' },
-      cloud: { type: 'string', help: 'service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io)', value: 'url' },
+      cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' },
       force: { type: 'boolean', help: 'download again even when that release is installed' },
       'no-browser': { type: 'boolean', help: 'when a sign-in is needed, print its address instead of opening it' },
     },
@@ -499,7 +503,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     mcp: 'core',
     run: async (ctx) => {
       try {
-        const cloud = cloudUrl(ctx.flags.cloud);
+        const cloud = fastsimCloud(ctx.flags.cloud);
         const variant =
           typeof ctx.flags.variant === 'string' ? ctx.flags.variant : fastsimVariant((await runtimeAt(ctx.root)).fastsimBuild(String(ctx.flags.platform)));
         const result = await withCredentials(ctx, deps, cloud, async (key, signedIn): Promise<Result> => {
@@ -535,7 +539,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     flags: {
       platform: { type: 'string', help: 'the platform it draws: ios or android', default: 'ios', value: 'ios|android' },
       variant: { type: 'string', help: "a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android)", value: 'name' },
-      cloud: { type: 'string', help: 'service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io)', value: 'url' },
+      cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' },
       print: { type: 'boolean', help: 'print the token even at a terminal (it is printed anyway when stdout is a pipe)' },
     },
     needs: 'nothing',
@@ -543,7 +547,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     mcp: false,
     run: async (ctx) => {
       try {
-        const cloud = cloudUrl(ctx.flags.cloud);
+        const cloud = fastsimCloud(ctx.flags.cloud);
         const forPerson = ctx.flags.print !== true && !ctx.attached && (deps.stdoutTty ?? (() => process.stdout.isTTY === true))();
         const variant =
           typeof ctx.flags.variant === 'string' ? ctx.flags.variant : fastsimVariant((await runtimeAt(ctx.root)).fastsimBuild(String(ctx.flags.platform)));

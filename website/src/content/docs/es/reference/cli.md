@@ -1615,7 +1615,7 @@ Guarda los tokens en `~/.config/lynkeus/credentials.json` (`XDG_CONFIG_HOME` cam
 
 | Flag | Por defecto | Para qué |
 |---|---|---|
-| `--cloud <url>` | `LYNKEUS_REPORTS_URL`, si no `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. |
+| `--cloud <url>` | `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. `LYNKEUS_REPORTS_URL`, que dice adónde van los reportes, no lo cambia. |
 | `--no-browser` | | Imprime la dirección de acceso en lugar de abrirla. |
 
 ### `lynkeus logout`
@@ -1648,7 +1648,7 @@ En Windows, ejecuta Lynkeus dentro de WSL2: ahí instala el build de Linux. Los 
 | `--version <versión>` | `latest` | La versión a instalar, por ejemplo `2026.11.17`. |
 | `--platform <ios\|android>` | `ios` | La plataforma que dibuja el build. |
 | `--variant <nombre>` | el build de esta máquina | Un build por su nombre, que reemplaza al de la máquina: `darwin-arm64-ios`, `linux-x64-android`. |
-| `--cloud <url>` | `LYNKEUS_REPORTS_URL`, si no `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. |
+| `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. `LYNKEUS_REPORTS_URL` no lo cambia, y `LYNKEUS_REPORTS_KEY` solo se envía cuando apunta a este mismo servicio. |
 | `--force` | | Baja y descomprime de nuevo. |
 
 Con `LYNKEUS_FASTSIM_DIR` cambias la carpeta de instalación. Sale con `2` si no hay ni una key ni una sesión, y con `1` si tu organización no tiene FastSim habilitado, si la versión no existe o si la descarga llega dañada o sin firma.
@@ -1668,7 +1668,7 @@ Un grant vale una hora. El comando lo guarda en `~/.cache/lynkeus/fastsim/grants
 | `--platform <ios\|android>` | `ios` | La plataforma que dibuja el build. |
 | `--variant <nombre>` | el build de esta máquina | Un build por su nombre, que reemplaza al de la máquina. |
 | `--print` | no | Muestra el token también en una terminal. |
-| `--cloud <url>` | `LYNKEUS_REPORTS_URL`, si no `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. |
+| `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. `LYNKEUS_REPORTS_URL` no lo cambia, y `LYNKEUS_REPORTS_KEY` solo se envía cuando apunta a este mismo servicio. |
 
 ### `lynkeus fastsim start`
 

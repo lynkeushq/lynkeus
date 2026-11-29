@@ -616,6 +616,13 @@ export const dispatch = async (handlers: Handlers, method: string, params: unkno
   // The app resets its own stores; the agent adds what only it reaches: the
   // host's mocked native state and the navigation stack.
   if (method === 'reset') {
+    // A relaunch is a new process, not the app's own `reset`: what the app stored stays, as on a device.
+    if ((params as { relaunch?: boolean } | undefined)?.relaunch && host.resetsItself()) {
+      forgetRequests();
+      await host.runReset({ keepStorage: true });
+      navigation?.resetToRoot?.();
+      return null;
+    }
     // With nothing to reset the app's own state, an answer of null would read as a reset that happened.
     if (!custom && !host.resetsItself())
       throw new Error(unregistered(`no command reset registered; registered: ${host.commands().join(', ') || 'none'}`, 'reset'));

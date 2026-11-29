@@ -385,3 +385,12 @@ test('a run that stopped says so, and claims nothing passed', () => {
   assert.match(text, /### ⚪ No case ran\n\nThe run could not finish: the host on port 8123 exited \(1\)\. The job log says why\./);
   assert.doesNotMatch(text, /ran and passed/);
 });
+
+test('status says a workflow that lacks a secret the job needs now', () => {
+  const { root, config } = repo('', { cases: { targets: ['headless'] } });
+  assert.ok(setupCi(root, config, { write: true }).ok);
+  assert.equal(ciCheck(root, { offline: true, config }).ok, true);
+  const said = ciCheck(root, { offline: true, config: { ...config, report: { push: { ci: true } } } });
+  assert.equal(said.ok, false);
+  assert.match(said.what, /does not pass LYNKEUS_REPORTS_KEY/);
+});

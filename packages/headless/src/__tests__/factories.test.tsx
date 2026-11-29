@@ -4,7 +4,7 @@ import { host } from 'lynkeus-agent';
 import { render } from '@testing-library/react-native';
 
 import { installControls } from '../mocks/controls.js';
-import { biometrics, cameras, imagePicker, pickerQueue, vectorIconsNative, visionCamera } from '../mocks/factories.js';
+import { biometrics, cameras, imagePicker, keychain, mmkv, pickerQueue, vectorIconsNative, visionCamera } from '../mocks/factories.js';
 import { reset } from '../runtime.js';
 
 type Command = (params: unknown) => unknown;
@@ -187,5 +187,20 @@ describe('vectorIconsNative', () => {
     expect(home).toMatch(/^file:\/\/\/.+\.png$/);
     expect(native.getImageForFontSync('Ionicons', '', 32, 0xffe63946)).not.toBe(home);
     await expect(native.getImageForFont('Ionicons', '', 40, 0xffe63946)).resolves.toBe(home);
+  });
+});
+
+describe('a relaunch', () => {
+  it('keeps what the app stored, as a device does, where a reset between cases empties it', async () => {
+    const MMKV = (mmkv() as { MMKV: new () => { set: (k: string, v: string) => void; getString: (k: string) => string | undefined } }).MMKV;
+    const vault = keychain() as { setGenericPassword: (u: string, p: string) => Promise<unknown>; getGenericPassword: () => Promise<unknown> };
+    new MMKV().set('auth', 'token');
+    await vault.setGenericPassword('me', 'secret');
+    reset({ keepStorage: true });
+    expect(new MMKV().getString('auth')).toBe('token');
+    expect(await vault.getGenericPassword()).toBeTruthy();
+    reset();
+    expect(new MMKV().getString('auth')).toBeUndefined();
+    expect(await vault.getGenericPassword()).toBeFalsy();
   });
 });

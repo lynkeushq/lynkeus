@@ -1251,7 +1251,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                     ? {
                         remount: async () => {
                           try {
-                            await (await scoped.base.device()).command('reset');
+                            await (await scoped.base.device()).command('reset', { relaunch: true });
                             return true;
                           } catch (error) {
                             log(`  ↺ the kept host could not be reset for the relaunch (${(error as Error).message}): starting it again`);

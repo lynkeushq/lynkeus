@@ -306,6 +306,10 @@ const ranges = (numbers: number[]): string =>
     .join(', ');
 
 export const NO_FILM = 'no film';
+export const SHORT_FILM = 'film ends early';
+// A recorder still encoding when it is told to stop loses its last frames (trial run 22: the film ended on a spinner
+// before the list the case checked).
+const FILM_TAIL_MS = 1000;
 
 // Below this a step's time needs no explaining in the console; the run's files keep its phases either way.
 const SLOW_STEP_MS = 500;
@@ -1663,7 +1667,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await d.relaunch();
         how = 'relaunched the app';
       } else {
-        await d.command('reset').catch((error: unknown) => {
+        await d.command('reset', { relaunch: true }).catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           if (!/no command reset registered|Unknown method reset/.test(message)) throw error;
           throw new Error(
@@ -2656,9 +2660,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   }
   if (osFilm) {
+    if (!options.signal?.aborted) await sleep(FILM_TAIL_MS);
     await osFilm.stop().catch(() => false);
     if (keepFilm(osFilm.file, await settledFilm(osFilm.file))) report.video = osFilm.file;
     for (const note of osFilm.notes ?? []) warn(note);
+  }
+  const length = report.video ? filmSeconds(report.video) : undefined;
+  if (length !== undefined) {
+    const after = steps.filter((s) => s.videoS !== undefined && s.videoS > length + 0.5).length;
+    if (after) warn(`${SHORT_FILM}: it plays ${length.toFixed(1)} s, and ${after} step(s) happened after its end`);
   }
   const brokeAt = report.video ? steps.find((s) => s.status === 'failed') : undefined;
   if (brokeAt?.videoS !== undefined) {

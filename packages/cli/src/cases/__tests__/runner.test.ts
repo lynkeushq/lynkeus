@@ -2024,3 +2024,34 @@ test('a screen a check reads after a press is that step’s, not the one before'
     ['Login', 'Welcome', 'Welcome'],
   );
 });
+
+test('a device film is given a tail, and one that still ends before its steps is said', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-film-tail-'));
+  const { base } = fakeApp();
+  const d = await base.device();
+  let pressedAt = 0;
+  let stoppedAt = 0;
+  const press = d.press.bind(d);
+  Object.assign(d, {
+    info: { type: 'simulator' },
+    press: async (params: never) => {
+      pressedAt = Date.now();
+      return press(params);
+    },
+    // A film that started 10 s ago and plays 1 s: the steps fall after its end.
+    recordVideo: async (file: string) => ({
+      file,
+      startedAt: Date.now() - 10_000,
+      stop: async () => {
+        stoppedAt = Date.now();
+        fs.writeFileSync(file, mp4Of(1));
+        return true;
+      },
+    }),
+  });
+  (d as unknown as { server: { hello: unknown } }).server.hello = { platform: 'ios', native: true, commands: [] };
+  const c = parseCase('---\nid: film\n---\nsteps:\n  - app.press: "#refresh"\n', 'film.md');
+  const report = await runCase(c, { base, config, fixtures, evidence: { dir, video: { fps: 10 } } as never });
+  assert.ok(stoppedAt - pressedAt >= 900, `stopped ${stoppedAt - pressedAt} ms after the step`);
+  assert.match((report.warnings ?? []).join('\n'), /film ends early: it plays 1\.0 s, and 1 step\(s\) happened after its end/);
+});

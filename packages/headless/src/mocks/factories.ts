@@ -25,9 +25,12 @@ export const mmkv: MockFactory = () => {
   const React = require('react') as typeof import('react');
   const stores = new Map<string, { values: Map<string, Value>; listeners: Set<Listener> }>();
   const storeOf = (id: string) => stores.get(id) ?? stores.set(id, { values: new Map(), listeners: new Set() }).get(id)!;
-  onReset(() => {
-    for (const store of stores.values()) store.values.clear();
-  });
+  onReset(
+    () => {
+      for (const store of stores.values()) store.values.clear();
+    },
+    { storage: true },
+  );
   class MMKV {
     private readonly store: { values: Map<string, Value>; listeners: Set<Listener> };
     constructor(config?: { id?: string }) {
@@ -150,7 +153,7 @@ export const mmkv: MockFactory = () => {
 
 export const keychain: MockFactory = () => {
   const store = new Map<string, { username: string; password: string }>();
-  onReset(() => store.clear());
+  onReset(() => store.clear(), { storage: true });
   const service = (o?: { service?: string }) => o?.service ?? 'default';
   return {
     ACCESSIBLE: {
@@ -261,10 +264,13 @@ export const asyncStorage: MockFactory = () => {
     __INTERNAL_MOCK_STORAGE__?: Record<string, unknown>;
     default?: { __INTERNAL_MOCK_STORAGE__?: Record<string, unknown> };
   };
-  onReset(() => {
-    const storage = mock.__INTERNAL_MOCK_STORAGE__ ?? mock.default?.__INTERNAL_MOCK_STORAGE__;
-    for (const key of Object.keys(storage ?? {})) delete storage![key];
-  });
+  onReset(
+    () => {
+      const storage = mock.__INTERNAL_MOCK_STORAGE__ ?? mock.default?.__INTERNAL_MOCK_STORAGE__;
+      for (const key of Object.keys(storage ?? {})) delete storage![key];
+    },
+    { storage: true },
+  );
   return mock;
 };
 
