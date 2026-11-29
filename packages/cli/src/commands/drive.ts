@@ -6,7 +6,7 @@ import type { Element, Screen, Target } from 'lynkeus-protocol';
 import { PNG } from 'pngjs';
 
 import { lynkeusDir } from '../config.js';
-import { type Device, describeScreen, describeTrace, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, describeTrace, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { lintContrast } from '../knowledge/contrast.js';
 import { describeFindings, lintScreen } from '../knowledge/lint.js';
@@ -96,6 +96,19 @@ export const settledScreen = async (device: Device, timeoutMs = 3000): Promise<S
   return screen;
 };
 
+// A screen still landing reads every control as covered for a second or so (trial run 21: after `call reset`), which
+// is no native view over the app: said only of a cover that is still there after this.
+const COVER_CONFIRM_MS = 2000;
+
+export const confirmedScreen = async (device: Device): Promise<Screen> => {
+  let screen = await device.screen();
+  for (const until = Date.now() + COVER_CONFIRM_MS; nativeCover(screen) === NATIVE_COVER && Date.now() < until; ) {
+    await Promise.all([look(device, 200), new Promise((r) => setTimeout(r, 200))]);
+    screen = await device.screen();
+  }
+  return screen;
+};
+
 // The OS takes a moment to put the browser up once the app hands it a URL; the app says so when it steps back.
 const AWAY_WAIT_MS = 1500;
 
@@ -158,7 +171,7 @@ export const driveCommands = [
     needs: 'app',
     run: async (ctx) => {
       const device = await ctx.device();
-      const screen = await device.screen();
+      const screen = await confirmedScreen(device);
       const away = awayNote(device.server);
       if (ctx.flags.record || process.env.LYNKEUS_RECORD_SCREENS === '1') {
         const change = screens.record(lynkeusDir(ctx.root), screen);

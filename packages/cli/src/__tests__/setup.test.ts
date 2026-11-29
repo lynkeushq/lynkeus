@@ -18,7 +18,7 @@ import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { appIdsOf, finishDevMenuOnboarding, onboardedPrefs, usesDevClient } from '../device/devMenu.js';
 import type { DeviceInfo } from '../device/devices.js';
-import { describeScreen, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, nativeCover } from '../device/driver.js';
 import { register } from '../registry.js';
 import { reactNative } from '../runtimes/react-native/index.js';
 import { execute } from '../runtime.js';
@@ -462,4 +462,16 @@ test('FastSim the organization cannot use, or the targets leave out, is not wher
       else process.env[k] = v;
     }
   }
+});
+
+test('a cover that goes once the screen lands is not called a native view', async () => {
+  const { confirmedScreen } = await import('../commands/drive.js');
+  const button = (covered: boolean) => ({
+    route: 'Home',
+    path: ['Home'],
+    elements: [{ i: 0, kind: 'button', covered, enabled: true, depth: 0, frame: { x: 0, y: 0, w: 1, h: 1 } }],
+  });
+  let reads = 0;
+  const device = { screen: async () => button(++reads < 3), idle: async () => ({ idle: true }), server: {} } as unknown as Device;
+  assert.equal(nativeCover(await confirmedScreen(device)), undefined);
 });
