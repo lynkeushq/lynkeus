@@ -1,0 +1,6 @@
+{"type":"run-start","at":"2026-11-29T01:50:41.321Z","pid":97284,"total":1,"jobs":1,"cases":[{"id":"slow"}],"out":"/Users/jona/code/lynkeus/worktrees/077-r18/packages/cli/out"}
+{"type":"case-start","at":"2026-11-29T01:50:41.321Z","id":"slow","job":0,"attempt":1,"steps":2}
+{"type":"step","at":"2026-11-29T01:50:41.322Z","id":"slow","job":0,"index":0,"steps":2,"section":"steps","step":"app.wait what: #never, timeoutMs: 600000"}
+{"type":"step","at":"2026-11-29T01:50:41.344Z","id":"slow","job":0,"index":0,"steps":2,"section":"steps","step":"app.wait what: #never, timeoutMs: 600000","status":"failed","ms":22}
+{"type":"case-end","at":"2026-11-29T01:50:41.344Z","id":"slow","job":0,"attempt":1,"result":"failed","ms":22}
+{"type":"run-end","at":"2026-11-29T01:50:41.345Z","passed":0,"failed":1,"unsupported":0,"ms":24}

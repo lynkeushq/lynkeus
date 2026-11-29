@@ -70,6 +70,8 @@ Two things keep the warning about flakes and not about breaks. The history start
 
 The ledger also remembers how long each case took when it last passed. With `--jobs`, the runner uses that to start the longest cases first, and a run's status line and `lynkeus case status` use it to say how much time is left.
 
+The reports service follows the same rule for pushed runs: `report flakes` (`reports` with `flaky`) counts only the runs of a case's latest version.
+
 ## Measure a flaky flow with `flake`
 
 Once you suspect a sequence, measure it. `flake` replays a flow a number of times and reports how often it passed, and where it failed.

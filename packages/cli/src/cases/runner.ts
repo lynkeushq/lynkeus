@@ -137,6 +137,8 @@ export type CaseReport = {
   id: string;
   title?: string;
   file: string;
+  /** What the case ran, as a hash (`caseVersion`). */
+  version?: string;
   /** `unsupported`: a step could not be done on this host, so the case proved nothing here; it did not fail. */
   result: 'passed' | 'failed' | 'unsupported';
   ms: number;

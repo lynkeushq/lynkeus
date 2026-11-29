@@ -511,6 +511,8 @@ Two rules protect readers:
 - A field is only ever added. Anything that would change the meaning of an existing field raises `RUN_SCHEMA`. A reader should refuse a schema it does not know.
 - `run.json` is written when the run starts and again when it ends. A run that was cut short has no `finishedAt` and no `totals`.
 
+A `RunCase` carries `version`, a hash of what the case ran (its steps and the macros they call, read from the file as it was, committed or not), so a reader does not compare runs of different versions of a case.
+
 A step (`RunStep`) carries `section` (`setup` or `steps`) and, since 0.6.0, `heading`: the numbered section of the case's steps it falls under, read from the comment that opens it. `# 3 A wrong PIN` in the case gives `heading: "3 A wrong PIN"`. A step before the first numbered comment, and every setup step, has none.
 
 See [Reports](/guides/reports/) for what each file is used for.

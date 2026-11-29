@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "startedAt": "2026-11-29T01:50:41.311Z",
+  "finishedAt": "2026-11-29T01:50:41.345Z",
+  "totals": {
+    "cases": 1,
+    "passed": 0,
+    "failed": 1,
+    "unsupported": 0,
+    "retried": 0
+  }
+}

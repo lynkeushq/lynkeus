@@ -492,6 +492,7 @@ export type RunCase = {
     };
     file: string;
     attempt: number;
+    version?: string;
     result: 'passed' | 'failed' | 'unsupported';
     startedAt: string;
     ms: number;

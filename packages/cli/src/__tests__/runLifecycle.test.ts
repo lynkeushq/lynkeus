@@ -101,6 +101,16 @@ test('an MCP client cancelling case_run stops it at once: its port is let go and
   assert.deepEqual(p.pressed, []);
 });
 
+test('each line of a run written out says which version of the case ran', async () => {
+  const p = project();
+  const run = execute(['case', 'run', '--once', '--out', path.join(p.root, 'out')], p.base);
+  await until(() => running(p.root));
+  p.free();
+  await run;
+  const line = JSON.parse(fs.readFileSync(path.join(p.root, 'out', 'cases.jsonl'), 'utf8').split('\n')[0]!) as { version?: string };
+  assert.match(line.version ?? '', /^[0-9a-f]{12}$/);
+});
+
 test('a second case run on the port a run is driving is refused, naming it and how to stop it; case stop stops it', async () => {
   const p = project();
   const first = execute(['case', 'run', '--once'], p.base);

@@ -134,6 +134,11 @@ export type RunCase = {
   file: string;
   /** 1 for the first try; a case that failed and ran again has a line for each. */
   attempt: number;
+  /**
+   * A hash of what the case ran (its steps and the macros they call, as the file was when it ran, committed or not).
+   * Runs of different versions are not compared to call a case flaky.
+   */
+  version?: string;
   /** `unsupported`: one of its steps could not be done on this host, so it proved nothing here. */
   result: 'passed' | 'failed' | 'unsupported';
   /** ISO 8601. */
