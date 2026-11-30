@@ -23,6 +23,7 @@ import {
   preparable,
   runCase,
 } from '../cases/runner.js';
+import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
@@ -1531,7 +1532,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         })
       : []),
   ];
+  // Said once a run, when its cases mock or check requests an app's native HTTP client would send unseen.
+  const nativeHttp = cases.some((c) => /"verb":"app\.(mock|requests)"|"request":/.test(JSON.stringify([...c.setup, ...c.steps])))
+    ? nativeHttpNote(nativeHttpClients(ctx.root))
+    : undefined;
   const notes = [
+    ...(nativeHttp ? [`⚠ ${nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
       ? [`launch: ${notApplied.join(', ')} not applied on this target (run.json lists them under launch.unsupported)`]

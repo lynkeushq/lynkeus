@@ -9,6 +9,8 @@ import { pathOf } from './problems.js';
 
 export type Evidence = {
   screen: Screen;
+  /** The app sends requests from a native HTTP client too: what was not seen may still have been sent. */
+  nativeHttp?: string;
   requests: RequestRecord[];
   inFlight: number;
   /** The unanswered requests themselves, which may have started before the failed command (and so be missing from `requests`). */
@@ -502,7 +504,9 @@ export const explain = (e: Evidence): Finding[] => {
   if (done.length === 0 && e.inFlight === 0 && e.target?.route && !e.fetchedBefore)
     out.push({
       rule: 'no-requests',
-      message: 'no request left the app while this ran: nothing was fetched. Is the user logged in, and is the app talking to the backend it should?',
+      message: e.nativeHttp
+        ? `no request was seen while this ran, and ${e.nativeHttp}: the app may have fetched through it`
+        : 'no request left the app while this ran: nothing was fetched. Is the user logged in, and is the app talking to the backend it should?',
     });
 
   // Hosts the sandbox refuses are usually third parties nobody needs: named only when nothing else explains it.
@@ -575,6 +579,9 @@ export const explain = (e: Evidence): Finding[] => {
         )}${came.length > 3 ? `, ${came.length - 3} more` : ''}): the data came, so look at what the screen made of it (an empty list, a body of another shape than the app reads, a filter, a wording).${came.some((r) => r.mocked) ? ' A mocked body is the case’s own (app.mock): check it has the fields the app reads.' : ''}`,
     });
 
+  // Said whatever else is found: every request reasoning above rests on requests it may not see.
+  if (e.nativeHttp && !out.some((f) => f.rule === 'no-requests'))
+    out.push({ rule: 'native-http', message: `${e.nativeHttp}; what is said of requests here covers only those` });
   return out;
 };
 

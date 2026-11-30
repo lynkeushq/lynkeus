@@ -4,6 +4,7 @@
  * MCP server all come through here.
  */
 import { execFileSync } from 'node:child_process';
+import { nativeHttpClients, nativeHttpNote } from './knowledge/nativeHttp.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -263,6 +264,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
+        ...(nativeHttpClients(base.root).length ? { nativeHttp: nativeHttpNote(nativeHttpClients(base.root)) } : {}),
       }),
     );
   } catch {

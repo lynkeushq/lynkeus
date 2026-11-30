@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -418,6 +419,7 @@ export const headlessCommands = [
           : {}),
       });
       const all = [...checks, ...where.checks, ...where.declared];
+      const nativeHttp = nativeHttpNote(nativeHttpClients(ctx.root));
       const mark = (c: SetupCheck) => (c.ok ? '✓' : c.optional ? '○' : '✗');
       const line = (c: SetupCheck) => `${mark(c)} ${c.what}${c.ok || !c.fix ? '' : ` — ${c.fix}`}`;
       const text = [
@@ -427,6 +429,7 @@ export const headlessCommands = [
         ...where.checks.map(line),
         ...devMenu.map((l) => `  ${l}`),
         ...(where.declared.length ? ['', 'Where a case must pass for this project (cases.targets):', ...where.declared.map(line)] : []),
+        ...(nativeHttp ? [`○ ${nativeHttp}`] : []),
         `→ ${where.advice}`,
       ].join('\n');
       return { text, json: [...all, { what: where.advice, ok: true, group: 'advice' }] };

@@ -388,3 +388,23 @@ test('a connectivity probe and a missing translation are not named as a body of 
   assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
   assert.doesNotMatch(JSON.stringify(found), /not the shape the app reads/);
 });
+
+test('an app with a native HTTP client is told that what why says of requests covers only those it can see', () => {
+  const note = 'this app depends on @mattermost/react-native-network-client, a native HTTP client: …';
+  const none = explain({ screen: screen([el({}, 0)], 'saved_messages'), requests: [], inFlight: 0, target: { route: 'channel_list' }, nativeHttp: note });
+  assert.match(
+    none.find((f) => f.rule === 'no-requests')?.message ?? '',
+    /no request was seen while this ran, and this app depends on @mattermost\/react-native-network-client/,
+  );
+  const other = explain({
+    screen: screen([el({ kind: 'text', text: 'x' }, 0)], 'saved_messages'),
+    requests: [],
+    inFlight: 0,
+    target: { text: 'Design review' },
+    nativeHttp: note,
+  });
+  assert.ok(
+    other.some((f) => f.rule === 'native-http'),
+    JSON.stringify(other),
+  );
+});

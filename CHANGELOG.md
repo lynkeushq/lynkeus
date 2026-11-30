@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An app that sends its requests from a native HTTP client (Mattermost's @mattermost/react-native-network-client) left request checks, waits and mocks seeing nothing, without a word. `status`, `why`, a failed request check and a case run that mocks or checks requests now say that requests sent through such a client are not seen. Unit tests.
 - `why` blamed a body of the wrong shape on an unrelated `HEAD /generate_204` and a missing-translation warning. That cause now needs an answer with a body (no HEAD, 204 or connectivity probe) and a logged error about data. Unit test.
 - `case impact` refused to run on a route map with no screen. It now lists the cases that name a changed text or testID and those the diff edits, and says that a change to code cannot be traced without screens. Unit test.
 - The route map read no screen of an Expo Router app whose routes live outside `app/` (Mattermost mounts ExpoRoot with `require.context('./app/routes')`), so coverage, impact, case new, smoke and `ci --affected` had nothing to work with. Expo Router's routes are now read from their files: the folder handed to ExpoRoot, else expo-router's `root` option, else `app/`; each named as its layout names it, and each layout folder a navigator route. Unit test; the trial app's map has 130 screens.

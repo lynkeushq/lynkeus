@@ -39,6 +39,7 @@ import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
+import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { readsOf } from './nativeValues.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
@@ -1175,7 +1176,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (typeof params.request === 'string') {
       const status = typeof params.status === 'number' ? params.status : undefined;
       const made = (await requestsSinceMark()).filter((e) => requestMatches(e, params.request as string, status));
-      if (made.length === 0) return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}`;
+      if (made.length === 0) {
+        const native = nativeHttpNote(nativeHttpClients(base.root));
+        return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${native ? ` (${native})` : ''}`;
+      }
       // Made is not answered: a request that never got a response (status 0: no network, refused, aborted) passed this
       // check in trial run 10. It wants an answer unless the step names a status or says `answered: false`.
       if (status === undefined && params.answered !== false && !made.some((e) => (e.status ?? 0) > 0)) {
