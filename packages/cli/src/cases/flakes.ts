@@ -29,6 +29,8 @@ export type Outcome = {
   app?: string;
   /** Launch facts the run was given over the project's (`locale=es-ES`): such runs are only compared with each other. */
   launch?: string;
+  /** The run kept frames or a film: slower than a plain one, so no measure of how long the case takes. */
+  evidence?: boolean;
 };
 
 /** What ran the app, from what it said when it attached: a phone's platform, FastSim's or a host's. */
@@ -116,7 +118,12 @@ export class Flakes {
     this.ledger = read;
   }
 
-  note(report: CaseReport & { retried?: boolean }, at = new Date(), version?: string, ran: { where?: string; app?: string; launch?: string } = {}): void {
+  note(
+    report: CaseReport & { retried?: boolean },
+    at = new Date(),
+    version?: string,
+    ran: { where?: string; app?: string; launch?: string; evidence?: boolean } = {},
+  ): void {
     const kept = this.ledger[report.id];
     // Runs of another version of the case (or of a ledger that kept no version) are not this case's history.
     const entry = kept && (version === undefined || kept.version === version) ? kept : { runs: 0, failed: 0, retried: 0, last: [] };
@@ -137,6 +144,7 @@ export class Flakes {
         ...(ran.where ? { where: ran.where } : {}),
         ...(ran.app ? { app: ran.app } : {}),
         ...(ran.launch ? { launch: ran.launch } : {}),
+        ...(ran.evidence ? { evidence: true } : {}),
       },
     ].slice(-KEPT);
   }
@@ -146,9 +154,15 @@ export class Flakes {
     return !!this.ledger[id]?.last.some((o) => o.where === 'ios' || o.where === 'android');
   }
 
-  /** How long a case took when it last passed, if the ledger has seen it pass. */
+  /** How long a case took when it last passed, if the ledger has seen it pass; a run that kept frames or film does not count. */
   lastMs(id: string): number | undefined {
-    return [...(this.ledger[id]?.last ?? [])].reverse().find((o) => o.result === 'passed' && o.ms !== undefined)?.ms;
+    return this.lastPass(id)?.ms;
+  }
+
+  /** The last plain run of a case that passed: when, and how long it took. */
+  lastPass(id: string): { ms: number; at: string } | undefined {
+    const o = [...(this.ledger[id]?.last ?? [])].reverse().find((r) => r.result === 'passed' && r.ms !== undefined && !r.evidence);
+    return o ? { ms: o.ms!, at: o.at } : undefined;
   }
 
   /**

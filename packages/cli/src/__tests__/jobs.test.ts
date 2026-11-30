@@ -8,7 +8,7 @@ import type { HelloEvent } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
 import { FRAME_MOVING, FRAME_NOT_APP } from '../cases/runner.js';
-import { caseResults, suspectFrames } from '../commands/evidence.js';
+import { bandShift, bandSuspects, caseResults, suspectFrames } from '../commands/evidence.js';
 import { emulatorBinary, pickAndroid, pickSimulator, platformsFor, relevantTail, runSetup, type SetupDeps, setupText } from '../commands/setup.js';
 import { jobNotifier } from '../mcp/server.js';
 import type { Ctx } from '../registry.js';
@@ -536,4 +536,36 @@ test('setup installs a bare app’s CocoaPods before its iOS build when they are
   const refused = await runSetup(ctxFor(root, []), {}, failing);
   assert.equal(refused.ok, false);
   assert.match(refused.lines.at(-1)!.text, /out of step with ios\/Podfile\.lock, and `bundle install` in .* exited 1: run it there yourself, then setup again/);
+});
+
+test('frames of one case on two targets that differ by a band one draws are named; alike frames are not', async () => {
+  // A list of rows, and the same list under a 12-row header: what FastSim drew against the emulator in trial run 33.
+  const list = Array.from({ length: 160 }, (_, i) => (i % 20 < 10 ? 240 : 90));
+  const header = [...Array.from({ length: 12 }, () => 200), ...list.slice(0, 148)];
+  assert.equal(bandShift(list, list), undefined);
+  assert.equal(bandShift(list, header), 12);
+  const profiles: Record<string, number[]> = { 'host/genres/03.png': list, 'emu/genres/03.png': header, 'host/genres/02.png': list, 'emu/genres/02.png': list };
+  const report = (dir: string): CaseReport =>
+    ({
+      id: 'genres',
+      file: 'genres.md',
+      result: 'passed',
+      ms: 10,
+      steps: [
+        { step: 'app.signedIn', status: 'passed', ms: 1 },
+        { step: 'app.see #genres', status: 'passed', ms: 1, screenshot: `${dir}/genres/02.png` },
+        { step: 'app.press #genre-fantasy', status: 'passed', ms: 1, screenshot: `${dir}/genres/03.png` },
+      ],
+    }) as CaseReport;
+  const run = (label: string, dir: string) => ({ label, dir, reports: [report(dir)] });
+  const said = await bandSuspects([run('fastsim:android', 'host'), run('android', 'emu')], async (f) => profiles[f]);
+  assert.equal(said.length, 1);
+  assert.match(
+    said[0]!,
+    /^genres step 3: the screen sits 8% lower on android than on fastsim:android, as if a band \(a navigation header, a bar\) is drawn on android and not on fastsim:android/,
+  );
+  // Across platforms only a band as tall as a header counts: 12 rows is not, 19 (the real header's) is.
+  assert.deepEqual(await bandSuspects([run('fastsim:ios', 'host'), run('android', 'emu')], async (f) => profiles[f]), []);
+  profiles['emu/genres/03.png'] = [...Array.from({ length: 19 }, () => 200), ...list.slice(0, 141)];
+  assert.equal((await bandSuspects([run('fastsim:ios', 'host'), run('android', 'emu')], async (f) => profiles[f])).length, 1);
 });

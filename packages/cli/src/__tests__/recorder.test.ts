@@ -213,3 +213,34 @@ test('a recording stops where another app took the port: the other app’s touch
   );
   assert.equal(recorder.last?.route, 'Welcome');
 });
+
+test('a recording gets past iOS’s Save Password prompt as a case run does, and the draft relaunches past it on iOS', async () => {
+  const covered = { ...welcome, system: { frame: { x: 0, y: 0, w: 390, h: 844 } } } as Screen;
+  const a = app([
+    { screen: login('a@b.c', '••••', 'password') },
+    { screen: covered, events: [touch(180, { testId: 'login-button', text: 'Sign in' }), { kind: 'route', route: 'Welcome' }] },
+    { screen: welcome, events: [] },
+  ]);
+  const asked: string[] = [];
+  const recorder = new Recorder(a.device, async (screen) => {
+    asked.push(screen.route ?? '?');
+    return 'relaunched';
+  });
+  await recorder.start(0);
+  a.next();
+  await recorder.tick();
+  a.next();
+  await recorder.tick();
+  await recorder.stop();
+  assert.deepEqual(asked, ['Welcome']);
+  assert.equal(recorder.blocked, undefined);
+  const draft = recordedCase({ id: 'signin', recorded: recorder.recorded, end: recorder.last, startRoute: 'Login' });
+  assert.match(draft, /# iOS raised its Save Password prompt here[^\n]*\n {2}- on: ios\n {4}do:\n {6}- app\.relaunch\n {6}- app\.wait: Welcome/);
+  // Nothing got past it: the recording says what the person can do.
+  const b = app([{ screen: login('') }, { screen: covered, events: [touch(180, { testId: 'login-button', text: 'Sign in' })] }]);
+  const stuck = new Recorder(b.device, async () => undefined);
+  await stuck.start(0);
+  b.next();
+  await stuck.tick();
+  assert.match(stuck.blocked ?? '', /answer it on the device \(iOS's Save Password prompt: "Not Now"\)/);
+});

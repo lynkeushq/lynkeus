@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ci setup`'s time estimate counted evidence runs (frames and film, many times slower), so it jumped from 2 s to 18 s with nothing changed. Runs that kept frames or film no longer count, and the estimate says which runs it comes from. Unit test.
+- `record` on the iOS Simulator stopped at the Save Password prompt after a typed sign-in. It now gets past it as a case run does (answers "Not Now", or relaunches the app past a prompt with no words), the draft relaunches past it `on: ios`, and when nothing works `record stop` says what the person can do. Unit test.
+- `evidence` said "frames: none looks wrong" when FastSim left out the navigation header the emulator drew. For a case run on two targets it now names the first step whose screen sits lower on one, as if a band is drawn there and not on the other. Unit test, and it finds the header in the trial run's frames.
 - `case new` drafted a press of Sign in with empty fields as the way past the sign-in screen, from runs that had typed before pressing it, and passed over the project's `app.signedIn` because it waited for `route:Welcome`, a form the map did not read as a route. A press made after typing on its screen is now recorded as such and never drafted, and `route:` waits count as where a macro lands. Unit tests.
 - `case impact` and `ci --affected` stopped narrowing a string table once it held a list of strings, and ran every case without saying why. Lists (and objects in them) are read as part of the table, and a file of tables with a value that is not a string now says why every importer counts. Unit tests, and the trial app's strings file reads as a table.
 - The CI comment's "on screen" showed the run's nearest guess (the header "Books") where a changed string's new text was on screen ("Books are unavailable"). The new text comes first when the screen shows it. Unit test.
