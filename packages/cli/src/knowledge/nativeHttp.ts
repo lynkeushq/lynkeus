@@ -32,5 +32,5 @@ export const nativeHttpClients = (root: string): string[] => {
 /** The sentence a request check, a mock or `why` adds when the app may send requests Lynkeus cannot see. */
 export const nativeHttpNote = (clients: string[]): string | undefined =>
   clients.length
-    ? `this app depends on ${clients.join(', ')}, a native HTTP client: requests it sends leave from native code, and request checks, waits and mocks see only those sent through fetch or XMLHttpRequest`
+    ? `this app depends on ${clients.join(', ')}, a native HTTP client: requests it sends leave from native code; lynkeus-agent 0.7.7 and later sees those of the clients it knows (marked "via" their module), earlier agents none, and app.mock does not answer them yet`
     : undefined;

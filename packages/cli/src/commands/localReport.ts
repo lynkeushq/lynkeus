@@ -92,7 +92,7 @@ const exchange = (title: string, x: RequestRecord['request']) =>
 
 const requestRow = (r: RequestRecord) => {
   const bad = r.error || (r.status !== undefined && r.status >= 400);
-  return `<details class="req${bad ? ' bad' : ''}"><summary><code>${esc(r.method)}</code> ${esc(r.url)} <span>${esc(r.error ?? r.status ?? 'no answer')}</span>${r.ms !== undefined ? ` <span>${seconds(r.ms)}</span>` : ''}${r.mocked ? ' <span class="tag">mocked</span>' : ''}</summary>${exchange('request', r.request)}${exchange('response', r.response)}</details>`;
+  return `<details class="req${bad ? ' bad' : ''}"><summary><code>${esc(r.method)}</code> ${esc(r.url)} <span>${esc(r.error ?? r.status ?? 'no answer')}</span>${r.ms !== undefined ? ` <span>${seconds(r.ms)}</span>` : ''}${r.mocked ? ' <span class="tag">mocked</span>' : ''}${r.via ? ` <span class="tag">${esc(r.via)}</span>` : ''}</summary>${exchange('request', r.request)}${exchange('response', r.response)}</details>`;
 };
 
 // What went wrong during a step, said beside it: a passing step can still have thrown, reported a crash or had its

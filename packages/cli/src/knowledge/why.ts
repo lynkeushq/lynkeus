@@ -266,7 +266,8 @@ const isLocal = (url: string): boolean => {
   }
 };
 
-const describeRequest = (r: RequestRecord) => `${r.method} ${pathOf(r.url)} ${r.status ? r.status : (r.error ?? 'failed')}${r.mocked ? ' (mocked)' : ''}`;
+const describeRequest = (r: RequestRecord) =>
+  `${r.method} ${pathOf(r.url)} ${r.status ? r.status : (r.error ?? 'failed')}${r.mocked ? ' (mocked)' : ''}${r.via ? ` (via ${r.via})` : ''}`;
 
 const routeOfRequest = (r: RequestRecord) => `${r.method} ${pathOf(r.url)}`;
 const isBad = (r: RequestRecord) => (r.status ?? 0) >= 400 || !!r.error;

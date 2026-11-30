@@ -2209,6 +2209,6 @@ test('a request check in an app with a native HTTP client says why it may see no
   assert.equal(report.result, 'failed');
   assert.match(
     report.steps[0]!.error ?? '',
-    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*see only those sent through fetch or XMLHttpRequest\)/,
+    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*app\.mock does not answer them yet\)/,
   );
 });

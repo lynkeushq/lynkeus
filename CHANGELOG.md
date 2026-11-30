@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `lynkeus-agent` now sees the requests a native HTTP client sends (Mattermost's network client and the like) in a development build: modules whose names say HTTP are wrapped where the app gets them, and their calls that send a request (a verb such as network-client's `methodDelete`, an upload, a download), name a URL and return a Promise are kept as requests, marked `via` the module method (`ApiClient.get`); a failure keeps its message and domain. Every other native module is returned untouched. Request checks, waits, `why` and the report see them; `app.mock` does not answer them yet. Unit tests, one that a storage module is untouched.
 - An app that sends its requests from a native HTTP client (Mattermost's @mattermost/react-native-network-client) left request checks, waits and mocks seeing nothing, without a word. `status`, `why`, a failed request check and a case run that mocks or checks requests now say that requests sent through such a client are not seen. Unit tests.
 - `why` blamed a body of the wrong shape on an unrelated `HEAD /generate_204` and a missing-translation warning. That cause now needs an answer with a body (no HEAD, 204 or connectivity probe) and a logged error about data. Unit test.
 - `case impact` refused to run on a route map with no screen. It now lists the cases that name a changed text or testID and those the diff edits, and says that a change to code cannot be traced without screens. Unit test.
