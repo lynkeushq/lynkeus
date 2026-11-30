@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { headlessRecord } from '../cases/flakes.js';
+import { fastsimRecord, headlessRecord } from '../cases/flakes.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { AgentError, type PortApp } from 'lynkeus-client';
 import type { HelloEvent } from 'lynkeus-protocol';
@@ -26,7 +27,7 @@ import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } f
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
 import { declaredTargets, TARGETS } from '../cases/onTargets.js';
-import { bundlePlatform, fastsimBundles } from './cases.js';
+import { bundlePlatform, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
 import { detectApiEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
@@ -234,6 +235,15 @@ export const attachFailureCheck = (error: unknown, port: number, attachFix: stri
 export const hostTestFlag = (root: string): string =>
   /\btestRegex\b/.test(jestConfigText(root)) ? '--testRegex=/\\.lynkeus/host/[^/]+\\.host\\.tsx$' : '--testMatch=**/.lynkeus/host/*.host.tsx';
 
+/**
+ * The preload that gives each module's require a `context` under jest, as Metro's has (an app that mounts Expo Router
+ * with `require.context`), as NODE_OPTIONS words; none when this CLI runs from its sources, which hold no build of it.
+ */
+export const requireContextPreload = (): string[] => {
+  const file = fileURLToPath(new URL('../hostRequireContext.cjs', import.meta.url));
+  return fs.existsSync(file) ? ['--require', JSON.stringify(file)] : [];
+};
+
 /** jest's own bin in the app, run by this node; \`npx jest\` spends a few hundred ms finding it on every start. */
 export const jestCommand = (root: string): { command: string; args: string[] } => {
   try {
@@ -293,7 +303,9 @@ export const proposeCasesTargets = (root: string, config: LynkeusConfig, kits: P
     return `cases.targets: not written, ${path.basename(file)} is not JSON Lynkeus can read; add "cases": { "targets": [...] } yourself`;
   }
   const tried = headlessRecord(root);
-  const proposed = proposeTargets({ fastsim: kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
+  const fastsimTried = fastsimRecord(root);
+  const fastsimFails = fastsimTried.passed === 0 && (fastsimTried.failed > 0 || !!fastsimNeverStarted(root));
+  const proposed = proposeTargets({ fastsim: fastsimFails ? [] : kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
   const from = `${kits.length ? 'the FastSim installed here' : 'this machine (no FastSim installed)'} and the app's platforms`;
   if (write === undefined)
     return `cases.targets: none declared; proposed ${JSON.stringify(proposed)} (from ${from}). Where a case must pass is the person's call: ask them, then write it (\`lynkeus init --targets proposed\`, or --targets headless,ios)`;
@@ -399,6 +411,7 @@ export const headlessCommands = [
       const reversed = found ? await reverseAndroid(port, found.android) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
       const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
+      const fastsimDied = isAppFolder(ctx.root) ? fastsimNeverStarted(ctx.root) : undefined;
       const where = runTargets({
         ...(refused ? { fastsimRefused: refused } : {}),
         ...(offline ? { fastsimUnchecked: true } : {}),
@@ -412,6 +425,8 @@ export const headlessCommands = [
         fastsimCache: fastsimCacheNote(),
         ...(isAppFolder(ctx.root)
           ? {
+              fastsimRecord: fastsimRecord(ctx.root),
+              ...(fastsimDied ? { fastsimDied } : {}),
               targets: {
                 declared: declaredTargets({}, ctx.config.cases?.targets),
                 platforms: appPlatforms(ctx.root),
@@ -481,7 +496,7 @@ export const headlessCommands = [
         );
       fs.writeFileSync(testFile, hostTest(rel.startsWith('.') ? rel : `./${rel}`, port, ctx.config, path.basename(ctx.root), unmock));
       // Node resolves `localhost` to ::1 first; local backends usually listen on IPv4 only.
-      const nodeOptions = [process.env.NODE_OPTIONS, '--dns-result-order=ipv4first'].filter(Boolean).join(' ');
+      const nodeOptions = [process.env.NODE_OPTIONS, '--dns-result-order=ipv4first', ...requireContextPreload()].filter(Boolean).join(' ');
       // LYNKEUS_HEADLESS tells the app's jest setup a host is starting, not its unit tests: a setup that stubs a native
       // SDK whole can leave it real there, so the call reaches the stand-in `nativeMocks` shows.
       // The config's native constants reach the host's environment, where the app's jest setup (installDefaultMocks) reads them before the app does.
@@ -568,7 +583,7 @@ export const headlessCommands = [
       'Which native modules the app uses that nothing mocks yet, so the headless host would fail on them; `fix` writes stubs for them into the entry. `explain` turns the first line of a jest error into its cause.',
     run: async (ctx) => {
       if (ctx.flags.explain) {
-        const found = explainError(ctx.flags.explain as string);
+        const found = explainError(ctx.flags.explain as string, ctx.root);
         return {
           text: found.length ? describeExplanations(found).trim() : 'nothing in the catalog matches; paste the first line of the error, not the stack.',
           json: found,

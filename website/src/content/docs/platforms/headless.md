@@ -128,6 +128,8 @@ the app can crash when it touches them. Add a mock for each in cases/headless.ts
 
 `npx lynkeus headless doctor --fix` writes stubs into the entry for the uncovered modules that come from packages, and a `TODO` comment for each one that is local to your app. A stub is an empty object: it gets the app past the import, and you fill in the methods the app calls.
 
+Packages built on [Nitro](https://nitro.margelo.com/) (`react-native-nitro-modules`) are the exception to the empty default: each creates its native object as it is imported, and under Jest that throws `Failed to install Nitro`. `doctor` marks them with ⚠, and `--fix` writes one mock of `react-native-nitro-modules` that covers them all: every hybrid object answers each method with `undefined`, and the packages' own JavaScript still runs. Where the app needs a real answer from one, mock that package instead. Files named `*.test.*` or `*.spec.*` are left out of the scan, since a unit test's native modules are its own business.
+
 The scan is a heuristic. A module it flags may already be covered by a wrapper you mock; review the list.
 
 ### 4. Start the host
@@ -334,6 +336,8 @@ const App = () => React.createElement(ExpoRoot, { context: routes })
 ```
 
 `expo-router/testing-library` is Expo's own way to render the router under Jest. It also stands in for `expo-linking` and Reanimated, so it is loaded before the router. `auto()` mounts the agent as a development build does, and the agent then finds the router's navigation by itself: `lynkeus screen` prints `index (__root > index)`, and `nav` goes to a route by its expo-router name.
+
+An app on the React Native CLI can mount the router from its own entry, as Mattermost does with `<ExpoRoot context={require.context('./app/routes')} />`. Jest has no `require.context`, which is Metro's, so the host gives every module's `require` one: it lists the folder's source files and loads each through Jest, the app's transform and mocks included. The entry `headless init` wrote for such an app (`registeredApp(() => require('../index'))`) needs no change.
 
 For an Expo app with no Jest setup of its own, `headless init` installs `jest-expo` with Expo's installer, which picks the version of the app's SDK. `headless start` gives Jest that preset, maps style sheets (the Expo template imports `global.css`) to an empty module, and maps the aliases in `tsconfig.json`'s `paths`, the longest first.
 

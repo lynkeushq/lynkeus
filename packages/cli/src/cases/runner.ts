@@ -2396,6 +2396,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // What each pixel shows: comparing two runs' frames needs to tell the data they were given (a name,
         // a balance) from how it was drawn.
         const screen = away ? undefined : await d.screen().catch(() => undefined);
+        // A sheet another process draws over an active app (iOS's Save Password prompt) leaves the app's state as it
+        // was: the screen says so instead (trial run 35: sign-in's frames 11 to 13 showed it, and evidence saw none).
+        if (screen?.system && state !== 'inactive' && state !== 'background') {
+          const words = screen.elements.filter((e) => e.system && e.text).map((e) => `"${e.text}"`);
+          warn(
+            `${FRAME_NOT_APP} at step ${index} (${report.step}): a view the app did not draw is in front of it${words.length ? ` (${words.slice(0, 3).join(', ')})` : ", drawn by another process (iOS's Save Password prompt)"}`,
+          );
+        }
         if (screen)
           fs.writeFileSync(
             file.replace(/\.(png|avif)$/, '.json'),

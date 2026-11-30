@@ -901,3 +901,105 @@ test('a FastSim app that died on a native module’s constants names the package
     /RNUtils is @mattermost\/rnutils's native module \(spec libraries\/@mattermost\/rnutils\/src\/NativeRNUtils\.ts; its constants: appGroupIdentifier, appGroupSharedDirectory\): give FastSim their values in cases\.nativeMocks/,
   );
 });
+
+// Trial run 35's iOS host log, cut: React Native's handler logged the fatal error, and nothing said "not registered".
+const FATAL_AT_INIT = `W1130 05:17:23.323131 4017217920 ReactInstance.cpp:267] ReactInstance: evaluateJavaScript() with JS bundle
+[stub] RNTurboLog
+E1130 05:17:23.413407 4017217920 DefaultOnJsErrorHandler.h:18] [onJsError called]: ProcessedError {
+  .message = "TypeError: undefined is not a function"
+  .originalMessage = nil
+  .stack = [
+    StackFrame { .file = "app.js", .methodName = "runOnUISync", .lineNumber = 93792, .column = 118 }, 
+    StackFrame { .file = "app.js", .methodName = "runOnUISync", .lineNumber = 93398, .column = 68 }, 
+    StackFrame { .file = "app.js", .methodName = "init", .lineNumber = 93198, .column = 53 }, 
+    StackFrame { .file = "app.js", .methodName = "anonymous", .lineNumber = 92305, .column = 43 }, 
+    StackFrame { .file = "app.js", .methodName = "loadModuleImplementation", .lineNumber = 161, .column = 13 }, 
+    StackFrame { .file = "app.js", .methodName = "metroRequire", .lineNumber = 41, .column = 91 }, 
+    StackFrame { .file = "app.js", .methodName = "get", .lineNumber = 88715, .column = 26 }, 
+    StackFrame { .file = "app.js", .methodName = "metroContext", .lineNumber = 89512, .column = 14 }, 
+  ]
+  .id = 1
+  .isFatal 1
+}
+[stub] RNUtils
+`;
+
+const fatalHost = (logNow: boolean) => {
+  const p = project();
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  fs.mkdirSync(path.join(kit, 'bin'));
+  fs.writeFileSync(path.join(bundle, 'fatal.txt'), FATAL_AT_INIT);
+  const writes = logNow ? `cat "${bundle}/fatal.txt" > "${bundle}/hosts/$2.err"\n` : '';
+  fs.writeFileSync(path.join(kit, 'bin', 'fastsim-run'), `#!/bin/sh\n${writes}sleep 30\n`, { mode: 0o755 });
+  const forPort = () => ({ base: { ...p.base, device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined });
+  return { p, kit, bundle, forPort };
+};
+
+test('a FastSim host whose JavaScript died with a fatal error at module init says that error at once, not the token', async () => {
+  const { p, kit, bundle, forPort } = fatalHost(true);
+  const started = Date.now();
+  const outcome = await execute(['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], {
+    ...p.base,
+    forPort: forPort as never,
+  });
+  assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`);
+  assert.match(
+    outcome.text ?? '',
+    /its app never started: TypeError: undefined is not a function \(at runOnUISync ← init ← get\) \(a fatal error in the app's JavaScript as it loaded; the host's log: .*hosts\/\d+\.err\)/,
+  );
+  assert.doesNotMatch(outcome.text ?? '', /token/);
+});
+
+test('a fatal error an earlier host left in the port’s log is not blamed on the host this run started', async () => {
+  const { p, kit, bundle, forPort } = fatalHost(false);
+  const log = path.join(bundle, 'hosts', `${p.port}.err`);
+  fs.writeFileSync(log, FATAL_AT_INIT);
+  fs.utimesSync(log, Date.now() / 1000 - 3600, Date.now() / 1000 - 3600);
+  const outcome = await execute(
+    ['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port), '--host-timeout', '2500'],
+    { ...p.base, forPort: forPort as never },
+  );
+  assert.match(outcome.text ?? '', /did not bring its app within 2\.5 s/);
+  assert.doesNotMatch(outcome.text ?? '', /runOnUISync/);
+});
+
+test('a frame with a sheet another process draws over an active app is flagged as not of the app', async (t) => {
+  // Trial run 35: iOS's Save Password sheet covered sign-in's frames 11 to 13, the app stayed active, and evidence
+  // said none showed a system view.
+  const sharp = await import('sharp').then((m) => m.default).catch(() => undefined);
+  if (!sharp) return t.skip('sharp is not installed');
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+    .png()
+    .toBuffer();
+  let sheet = false;
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, appState: 'active', call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => (sheet ? { ...SCREEN, system: { frame: { x: 0, y: 400, w: 390, h: 444 } } } : SCREEN),
+    screenshot: async (file: string) => fs.writeFileSync(file, png),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-frames-sheet-'));
+  const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = () =>
+    runCase(parseCase('---\nid: f\n---\nsteps:\n  - app.see: { route: Home }\n', 'f.md'), { base, config: {}, evidence: { dir, screenshots: true } });
+  assert.ok(!(await run()).warnings?.some((w) => w.startsWith('frame not of the app')));
+  sheet = true;
+  const covered = await run();
+  assert.ok(
+    covered.warnings?.some((w) =>
+      /^frame not of the app at step 1 \(app\.see route: Home\): a view the app did not draw is in front of it, drawn by another process/.test(w),
+    ),
+    (covered.warnings ?? []).join('\n'),
+  );
+});

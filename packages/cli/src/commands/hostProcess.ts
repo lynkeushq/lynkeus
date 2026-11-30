@@ -37,7 +37,7 @@ export const runHost = async (ctx: Ctx, command: string, args: string[], env: No
   for (const off of forward) off();
   process.off('exit', onExit);
   if (code) {
-    const found = explainError(tail);
+    const found = explainError(tail, ctx.root);
     if (found.length) ctx.err(describeExplanations(found));
   }
   return code;

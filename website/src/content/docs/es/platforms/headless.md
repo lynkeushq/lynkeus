@@ -73,6 +73,8 @@ npx lynkeus headless doctor
 npx lynkeus headless doctor --fix
 ```
 
+Con los paquetes hechos sobre [Nitro](https://nitro.margelo.com/) (`react-native-nitro-modules`) la respuesta vacía no alcanza. Cada uno crea su objeto nativo en el momento en que se importa, y en Jest eso falla con `Failed to install Nitro`. `doctor` los marca con ⚠. `--fix` escribe un solo mock de `react-native-nitro-modules` que sirve para todos: cada hybrid object devuelve `undefined` en todos sus métodos, mientras el JavaScript del paquete sigue corriendo como siempre. Si la app necesita respuestas reales de alguno, simula ese paquete en particular. El análisis no revisa los archivos `*.test.*` ni `*.spec.*`, porque los módulos nativos de un test unitario no son cosa de la app.
+
 ### 3. Levanta el host
 
 ```bash
@@ -215,6 +217,8 @@ El host ejecuta el JavaScript de tu app contra un backend real, con la capa nati
 Para todo eso, ejecuta los mismos casos en un simulador.
 
 Una app con expo-router no tiene un componente raíz: sus pantallas son archivos que carga el enrutador. Desde 0.4.0 corre igual en el host, porque la entrada renderiza el enrutador sobre esos archivos con `expo-router/testing-library`, la forma que Expo ofrece para usarlo en Jest. `headless init` escribe esa entrada cuando encuentra `expo-router` y una carpeta `app/` o `src/app/`, e instala `jest-expo` con el instalador de Expo. El agente se monta con `auto()` y reconoce las rutas: `lynkeus screen` imprime `index (__root > index)` y `nav` va a una ruta por su nombre de expo-router. La barra de pestañas nativa de la plantilla más reciente tampoco aparece aquí; para cambiar de pestaña, usa `nav`.
+
+Hay apps hechas con React Native CLI que montan el enrutador en su propio entry. Mattermost, por ejemplo, hace `<ExpoRoot context={require.context('./app/routes')} />`. `require.context` lo pone Metro y Jest no lo tiene, así que el host se lo agrega al `require` de cada módulo. Esa versión lista los archivos de código de la carpeta y carga cada uno a través de Jest, con el transform y los mocks de la app. La entrada que `headless init` escribe para estas apps (`registeredApp(() => require('../index'))`) sirve tal cual, sin tocarla.
 
 Dentro de un caso, un paso que solo tiene sentido en un lado se marca con `on:`:
 

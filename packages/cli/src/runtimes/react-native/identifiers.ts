@@ -8,6 +8,10 @@ type Expression = import('ts-morph').ts.Expression;
 const ID_PROPS = new Set(['testID', 'nativeID']);
 /** Props that label an element: a case can find it by this text. */
 const LABEL_PROPS = new Set(['accessibilityLabel', 'aria-label']);
+// A navigator's options name the elements it draws by a prefix: React Navigation's tabBarButtonTestID (trial run
+// 35: a renamed tab's testID reached no case), headerBackTestID, tabBarAccessibilityLabel.
+const ID_OPTION = /^[a-z]\w*TestI[Dd]$/;
+const LABEL_OPTION = /^[a-z]\w*AccessibilityLabel$/;
 
 const MASK = '\u0000lynkeus-identifier\u0000';
 
@@ -29,7 +33,8 @@ const read = (ts: Ts, source: string, file: string): { printed: string; found: F
   const kind = /\.[cm]?tsx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?jsx?$/.test(file) ? ts.ScriptKind.JSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const found: Found[] = [];
-  const propKind = (name: string) => (ID_PROPS.has(name) ? 'id' : LABEL_PROPS.has(name) ? 'label' : undefined);
+  const propKind = (name: string) =>
+    ID_PROPS.has(name) || ID_OPTION.test(name) ? 'id' : LABEL_PROPS.has(name) || LABEL_OPTION.test(name) ? 'label' : undefined;
   const visit = (context: import('ts-morph').ts.TransformationContext) => {
     const go = (node: Node): Node => {
       if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name)) {

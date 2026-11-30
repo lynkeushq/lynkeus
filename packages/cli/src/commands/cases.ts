@@ -1105,6 +1105,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     // attaches would fail this case and every case after it, each step waiting out its time.
     const hostAttached = async (base: Base, host: ChildProcess, port: number): Promise<string | undefined> => {
       const waitMs = Number(ctx.flags['host-timeout'] ?? 600_000);
+      const spawned = Date.now() - 1000;
       const until = Date.now() + waitMs;
       const late = Symbol('late');
       while (!halt.signal.aborted && !exited(host) && Date.now() < until) {
@@ -1120,7 +1121,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (failure === late) break;
         if ((failure as { code?: string }).code === 'port-in-use')
           return `port ${port} is taken by another process (a \`lynkeus mcp\` server or another run's driver?): its host cannot attach to this run. Stop that process, or give this run other --ports`;
-        const dead = appNeverStarted(hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined, ctx.root);
+        const dead = appNeverStarted(hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined, ctx.root, spawned);
         if (dead) return `the host on port ${port} runs, and its app never started: ${dead}`;
         await new Promise((r) => setTimeout(r, Math.max(0, ATTACH_PROBE_MS - (Date.now() - tried))));
       }
@@ -1626,19 +1627,48 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   return { text: summary, json: reports, code, reports, notes: told };
 };
 
+// Frames of Metro's module loader, which every error at module init passes through: they name nothing of the app's.
+const LOADER_FRAMES = new Set(['anonymous', 'loadModuleImplementation', 'guardedLoadModule', 'metroRequire', 'global']);
+
 /**
- * Why a host's app never started, read off the host's log: the JavaScript threw before it registered, so nothing will
- * attach however long the run waits (trial run 34: FastSim waited 600 s twice on "Failed to get NitroModules").
- * The thrown error's first line and the log's path; undefined while the log says no such thing.
+ * The fatal JavaScript error React Native's error handler logged (`[onJsError called]: ProcessedError { .message …
+ * .stack … .isFatal 1 }`), as its message and the first frames that are not Metro's loader; undefined when none.
+ * Trial run 35: worklets threw at module init, and the log said nothing else (no "has not been registered").
  */
-export const appNeverStarted = (log: string | undefined, root?: string): string | undefined => {
+export const fatalJsError = (said: string): string | undefined => {
+  const fatal = /\.isFatal\s+(?:1|true)\b/.exec(said);
+  if (!fatal) return undefined;
+  const start = said.lastIndexOf('ProcessedError {', fatal.index);
+  if (start < 0) return undefined;
+  const block = said.slice(start, fatal.index);
+  const message = /\.message = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1]?.replace(/^\[runtime not ready\]:\s*/, '');
+  if (!message) return undefined;
+  const frames: string[] = [];
+  for (const [, name] of block.matchAll(/\.methodName = "([^"]*)"/g)) {
+    if (!name || LOADER_FRAMES.has(name) || frames.at(-1) === name) continue;
+    frames.push(name);
+    if (frames.length === 3) break;
+  }
+  return `${message.slice(0, 300)}${frames.length ? ` (at ${frames.join(' ← ')})` : ''}`;
+};
+
+/**
+ * Why a host's app never started, read off the host's log: the JavaScript threw a fatal error or failed before it
+ * registered, so nothing will attach however long the run waits (trial run 34: FastSim waited 600 s twice on "Failed
+ * to get NitroModules"; run 35, on worklets' runOnUISync, and blamed the token). The error and the log's path;
+ * undefined while the log says no such thing, or is older than `since` (an earlier host's, on the same port).
+ */
+export const appNeverStarted = (log: string | undefined, root?: string, since?: number): string | undefined => {
   if (!log) return undefined;
   let said: string;
   try {
+    if (since !== undefined && fs.statSync(log).mtimeMs < since) return undefined;
     said = fs.readFileSync(log, 'utf8');
   } catch {
     return undefined;
   }
+  const fatal = fatalJsError(said);
+  if (fatal && !/has not been registered/.test(said)) return `${fatal} (a fatal error in the app's JavaScript as it loaded; the host's log: ${log})`;
   if (!/has not been registered/.test(said)) return undefined;
   const lines = said.split('\n').map((l) => l.trim());
   const thrown = lines.find((l) => /\b(Error|ReferenceError|TypeError|SyntaxError|Invariant Violation)\b/.test(l) && !/has not been registered/.test(l));
@@ -1649,7 +1679,31 @@ export const appNeverStarted = (log: string | undefined, root?: string): string 
   const owned = owner
     ? `; ${unanswered} is ${owner.pkg}'s native module (spec ${owner.spec}${owner.constants.length ? `; its constants: ${owner.constants.join(', ')}` : ''}): give FastSim their values in cases.nativeMocks, as "${unanswered}.${owner.constants[0] ?? 'name'}": { "value": … }`
     : '';
-  return `${(thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}; the host's log: ${log})`;
+  return `${(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}; the host's log: ${log})`;
+};
+
+/**
+ * Why the app did not start on the last FastSim host this project ran, from that host's log (the newest of every
+ * bundle's hosts/<port>.err); undefined when it started, or no host ran.
+ */
+export const fastsimNeverStarted = (root: string): string | undefined => {
+  let newest: { file: string; at: number } | undefined;
+  for (const bundle of fastsimBundles(root)) {
+    let logs: string[] = [];
+    try {
+      logs = fs.readdirSync(path.join(bundle, 'hosts')).filter((f) => f.endsWith('.err'));
+    } catch {
+      continue;
+    }
+    for (const name of logs) {
+      const file = path.join(bundle, 'hosts', name);
+      try {
+        const at = fs.statSync(file).mtimeMs;
+        if (!newest || at > newest.at) newest = { file, at };
+      } catch {}
+    }
+  }
+  return newest ? appNeverStarted(newest.file, root) : undefined;
 };
 
 /**

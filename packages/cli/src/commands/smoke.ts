@@ -43,6 +43,10 @@ export type SmokeOptions = {
 };
 
 const TRANSITION_MS = 400;
+// The agent's answer when the app has no navigation left: a render error unmounted its screens under a red box, and
+// every route after it failed the same way after 10 s (trial run 35: 129 of 130, 1298 s).
+const NO_NAVIGATION = /Navigation container not found/;
+const MAX_RELAUNCHES = 5;
 
 // A native transition runs on after the JavaScript is quiet (trial run 20: About.png showed the screen before, then
 // half of the push): wait out a push, then take pictures until two in a row match.
@@ -77,11 +81,56 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
     await clearOverlayIfShown(device, options.overlay);
   };
 
+  // What took the app's screens away, from its log: the last error it printed, first line.
+  const lastError = async (): Promise<string | undefined> => {
+    if (!device.server.hello?.commands?.includes('logs')) return undefined;
+    const lines = await device.command('logs').catch(() => []);
+    const errors = (Array.isArray(lines) ? (lines as { level?: string; text?: unknown }[]) : []).filter(
+      (l) => l?.level === 'error' && typeof l.text === 'string',
+    );
+    return (errors.at(-1)?.text as string | undefined)?.split('\n')[0]?.slice(0, 200);
+  };
+  let relaunches = 0;
+
   await clearOverlayIfShown(device, options.overlay);
   const observed = screens.observed(lynkeusDir(options.appRoot));
   for (const route of routes) {
     const t0 = performance.now();
-    const result: SmokeResult = { route, ok: true, elements: 0, ms: 0, problems: [] };
+    let result: SmokeResult = { route, ok: true, elements: 0, ms: 0, problems: [] };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      result = { route, ok: true, elements: 0, ms: 0, problems: [] };
+      const gone = await open(route, result);
+      // The route before this one took the screens with it: it is the one that broke. The app comes back as it was
+      // (signed in), without its data cleared, and this route is opened again.
+      if (!gone || attempt > 0 || !options.appId || relaunches >= MAX_RELAUNCHES) break;
+      const before = results.at(-1);
+      const why = await lastError();
+      if (before) {
+        before.problems.push(
+          `the app's screens unmounted after it opened${why ? `: ${why}` : ''} (a render error, as a red box shows); smoke relaunched the app`,
+        );
+        before.ok = false;
+        options.onResult?.(before);
+      }
+      relaunches += 1;
+      try {
+        await device.launchApp(options.appId, { fresh: false });
+        await clearOverlayIfShown(device, options.overlay);
+      } catch (error) {
+        result.problems.push(`relaunching the app after its screens unmounted failed: ${error instanceof Error ? error.message : String(error)}`);
+        break;
+      }
+    }
+    result.ok = result.problems.length === 0;
+    result.ms = Math.round(performance.now() - t0);
+    results.push(result);
+    options.onResult?.(result);
+  }
+  writeJson(path.join(options.outDir, 'summary.json'), results);
+  return results;
+
+  /** Opens one route and records what it shows into `result`; answers whether the app had no navigation left. */
+  async function open(route: string, result: SmokeResult): Promise<boolean> {
     try {
       if (!device.server.connected) await recover();
       const before = await device.requests();
@@ -108,13 +157,10 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
         await (onPhone(device.server) ? stillShot(device, result.screenshot) : device.screenshot(result.screenshot));
       }
     } catch (error) {
-      result.problems.push(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      result.problems.push(message);
+      return NO_NAVIGATION.test(message);
     }
-    result.ok = result.problems.length === 0;
-    result.ms = Math.round(performance.now() - t0);
-    results.push(result);
-    options.onResult?.(result);
+    return false;
   }
-  writeJson(path.join(options.outDir, 'summary.json'), results);
-  return results;
 };
