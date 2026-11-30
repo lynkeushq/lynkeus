@@ -61,7 +61,13 @@ const server = createServer((request, response) => {
     }
     if (url.pathname === '/v1/flakes') return reply(200, { runs: 3, cases: [] });
     if (url.pathname === '/v1/cases/history')
-      return reply(200, { title: 'Pay', runs: [{ at: '2026-11-28T10:00:00Z', outcome: 'failed', ms: 1200, url: report }] });
+      return reply(200, {
+        title: 'Pay',
+        runs: [
+          { at: '2026-11-28T10:00:00Z', outcome: 'failed', ms: 1200, branch: 'main', commit: 'd355411', changedCount: 2, url: report },
+          { at: '2026-11-28T09:00:00Z', outcome: 'passed', ms: 1100, branch: 'main', commit: 'd355411', changedCount: 0, url: report },
+        ],
+      });
     if (url.pathname.endsWith('/finish')) return reply(200, { url: report });
     if (url.searchParams.has('part')) return reply(200, { cases: 1, part: Number(url.searchParams.get('part')) });
     return reply(200, {});
@@ -277,7 +283,11 @@ test('the reports tool sets up and reads; billing is not one of its actions', as
   } finally {
     fake.projects = [];
   }
-  assert.match((await execute(['reports', 'history', 'pay'], base())).text ?? '', /Pay \(shop\)\n✗/);
+  const history = (await execute(['reports', 'history', 'pay'], base())).text ?? '';
+  assert.match(history, /Pay \(shop\)\n✗/);
+  // Two runs of one commit: the one with uncommitted files says so, the other does not.
+  assert.match(history, /main @ d355411 \+2 uncommitted {2}/);
+  assert.match(history, /✓ .*main @ d355411 {2}/);
   assert.match((await execute(['reports', 'flaky'], base())).text ?? '', /every case passed at the first try in the last 3 runs/);
   assert.equal((await execute(['reports', 'history'], base())).code, 2);
   assert.notEqual((await execute(['reports', 'plan'], base())).code, 0);
