@@ -837,3 +837,21 @@ test('a FastSim host whose app threw before it registered is reported at once wi
   assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`);
   assert.match(outcome.text ?? '', /its app never started: Error: Failed to get NitroModules[^\n]*the host's log: .*hosts\/\d+\.err/);
 });
+
+test('a host that exits says why, from what it wrote to stderr, when it keeps no log of its own', async () => {
+  const p = project();
+  const forPort = () => ({ base: { ...p.base, device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined });
+  const outcome = await execute(
+    [
+      'case',
+      'run',
+      '--once',
+      '--host-command',
+      `node -e "console.error('[lynkeus-headless] starting'); console.error(\\"Error: Cannot find module 'yoga-layout'\\"); process.exit(1)"`,
+      '--ports',
+      String(p.port),
+    ],
+    { ...p.base, forPort: forPort as never },
+  );
+  assert.match(outcome.text ?? '', /exited \(1\): Error: Cannot find module 'yoga-layout'/);
+});

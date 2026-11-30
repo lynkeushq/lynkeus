@@ -453,12 +453,27 @@ const spawnHost = (command: string, port: number, job: number, cwd: string, env:
     cwd,
     env: { ...env, ...launchEnv(launch) },
     // stdin stays open for the host's life: a host that serves until its stdin closes stops with the case.
-    stdio: ['pipe', out, out],
+    // Without a log of its own, its errors are kept here, so an exit says why (trial run 34: "exit(1)", nothing else).
+    stdio: ['pipe', out, typeof out === 'number' ? out : 'pipe'],
     detached: true,
   });
   if (typeof out === 'number') {
     fs.closeSync(out);
     lastWords.set(host, () => `exited (${host.exitCode ?? host.signalCode}) (its log: ${logFile})`);
+  } else if (host.stderr) {
+    let tail = '';
+    host.stderr.setEncoding('utf8');
+    host.stderr.on('data', (chunk: string) => {
+      tail = (tail + chunk).slice(-4000);
+    });
+    lastWords.set(host, () => {
+      const said = tail
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const why = said.find((l) => /\b(Error|error|Cannot|cannot|failed|not found)\b/.test(l)) ?? said.at(-1);
+      return `exited (${host.exitCode ?? host.signalCode})${why ? `: ${why.slice(0, 300)}` : ''}`;
+    });
   }
   return host;
 };
