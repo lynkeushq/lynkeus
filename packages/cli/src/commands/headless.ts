@@ -292,7 +292,8 @@ export const proposeCasesTargets = (root: string, config: LynkeusConfig, kits: P
   } catch {
     return `cases.targets: not written, ${path.basename(file)} is not JSON Lynkeus can read; add "cases": { "targets": [...] } yourself`;
   }
-  const proposed = proposeTargets({ fastsim: kits, platforms: appPlatforms(root) });
+  const tried = headlessRecord(root);
+  const proposed = proposeTargets({ fastsim: kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
   const from = `${kits.length ? 'the FastSim installed here' : 'this machine (no FastSim installed)'} and the app's platforms`;
   if (write === undefined)
     return `cases.targets: none declared; proposed ${JSON.stringify(proposed)} (from ${from}). Where a case must pass is the person's call: ask them, then write it (\`lynkeus init --targets proposed\`, or --targets headless,ios)`;
