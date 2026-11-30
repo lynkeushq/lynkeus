@@ -337,7 +337,7 @@ const App = () => React.createElement(ExpoRoot, { context: routes })
 
 `expo-router/testing-library` is Expo's own way to render the router under Jest. It also stands in for `expo-linking` and Reanimated, so it is loaded before the router. `auto()` mounts the agent as a development build does, and the agent then finds the router's navigation by itself: `lynkeus screen` prints `index (__root > index)`, and `nav` goes to a route by its expo-router name.
 
-An app on the React Native CLI can mount the router from its own entry, as Mattermost does with `<ExpoRoot context={require.context('./app/routes')} />`. Jest has no `require.context`, which is Metro's, so the host gives every module's `require` one: it lists the folder's source files and loads each through Jest, the app's transform and mocks included. The entry `headless init` wrote for such an app (`registeredApp(() => require('../index'))`) needs no change.
+An app on the React Native CLI can mount the router from its own entry, with `<ExpoRoot context={require.context('./app/routes')} />`. Jest has no `require.context`, which is Metro's, so the host gives every module's `require` one: it lists the folder's source files and loads each through Jest, the app's transform and mocks included. The entry `headless init` wrote for such an app (`registeredApp(() => require('../index'))`) needs no change.
 
 For an Expo app with no Jest setup of its own, `headless init` installs `jest-expo` with Expo's installer, which picks the version of the app's SDK. `headless start` gives Jest that preset, maps style sheets (the Expo template imports `global.css`) to an empty module, and maps the aliases in `tsconfig.json`'s `paths`, the longest first.
 
