@@ -319,6 +319,14 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 - For `smoke` and `crawl`, pass `--overlay-when '#key-1' --overlay-flow flows/keypad.json`.
 - By hand, compose it from commands: `lynkeus wait '#key-1'`, `lynkeus press '#key-1'`, `lynkeus wait '#key-1' --gone`.
 
+### A changed text still passes, or the old one still shows
+
+**What you see.** You changed a string (a translation, a config value), and the case that checks the old text still passes. `case run` starts with `⚠ dist/assets/i18n/en.json is older than assets/base/i18n/en.json, and differs from it`.
+
+**Why.** The app reads a copy of that file that a script generates, often at `postinstall`, into a folder git ignores. Until the script runs again, the app shows what the copy says. Lynkeus compares each such copy the app's JavaScript can read with the one tracked file whose path ends like it, and names the ones older than their source and different from it.
+
+**Fix.** Run the script that makes the copy (the project's `postinstall`, or the one it calls), reload the app, and run the case again.
+
 ## The map
 
 ### `No graph at … : run lynkeus map build`

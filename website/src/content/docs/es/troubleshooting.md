@@ -356,6 +356,14 @@ En `smoke` y `crawl`, entrégales el objetivo que la delata y el flow que la res
 npx lynkeus crawl --overlay-when '#key-1' --overlay-flow flows/keypad.json
 ```
 
+### Un texto cambiado sigue pasando, o se sigue viendo el viejo
+
+**Qué ves.** Cambiaste un texto (una traducción, un valor de configuración) y el caso que comprueba el texto viejo sigue pasando. `case run` empieza con `⚠ dist/assets/i18n/en.json is older than assets/base/i18n/en.json, and differs from it`.
+
+**Por qué pasa.** La app lee una copia de ese archivo que genera un script, muchas veces en `postinstall`, dentro de una carpeta que git ignora. Hasta que el script vuelva a correr, la app muestra lo que dice la copia. Lynkeus compara cada copia de ese tipo que el JavaScript de la app puede leer con el único archivo versionado cuya ruta termina igual, y nombra las que son más viejas que su original y distintas de él.
+
+**Cómo se arregla.** Corre el script que genera la copia (el `postinstall` del proyecto, o el que este llama), recarga la app y vuelve a correr el caso.
+
 ## Problemas con los casos
 
 ### `… is not a step`

@@ -69,6 +69,8 @@ import {
   staleDeviceJs,
   staleJsWarning,
   startsFastsim,
+  staleCopiesWarning,
+  staleGeneratedCopies,
 } from '../cases/staleBundle.js';
 import { fastsimCacheNote, fastsimRefusal, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
 import { writeRunReport } from './localReport.js';
@@ -736,6 +738,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
+  // Generated files the app reads, older than their sources: said before the run, and again in its answer.
+  const staleCopies = ctx.flags['dry-run'] ? [] : staleGeneratedCopies(ctx.root);
+  const copiesNote = staleCopies.length ? staleCopiesWarning(staleCopies) : undefined;
+  if (copiesNote) ctx.err(copiesNote);
   const interruptions = interruptionsProblem(config.interruptions);
   if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
@@ -1537,6 +1543,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     ? nativeHttpNote(nativeHttpClients(ctx.root))
     : undefined;
   const notes = [
+    ...(copiesNote ? [copiesNote] : []),
     ...(nativeHttp ? [`⚠ ${nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
