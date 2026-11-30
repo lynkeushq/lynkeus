@@ -37,4 +37,5 @@ export type Backend = {
   debug(params?: unknown): unknown;
 };
 
-export const centre = ({ frame }: Element): { x: number; y: number } => ({ x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 });
+/** Where a touch reaches an element: its centre, unless something there takes it and another point of it does not. */
+export const centre = ({ frame, touchAt }: Element): { x: number; y: number } => touchAt ?? { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };

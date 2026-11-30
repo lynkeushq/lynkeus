@@ -59,6 +59,10 @@ export type Element = {
     parent?: number;
     tag?: number;
     covered?: boolean;
+    touchAt?: {
+        x: number;
+        y: number;
+    };
     hidden?: HiddenReason;
     offscreen?: boolean;
     texts?: {
