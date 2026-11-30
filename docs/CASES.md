@@ -323,7 +323,10 @@ its strings at the base are compared with its strings now. It then reaches the f
 (`tx="settings:title"`, `t('settings.title')`, a key path, `strings.settings.title`, or a key built from a literal
 prefix such as `` t(`settings.${name}`) ``) and the cases whose steps name the changed string's old or new text,
 not every screen that imports it. When a changed key is named nowhere by its whole key (a hook bound to a prefix, a
-key built at runtime), every importer counts as before and a line names the key.
+key built at runtime), every importer counts as before and a line names the key. A JSON file of strings
+(`assets/i18n/en.json`) is a string table as well, imported or not: any file that names a changed key counts, and the
+cases naming its old or new text. An ICU message is named by each arm of its plurals and selects (a step checking
+`1 reply` names `{count} {count, plural, one {reply} other {replies}}`).
 
 A file whose change is only the values of `testID`, `nativeID`, `accessibilityLabel` or `aria-label`, or of a
 navigator option ending in `TestID` or `AccessibilityLabel` (`tabBarButtonTestID`) (string literals or templates, as

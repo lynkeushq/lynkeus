@@ -13,7 +13,7 @@ import { describePlan, plan } from '../knowledge/plan.js';
 import { type Affected, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
 import * as screens from '../knowledge/screens.js';
 import { type IdentifierNarrowing, narrowIdentifierChanges } from '../knowledge/identifiers.js';
-import { narrowStringTables, type StringNarrowing } from '../knowledge/stringTables.js';
+import { jsonStringTable, mayBeStringTableJson, narrowStringTables, type StringNarrowing } from '../knowledge/stringTables.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { define } from '../registry.js';
 import type { RuntimeAdapter } from '../runtimes/index.js';
@@ -94,12 +94,29 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
   } catch (error) {
     throw diffFailure(root, base, error);
   }
+  const top = (() => {
+    try {
+      return sources.relative ? root : git('rev-parse', '--show-toplevel').trim();
+    } catch {
+      return root;
+    }
+  })();
+  // A translation file is JSON (assets/i18n/en.json): read as a string table, its changed texts reach the cases that
+  // check them (trial run 35: "1 reply" became "1 response" and no case was listed).
+  const table = (file: string) => {
+    if (!mayBeStringTableJson(file)) return false;
+    try {
+      return jsonStringTable(fs.readFileSync(path.join(top, file), 'utf8')) !== undefined;
+    } catch {
+      return false;
+    }
+  };
   return [
     ...new Set(
       names
         .split('\n')
         .map((l) => l.trim())
-        .filter((l) => source.test(l)),
+        .filter((l) => source.test(l) || table(l)),
     ),
   ];
 };

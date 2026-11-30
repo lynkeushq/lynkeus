@@ -88,6 +88,80 @@ export type StringSources = {
 
 const shown = (key: string[]) => key.join('.');
 
+/**
+ * A JSON file of strings (`assets/i18n/en.json`, nested or flat, lists of strings included) as a table; undefined for
+ * any other JSON (a config with a number or a boolean in it), which is no string table.
+ */
+export const jsonStringTable = (source: string): StringEntry[] | undefined => {
+  let value: unknown;
+  try {
+    value = JSON.parse(source);
+  } catch {
+    return undefined;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: StringEntry[] = [];
+  const walk = (v: unknown, key: string[]): boolean => {
+    if (typeof v === 'string') return out.push({ table: 'default', key, value: v }) > 0;
+    if (Array.isArray(v)) return v.every((item, i) => walk(item, [...key, String(i)]));
+    if (v && typeof v === 'object') return Object.entries(v).every(([k, item]) => walk(item, [...key, k]));
+    return false;
+  };
+  return walk(value, []) && out.length > 0 ? out : undefined;
+};
+
+/** Where a JSON string table lies among a change's files: a translation, never a manifest or a tool's config. */
+export const mayBeStringTableJson = (file: SourcePath): boolean =>
+  file.endsWith('.json') &&
+  !/(^|\/)(node_modules|\.lynkeus|ios|android|dist|build|coverage)\//.test(file) &&
+  !/(^|\/)(package|package-lock|app|eas|tsconfig[\w.-]*|jsconfig|lynkeus\.config|google-services|\.?eslintrc|\.?babelrc|biome|renovate|lerna|nx|turbo|vercel|firebase)\.json$/.test(
+    file,
+  );
+
+/**
+ * The texts an ICU message can show: each arm of a plural, select or selectordinal, `#` as the number, nested ones
+ * expanded too (`{count} {count, plural, one {reply} other {replies}}` shows "{count} reply" and "{count} replies").
+ * The message itself when it has none; at most 32.
+ */
+export const icuVariants = (message: string): string[] => {
+  const open = /\{\s*([\w.]+)\s*,\s*(plural|selectordinal|select)\s*,/.exec(message);
+  if (!open) return [message];
+  let depth = 0;
+  let end = -1;
+  for (let i = open.index; i < message.length; i++) {
+    if (message[i] === '{') depth++;
+    else if (message[i] === '}' && --depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return [message];
+  const body = message.slice(open.index + open[0].length, end);
+  const arms: string[] = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '{') continue;
+    let d = 0;
+    let j = i;
+    for (; j < body.length; j++) {
+      if (body[j] === '{') d++;
+      else if (body[j] === '}' && --d === 0) break;
+    }
+    arms.push(body.slice(i + 1, j));
+    i = j;
+  }
+  const head = message.slice(0, open.index);
+  const tail = message.slice(end + 1);
+  const number = open[2] === 'select' ? undefined : `{${open[1]}}`;
+  const out = new Set<string>();
+  for (const arm of arms.length ? arms : ['']) {
+    for (const v of icuVariants(`${head}${number ? arm.replace(/#/g, number) : arm}${tail}`)) {
+      out.add(v);
+      if (out.size >= 32) return [...out];
+    }
+  }
+  return [...out];
+};
+
 /** The testIDs written in the elements that name a changed key: from the `<` before the name to the next one. */
 const idsBeside = (source: string, changes: StringChange[]): string[] => {
   const out = new Set<string>();
@@ -124,7 +198,8 @@ export const narrowStringTables = async (
   for (const file of changed) {
     const now = screenFiles.has(file) ? undefined : contentOf(file);
     const was = now === undefined ? undefined : read.before(file);
-    const read_ = now === undefined || was === undefined || was === now ? undefined : await read.table(now, file);
+    const table = (source: string) => (file.endsWith('.json') ? Promise.resolve(jsonStringTable(source)) : read.table(source, file));
+    const read_ = now === undefined || was === undefined || was === now ? undefined : await table(now);
     // A file of string tables with one leaf that is not a string counts whole, and says so instead of going quiet.
     if (read_ && 'why' in read_) {
       files.add(file);
@@ -136,7 +211,7 @@ export const narrowStringTables = async (
       files.add(file);
       continue;
     }
-    const was_ = await read.table(was!, file);
+    const was_ = await table(was!);
     const before = was_ && !('why' in was_) ? was_ : undefined;
     if (!before) {
       files.add(file);
@@ -149,17 +224,26 @@ export const narrowStringTables = async (
       notes.push(`${file}: a string table, and none of its strings changed`);
       continue;
     }
-    const importers = [...importersOf(graph, file)];
+    // A JSON table is read by key at runtime (i18n), so no file imports it: any file of the app may show its strings.
+    const json = file.endsWith('.json');
+    const importers = json ? Object.keys(graph.files) : [...importersOf(graph, file)];
     const users = new Set<SourcePath>();
     let unnamed: StringChange | undefined;
     for (const change of changes) {
       const naming = importers.filter((f) => {
         const source = contentOf(f);
-        return source !== undefined && namesKey(source, change.key);
+        // Every form a key is named in holds its first part: a cheap test before the regular expressions, for a JSON
+        // table checked against every file of the app.
+        return source !== undefined && source.includes(change.key[0]!) && namesKey(source, change.key);
       });
       for (const f of naming) users.add(f);
       // A string no file names by its key may still be shown (a key built at runtime, a prefix bound elsewhere); one only added is shown nowhere yet.
       if (!naming.length && change.before !== undefined) unnamed ??= change;
+    }
+    if (unnamed && json) {
+      for (const c of changes) for (const t of [c.before, c.after]) if (t?.trim()) texts.push({ text: t, file });
+      notes.push(`${file}: a string table, and no file names \`${shown(unnamed.key)}\` by its whole key: only the cases naming an old or new text of it count`);
+      continue;
     }
     if (unnamed) {
       files.add(file);
@@ -195,7 +279,9 @@ const stringsIn = (value: unknown): string[] =>
  * Whether a string a step names is that text or part of it: `app.see: Community` checks "Community", and so may a
  * step naming "community" when the text is "Meet the community". Placeholders (`{{name}}`, `%{n}`) split a text into the parts a screen shows as written.
  */
-export const mentionsText = (stepString: string, text: string): boolean => {
+export const mentionsText = (stepString: string, text: string): boolean => icuVariants(text).some((variant) => mentionsPlain(stepString, variant));
+
+const mentionsPlain = (stepString: string, text: string): boolean => {
   const s = normalize(stepString.replace(/^["']|["']$/g, ''));
   if (s.length < 2) return false;
   const parts = normalize(text)
@@ -221,7 +307,9 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
     const strings = [...c.setup, ...c.steps]
       .flatMap((s) => [...stringsIn(s.value), ...(s.verb && macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : [])])
       .filter(shown);
-    const hit = texts.find((t) => strings.some((s) => normalize(s) === normalize(t.text))) ?? texts.find((t) => strings.some((s) => mentionsText(s, t.text)));
+    const hit =
+      texts.find((t) => strings.some((s) => icuVariants(t.text).some((v) => normalize(s) === normalize(v)))) ??
+      texts.find((t) => strings.some((s) => mentionsText(s, t.text)));
     if (hit) out.push({ case: c, ...hit });
   }
   return out;

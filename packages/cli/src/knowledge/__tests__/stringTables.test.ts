@@ -9,7 +9,17 @@ import { coverageOf, impactOf, withTextCases } from '../../cases/coverage.js';
 import type { Case } from '../../cases/format.js';
 import { reachOfChanges } from '../../commands/map.js';
 import { readStringTable } from '../../runtimes/react-native/strings.js';
-import { casesNamingText, diffStringTables, mentionsText, namesKey, narrowStringTables } from '../stringTables.js';
+import {
+  casesNamingText,
+  diffStringTables,
+  icuVariants,
+  jsonStringTable,
+  mayBeStringTableJson,
+  mentionsText,
+  namesKey,
+  narrowStringTables,
+} from '../stringTables.js';
+import { changedSources } from '../../commands/map.js';
 import type { ScreenGraph } from '../types.js';
 
 const EN = `import demoEn from "./demo-en"
@@ -300,4 +310,81 @@ test('a route a case waits for, or a testID, is no text: it does not make the ca
     casesNamingText(cases, texts, {}, routes).map((hit) => hit.case.id),
     ['books-error'],
   );
+});
+
+test('an ICU message shows each arm of its plurals and selects, and a step naming one of them names the message', () => {
+  assert.deepEqual(icuVariants('{count} {count, plural, one {reply} other {replies}}'), ['{count} reply', '{count} replies']);
+  assert.deepEqual(icuVariants('{n, plural, =0 {No files} one {# file} other {# files}} in {g, select, male {his} other {their}} folder'), [
+    'No files in his folder',
+    'No files in their folder',
+    '{n} file in his folder',
+    '{n} file in their folder',
+    '{n} files in his folder',
+    '{n} files in their folder',
+  ]);
+  assert.deepEqual(icuVariants('Plain text'), ['Plain text']);
+  // Trial run 35: reply-thread checks "1 reply", and the table says "{count} {count, plural, one {reply} other {replies}}".
+  assert.ok(mentionsText('1 reply', '{count} {count, plural, one {reply} other {replies}}'));
+  assert.ok(!mentionsText('1 response', '{count} {count, plural, one {reply} other {replies}}'));
+});
+
+test('a JSON file of strings is a string table, and only a translation-like JSON file is looked at', () => {
+  assert.deepEqual(jsonStringTable('{"threads.replies": "{count} replies", "nested": {"a": ["x", "y"]}}'), [
+    { table: 'default', key: ['threads.replies'], value: '{count} replies' },
+    { table: 'default', key: ['nested', 'a', '0'], value: 'x' },
+    { table: 'default', key: ['nested', 'a', '1'], value: 'y' },
+  ]);
+  assert.equal(jsonStringTable('{"name": "app", "private": true}'), undefined);
+  assert.equal(jsonStringTable('[1, 2]'), undefined);
+  assert.ok(mayBeStringTableJson('assets/base/i18n/en.json'));
+  for (const config of ['package.json', 'app.json', 'tsconfig.base.json', 'ios/Pods/x.json', 'node_modules/a/en.json', 'lynkeus.config.json'])
+    assert.ok(!mayBeStringTableJson(config), config);
+});
+
+test('a changed JSON translation no file imports reaches the cases naming its old or new text, plural arms included', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-json-strings-'));
+  try {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+    const files: Record<string, string> = {
+      'assets/base/i18n/en.json': '{\n  "threads.replies": "{count} {count, plural, one {reply} other {replies}}",\n  "threads.follow": "Follow"\n}\n',
+      'app/components/footer.tsx': "export const Footer = () => <FormattedText id='threads.replies' testID='post_footer.reply_count' />\n",
+      'package.json': '{"name": "chat"}\n',
+    };
+    for (const [f, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      fs.writeFileSync(path.join(root, f), text);
+    }
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'app');
+    fs.writeFileSync(
+      path.join(root, 'assets/base/i18n/en.json'),
+      files['assets/base/i18n/en.json']!.replace('{reply} other {replies}', '{response} other {responses}'),
+    );
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name": "chat2"}\n');
+    const changed = changedSources(root, 'main', { pattern: /\.[cm]?[jt]sx?$/, relative: false });
+    assert.deepEqual(changed, ['assets/base/i18n/en.json']);
+    const graph = {
+      app: 'a',
+      root,
+      extractedAt: '',
+      warnings: [],
+      screens: {},
+      files: { 'app/components/footer.tsx': { selectors: [], navigates: [], imports: [] } },
+    } as unknown as ScreenGraph;
+    const reach = await reachOfChanges(root, graph, changed, { base: 'main', runtime: { stringTable: readStringTable }, relative: false });
+    assert.deepEqual(
+      reach.texts.map((t) => t.text),
+      ['{count} {count, plural, one {reply} other {replies}}', '{count} {count, plural, one {response} other {responses}}'],
+    );
+    assert.deepEqual(reach.ids, [{ id: 'post_footer.reply_count', file: 'app/components/footer.tsx' }]);
+    const thread = { id: 'reply-thread', file: 'cases/reply-thread.md', setup: [], steps: [{ verb: 'app.see', value: { text: '1 reply' } }] };
+    const other = { id: 'follow', file: 'cases/follow.md', setup: [], steps: [{ verb: 'app.see', value: 'Follow' }] };
+    assert.deepEqual(
+      casesNamingText([thread, other], reach.texts).map((c) => c.case.id),
+      ['reply-thread'],
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
