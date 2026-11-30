@@ -24,11 +24,16 @@ export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undef
   if (step.verb === 'app.nav' || step.verb === 'app.wait') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return named(v);
     const params = v as Record<string, unknown>;
-    if (params.route !== undefined || params.what !== undefined) return named(params.route ?? params.what);
+    // A `route` key names a route whatever its case: Expo Router's are lowercase (`channel_list`).
+    if (typeof params.route === 'string' && params.route) return params.route;
+    if (params.what !== undefined) return named(params.what);
     const target = named(params.target);
     return target && (!known || known.has(target)) ? target : undefined;
   }
-  if (step.verb === 'app.see') return v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route) : undefined;
+  if (step.verb === 'app.see') {
+    const route = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>).route : undefined;
+    return typeof route === 'string' && route ? route : undefined;
+  }
   return undefined;
 };
 
@@ -98,20 +103,25 @@ export const coverageOf = (
     if (!byRoute[route].includes(id)) byRoute[route].push(id);
   };
   // A screen a passing run went through is a route even when the source graph does not name it.
-  const routes = new Set([...graphRoutes, ...Object.values(seen).flat()]);
+  const walked = new Set(Object.values(seen).flat());
+  const routes = new Set([...graphRoutes, ...walked]);
+  const named = new Set<string>();
   for (const c of cases) {
     files[c.id] = c.file;
-    for (const r of routesNamed(c, o.macros, routes)) add(r, c.id);
+    for (const r of routesNamed(c, o.macros, routes)) {
+      add(r, c.id);
+      named.add(r);
+    }
     for (const r of seen[c.id] ?? []) add(r, c.id);
   }
-  const known = new Set(graphRoutes);
+  // Unknown is what a step names that neither the source nor a run has: a route a passing run went through exists,
+  // whatever the source says (trial run 35: Expo Router's `__root`, which no case names, was listed for every case).
+  const known = new Set([...graphRoutes, ...walked]);
   return {
     routes: screens.length,
     covered: screens.filter((r) => byRoute[r]?.length),
     uncovered: screens.filter((r) => !byRoute[r]?.length),
-    unknown: Object.keys(byRoute)
-      .filter((r) => !known.has(r))
-      .sort(),
+    unknown: [...named].filter((r) => !known.has(r)).sort(),
     navigators,
     byRoute,
     files,

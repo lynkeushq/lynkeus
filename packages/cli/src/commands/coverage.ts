@@ -129,8 +129,9 @@ export const coverageCommands = [
         return { text: `${ctx.flags.route}: ${ids.length ? ids.join(', ') : 'no case'}`, json: { route: ctx.flags.route, cases: ids } };
       }
       const pct = coverage.routes ? Math.round((100 * coverage.covered.length) / coverage.routes) : 0;
+      // The app's screens: a navigator a run went through (Expo Router's `__root`) is on every case's path.
       const top = Object.entries(coverage.byRoute)
-        .filter(([r]) => !coverage.unknown.includes(r))
+        .filter(([r]) => coverage.covered.includes(r))
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 8);
       const lines = [

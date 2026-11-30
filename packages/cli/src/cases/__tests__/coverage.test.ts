@@ -45,6 +45,17 @@ test('coverage counts named and seen routes, and flags names the app does not kn
   assert.deepEqual(cov.unknown, ['Old.Screen']);
 });
 
+test('a route only a passing run went through is not "named by a case, unknown to the app"', () => {
+  // Trial run 35: Expo Router's root navigator, `__root`, is on every run's path and in no graph or step.
+  const cov = coverageOf(
+    [c('sign-in', [{ verb: 'app.see', value: { route: 'channel_list' } }]), c('typo', [{ verb: 'app.see', value: { route: 'chanel_list' } }])],
+    ['channel_list', 'server'],
+    { 'sign-in': ['__root', '(authenticated)', 'channel_list'], typo: ['__root'] },
+  );
+  assert.deepEqual(cov.unknown, ['chanel_list']);
+  assert.deepEqual(cov.byRoute.__root, ['sign-in', 'typo']);
+});
+
 test('impact runs the cases that touch a reached screen, nearest first, and lists reached screens nobody covers', () => {
   const cov = coverageOf(
     [c('far', [{ verb: 'app.nav', value: 'Home.Main' }]), c('near', [{ verb: 'app.nav', value: 'Pay.Main' }])],
