@@ -25,6 +25,8 @@ export type Walk = {
   pressed: (via: string | undefined) => void;
   /** Something other than a press that may move the app; `layers`: it may also raise or close a layer. */
   acted: (layers: boolean) => void;
+  /** Text went into a field here: a press from this place now goes where it goes because of it. */
+  typed: () => void;
   /** Places the press still waiting, if what follows it is known. */
   settle: () => void;
   /** What happened while nobody watched (a crawl drives the app itself): nothing known is still true. */
@@ -45,7 +47,9 @@ export const walk = (record: (edge: EdgeObservation) => void): Walk => {
   // Whether `here` still holds: a press may raise or close a layer that only a screen read shows.
   let sure = false;
   let from: Place | undefined;
-  let waiting: { from: Place; via: string } | undefined;
+  let waiting: { from: Place; via: string; typed?: boolean } | undefined;
+  // The route something was typed on since the app got there.
+  let typedOn: string | undefined;
 
   const land = () => {
     const press = waiting;
@@ -58,6 +62,7 @@ export const walk = (record: (edge: EdgeObservation) => void): Walk => {
       via: press.via,
       ...(press.from.layer ? { fromLayer: press.from.layer } : {}),
       ...(here.layer ? { toLayer: here.layer } : {}),
+      ...(press.typed ? { typed: true } : {}),
     });
   };
 
@@ -72,11 +77,13 @@ export const walk = (record: (edge: EdgeObservation) => void): Walk => {
             ? here.layer
             : layerOf(screen);
       here = { route: screen.route, layer };
+      if (screen.route !== typedOn) typedOn = undefined;
       sure = true;
       land();
     },
     routed: (route) => {
       if (route === undefined || route === here?.route) return;
+      if (route !== typedOn) typedOn = undefined;
       here = { route };
       sure = true;
     },
@@ -86,15 +93,20 @@ export const walk = (record: (edge: EdgeObservation) => void): Walk => {
       sure = false;
     },
     pressed: (via) => {
-      if (from && via) waiting = { from, via };
+      if (from && via) waiting = { from, via, ...(typedOn !== undefined && typedOn === from.route ? { typed: true } : {}) };
       from = undefined;
     },
     acted: (layers) => {
       land();
       if (layers) sure = false;
     },
+    typed: () => {
+      land();
+      typedOn = here?.route;
+    },
     settle: land,
     forget: () => {
+      typedOn = undefined;
       here = undefined;
       sure = false;
       from = undefined;

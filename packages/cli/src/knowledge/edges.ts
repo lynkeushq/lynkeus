@@ -18,12 +18,14 @@ export type ObservedEdge = {
   fromLayer?: string;
   /** The layer left open over `to`, named the same way. */
   toLayer?: string;
+  /** Pressed after something was typed on `from` (a sign-in form): the press alone does not go there, so no draft uses it. */
+  typed?: boolean;
   seen: number;
   /** A date, not a timestamp, so a run does not churn every line. */
   last: string;
 };
 
-export type EdgeObservation = Pick<ObservedEdge, 'from' | 'to' | 'via' | 'fromLayer' | 'toLayer'>;
+export type EdgeObservation = Pick<ObservedEdge, 'from' | 'to' | 'via' | 'fromLayer' | 'toLayer' | 'typed'>;
 
 const nodeId = (route: string, layer?: string) => (layer ? `${route}#${layer}` : route);
 
@@ -39,6 +41,7 @@ const key = (edge: EdgeObservation) => `${edgeFrom(edge)} ${edge.via} ${edgeTo(e
 
 const merge = (into: ObservedEdge, row: ObservedEdge) => {
   into.seen += row.seen;
+  if (row.typed) into.typed = true;
   if (row.last > into.last) into.last = row.last;
 };
 

@@ -189,3 +189,42 @@ test('case new from the first declared screen takes the macro that gets there, s
   } as unknown as Ctx;
   assert.match(((await caseNew.run(ctx)) as Result).text ?? '', / {2}- app\.signedIn\n {2}- app\.press: "#about-button"/);
 });
+
+test('case new never drafts a press that went somewhere only after typing; the sign-in macro that waits for route:Welcome is taken', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-case-new-typed-'));
+  fs.mkdirSync(path.join(root, '.lynkeus'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'app', 'SignIn.tsx'), '<Button testID="sign-in-button" />\n');
+  fs.writeFileSync(path.join(root, 'app', 'Welcome.tsx'), '<Button testID="tips-button" />\n');
+  const app: ScreenGraph = {
+    ...graph,
+    screens: { SignIn: screen('SignIn', 'app/SignIn.tsx'), Welcome: screen('Welcome', 'app/Welcome.tsx'), Tips: screen('Tips', 'app/Tips.tsx') },
+    files: { 'app/SignIn.tsx': facts(['sign-in-button']), 'app/Welcome.tsx': facts(['tips-button']), 'app/Tips.tsx': facts([]) },
+  };
+  // A case typed the email and password, then pressed Sign in: the press alone signs nobody in.
+  fs.writeFileSync(
+    path.join(root, '.lynkeus', 'edges.jsonl'),
+    ['{"from":"SignIn","to":"Welcome","via":"sign-in-button","typed":true,"seen":53}', '{"from":"Welcome","to":"Tips","via":"tips-button","seen":2}']
+      .map((l) => `${l}\n`)
+      .join(''),
+  );
+  const ctx = {
+    root,
+    config: {
+      cases: { macros: { 'app.signedIn': [{ 'app.call': { command: 'reset' } }, { 'app.call': { command: 'signIn' } }, { 'app.wait': 'route:Welcome' }] } },
+      crawl: { login: 'app.signedIn' },
+    },
+    device: async () => ({ screen: async () => ({ route: 'SignIn', elements: [] }) }) as unknown as Device,
+    graph: () => app,
+    err: () => undefined,
+    attached: false,
+    args: ['tips'],
+    flags: { to: 'Tips' },
+    passthrough: [],
+  } as unknown as Ctx;
+  const text = ((await caseNew.run(ctx)) as Result).text ?? '';
+  assert.doesNotMatch(text, /#sign-in-button/);
+  assert.match(text, /# app\.signedIn gets to Welcome:\n {2}- app\.signedIn\n {2}- app\.press: "#tips-button"/); // With no macro to sign in, the typed press is still not a way: no draft presses Sign in with empty fields.
+  const bare = ((await caseNew.run({ ...ctx, config: { cases: {} } } as Ctx)) as Result).text ?? '';
+  assert.doesNotMatch(bare, /app\.press: "#sign-in-button"/);
+});

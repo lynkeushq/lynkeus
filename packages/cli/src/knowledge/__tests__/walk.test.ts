@@ -95,3 +95,20 @@ test('a control is named the way crawl names it', () => {
   assert.equal(viaOf({}), undefined);
   assert.equal(viaOf(undefined), undefined);
 });
+
+test('a press after typing on its screen is marked typed; one on a later screen is not', () => {
+  const { edges, w } = learner();
+  w.saw(screen('SignIn'));
+  w.typed();
+  w.typed();
+  w.pressing();
+  w.pressed('sign-in-button');
+  w.saw(screen('Welcome'));
+  w.pressing();
+  w.pressed('open-library');
+  w.saw(screen('Books'));
+  assert.deepEqual(edges, [
+    { from: 'SignIn', to: 'Welcome', via: 'sign-in-button', typed: true },
+    { from: 'Welcome', to: 'Books', via: 'open-library' },
+  ]);
+});

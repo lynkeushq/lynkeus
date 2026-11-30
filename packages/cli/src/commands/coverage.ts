@@ -102,6 +102,9 @@ const startOf = async (ctx: Base, routes: string[]): Promise<{ route: string; wh
   return routes[0] ? { route: routes[0], why: 'the first screen the navigator declares' } : undefined;
 };
 
+// A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone.
+const draftableEdges = <E extends { typed?: boolean }>(observed: E[]): E[] => observed.filter((e) => !e.typed);
+
 export const coverageCommands = [
   define({
     name: 'case coverage',
@@ -156,7 +159,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'The cases a branch’s changes reach, to run only those, and the reached screens no case covers',
     details:
-      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
+      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
     flags: {
       base: { type: 'string', help: 'git ref to diff against', default: 'main', value: 'ref' },
       depth: { type: 'number', help: 'how many imports away a change still reaches a screen', default: IMPACT_DEPTH, value: 'n' },
@@ -247,7 +250,7 @@ export const coverageCommands = [
       const first = begin ? { route: begin } : await startOf(ctx, Object.keys(graph.screens));
       if (!first) return { text: 'case new needs --from <Route>, or cases.start in lynkeus.config.json: the route graph has no screens to begin on', code: 2 };
       // Only testIDs still in the source: an edge kept from before a rename would press a control that is gone.
-      const observedEdges = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+      const observedEdges = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
       const current = currentIds(ctx.root, graph);
       const read = coverageFor(ctx, undefined);
       // A project with no cases yet has no way to offer; the route map's plan still is one.
@@ -364,7 +367,7 @@ export const wayHere = (ctx: Base, route: string | undefined): string[] | undefi
   const way = typeof read === 'string' ? undefined : wayTo(usable, read.seen, route, { macros: Object.keys(config.macros ?? {}) });
   const from = config.start ?? Object.keys(graph.screens)[0];
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
-  const observed = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+  const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
   const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
   const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path, from);
   if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });

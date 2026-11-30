@@ -18,7 +18,9 @@ export const SEEN_DIR = '.lynkeus/seen';
  */
 export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undefined => {
   const v = step.value;
-  const named = (x: unknown) => (typeof x === 'string' && ROUTE.test(x) ? x : undefined);
+  // `route:Welcome` names a route as much as `Welcome` (trial run 32: app.signedIn waited for route:Welcome and its
+  // landing went unknown, so case new drafted a press of Sign in with empty fields instead of calling it).
+  const named = (x: unknown) => (typeof x === 'string' ? (x.startsWith('route:') && x.length > 6 ? x.slice(6) : ROUTE.test(x) ? x : undefined) : undefined);
   if (step.verb === 'app.nav' || step.verb === 'app.wait') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return named(v);
     const params = v as Record<string, unknown>;
