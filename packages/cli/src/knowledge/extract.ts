@@ -11,6 +11,7 @@ import { Node, Project, SyntaxKind, type JsxAttribute, type SourceFile } from 't
 
 import { packageName } from '../config.js';
 
+import { expoRouterScreens, routerRoot } from './expoRouter.js';
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
 // Only on a receiver that looks like the navigation object: `push` and `replace` are also Array and String methods.
@@ -44,18 +45,34 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
     ? project.getSourceFiles(navigatorGlobs.map((g) => path.join(root, g))).filter((f) => !f.getFilePath().includes('/node_modules/'))
     : project.getSourceFiles().filter(declaresScreens);
 
-  if (navigators.length === 0) {
+  // Expo Router's routes are files: read from the router's root, wherever the app keeps it (trial run 34: ExpoRoot
+  // mounted with require.context('./app/routes'), and the map had no screen).
+  const router = usesExpoRouter(root) ? routerRoot(root) : undefined;
+  const fileRoutes = router ? expoRouterScreens(root, router) : undefined;
+  if (navigators.length === 0 && !fileRoutes?.screens.length) {
     warnings.push(
       navigatorGlobs
         ? `No navigator files matched ${navigatorGlobs.join(', ')}`
         : usesExpoRouter(root)
-          ? 'No navigator found: this app routes with Expo Router (screens are files under app/), which the map does not read yet'
+          ? "No navigator found: this app routes with Expo Router, and its routes folder was not found (the folder require.context hands ExpoRoot, expo-router's root option in app.json, or app/ with a _layout)"
           : 'No navigator found: no file outside node_modules declares a screen (<Stack.Screen name=…> or { screen: … })',
     );
   }
 
   const screens: Record<string, ScreenNode> = {};
+  // Of two files one name stands for, the shallower is kept: the root's `index`, not a tab's.
+  const depth = (s: ScreenNode) => (s.file ?? '').split('/').length;
+  for (const screen of [...(fileRoutes?.screens ?? [])].sort((a, b) => depth(a) - depth(b))) {
+    if (screens[screen.route]) {
+      warnings.push(`Route "${screen.route}" is a file in more than one layout (${screens[screen.route]!.file}, ${screen.file}); keeping the first`);
+      continue;
+    }
+    screens[screen.route] = screen;
+  }
+  warnings.push(...(fileRoutes?.warnings ?? []));
   for (const navigator of navigators) {
+    // A layout of Expo Router names its routes' options, not their components: the files are the screens.
+    if (router && rel(navigator).startsWith(`${router}${path.sep}`) && /(^|\/)_layout\.[jt]sx?$/.test(rel(navigator))) continue;
     for (const { route, component, declaredBy } of screenDeclarations(navigator)) {
       if (!component) {
         warnings.push(`${rel(navigator)}: route "${route}" has no resolvable component`);

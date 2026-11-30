@@ -50,6 +50,15 @@ test('device subcommands map to simctl and adb', () => {
     'android.permission.CAMERA',
   ]);
   assert.throws(() => simulatorArgv('ios', 'UDID', 'permissions', ['grant', 'camera']), /--app/);
+  // The notifications prompt: Android grants it by its own name; the iOS Simulator cannot, and says what to do.
+  assert.equal(
+    simulatorArgv('android', 'emu', 'permissions', ['grant', 'notifications'], 'com.example.myapp')[0]!.args.at(-1),
+    'android.permission.POST_NOTIFICATIONS',
+  );
+  assert.throws(
+    () => simulatorArgv('ios', 'UDID', 'permissions', ['grant', 'notifications'], 'com.example.myapp'),
+    /cannot answer the notifications prompt beforehand.*answer it once on the Simulator/,
+  );
   assert.throws(() => simulatorArgv('ios', 'UDID', 'appearance', ['blue']), /light\|dark/);
 });
 
@@ -90,4 +99,27 @@ test('os language on Android sets the app locale, and says so below API 33', asy
   const lines = await simulatorCommand('android', 'emu', 'language', ['de-DE'], 'com.example.myapp', device('34'));
   assert.equal(lines.length, 3);
   assert.match(lines[1]!, /set-app-locales com\.example\.myapp --locales de-DE/);
+});
+
+test('a press of a button on a prompt the OS draws says the app is under it and how to answer it beforehand', async () => {
+  const { driveCommands } = await import('../commands/drive.js');
+  const { register } = await import('../registry.js');
+  const { execute } = await import('../runtime.js');
+  register(driveCommands);
+  const device = {
+    server: { connected: true, appState: 'inactive', hello: { platform: 'ios', native: true, commands: [] }, call: async () => null },
+    screen: async () => ({ route: 'Login', path: ['Login'], elements: [], window: { w: 390, h: 844 }, commit: 1, busy: false, costMs: 1 }),
+    waitFor: async () => {
+      throw new Error('Timed out');
+    },
+    press: async () => {
+      throw new Error('No element matches {"text":"No permitir"}');
+    },
+  };
+  const base = { root: '/tmp', config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device as never };
+  const outcome = await execute(['press', '"No permitir"'], base);
+  assert.match(
+    outcome.error ?? outcome.text ?? '',
+    /No element matches \{"text":"No permitir"\}: the app is inactive, under a prompt the OS draws[\s\S]*os permissions grant <service>/,
+  );
 });

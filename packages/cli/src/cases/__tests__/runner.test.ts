@@ -2172,3 +2172,43 @@ test('a system view that relaunches the app sets the case’s mocks once more, n
   assert.equal(adds, 2);
   assert.doesNotMatch((report.warnings ?? []).join('\n'), /never matched/);
 });
+
+test('cases.interruptions in the wrong shape is refused with the shape it takes; a see given as { testId } is taken', async () => {
+  const { interruptionsProblem } = await import('../runner.js');
+  assert.match(interruptionsProblem({ see: '#x', do: ['app.back'] }) ?? '', /^cases\.interruptions is a list/);
+  assert.match(
+    interruptionsProblem([{ see: { route: 'Consent' }, do: ['app.back'] }]) ?? '',
+    /^cases\.interruptions\[0\]\.see is the target .*\{"route":"Consent"\} is not one/,
+  );
+  assert.match(interruptionsProblem([{ see: '#x' }]) ?? '', /\.do is the list of steps/);
+  assert.equal(interruptionsProblem([{ see: { testId: 'consent' }, do: [{ 'app.press': '#accept' }], unless: 'consent' }]), undefined);
+  // Given as an object, the target is found as it is.
+  const { base, calls } = fakeApp();
+  const c = parseCase('---\nid: i\n---\nsteps:\n  - app.wait: { what: "#refresh", timeoutMs: 200 }\n', 'i.md');
+  const report = await runCase(c, { base, config: { ...config, interruptions: [{ see: { testId: 'refresh' }, do: ['app.back'] }] }, fixtures });
+  assert.ok(
+    calls.some((x) => x.method === 'find' && (x.params as { testId?: string }).testId === 'refresh'),
+    JSON.stringify(report.steps),
+  ); // `{ text, contains: true }`: any element holding the words gets the interruption's steps.
+  const { base: other, calls: asked } = fakeApp();
+  const held = await runCase(parseCase('---\nid: j\n---\nsteps:\n  - app.press: "#refresh"\n', 'j.md'), {
+    base: other,
+    config: { ...config, interruptions: [{ see: { text: 'hell', contains: true }, do: [{ 'app.press': '#refresh' }] }] },
+    fixtures,
+  });
+  assert.equal(held.result, 'passed', JSON.stringify(held.steps));
+  assert.equal(asked.filter((x) => x.method === 'press').length, 2, 'the interruption pressed, then the step');
+});
+
+test('a request check in an app with a native HTTP client says why it may see nothing', async () => {
+  const { base } = fakeApp();
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-native-http-'));
+  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@mattermost/react-native-network-client': '1.9.0' } }));
+  const c = parseCase('---\nid: ping\n---\nsteps:\n  - app.see: { request: "GET /api/v4/system/ping", timeoutMs: 100 }\n', 'ping.md');
+  const report = await runCase(c, { base: { ...base, root: app }, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(
+    report.steps[0]!.error ?? '',
+    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*see only those sent through fetch or XMLHttpRequest\)/,
+  );
+});

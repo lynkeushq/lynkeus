@@ -549,10 +549,21 @@ export class AgentServer extends EventEmitter {
           const hello = safe as HelloEvent;
           // Pinned (a crawl), only the pinned app is taken, whatever happens to it. Coming back from a relaunch Lynkeus
           // made, only the same device is: the other device's app redials in the gap and would take its place.
+          // An app that left while a call waits on it (its own reset reloads it) keeps the port for its window: the other
+          // device's app dialing in the gap took it, and was sent the call meant for the first (trial run 34).
+          const justLeft =
+            !found.#accepts &&
+            !found.connected &&
+            found.#pending.size > 0 &&
+            found.#goneSince !== null &&
+            Date.now() - found.#goneSince < found.#goneMs &&
+            found.#lastHello !== null &&
+            deviceOf(hello) !== deviceOf(found.#lastHello);
           const turnedAway =
             found.#socket !== socket &&
             ((!found.#accepts && found.connected && found.#appState !== 'background' && identity(found.#hello!) !== identity(hello)) ||
               (found.#pinned !== undefined && identity(hello) !== found.#pinned) ||
+              justLeft ||
               (!found.#accepts &&
                 found.#backBy !== null &&
                 Date.now() < found.#backBy &&

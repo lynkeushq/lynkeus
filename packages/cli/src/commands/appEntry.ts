@@ -66,10 +66,35 @@ const resolveSpecifier = (root: string, fromFile: string, spec: string): string 
 
 const IDENT = '[A-Za-z_$][\\w$]*';
 
-/** The identifier the entry registers as the root component. */
-const registered = (text: string): string | undefined =>
-  new RegExp(`registerRootComponent\\(\\s*(${IDENT})`).exec(text)?.[1] ??
-  new RegExp(`registerComponent\\([^,]+,\\s*\\(\\)\\s*=>\\s*(${IDENT})`).exec(text)?.[1];
+/** The app's own name, which its native side asks AppRegistry for (app.json's `name`). */
+const appName = (root: string): string | undefined => {
+  try {
+    const name = (JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')) as { name?: unknown }).name;
+    return typeof name === 'string' ? name : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The identifier the entry registers as the root component. Of several registrations, the one under the app's own
+ * name, else one outside a platform branch: an Android share extension registered first is not the app (trial run 34).
+ */
+const registered = (root: string, text: string): string | undefined => {
+  const rooted = new RegExp(`registerRootComponent\\(\\s*(${IDENT})`).exec(text)?.[1];
+  if (rooted) return rooted;
+  const all = [...text.matchAll(new RegExp(`registerComponent\\(\\s*(?:(['"\`])([^'"\`]+)\\1)?[^,]*,\\s*\\(\\)\\s*=>\\s*(${IDENT})`, 'g'))].map((m) => ({
+    name: m[2],
+    component: m[3]!,
+    before: text.slice(Math.max(0, m.index - 300), m.index),
+  }));
+  const own = appName(root);
+  const branched = (before: string) => {
+    const at = before.lastIndexOf('Platform.OS');
+    return at !== -1 && !before.slice(at).includes('}');
+  };
+  return (all.find((r) => own && r.name === own) ?? all.find((r) => !branched(r.before)) ?? all[0])?.component;
+};
 
 /** Where the entry imports `name` from, and under which export. */
 const importOf = (text: string, name: string): { spec: string; exportName: string } | undefined => {
@@ -121,10 +146,12 @@ export const findAppComponent = (root: string, main?: string): AppComponent | un
   const text = entry ? fs.readFileSync(path.join(root, entry), 'utf8') : '';
   // An Expo Router app's root is the router over its route files, not a component.
   if (main?.startsWith('expo-router') || /['"]expo-router\/entry['"]/.test(text)) return undefined;
-  const name = registered(text);
+  const name = registered(root, text);
   const from = name ? importOf(text, name) : undefined;
   const file = from ? resolveSpecifier(root, entry!, from.spec) : undefined;
   if (file) return { file, exportName: from!.exportName, entry };
+  // Declared in the entry itself (`export function App()` beside the registration): the entry is its file.
+  if (name && entry && new RegExp(`export\\s+(?:function|const|let|class)\\s+${name}\\b`).test(text)) return { file: entry, exportName: name, entry };
   const candidate = APP_CANDIDATES.find((c) => exactCase(root, c));
   return candidate ? { file: candidate, exportName: exportOf(root, candidate) } : undefined;
 };

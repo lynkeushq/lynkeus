@@ -28,6 +28,11 @@ const coverOf = (device: Device): Promise<string | undefined> => device.screen()
 
 /** A press that failed while a native view covers the app says so: the agent alone only reads every control as covered. */
 const withCover = async (device: Device, error: unknown): Promise<unknown> => {
+  // A button of a prompt the OS draws in front of the app ("No permitir") is in no tree the agent reads (trial run 34).
+  if (error instanceof Error && /^No element matches/.test(error.message) && onPhone(device.server) && device.server.appState === 'inactive') {
+    error.message = `${error.message}: the app is inactive, under a prompt the OS draws (a permission request), whose buttons Lynkeus can press neither by text nor by point. Answer it beforehand: \`os permissions grant <service>\` (notifications on Android, camera, photos, location… on both; on the iOS Simulator the notifications prompt is answered once by hand and kept), or answer it on the device`;
+    return error;
+  }
   const cover = error instanceof Error && !error.message.includes(NOT_DRAWN) ? await coverOf(device) : undefined;
   if (cover && error instanceof Error) error.message = `${error.message} (${cover})`;
   return error;

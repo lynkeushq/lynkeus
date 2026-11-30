@@ -210,6 +210,16 @@ const onScreen = (frame: Frame, window: { w: number; h: number }): boolean =>
 const aboveHeaderText = (kind: Element['kind'], frame: Frame, window: { w: number; h: number }): boolean =>
   kind === 'text' && frame.w > 0 && frame.h > 0 && frame.y + frame.h <= 0 && frame.x < window.w && frame.x + frame.w > 0;
 
+// Inside a control whose centre something else takes: a floating label sits over a field's middle, never all of it.
+const INNER = [
+  [0.85, 0.5],
+  [0.15, 0.75],
+  [0.85, 0.75],
+  [0.5, 0.85],
+  [0.15, 0.25],
+  [0.85, 0.25],
+] as const;
+
 // Hidden elements cannot be reached anyway, so only presented controls are asked about.
 const markCovered = (elements: Element[]): void => {
   const controls = elements.filter((e) => e.hidden === undefined && (e.kind === 'button' || e.kind === 'input') && e.tag !== undefined);
@@ -221,9 +231,27 @@ const markCovered = (elements: Element[]): void => {
     return;
   }
   if (!chains) return;
+  const missed: Element[] = [];
   controls.forEach((e, index) => {
     if (chains[index]?.includes(e.tag as number)) delete e.covered;
-    else e.covered = true;
+    else missed.push(e);
+  });
+  // Covered only when no point inside reaches it (trial run 34: a username field read covered under its label).
+  const points = missed.flatMap((e) => INNER.map(([fx, fy]) => ({ x: e.frame.x + e.frame.w * fx, y: e.frame.y + e.frame.h * fy })));
+  let inner: number[][] | null = null;
+  try {
+    inner = points.length ? touch.hitTest(points) : null;
+  } catch {
+    inner = null;
+  }
+  missed.forEach((e, index) => {
+    const at = inner ? INNER.findIndex((_, k) => inner![index * INNER.length + k]?.includes(e.tag as number)) : -1;
+    if (at === -1) {
+      e.covered = true;
+      return;
+    }
+    delete e.covered;
+    e.touchAt = points[index * INNER.length + at]!;
   });
 };
 

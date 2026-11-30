@@ -128,3 +128,34 @@ test('case impact, map check and ci --affected fail on a diff they cannot make, 
   assert.equal(impact.code, 0, impact.error);
   assert.match(impact.text ?? '', /^1 source file changed against origin\/main/);
 });
+
+test('ci --affected fails when the cases have no target CI can run, instead of passing a pull request untested', async () => {
+  const root = checkout(upstream());
+  const devices = { ...base(root), config: { cases: { dir: 'cases', targets: ['ios', 'android'] } } } as Base;
+  const outcome = await execute(['ci', '--dry-run'], devices);
+  assert.equal(outcome.code, 1, outcome.text);
+  assert.match(outcome.text ?? '', /no declared target CI can run .*Add headless or FastSim to cases\.targets/);
+  const comment = fs.readFileSync(path.join(root, 'lynkeus-run', 'comment.md'), 'utf8');
+  assert.match(
+    comment,
+    /^<!-- lynkeus results -->\n### ❌ lynkeus: nothing was tested\n\nNothing in this pull request was tested, so this check fails: no declared target CI can run/,
+  );
+});
+
+test('case impact on a route map with no screen narrows by what cases name instead of refusing, and says what it cannot tell', async () => {
+  const root = checkout(upstream());
+  const graph = JSON.parse(fs.readFileSync(path.join(root, '.lynkeus', 'graph.json'), 'utf8')) as ScreenGraph;
+  fs.writeFileSync(
+    path.join(root, '.lynkeus', 'graph.json'),
+    JSON.stringify({ ...graph, screens: {}, warnings: ['share_extension/index.tsx: route "Share" has no resolvable component'] }),
+  );
+  // The graph is newer than every source: it is read as it is, not built again.
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(path.join(root, '.lynkeus', 'graph.json'), later, later);
+  const impact = await execute(['case', 'impact', '--base', 'origin/main'], base(root));
+  assert.equal(impact.code ?? 0, 0, impact.error);
+  assert.match(
+    impact.text ?? '',
+    /the route map has no screen \(share_extension\/index\.tsx: route "Share" has no resolvable component\): a change to code is traced to no case/,
+  );
+});

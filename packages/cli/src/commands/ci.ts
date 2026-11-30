@@ -419,11 +419,14 @@ export const ciCommands = [
           : []),
         ...(declared?.missing.length ? [`check incomplete: declared but not startable here: ${declared.missing.join('; ')}`] : []),
       ];
+      // Cases to run and nowhere to run them is no pass: exiting 0 turned a pull request green untested (trial run 34).
       if (declared && lanes.length === 0) {
-        const text = [picked, ...notes, 'no declared target CI can run (headless, fastsim:ios, fastsim:android)'].join('\n');
-        if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: no target to run\n\n${text}\n`);
-        comment({ lanes: [], headline: 'lynkeus: no target to run', picked: text });
-        return { text, code: declared.missing.length ? 1 : 0 };
+        const why =
+          'no declared target CI can run (headless, fastsim:ios, fastsim:android): cases.targets names only devices, or a target this runner cannot start. Add headless or FastSim to cases.targets, or remove the Lynkeus job if the cases are checked elsewhere';
+        const text = [picked, ...notes, why].join('\n');
+        if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### lynkeus: nothing was tested\n\n${text}\n`);
+        comment({ lanes: [], headline: 'lynkeus: nothing was tested', picked: [picked, ...notes].join(' '), untested: why });
+        return { text, code: 1 };
       }
       if (ctx.flags['dry-run']) {
         const plan = [

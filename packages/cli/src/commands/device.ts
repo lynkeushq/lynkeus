@@ -29,6 +29,16 @@ const IOS_SERVICES = new Set([
   'camera',
 ]);
 
+// The names the iOS services go by, as Android's runtime permissions: `os permissions grant notifications` on either.
+const ANDROID_PERMISSIONS: Record<string, string> = {
+  notifications: 'POST_NOTIFICATIONS',
+  location: 'ACCESS_FINE_LOCATION',
+  photos: 'READ_MEDIA_IMAGES',
+  contacts: 'READ_CONTACTS',
+  microphone: 'RECORD_AUDIO',
+  calendar: 'READ_CALENDAR',
+};
+
 export const simulatorArgv = (platform: Platform, deviceId: string, sub: string, args: string[], appId?: string): Invocation[] => {
   const needApp = (): string => {
     if (!appId) throw new Error(`os ${sub} needs the app’s id: pass app (--app <id>), or set app in lynkeus.config.json`);
@@ -39,6 +49,10 @@ export const simulatorArgv = (platform: Platform, deviceId: string, sub: string,
       case 'permissions': {
         const [action, service] = args;
         if (!action || !['grant', 'revoke', 'reset'].includes(action)) throw new Error('lynkeus os permissions grant|revoke|reset <service> --app <bundleId>');
+        if (service === 'notifications')
+          throw new Error(
+            'the iOS Simulator cannot answer the notifications prompt beforehand (simctl privacy has no such service): answer it once on the Simulator ("Allow" or "Don\'t Allow", in its language); the answer is kept until the app is erased',
+          );
         if (!service || !IOS_SERVICES.has(service)) throw new Error(`service must be one of ${[...IOS_SERVICES].join(', ')}`);
         return [{ bin: 'xcrun', args: ['simctl', 'privacy', deviceId, action, service, needApp()] }];
       }
@@ -105,7 +119,15 @@ export const simulatorArgv = (platform: Platform, deviceId: string, sub: string,
       const [action, service] = args;
       if (!action || !['grant', 'revoke'].includes(action) || !service)
         throw new Error('lynkeus os permissions grant|revoke <android.permission.X> --app <applicationId>');
-      return [adb(['shell', 'pm', action, needApp(), service.includes('.') ? service : `android.permission.${service.toUpperCase()}`])];
+      return [
+        adb([
+          'shell',
+          'pm',
+          action,
+          needApp(),
+          service.includes('.') ? service : `android.permission.${ANDROID_PERMISSIONS[service] ?? service.toUpperCase()}`,
+        ]),
+      ];
     }
     case 'appearance': {
       const [mode] = args;

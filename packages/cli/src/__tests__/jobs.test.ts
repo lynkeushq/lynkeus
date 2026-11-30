@@ -12,7 +12,7 @@ import { bandShift, bandSuspects, caseResults, suspectFrames } from '../commands
 import { emulatorBinary, pickAndroid, pickSimulator, platformsFor, relevantTail, runSetup, type SetupDeps, setupText } from '../commands/setup.js';
 import { jobNotifier } from '../mcp/server.js';
 import type { Ctx } from '../registry.js';
-import { podsStale, reactNative } from '../runtimes/react-native/index.js';
+import { isExpo, podsStale, reactNative } from '../runtimes/react-native/index.js';
 
 const tmp = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
@@ -568,4 +568,31 @@ test('frames of one case on two targets that differ by a band one draws are name
   assert.deepEqual(await bandSuspects([run('fastsim:ios', 'host'), run('android', 'emu')], async (f) => profiles[f]), []);
   profiles['emu/genres/03.png'] = [...Array.from({ length: 19 }, () => 200), ...list.slice(0, 141)];
   assert.equal((await bandSuspects([run('fastsim:ios', 'host'), run('android', 'emu')], async (f) => profiles[f])).length, 1);
+});
+
+test('an app with Expo modules whose own scripts run React Native’s CLI builds and bundles with React Native’s, and installs pods with its own script', () => {
+  const app = tmp('lynkeus-expo-modules-');
+  write(app, {
+    'package.json': JSON.stringify({
+      dependencies: { expo: '55.0.23', 'react-native': '0.83.9' },
+      scripts: { start: 'react-native start --host 127.0.0.1', ios: 'react-native run-ios', 'pod-install': 'cd ios && RCT_NEW_ARCH_ENABLED=1 pod install' },
+    }),
+    'app.json': JSON.stringify({ name: 'Mattermost', expo: { scheme: 'mattermost' } }),
+    'ios/Podfile': '',
+    Gemfile: '',
+  });
+  assert.equal(isExpo(app), false);
+  const sim = { platform: 'ios' as const, id: UDID, name: 'iPhone 17 Pro', type: 'simulator' as const, only: true };
+  assert.deepEqual(reactNative.devBuild!(app, sim), ['npx', 'react-native', 'run-ios', '--udid', UDID, '--no-packager']);
+  assert.deepEqual(reactNative.bundler!(app, { port: 8081, resetCache: false }), ['npx', 'react-native', 'start', '--port', '8081']);
+  assert.deepEqual(reactNative.beforeBuild!(app, sim), [{ argv: ['npm', 'run', 'pod-install'], cwd: app, why: 'ios/Pods is missing' }]);
+  // An Expo app says so in its scripts, or says nothing either way.
+  const expo = tmp('lynkeus-expo-app-');
+  write(expo, {
+    'package.json': JSON.stringify({ dependencies: { expo: '55.0.5', 'react-native': '0.83.2' }, scripts: { start: 'expo start', ios: 'expo run:ios' } }),
+  });
+  assert.equal(isExpo(expo), true);
+  const silent = tmp('lynkeus-expo-silent-');
+  write(silent, { 'package.json': JSON.stringify({ dependencies: { expo: '55.0.5', 'react-native': '0.83.2' } }) });
+  assert.equal(isExpo(silent), true);
 });

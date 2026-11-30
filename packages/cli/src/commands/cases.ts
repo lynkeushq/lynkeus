@@ -12,7 +12,18 @@ import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-pr
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
 import { caseArtifactId, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
-import { type CasesConfig, type CaseReport, expandSteps, missingFixtures, NO_FILM, type Prepared, preparable, runCase } from '../cases/runner.js';
+import {
+  type CasesConfig,
+  type CaseReport,
+  expandSteps,
+  interruptionsProblem,
+  missingFixtures,
+  NO_FILM,
+  type Prepared,
+  preparable,
+  runCase,
+} from '../cases/runner.js';
+import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
@@ -443,12 +454,27 @@ const spawnHost = (command: string, port: number, job: number, cwd: string, env:
     cwd,
     env: { ...env, ...launchEnv(launch) },
     // stdin stays open for the host's life: a host that serves until its stdin closes stops with the case.
-    stdio: ['pipe', out, out],
+    // Without a log of its own, its errors are kept here, so an exit says why (trial run 34: "exit(1)", nothing else).
+    stdio: ['pipe', out, typeof out === 'number' ? out : 'pipe'],
     detached: true,
   });
   if (typeof out === 'number') {
     fs.closeSync(out);
     lastWords.set(host, () => `exited (${host.exitCode ?? host.signalCode}) (its log: ${logFile})`);
+  } else if (host.stderr) {
+    let tail = '';
+    host.stderr.setEncoding('utf8');
+    host.stderr.on('data', (chunk: string) => {
+      tail = (tail + chunk).slice(-4000);
+    });
+    lastWords.set(host, () => {
+      const said = tail
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const why = said.find((l) => /\b(Error|error|Cannot|cannot|failed|not found)\b/.test(l)) ?? said.at(-1);
+      return `exited (${host.exitCode ?? host.signalCode})${why ? `: ${why.slice(0, 300)}` : ''}`;
+    });
   }
   return host;
 };
@@ -710,6 +736,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
+  const interruptions = interruptionsProblem(config.interruptions);
+  if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
   const usual = resolveLaunch({}, ctx.config);
   const overridden =
@@ -1085,6 +1113,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (failure === late) break;
         if ((failure as { code?: string }).code === 'port-in-use')
           return `port ${port} is taken by another process (a \`lynkeus mcp\` server or another run's driver?): its host cannot attach to this run. Stop that process, or give this run other --ports`;
+        const dead = appNeverStarted(hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined);
+        if (dead) return `the host on port ${port} runs, and its app never started: ${dead}`;
         await new Promise((r) => setTimeout(r, Math.max(0, ATTACH_PROBE_MS - (Date.now() - tried))));
       }
       if (halt.signal.aborted) return undefined;
@@ -1502,7 +1532,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         })
       : []),
   ];
+  // Said once a run, when its cases mock or check requests an app's native HTTP client would send unseen.
+  const nativeHttp = cases.some((c) => /"verb":"app\.(mock|requests)"|"request":/.test(JSON.stringify([...c.setup, ...c.steps])))
+    ? nativeHttpNote(nativeHttpClients(ctx.root))
+    : undefined;
   const notes = [
+    ...(nativeHttp ? [`⚠ ${nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
       ? [`launch: ${notApplied.join(', ')} not applied on this target (run.json lists them under launch.unsupported)`]
@@ -1572,6 +1607,26 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     return { code, reports, notes: told };
   }
   return { text: summary, json: reports, code, reports, notes: told };
+};
+
+/**
+ * Why a host's app never started, read off the host's log: the JavaScript threw before it registered, so nothing will
+ * attach however long the run waits (trial run 34: FastSim waited 600 s twice on "Failed to get NitroModules").
+ * The thrown error's first line and the log's path; undefined while the log says no such thing.
+ */
+export const appNeverStarted = (log: string | undefined): string | undefined => {
+  if (!log) return undefined;
+  let said: string;
+  try {
+    said = fs.readFileSync(log, 'utf8');
+  } catch {
+    return undefined;
+  }
+  if (!/has not been registered/.test(said)) return undefined;
+  const lines = said.split('\n').map((l) => l.trim());
+  const thrown = lines.find((l) => /\b(Error|ReferenceError|TypeError|SyntaxError|Invariant Violation)\b/.test(l) && !/has not been registered/.test(l));
+  const registered = lines.find((l) => /has not been registered/.test(l))!;
+  return `${(thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered; the host's log: ${log})`;
 };
 
 /**

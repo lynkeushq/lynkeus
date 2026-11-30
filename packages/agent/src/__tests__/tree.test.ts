@@ -454,6 +454,30 @@ describe('snapshotElements', () => {
     install(composite([owner]));
     expect(snapshotElements().elements.find((e) => e.testId === 'item')?.hidden).toBe('a11y');
   });
+
+  // A field under a floating label (trial run 34).
+  it('is not covered when a point inside it takes a touch, and is pressed there', () => {
+    install(
+      composite([
+        host('RCTSinglelineTextInputView', { testID: 'username' }, [20, 100, 300, 56]),
+        host('RCTText', { children: 'Username' }, [36, 110, 200, 40]),
+      ]),
+    );
+    const field = 1;
+    // The label sits over the field's middle and left: only its right side and bottom reach the field.
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(({ x, y }) => (x > 240 || y > 150 ? [field] : [2, field + 100])));
+    const username = snapshotElements().elements.find((e) => e.testId === 'username')!;
+    expect(username.covered).toBeUndefined();
+    expect(username.touchAt).toEqual({ x: 20 + 300 * 0.85, y: 100 + 56 * 0.5 });
+  });
+
+  it('is covered when nothing inside it takes a touch', () => {
+    install(composite([host('RCTSinglelineTextInputView', { testID: 'username' }, [20, 100, 300, 56])]));
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(() => [99]));
+    const username = snapshotElements().elements.find((e) => e.testId === 'username')!;
+    expect(username.covered).toBe(true);
+    expect(username.touchAt).toBeUndefined();
+  });
 });
 
 describe('moveToViews', () => {

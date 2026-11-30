@@ -39,6 +39,7 @@ import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
+import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { readsOf } from './nativeValues.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
@@ -89,7 +90,7 @@ export type CasesConfig = {
   start?: string;
   macros?: Record<string, unknown[]>;
   /** What the app may put in the way of a step and the steps that get past it; a step whose own words match `unless` is about it, and is left alone. */
-  interruptions?: { see: string; do: unknown[]; unless?: string }[];
+  interruptions?: { see: string | { testId: string } | { text: string; contains?: boolean }; do: unknown[]; unless?: string }[];
   /**
    * What the backend told its own analytics while a step ran, for a report: after each app step the fixture is
    * asked with `{ since }` (the step's start, ISO) and answers `{ events: [{ name | event, props | payload,
@@ -483,6 +484,32 @@ const presented = (screen: Screen): Element[] => screen.elements.filter((e) => !
 const textOf = (e: Element) => e.text ?? e.value ?? e.accessibilityLabel ?? '';
 // Letter case aside, as the agent matches a target: a text drawn in capitals (`textTransform`) reads in capitals, and
 // the words as the source writes them still find it.
+/**
+ * What is wrong with `cases.interruptions`, said the way the reference words it; nothing when each is
+ * `{ see, do, unless? }` (trial run 34: `see` as an object crashed with "raw.startsWith is not a function").
+ */
+export const interruptionsProblem = (value: unknown): string | undefined => {
+  if (value === undefined) return undefined;
+  const form = 'each is { "see": "#consent-sheet" (or { "testId": … } / { "text": …, "contains"?: true }), "do": [steps], "unless"?: "words" }';
+  if (!Array.isArray(value)) return `cases.interruptions is a list: ${form}`;
+  for (const [i, one] of value.entries()) {
+    const at = `cases.interruptions[${i}]`;
+    if (!one || typeof one !== 'object' || Array.isArray(one)) return `${at} is not an object: ${form}`;
+    const { see, do: steps, unless } = one as Record<string, unknown>;
+    const target =
+      typeof see === 'string' ||
+      (!!see &&
+        typeof see === 'object' &&
+        !Array.isArray(see) &&
+        (typeof (see as { testId?: unknown }).testId === 'string' || typeof (see as { text?: unknown }).text === 'string'));
+    if (!target)
+      return `${at}.see is the target that shows the interruption is up, ${JSON.stringify(see)} is not one: "#consent-sheet", "Not now", { "testId": "consent-sheet" } or { "text": "Not now" }`;
+    if (!Array.isArray(steps) || steps.length === 0) return `${at}.do is the list of steps that get past it`;
+    if (unless !== undefined && typeof unless !== 'string') return `${at}.unless is words (a pattern) a step names when it is about this interruption`;
+  }
+  return undefined;
+};
+
 /** What a failed `app.see` looked for, as `why` reads it: a step that failed on its own reading of the screen names no target otherwise. */
 const soughtBy = (step: Step): Expected | undefined => {
   // What a step looked for, so why can say what is there instead.
@@ -1149,7 +1176,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (typeof params.request === 'string') {
       const status = typeof params.status === 'number' ? params.status : undefined;
       const made = (await requestsSinceMark()).filter((e) => requestMatches(e, params.request as string, status));
-      if (made.length === 0) return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}`;
+      if (made.length === 0) {
+        const native = nativeHttpNote(nativeHttpClients(base.root));
+        return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${native ? ` (${native})` : ''}`;
+      }
       // Made is not answered: a request that never got a response (status 0: no network, refused, aborted) passed this
       // check in trial run 10. It wants an answer unless the step names a status or says `answered: false`.
       if (status === undefined && params.answered !== false && !made.some((e) => (e.status ?? 0) > 0)) {
@@ -1467,14 +1497,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const about = JSON.stringify(value ?? '');
     for (const one of config.interruptions) {
       if (one.unless && new RegExp(one.unless, 'i').test(about)) continue;
-      const target = parseTarget(one.see);
-      const found = (await d.server.call('find', target).catch(() => null)) as Element | null;
+      const target = typeof one.see === 'string' ? parseTarget(one.see) : (one.see as Target);
+      // `{ text, contains: true }`, as app.see takes it: any element whose text holds it.
+      const part = typeof one.see === 'object' && 'text' in one.see && one.see.contains === true ? one.see.text : undefined;
+      const lookUp = async () =>
+        part ? (presented(await d.screen()).find((e) => says(e, part)) ?? null) : ((await d.server.call('find', target).catch(() => null)) as Element | null);
+      const found = await lookUp();
       if (!found || found.hidden) continue;
       handling = true;
       try {
         await performAll(one.do);
       } catch (error) {
-        const still = (await d.server.call('find', target).catch(() => null)) as Element | null;
+        const still = await lookUp();
         if (still && !still.hidden) throw error;
       } finally {
         handling = false;

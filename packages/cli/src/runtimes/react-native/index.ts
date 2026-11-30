@@ -15,16 +15,27 @@ import {
 import { readIdentifierChange } from './identifiers.js';
 import { readStringTable } from './strings.js';
 
-const isExpo = (root: string): boolean => {
+type Manifest = { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; scripts?: Record<string, string> };
+
+const manifestOf = (root: string): Manifest | undefined => {
   try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    return !!(manifest.dependencies?.expo ?? manifest.devDependencies?.expo);
+    return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Manifest;
   } catch {
-    return false;
+    return undefined;
   }
+};
+
+/**
+ * Whether the app builds and bundles with Expo's CLI. An app that only uses Expo modules (expo installed, its own
+ * scripts on `react-native start` and `run-ios`) builds with React Native's: Expo's run:ios and start broke its pods
+ * and its bundle (trial run 34, Mattermost: "Property 'require' doesn't exist"). The project's scripts say which.
+ */
+export const isExpo = (root: string): boolean => {
+  const manifest = manifestOf(root);
+  if (!(manifest?.dependencies?.expo ?? manifest?.devDependencies?.expo)) return false;
+  const scripts = Object.values(manifest.scripts ?? {}).join('\n');
+  if (/\bexpo\s+(start|run:|prebuild)/.test(scripts)) return true;
+  return !/\breact-native\s+(start|run-ios|run-android)\b/.test(scripts);
 };
 
 /**
@@ -110,6 +121,9 @@ export const reactNative: RuntimeAdapter = {
   beforeBuild: (root, device) => {
     const why = device.platform === 'ios' ? podsStale(root) : undefined;
     if (!why) return [];
+    // The project's own pod install knows what its pods need (Mattermost's sets RCT_NEW_ARCH_ENABLED=1).
+    const own = ['pod-install', 'pods', 'ios:pods'].find((name) => manifestOf(root)?.scripts?.[name]);
+    if (own) return [{ argv: ['npm', 'run', own], cwd: root, why }];
     const ios = path.join(root, 'ios');
     // The template pins CocoaPods in a Gemfile: Bundler's, not whatever pod is on the PATH.
     const gemfile = [root, ios].find((dir) => fs.existsSync(path.join(dir, 'Gemfile')));
