@@ -126,18 +126,44 @@ const tokenIn = (expo: boolean): string => (expo ? 'process.env.EXPO_PUBLIC_LYNK
 const IMPORT = /^import\b[^'"]*?(['"])[^'"\n]*\1(;?)[^\n]*$/gm;
 
 /** How a file writes its imports: the quote most of them use, and whether they end with a semicolon. */
-export const importStyle = (text: string): { quote: "'" | '"'; semi: boolean } => {
+type Style = { quote: "'" | '"'; semi: boolean; tight?: boolean };
+
+export const importStyle = (text: string): Style => {
   const imports = [...text.matchAll(IMPORT)];
-  if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text) };
+  // `import {auto}` or `import { auto }`: what the file's own braces do (Mattermost's lint wants them tight).
+  const braces = [...text.matchAll(/\{(\s?)[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*(\s?)\}/g)];
+  const tight = braces.length > 0 && braces.filter((m) => m[1] === '' && m[2] === '').length > braces.length / 2;
+  if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text), tight };
   const double = imports.filter((m) => m[1] === '"').length;
   const semis = imports.filter((m) => m[2] === ';').length;
-  return { quote: double > imports.length / 2 ? '"' : "'", semi: semis > imports.length / 2 };
+  return { quote: double > imports.length / 2 ? '"' : "'", semi: semis > imports.length / 2, tight };
 };
 
-const mountLines = (expo: boolean, style: { quote: "'" | '"'; semi: boolean } = { quote: "'", semi: false }): string => {
+const mountLines = (expo: boolean, style: Style = { quote: "'", semi: false }): string => {
   const q = style.quote;
   const end = style.semi ? ';' : '';
-  return `import { auto } from ${q}lynkeus-agent/auto${q}${end}\n// Dev-only QA agent; a release build never evaluates the client.\nauto({ token: ${tokenIn(expo)} })${end}\n`;
+  const [open, close] = style.tight ? ['{', '}'] : ['{ ', ' }'];
+  return `import ${open}auto${close} from ${q}lynkeus-agent/auto${q}${end}\n// Dev-only QA agent; a release build never evaluates the client.\nauto(${open}token: ${tokenIn(expo)}${close})${end}\n`;
+};
+
+/**
+ * The files init changed, put through the project's own formatter, so what it added passes the project's lint
+ * (trial run 34: 11 ESLint errors in index.tsx and metro.config.js): ESLint's --fix when the project has ESLint, else
+ * Prettier. The note, or nothing when the project has neither or it failed.
+ */
+export const formatTouched = (root: string, files: string[]): string | undefined => {
+  const present = files.filter((f) => fs.existsSync(path.join(root, f)));
+  if (!present.length) return undefined;
+  const manifest = readManifest(root);
+  const deps = { ...manifest.dependencies, ...manifest.devDependencies };
+  const has = (bin: string) => fs.existsSync(path.join(root, 'node_modules', '.bin', bin));
+  const tool = 'eslint' in deps && has('eslint') ? ['eslint', '--fix'] : 'prettier' in deps && has('prettier') ? ['prettier', '--write'] : undefined;
+  if (!tool) return undefined;
+  const ran = spawnSync(path.join(root, 'node_modules', '.bin', tool[0]!), [...tool.slice(1), ...present], { cwd: root, stdio: 'ignore', timeout: 120_000 });
+  // ESLint exits 1 when problems it cannot fix remain: what it could fix is fixed all the same.
+  return ran.error || (ran.status !== 0 && ran.status !== 1)
+    ? `${tool[0]} could not format ${present.join(', ')}: format them with the project's own tool`
+    : `formatted ${present.join(', ')} with the project's ${tool.join(' ')}`;
 };
 
 const BABEL_CANDIDATES = ['babel.config.js', 'babel.config.cjs'];
@@ -246,6 +272,7 @@ export const keepMetroOff = (root: string, expo: boolean): string | undefined =>
  */
 export const mountAgent = (root: string): string[] => {
   const notes: string[] = [];
+  const touched: string[] = [];
   const manifest = readManifest(root);
   const expo = !!(manifest.dependencies?.expo ?? manifest.devDependencies?.expo);
   const index = findFirst(root, INDEX_CANDIDATES);
@@ -270,6 +297,7 @@ export const mountAgent = (root: string): string[] => {
     const imports = [...text.matchAll(IMPORT)];
     const at = imports.length ? imports[imports.length - 1]!.index! + imports[imports.length - 1]![0].length + 1 : 0;
     fs.writeFileSync(indexPath, text.slice(0, at) + mountLines(expo, importStyle(text)) + text.slice(at));
+    touched.push(index);
     notes.push(`added auto() to ${index}`);
   }
   const { token, made } = ensureToken(root);
@@ -278,8 +306,11 @@ export const mountAgent = (root: string): string[] => {
   else ensureLynkeusIgnore(root);
   const metro = keepMetroOff(root, expo);
   if (metro) notes.push(metro);
+  if (metro?.startsWith('told Metro')) touched.push(findFirst(root, METRO_CONFIGS)!);
   if (!expo) {
-    notes.push(addTokenPlugin(root));
+    const plugin = addTokenPlugin(root);
+    notes.push(plugin);
+    if (plugin.startsWith('added')) touched.push(findFirst(root, BABEL_CANDIDATES)!);
     notes.push('restart Metro with --reset-cache so the bundle picks the token up; LYNKEUS_TOKEN in the environment still wins over the file');
   }
   if (expo) {
@@ -287,6 +318,8 @@ export const mountAgent = (root: string): string[] => {
     notes.push('Expo: the agent has native code, so it runs in a development build (npx expo run:ios, npx expo run:android), not in Expo Go');
     notes.push('Expo: restart the dev server so it reads .env.local; EXPO_PUBLIC_LYNKEUS_TOKEN in the environment still wins over the file');
   }
+  const formatted = formatTouched(root, touched);
+  if (formatted) notes.push(formatted);
   return notes;
 };
 

@@ -108,8 +108,8 @@ test('init does not mount the agent when installing it failed: the app would not
 });
 
 test('the mount follows the entry’s quotes and semicolons, after a multi-line import', () => {
-  assert.deepEqual(importStyle('import "a"\nimport { b } from "b" // why\n'), { quote: '"', semi: false });
-  assert.deepEqual(importStyle("import a from 'a';\nimport 'b';\n"), { quote: "'", semi: true });
+  assert.deepEqual(importStyle('import "a"\nimport { b } from "b" // why\n'), { quote: '"', semi: false, tight: false });
+  assert.deepEqual(importStyle("import a from 'a';\nimport 'b';\n"), { quote: "'", semi: true, tight: false });
   const root = tmp('lynkeus-quotes-');
   write(root, {
     'package.json': JSON.stringify({ name: 'shop', dependencies: { expo: '55.0.5' } }),
@@ -529,4 +529,25 @@ test('status calls headless ready only once a case passed on it, and recommends 
   const proven = runTargets({ ...facts, headlessRecord: { passed: 3, failed: 1 } });
   assert.match(proven.checks.find((c) => c.what.startsWith('headless'))!.what, /ready, and cases passed on it/);
   assert.match(proven.advice, /^write cases on headless/);
+});
+
+test('init writes the mount as the entry spaces its braces, and puts what it touched through the project’s ESLint', () => {
+  const root = tmp('lynkeus-lint-');
+  write(root, {
+    'package.json': JSON.stringify({ name: 'mm', dependencies: { 'react-native': '0.83.9' }, devDependencies: { eslint: '9.0.0' } }),
+    'index.tsx':
+      "import {AppRegistry, Platform} from 'react-native';\nimport {logInfo} from './app/utils/log';\n\nAppRegistry.registerComponent('Mattermost', () => App);\n",
+    'babel.config.js': "module.exports = {\n    presets: ['module:@react-native/babel-preset'],\n};\n",
+    'node_modules/.bin/eslint': `#!/bin/sh\necho "$@" > "${root}/eslint-args.txt"\n`,
+  });
+  fs.chmodSync(path.join(root, 'node_modules', '.bin', 'eslint'), 0o755);
+  const notes = mountAgent(root);
+  const text = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8');
+  assert.match(text, /^import \{auto\} from 'lynkeus-agent\/auto';$/m);
+  assert.match(text, /^auto\(\{token: process\.env\.LYNKEUS_TOKEN\}\);$/m);
+  assert.equal(fs.readFileSync(path.join(root, 'eslint-args.txt'), 'utf8').trim(), '--fix index.tsx babel.config.js');
+  assert.ok(
+    notes.some((n) => n === "formatted index.tsx, babel.config.js with the project's eslint --fix"),
+    notes.join('\n'),
+  );
 });

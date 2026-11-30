@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- What `init` added failed the project's lint (11 ESLint errors in Mattermost's index.tsx and metro.config.js). The mount now spaces its braces as the entry does, and the files init changed go through the project's own `eslint --fix` (or `prettier --write`) when it has one. Unit test.
 - A text change passed on old text because the app read a gitignored copy a script made at postinstall (Mattermost's dist/assets), which the "older JavaScript" check does not see. `case run` now names a generated copy the app's JavaScript can read that is older than its tracked source and differs from it. Unit test.
 - `status` called headless ready, recommended writing cases on it, and `ci setup` proposed it, for an app headless could not render (trial run 34). Headless is now judged by the cases kept on it: ready once one passed, "not yet seen running this app" before, and not recommended (nor proposed as a target, nor for CI) when cases only failed there; `ci setup` says a headless job would fail every case. Unit tests.
 - `app.mock` answers a native HTTP client's calls in the client's own shape, given in `cases.nativeHttp` (`"ApiClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" }`), without asking the native side. A mock that matches a client with no shape fails the app's call and the step that ran, saying to set it. Unit tests in the agent and the runner.
