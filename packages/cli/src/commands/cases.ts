@@ -1,5 +1,6 @@
 import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
+import { nativeModuleOwner } from '../cases/nativeSpecs.js';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1119,7 +1120,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (failure === late) break;
         if ((failure as { code?: string }).code === 'port-in-use')
           return `port ${port} is taken by another process (a \`lynkeus mcp\` server or another run's driver?): its host cannot attach to this run. Stop that process, or give this run other --ports`;
-        const dead = appNeverStarted(hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined);
+        const dead = appNeverStarted(hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined, ctx.root);
         if (dead) return `the host on port ${port} runs, and its app never started: ${dead}`;
         await new Promise((r) => setTimeout(r, Math.max(0, ATTACH_PROBE_MS - (Date.now() - tried))));
       }
@@ -1630,7 +1631,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
  * attach however long the run waits (trial run 34: FastSim waited 600 s twice on "Failed to get NitroModules").
  * The thrown error's first line and the log's path; undefined while the log says no such thing.
  */
-export const appNeverStarted = (log: string | undefined): string | undefined => {
+export const appNeverStarted = (log: string | undefined, root?: string): string | undefined => {
   if (!log) return undefined;
   let said: string;
   try {
@@ -1642,7 +1643,13 @@ export const appNeverStarted = (log: string | undefined): string | undefined => 
   const lines = said.split('\n').map((l) => l.trim());
   const thrown = lines.find((l) => /\b(Error|ReferenceError|TypeError|SyntaxError|Invariant Violation)\b/.test(l) && !/has not been registered/.test(l));
   const registered = lines.find((l) => /has not been registered/.test(l))!;
-  return `${(thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered; the host's log: ${log})`;
+  // FastSim names the native module whose constants it could not give: the package that owns it says what they are.
+  const unanswered = root ? /\[FastSim: ([\w$]+)\.getConstants\(\) answered nothing/.exec(said)?.[1] : undefined;
+  const owner = unanswered ? nativeModuleOwner(root!, unanswered) : undefined;
+  const owned = owner
+    ? `; ${unanswered} is ${owner.pkg}'s native module (spec ${owner.spec}${owner.constants.length ? `; its constants: ${owner.constants.join(', ')}` : ''}): give FastSim their values in cases.nativeMocks, as "${unanswered}.${owner.constants[0] ?? 'name'}": { "value": … }`
+    : '';
+  return `${(thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}; the host's log: ${log})`;
 };
 
 /**
