@@ -89,7 +89,7 @@ export type CasesConfig = {
   start?: string;
   macros?: Record<string, unknown[]>;
   /** What the app may put in the way of a step and the steps that get past it; a step whose own words match `unless` is about it, and is left alone. */
-  interruptions?: { see: string | { testId: string } | { text: string }; do: unknown[]; unless?: string }[];
+  interruptions?: { see: string | { testId: string } | { text: string; contains?: boolean }; do: unknown[]; unless?: string }[];
   /**
    * What the backend told its own analytics while a step ran, for a report: after each app step the fixture is
    * asked with `{ since }` (the step's start, ISO) and answers `{ events: [{ name | event, props | payload,
@@ -489,7 +489,7 @@ const textOf = (e: Element) => e.text ?? e.value ?? e.accessibilityLabel ?? '';
  */
 export const interruptionsProblem = (value: unknown): string | undefined => {
   if (value === undefined) return undefined;
-  const form = 'each is { "see": "#consent-sheet" (or { "testId": … } / { "text": … }), "do": [steps], "unless"?: "words" }';
+  const form = 'each is { "see": "#consent-sheet" (or { "testId": … } / { "text": …, "contains"?: true }), "do": [steps], "unless"?: "words" }';
   if (!Array.isArray(value)) return `cases.interruptions is a list: ${form}`;
   for (const [i, one] of value.entries()) {
     const at = `cases.interruptions[${i}]`;
@@ -1494,13 +1494,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     for (const one of config.interruptions) {
       if (one.unless && new RegExp(one.unless, 'i').test(about)) continue;
       const target = typeof one.see === 'string' ? parseTarget(one.see) : (one.see as Target);
-      const found = (await d.server.call('find', target).catch(() => null)) as Element | null;
+      // `{ text, contains: true }`, as app.see takes it: any element whose text holds it.
+      const part = typeof one.see === 'object' && 'text' in one.see && one.see.contains === true ? one.see.text : undefined;
+      const lookUp = async () =>
+        part ? (presented(await d.screen()).find((e) => says(e, part)) ?? null) : ((await d.server.call('find', target).catch(() => null)) as Element | null);
+      const found = await lookUp();
       if (!found || found.hidden) continue;
       handling = true;
       try {
         await performAll(one.do);
       } catch (error) {
-        const still = (await d.server.call('find', target).catch(() => null)) as Element | null;
+        const still = await lookUp();
         if (still && !still.hidden) throw error;
       } finally {
         handling = false;

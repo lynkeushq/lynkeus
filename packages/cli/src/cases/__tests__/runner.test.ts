@@ -2189,5 +2189,13 @@ test('cases.interruptions in the wrong shape is refused with the shape it takes;
   assert.ok(
     calls.some((x) => x.method === 'find' && (x.params as { testId?: string }).testId === 'refresh'),
     JSON.stringify(report.steps),
-  );
+  ); // `{ text, contains: true }`: any element holding the words gets the interruption's steps.
+  const { base: other, calls: asked } = fakeApp();
+  const held = await runCase(parseCase('---\nid: j\n---\nsteps:\n  - app.press: "#refresh"\n', 'j.md'), {
+    base: other,
+    config: { ...config, interruptions: [{ see: { text: 'hell', contains: true }, do: [{ 'app.press': '#refresh' }] }] },
+    fixtures,
+  });
+  assert.equal(held.result, 'passed', JSON.stringify(held.steps));
+  assert.equal(asked.filter((x) => x.method === 'press').length, 2, 'the interruption pressed, then the step');
 });

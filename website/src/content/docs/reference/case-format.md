@@ -724,7 +724,7 @@ An **interruption** is something the app may put in the way of any step: a lock 
 
 | Key | Type | Meaning |
 |---|---|---|
-| `see` | target | When this element is on screen, the interruption is in the way. A target string (`"#unlock-keypad"`, `"Not now"`), or `{ "testId": … }` or `{ "text": … }`. A list in another shape is refused before the run, with the shape it takes. |
+| `see` | target | When this element is on screen, the interruption is in the way. A target string (`"#unlock-keypad"`, `"Not now"`), or `{ "testId": … }` or `{ "text": …, "contains"?: true }` (with `contains`, any element whose text holds it). A list in another shape is refused before the run, with the shape it takes. |
 | `do` | list of steps | The steps that get past it. Macros are allowed. |
 | `unless` | string | Optional. A regular expression, matched without regard to case against the step's own value. A step that matches is about the interruption itself, and is left alone. |
 
