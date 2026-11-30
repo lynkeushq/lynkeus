@@ -203,6 +203,7 @@ export type RequestRecord = {
     ms?: number;
     error?: string;
     mocked?: boolean;
+    via?: string;
     request?: Exchange;
     response?: Exchange;
 };

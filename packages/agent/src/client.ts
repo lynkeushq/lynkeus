@@ -1,6 +1,7 @@
 import { AppState, LogBox, NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 
 import type { Backend } from './backend';
+import { observeNativeHttp } from './nativeHttp';
 import { fabricBackend } from './backends/fabric';
 import { createHandlers, dispatch } from './handlers';
 import type { NavigationAdapter } from './navigation';
@@ -103,6 +104,8 @@ export const start = (given: ClientOptions): (() => void) => {
     return () => undefined;
   }
   trackRequests();
+  // Native HTTP clients (a module that sends requests itself) are seen where the app gets them.
+  observeNativeHttp(TurboModuleRegistry as never, NativeModules as Record<string, unknown>);
   trackOpenedUrls();
   watchFastRefresh();
   watchDevLoading();

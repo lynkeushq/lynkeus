@@ -97,8 +97,8 @@ const parseHeaderBlock = (block: string): Record<string, string> =>
 const DEV_TOOLING = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?\/(symbolicate|__sentry\/)/;
 
 // Method, URL, status and duration; headers and bodies only while a driver asked for them.
-const track = (method: string, url: string) => {
-  const record: RequestRecord = { id: nextId++, method, url: redactUrl(url), startedAt: Date.now() };
+const track = (method: string, url: string, startedAt = Date.now()) => {
+  const record: RequestRecord = { id: nextId++, method, url: redactUrl(url), startedAt };
   inFlight += 1;
   if (!DEV_TOOLING.test(url)) records.push(record);
   if (records.length > KEEP) records.shift();
@@ -243,6 +243,25 @@ const trackXhr = (): void => {
       if ((this.readyState ?? 1) === 1) dispatch();
     });
   } as typeof proto.send;
+};
+
+/**
+ * A request a native HTTP client sent, seen through the module method that sent it: kept and traced as fetch's are.
+ * `finish` with the status it answered (0 when it failed), and the response's headers and body when known.
+ */
+export const trackNative = (method: string, url: string, via: string, startedAt: number, sent?: { headers?: Record<string, string>; body?: unknown }) => {
+  const { record, finish } = track(method, url, startedAt);
+  record.via = via;
+  const bodies = keepBodies;
+  if (bodies && sent) record.request = exchange(sent.headers ?? {}, sent.body);
+  return (status: number, error?: unknown, answered?: { headers?: Record<string, string>; body?: unknown }) => {
+    finish(status, error);
+    if (bodies && answered)
+      record.response = exchange(
+        answered.headers ?? {},
+        typeof answered.body === 'string' || answered.body === undefined ? answered.body : JSON.stringify(answered.body),
+      );
+  };
 };
 
 export const trackRequests = (): void => {

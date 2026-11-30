@@ -162,6 +162,14 @@ Lynkeus native module unavailable: debug builds only, and the app must be rebuil
 
 If the newest agent still fails, open an issue with that first error and the output of `npx react-native --version`. Patching the agent locally (for example with `patch-package`) gets a build through, but drop the patch once a release has the fix.
 
+### Request checks and mocks see nothing in an app with a native HTTP client
+
+**What you see.** `app.see { request: … }` fails with `not requested since the step before began`, `why` says no request was seen, and `status` names a native HTTP client the app depends on.
+
+**Why.** Some apps send their requests from native code, through a module such as `@mattermost/react-native-network-client`, not through `fetch` or `XMLHttpRequest`, which is where Lynkeus watches. In a development build, `lynkeus-agent` 0.7.7 and later also watches the clients it knows: a module whose name says HTTP (`APIClient`, `GenericClient`, `NitroFetch` and the like), and only its calls that name a URL and return a Promise. Those requests are listed as any other, marked with the module method that sent them (`via APIClient.get`). No other native module is touched.
+
+**Fix.** Update `lynkeus-agent` and rebuild the app. `app.mock` does not answer a native client's requests yet; mock them in the app (a command it registers), or check what the screen shows instead.
+
 ## Driving the app
 
 ### A press does nothing

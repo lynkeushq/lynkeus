@@ -147,6 +147,8 @@ export type RequestRecord = {
   error?: string;
   /** Answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server. */
   mocked?: boolean;
+  /** Sent by a native HTTP client, seen through this module method (`APIClient.get`), not through fetch. */
+  via?: string;
   /** Only while a driver asked for bodies (`networkBodies`). */
   request?: Exchange;
   response?: Exchange;
