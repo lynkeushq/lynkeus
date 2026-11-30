@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `why` blamed a body of the wrong shape on an unrelated `HEAD /generate_204` and a missing-translation warning. That cause now needs an answer with a body (no HEAD, 204 or connectivity probe) and a logged error about data. Unit test.
 - `case impact` refused to run on a route map with no screen. It now lists the cases that name a changed text or testID and those the diff edits, and says that a change to code cannot be traced without screens. Unit test.
 - The route map read no screen of an Expo Router app whose routes live outside `app/` (Mattermost mounts ExpoRoot with `require.context('./app/routes')`), so coverage, impact, case new, smoke and `ci --affected` had nothing to work with. Expo Router's routes are now read from their files: the folder handed to ExpoRoot, else expo-router's `root` option, else `app/`; each named as its layout names it, and each layout folder a navigator route. Unit test; the trial app's map has 130 screens.
 - `lynkeus ci` exited 0 when the cases had no target CI can run (`cases.targets` naming only devices), so a pull request went green untested. It now fails, and the comment says nothing was tested and why. Unit test.

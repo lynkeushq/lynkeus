@@ -374,3 +374,17 @@ test('one reworded heading is a changed text, not another item of a list', () =>
   assert.deepEqual(rules(found), ['near-match']);
   assert.match(found[0]!.message, /"Your shop is almost ready to open!" is \(the text may have changed\)/);
 });
+
+test('a connectivity probe and a missing translation are not named as a body of the wrong shape', () => {
+  const s = screen([el({ kind: 'text', text: 'No saved messages yet' }, 0)], 'saved_messages');
+  const probe = { ...req(204, 'https://connectivitycheck.gstatic.com/generate_204'), method: 'HEAD' };
+  const found = explain({
+    screen: s,
+    requests: [probe],
+    inFlight: 0,
+    target: { text: 'Design review notes' },
+    logs: [{ level: 'warn', text: '[@formatjs/intl Error MISSING_TRANSLATION] Missing message: "saved_messages.empty.title"' }],
+  });
+  assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
+  assert.doesNotMatch(JSON.stringify(found), /not the shape the app reads/);
+});

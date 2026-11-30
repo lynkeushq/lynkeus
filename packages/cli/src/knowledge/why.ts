@@ -280,6 +280,13 @@ const itemsIn = (r: RequestRecord): string => {
   }
 };
 
+// Connectivity checks: no screen reads their body.
+const PROBE = /\/(generate_204|ping|health|healthz|status)(\?|$)|\/system\/ping/i;
+// What a body the app could not use makes it say.
+const BODY_TROUBLE = /error|exception|fail|invalid|unexpected|undefined|null is not|cannot read|is not a function|is not iterable|json|parse/i;
+// Logged for other reasons than data: a missing translation, a deprecation.
+const NOT_ABOUT_DATA = /translation|MISSING_TRANSLATION|i18n|intl|deprecat/i;
+
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   const els = e.screen.elements;
@@ -506,17 +513,22 @@ export const explain = (e: Evidence): Finding[] => {
       message: `${refused.length} request(s) were refused by the host (${[...new Set(refused.map((r) => r.url.replace(/^https?:\/\//, '').split('/')[0]))].slice(0, 3).join(', ')}): if the screen needs one of them, allow the host in networkHosts or mock it.`,
     });
 
-  // A 2xx whose body the app could not use: it logs the parse or type error, and shows its empty state.
-  const answered = done.filter((r) => r.status !== undefined && r.status >= 200 && r.status < 300);
+  // A 2xx whose body the app could not use: it logs the parse or type error, and shows its empty state. Only an answer
+  // with a body counts, and only a complaint that reads as an error: a HEAD /generate_204 and a missing translation
+  // were once named as a body of the wrong shape (trial run 34).
+  const answered = done.filter(
+    (r) => r.status !== undefined && r.status >= 200 && r.status < 300 && r.status !== 204 && r.method.toUpperCase() !== 'HEAD' && !PROBE.test(r.url),
+  );
   // An error logged before the first of these answers came is about an earlier one (trial run 26: a 503's, blamed on
   // the 200 that replaced it).
   const since = Math.min(...answered.slice(-3).map((r) => r.startedAt + (r.ms ?? 0)));
   const complaints = (e.logs ?? [])
     .filter((l) => (l.level === 'error' || l.level === 'warn') && !ACT_WARNING.test(l.text) && !(answered.length && l.at !== undefined && l.at < since - 50))
     .map((l) => clip(l.text.split('\n')[0]!));
+  const aboutBody = complaints.filter((t) => !NOT_ABOUT_DATA.test(t) && BODY_TROUBLE.test(t));
   if (
     missing &&
-    complaints.length &&
+    aboutBody.length &&
     answered.length &&
     // Others of the sought item's kind on screen: the body was read, whatever the app logged.
     !out.some((f) => ['request-failed', 'backend-error', 'host-offline', 'same-kind', 'near-match'].includes(f.rule))
@@ -527,7 +539,7 @@ export const explain = (e: Evidence): Finding[] => {
       message: `${target ? `${target} is not on screen; ` : ''}${answered
         .slice(-3)
         .map(describeRequest)
-        .join(', ')} answered, and then the app logged ${complaints
+        .join(', ')} answered, and then the app logged ${aboutBody
         .slice(-2)
         .map((t) => JSON.stringify(t))
         .join(
