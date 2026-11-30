@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A FastSim host whose app died with a fatal JavaScript error as it loaded (trial run 35: `TypeError: undefined is not a function` in worklets' `runOnUISync`, with no "has not been registered" after it) was waited on for 600 s, and the answer blamed the project's token. The run now reads React Native's fatal-error report in the host's log and answers at once with the message and the first frames that are not Metro's loader (`(at runOnUISync ← init ← get)`). A log an earlier host left on the same port is not read as this host's. Unit tests.
 - A FastSim host whose app died on `[FastSim: RNUtils.getConstants() answered nothing …]` said only the error and the log (trial run 34). It now names the package whose spec registers the module, the spec file and the constants it declares (`@mattermost/rnutils`, `libraries/@mattermost/rnutils/src/NativeRNUtils.ts`: `appGroupIdentifier, appGroupSharedDirectory`), found by `codegenConfig` in `node_modules` and the app's workspaces, and says to give them in `cases.nativeMocks`. Specs whose `getConstants` returns a named type (`() => Constants`) now have their constants read too, which also tells FastSim's unread-constant notices a constant from a method there. Unit tests.
 
 - `report history` (and the `reports` tool's history) says `+N uncommitted` for a run made with files not yet committed, so two runs of one commit are told apart; it needs the reports service's `changedCount` (lynkeus-cloud #81). Unit test.
