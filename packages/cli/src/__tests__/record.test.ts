@@ -123,3 +123,84 @@ test('a press of a button on a prompt the OS draws says the app is under it and 
     /No element matches \{"text":"No permitir"\}: the app is inactive, under a prompt the OS draws[\s\S]*os permissions grant <service>/,
   );
 });
+
+const promptDevice = (resolved: { id: string; platform: string; type: string } | undefined, activeWhen: () => boolean = () => false) => ({
+  server: {
+    connected: true,
+    get appState() {
+      return activeWhen() ? 'active' : 'inactive';
+    },
+    hello: { platform: 'ios', native: true, commands: [] },
+    call: async () => null,
+  },
+  resolved: async () => {
+    if (!resolved) throw new Error('no device');
+    return resolved;
+  },
+  screen: async () => ({ route: 'Login', path: ['Login'], elements: [], window: { w: 390, h: 844 }, commit: 1, busy: false, costMs: 1 }),
+  waitFor: async () => {
+    throw new Error('Timed out');
+  },
+  press: async () => {
+    throw new Error('No element matches {"text":"Permitir"}');
+  },
+});
+
+const withPath = async <T>(dir: string, f: () => Promise<T>): Promise<T> => {
+  const was = process.env.PATH;
+  process.env.PATH = dir;
+  try {
+    return await f();
+  } finally {
+    process.env.PATH = was;
+  }
+};
+
+test('on the iOS Simulator, a press of an OS prompt’s button goes through the person’s axe, and only that press', async () => {
+  // Trial run 35 answered the notifications prompt by hand with `axe tap --label Permitir`.
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { driveCommands } = await import('../commands/drive.js');
+  const { register } = await import('../registry.js');
+  const { execute } = await import('../runtime.js');
+  // The test before registers them in this file's process when it runs first.
+  try {
+    register(driveCommands);
+  } catch {}
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-axe-'));
+  const said = path.join(bin, 'said');
+  fs.writeFileSync(path.join(bin, 'axe'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${said}"\n`, { mode: 0o755 });
+  const sim = { id: 'E92C-SIM', platform: 'ios', type: 'simulator' };
+  const base = (device: unknown) => ({
+    root: '/tmp',
+    config: {},
+    attached: true,
+    err: () => undefined,
+    graph: () => ({}) as never,
+    device: async () => device as never,
+  });
+
+  const pressed = await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '"Permitir"'], base(promptDevice(sim, () => fs.existsSync(said)))));
+  assert.equal(outcomeText(pressed), 'pressed "Permitir" on the prompt the OS drew over the app, through AXe');
+  assert.deepEqual(fs.readFileSync(said, 'utf8').trim().split('\n'), ['tap', '--label', 'Permitir', '--udid', 'E92C-SIM']);
+
+  // A testID is the app's, never the OS prompt's: no axe for it. Nor on an emulator, where permissions are granted.
+  fs.rmSync(said);
+  await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '#allow'], base(promptDevice(sim))));
+  await withPath(`${bin}:/usr/bin:/bin`, () =>
+    execute(['press', '"Permitir"'], base(promptDevice({ id: 'emulator-5554', platform: 'android', type: 'emulator' }))),
+  );
+  assert.ok(!fs.existsSync(said));
+
+  // Without axe, the answer says how to install it.
+  const missing = await withPath('/usr/bin:/bin', () => execute(['press', '"Permitir"'], base(promptDevice(sim))));
+  assert.match(outcomeText(missing), /under a prompt the OS draws[\s\S]*through AXe once it is installed \(`brew install cameroncooke\/axe\/axe`\)/);
+
+  // axe that fails says why, after the usual answer.
+  fs.writeFileSync(path.join(bin, 'axe'), "#!/bin/sh\necho 'No element with label Permitir' >&2\nexit 1\n", { mode: 0o755 });
+  const failed = await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '"Permitir"'], base(promptDevice(sim))));
+  assert.match(outcomeText(failed), /AXe could not press "Permitir" on the OS prompt either: No element with label Permitir/);
+});
+
+const outcomeText = (o: { error?: string; text?: string }) => o.error ?? o.text ?? '';

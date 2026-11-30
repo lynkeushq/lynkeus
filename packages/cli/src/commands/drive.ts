@@ -18,6 +18,7 @@ import { type Base, type Ctx, define } from '../registry.js';
 import { awayNote, describeKept, keptFailure, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
+import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
 
 const SCOPE_FLAGS = {
   in: { type: 'string' as const, help: 'the match nearest this target', value: 'target' },
@@ -26,11 +27,50 @@ const SCOPE_FLAGS = {
 
 const coverOf = (device: Device): Promise<string | undefined> => device.screen().then(nativeCover, () => undefined);
 
+/** Whether a press failed on a button of a prompt the OS draws in front of the app, which the agent cannot reach. */
+const underOsPrompt = (device: Device, error: unknown): boolean =>
+  error instanceof Error && /^No element matches/.test(error.message) && onPhone(device.server) && device.server.appState === 'inactive';
+
+/**
+ * The Simulator's id when `device` is an iOS Simulator; a prompt there can be pressed through the person's AXe, which
+ * reaches SpringBoard's alerts. Undefined on anything else: a phone, an emulator (`os permissions grant`), a host.
+ */
+const iosSimulator = async (device: Device): Promise<string | undefined> => {
+  const info = await Promise.resolve()
+    .then(() => device.resolved())
+    .catch(() => undefined);
+  return info?.platform === 'ios' && info.type === 'simulator' ? info.id : undefined;
+};
+
+/**
+ * A press of a text target that failed on an OS prompt over the app, on the iOS Simulator, made again through AXe: the
+ * press and only that, never a step of a case or any other touch. What it answered, or undefined to fail as before.
+ */
+const pressOsPrompt = async (device: Device, target: Target, error: unknown): Promise<{ via: string; label: string; active: boolean } | undefined> => {
+  if (!underOsPrompt(device, error) || !('text' in target) || typeof target.text !== 'string' || target.within) return undefined;
+  const udid = await iosSimulator(device);
+  const axe = udid ? findAxe() : undefined;
+  if (!udid || !axe) return undefined;
+  const tapped = await axeTap(axe, target.text, udid);
+  if (!tapped.ok) {
+    if (error instanceof Error) error.message = `${error.message}; AXe could not press "${target.text}" on the OS prompt either: ${tapped.why}`;
+    return undefined;
+  }
+  // The prompt going away hands the app back: active again within a moment.
+  for (let i = 0; i < 30 && device.server.appState === 'inactive'; i++) await new Promise((r) => setTimeout(r, 100));
+  return { via: 'axe', label: target.text, active: device.server.appState !== 'inactive' };
+};
+
 /** A press that failed while a native view covers the app says so: the agent alone only reads every control as covered. */
 const withCover = async (device: Device, error: unknown): Promise<unknown> => {
   // A button of a prompt the OS draws in front of the app ("No permitir") is in no tree the agent reads (trial run 34).
-  if (error instanceof Error && /^No element matches/.test(error.message) && onPhone(device.server) && device.server.appState === 'inactive') {
-    error.message = `${error.message}: the app is inactive, under a prompt the OS draws (a permission request), whose buttons Lynkeus can press neither by text nor by point. Answer it beforehand: \`os permissions grant <service>\` (notifications on Android, camera, photos, location… on both; on the iOS Simulator the notifications prompt is answered once by hand and kept), or answer it on the device`;
+  if (underOsPrompt(device, error) && error instanceof Error) {
+    const simulator = await iosSimulator(device);
+    const axe =
+      simulator && !findAxe()
+        ? `; on the iOS Simulator, \`press\` answers it with its button's words through AXe once it is installed (\`${AXE_INSTALL}\`)`
+        : '';
+    error.message = `${error.message}: the app is inactive, under a prompt the OS draws (a permission request), whose buttons the agent can press neither by text nor by point. Answer it beforehand: \`os permissions grant <service>\` (notifications on Android, camera, photos, location… on both; on the iOS Simulator the notifications prompt is answered once and kept), or answer it on the device${axe}`;
     return error;
   }
   const cover = error instanceof Error && !error.message.includes(NOT_DRAWN) ? await coverOf(device) : undefined;
@@ -235,15 +275,23 @@ export const driveCommands = [
       const device = await ctx.device();
       // A control a screen is still sliding over takes no tap: waited for as a case's press waits.
       if (!ctx.waited) await untilUncovered(device, scopedTarget(ctx.args[0]!, ctx.flags));
+      const target = scopedTarget(ctx.args[0]!, ctx.flags);
+      let prompt: Awaited<ReturnType<typeof pressOsPrompt>>;
       const result = await device
         .press({
-          ...scopedTarget(ctx.args[0]!, ctx.flags),
+          ...target,
           holdMs: ctx.flags.hold as number | undefined,
           mode: ctx.flags.js ? 'js' : undefined,
         })
         .catch(async (error: unknown) => {
+          prompt = await pressOsPrompt(device, target, error);
+          if (prompt) return undefined;
           throw await withCover(device, error);
         });
+      if (!result) {
+        const said = `pressed "${prompt!.label}" on the prompt the OS drew over the app, through AXe${prompt!.active ? '' : '; the app is still inactive: another prompt may be in front'}`;
+        return { text: said, json: { pressed: prompt!.label, via: prompt!.via, osPrompt: true, appActive: prompt!.active } };
+      }
       const away = await awayAfter(device, result.opened);
       if (away) return { text: `! ${away}`, json: { ...result, away } };
       const part = partMatchNote(scopedTarget(ctx.args[0]!, ctx.flags), result.element);
