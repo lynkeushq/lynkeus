@@ -274,12 +274,12 @@ Each entry has three keys.
 
 ### `cases.nativeHttp`
 
-An app that sends requests from a native HTTP client (Mattermost's `@mattermost/react-native-network-client`) gets its answers as that client builds them, not as a `fetch` response. Lynkeus sees those requests in a development build, and `app.mock` answers them once it knows the shape: each key is the client's native module, each value names the field that holds each part of the answer.
+An app that sends requests from a native HTTP client (a package such as `react-native-ssl-pinning`, or its own network client) gets its answers as that client builds them, not as a `fetch` response. Lynkeus sees those requests in a development build, and `app.mock` answers them once it knows the shape: each key is the client's native module, each value names the field that holds each part of the answer. A module named here is watched whatever its name, so a client called otherwise than HTTP (`AppTransport`) is seen once it is listed.
 
 ```json
 "nativeHttp": {
-  "ApiClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
-  "GenericClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" }
+  "NetworkClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
+  "AppTransport": { "status": "statusCode", "body": "body" }
 }
 ```
 

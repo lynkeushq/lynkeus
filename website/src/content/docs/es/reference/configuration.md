@@ -304,12 +304,12 @@ Cada entrada describe algo que la app puede mostrar en cualquier momento, como u
 
 ### `cases.nativeHttp`
 
-Una app que manda sus requests con un cliente HTTP nativo (como `@mattermost/react-native-network-client` en Mattermost) recibe las respuestas armadas por ese cliente, no como una respuesta de `fetch`. Lynkeus ve esos requests en un build de desarrollo, y `app.mock` los puede responder cuando conoce esa forma. Cada clave es el módulo nativo del cliente, y su valor dice en qué campo va cada parte de la respuesta.
+Una app que manda sus requests con un cliente HTTP nativo (un paquete como `react-native-ssl-pinning`, o su propio cliente de red) recibe las respuestas armadas por ese cliente, no como una respuesta de `fetch`. Lynkeus ve esos requests en un build de desarrollo, y `app.mock` los puede responder cuando conoce esa forma. Cada clave es el módulo nativo del cliente, y su valor dice en qué campo va cada parte de la respuesta. Un módulo que figura acá se observa se llame como se llame: un cliente cuyo nombre no dice HTTP (`AppTransport`) se ve en cuanto lo agregas.
 
 ```json
 "nativeHttp": {
-  "ApiClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
-  "GenericClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" }
+  "NetworkClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
+  "AppTransport": { "status": "statusCode", "body": "body" }
 }
 ```
 

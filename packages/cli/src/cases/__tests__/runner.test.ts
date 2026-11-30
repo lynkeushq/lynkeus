@@ -2203,13 +2203,13 @@ test('cases.interruptions in the wrong shape is refused with the shape it takes;
 test('a request check in an app with a native HTTP client says why it may see nothing', async () => {
   const { base } = fakeApp();
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-native-http-'));
-  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@mattermost/react-native-network-client': '1.9.0' } }));
+  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@acme/react-native-network-client': '1.9.0' } }));
   const c = parseCase('---\nid: ping\n---\nsteps:\n  - app.see: { request: "GET /api/v4/system/ping", timeoutMs: 100 }\n', 'ping.md');
   const report = await runCase(c, { base: { ...base, root: app }, config, fixtures });
   assert.equal(report.result, 'failed');
   assert.match(
     report.steps[0]!.error ?? '',
-    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
+    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @acme\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
   );
 });
 

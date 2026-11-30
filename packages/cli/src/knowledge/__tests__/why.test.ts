@@ -390,11 +390,11 @@ test('a connectivity probe and a missing translation are not named as a body of 
 });
 
 test('an app with a native HTTP client is told that what why says of requests covers only those it can see', () => {
-  const note = 'this app depends on @mattermost/react-native-network-client, a native HTTP client: …';
+  const note = 'this app depends on @acme/react-native-network-client, a native HTTP client: …';
   const none = explain({ screen: screen([el({}, 0)], 'saved_messages'), requests: [], inFlight: 0, target: { route: 'channel_list' }, nativeHttp: note });
   assert.match(
     none.find((f) => f.rule === 'no-requests')?.message ?? '',
-    /no request was seen while this ran, and this app depends on @mattermost\/react-native-network-client/,
+    /no request was seen while this ran, and this app depends on @acme\/react-native-network-client/,
   );
   const other = explain({
     screen: screen([el({ kind: 'text', text: 'x' }, 0)], 'saved_messages'),
