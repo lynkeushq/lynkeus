@@ -117,7 +117,7 @@ Para seguir un solo caso:
 npx lynkeus report history checkout-gift --project mi-app
 ```
 
-Muestra cada ejecución de ese caso con su resultado, su duración, la rama y el commit desde los que se hizo, y el reporte para abrir.
+Muestra cada ejecución de ese caso con su resultado, su duración, la rama y el commit desde los que se hizo, y el reporte para abrir. Si la ejecución se hizo con archivos sin commitear, dice cuántos eran (`+2 uncommitted`): dos ejecuciones del mismo commit pueden haber corrido código o casos distintos, y el reporte de cada una lista esos archivos.
 
 ## Intermitente o roto
 

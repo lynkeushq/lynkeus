@@ -523,6 +523,8 @@ export type CaseRun = {
   ms: number | null;
   branch?: string | null;
   commit?: string | null;
+  /** Files the run had uncommitted; from a service that does not say, absent. */
+  changedCount?: number;
   url: string;
 };
 
@@ -862,7 +864,7 @@ export const reportCommands = [
         const mark = { passed: '✓', retried: '↻', failed: '✗' } as const;
         const lines = found.runs.map(
           (r) =>
-            `${mark[r.outcome]}  ${r.at.slice(0, 16).replace('T', ' ')}  ${(r.ms === null ? '—' : `${(r.ms / 1000).toFixed(1)}s`).padStart(6)}  ${r.target ? `${r.target.padEnd(15)}  ` : ''}${[r.branch, r.commit].filter(Boolean).join(' @ ') || '—'}  ${r.url}`,
+            `${mark[r.outcome]}  ${r.at.slice(0, 16).replace('T', ' ')}  ${(r.ms === null ? '—' : `${(r.ms / 1000).toFixed(1)}s`).padStart(6)}  ${r.target ? `${r.target.padEnd(15)}  ` : ''}${[r.branch, r.commit].filter(Boolean).join(' @ ') || '—'}${r.changedCount ? ` +${r.changedCount} uncommitted` : ''}  ${r.url}`,
         );
         return { text: [`${found.title} (${project})`, ...lines].join('\n'), json: found };
       } catch (error) {
