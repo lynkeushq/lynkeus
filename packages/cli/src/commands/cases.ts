@@ -12,7 +12,17 @@ import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-pr
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
 import { caseArtifactId, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
-import { type CasesConfig, type CaseReport, expandSteps, missingFixtures, NO_FILM, type Prepared, preparable, runCase } from '../cases/runner.js';
+import {
+  type CasesConfig,
+  type CaseReport,
+  expandSteps,
+  interruptionsProblem,
+  missingFixtures,
+  NO_FILM,
+  type Prepared,
+  preparable,
+  runCase,
+} from '../cases/runner.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
@@ -710,6 +720,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
+  const interruptions = interruptionsProblem(config.interruptions);
+  if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
   const usual = resolveLaunch({}, ctx.config);
   const overridden =

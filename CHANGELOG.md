@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `cases.interruptions` with `see` given as an object crashed every step with "raw.startsWith is not a function". The list is now checked before the run and refused with the shape it takes, and `see` may be `{ testId }` or `{ text }`. Unit test.
 - `setup` treated a React Native CLI app that uses Expo modules as an Expo app: it ran `expo run:ios` (its pod install failed) and `expo start` (the bundle broke with "Property 'require' doesn't exist"). The project's own scripts now decide (`react-native start`/`run-ios` means React Native's CLI), and its own `pod-install` script installs the pods. Unit test.
 - `ci setup`'s time estimate counted evidence runs (frames and film, many times slower), so it jumped from 2 s to 18 s with nothing changed. Runs that kept frames or film no longer count, and the estimate says which runs it comes from. Unit test.
 - `record` on the iOS Simulator stopped at the Save Password prompt after a typed sign-in. It now gets past it as a case run does (answers "Not Now", or relaunches the app past a prompt with no words), the draft relaunches past it `on: ios`, and when nothing works `record stop` says what the person can do. Unit test.

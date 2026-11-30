@@ -653,7 +653,7 @@ Una **interrupción** es algo que la app puede poner en medio de cualquier paso:
 
 | Clave | Qué hace |
 |---|---|
-| `see` | El objetivo que delata la interrupción. |
+| `see` | El objetivo que delata la interrupción: un texto de objetivo (`"#unlock-keypad"`, `"Not now"`), o `{ "testId": … }` o `{ "text": … }`. Si la lista tiene otra forma, la corrida no empieza y el error dice qué forma espera. |
 | `do` | Los pasos que la resuelven. Pueden ser macros. |
 | `unless` | Opcional. Una expresión regular, sin distinción de mayúsculas. Si el valor del paso en curso coincide, ese paso trata justamente de la interrupción y se deja en paz. |
 

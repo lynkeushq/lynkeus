@@ -2172,3 +2172,22 @@ test('a system view that relaunches the app sets the case’s mocks once more, n
   assert.equal(adds, 2);
   assert.doesNotMatch((report.warnings ?? []).join('\n'), /never matched/);
 });
+
+test('cases.interruptions in the wrong shape is refused with the shape it takes; a see given as { testId } is taken', async () => {
+  const { interruptionsProblem } = await import('../runner.js');
+  assert.match(interruptionsProblem({ see: '#x', do: ['app.back'] }) ?? '', /^cases\.interruptions is a list/);
+  assert.match(
+    interruptionsProblem([{ see: { route: 'Consent' }, do: ['app.back'] }]) ?? '',
+    /^cases\.interruptions\[0\]\.see is the target .*\{"route":"Consent"\} is not one/,
+  );
+  assert.match(interruptionsProblem([{ see: '#x' }]) ?? '', /\.do is the list of steps/);
+  assert.equal(interruptionsProblem([{ see: { testId: 'consent' }, do: [{ 'app.press': '#accept' }], unless: 'consent' }]), undefined);
+  // Given as an object, the target is found as it is.
+  const { base, calls } = fakeApp();
+  const c = parseCase('---\nid: i\n---\nsteps:\n  - app.wait: { what: "#refresh", timeoutMs: 200 }\n', 'i.md');
+  const report = await runCase(c, { base, config: { ...config, interruptions: [{ see: { testId: 'refresh' }, do: ['app.back'] }] }, fixtures });
+  assert.ok(
+    calls.some((x) => x.method === 'find' && (x.params as { testId?: string }).testId === 'refresh'),
+    JSON.stringify(report.steps),
+  );
+});
