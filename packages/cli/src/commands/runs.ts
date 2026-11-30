@@ -106,7 +106,19 @@ const startRecording = async (ctx: Ctx): Promise<Result> => {
       code: 1,
     };
   }
-  const recorder = new Recorder(device);
+  const recorder = new Recorder(device, async (screen) => {
+    const words = screen.elements.filter((e) => e.system);
+    const notNow = words.find((e) => e.kind === 'button' && /^(not now|ahora no|nicht jetzt|plus tard|agora não|non ora)$/i.test(e.text ?? ''));
+    if (notNow) {
+      await device.press({ text: notNow.text! });
+      return 'answered';
+    }
+    // A view with no words is drawn by another process: only relaunching the app takes it away, on a Simulator.
+    if (words.length || device.server.hello?.platform !== 'ios') return undefined;
+    await device.relaunch();
+    await device.idle({ quietMs: 300, timeoutMs: 8000 }).catch(() => undefined);
+    return 'relaunched';
+  });
   await recorder.start();
   const lane = ctx.lane?.() ?? String(device.server.hello?.platform ?? 'the app');
   recording = { recorder, root: ctx.root, lane };
@@ -140,6 +152,7 @@ const stopRecording = async (ctx: Ctx, id: string | undefined): Promise<Result> 
     end: recorder.last,
     setup: wayHere(ctx, recorder.startRoute),
   });
+  const blocked = recorder.blocked ? `the recording could not go on: ${recorder.blocked}` : undefined;
   const switched = recorder.switched
     ? `the recorded app left the port and another one (${recorder.switched}) took it: the draft stops where the first one went; \`record start\` again on the app to record, with only that one attached`
     : undefined;
@@ -149,7 +162,7 @@ const stopRecording = async (ctx: Ctx, id: string | undefined): Promise<Result> 
   const saved = ctx.flags.write ? writeCase(ctx, name, text) : undefined;
   const where = saved ? saved.text : `draft kept in ${kept}; write: true saves it in the cases folder`;
   return {
-    text: `${text}\n${switched ? `⚠ ${switched}\n` : ''}${where}. Run it with case_run to verify it before relying on it, and fill its TODOs.`,
+    text: `${text}\n${switched ? `⚠ ${switched}\n` : ''}${blocked ? `⚠ ${blocked}\n` : ''}${where}. Run it with case_run to verify it before relying on it, and fill its TODOs.`,
     json: { id: name, draft: kept, touches: recorder.touches, case: text, ...(switched ? { switched: recorder.switched } : {}) },
     ...(saved && 'code' in saved ? { code: saved.code } : {}),
   };

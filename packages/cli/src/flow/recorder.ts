@@ -26,7 +26,9 @@ export type Recorded =
   | { kind: 'type'; at: Selector; text: string; secret: boolean; replaced: boolean }
   | { kind: 'unnamed'; x: number; y: number; route?: string }
   | { kind: 'route'; route: string }
-  | { kind: 'request'; method: string; path: string };
+  | { kind: 'request'; method: string; path: string }
+  /** A view another process drew over the app (iOS's Save Password prompt), and how the recording got past it. */
+  | { kind: 'system'; how: 'answered' | 'relaunched'; route?: string };
 
 const WRITES = /^(POST|PUT|PATCH|DELETE)$/;
 
@@ -79,7 +81,17 @@ export class Recorder {
   /** Which app took the port from the one recorded, when one did: nothing after that is in the draft. */
   switched: string | undefined;
 
-  constructor(private readonly device: RecorderDevice) {}
+  constructor(
+    private readonly device: RecorderDevice,
+    /**
+     * Gets the app out from under a system view the recording found over it, as a case run does: answers a prompt with
+     * words ("Not Now"), else relaunches the app. Undefined when it could not, and the recording says so.
+     */
+    private readonly pastSystemView?: (screen: Screen) => Promise<'answered' | 'relaunched' | undefined>,
+  ) {}
+
+  /** Why the recording cannot go on, when a system view covers the app and nothing got past it. */
+  blocked: string | undefined;
 
   async start(intervalMs = 400): Promise<void> {
     this.#app = appOf(this.device.server?.hello);
@@ -122,6 +134,18 @@ export class Recorder {
     // What was typed shows on the screen read now, if the field is still there, before any later touch moved on.
     if (before) this.#watchFields(before, after);
     for (const event of fresh.events) this.#event(event, before, after);
+    // iOS raises its Save Password prompt over the app after a typed sign-in; no touch from Lynkeus reaches it, and the
+    // recording stopped there (trial run 33). Past it the way a case run gets past it, and the draft says so.
+    if (after?.system && this.pastSystemView) {
+      const how = await this.pastSystemView(after).catch(() => undefined);
+      if (how) {
+        this.#flushTyped();
+        this.recorded.push({ kind: 'system', how, ...(after.route ? { route: after.route } : {}) });
+        this.blocked = undefined;
+        return;
+      }
+      this.blocked = `a view the app did not draw covers it on ${after.route ?? 'this screen'}: answer it on the device (iOS's Save Password prompt: "Not Now"), and the recording goes on`;
+    }
     this.last = after;
     if (after) this.#remember(after);
   }
@@ -214,6 +238,16 @@ export const recordedSteps = (recorded: Recorded[]): string[] =>
     if (r.kind === 'unnamed')
       return [`  # A touch at ${r.x},${r.y}${r.route ? ` on ${r.route}` : ''} hit nothing with a testID or text: add a testID there, or drop it.`];
     if (r.kind === 'route') return recorded[i + 1]?.kind === 'route' ? [] : [`  - app.wait: ${routeStep(r.route)}`];
+    if (r.kind === 'system')
+      return r.how === 'answered'
+        ? ['  # iOS\'s Save Password prompt came up here: a case run answers it "Not Now" by itself.']
+        : [
+            '  # iOS raised its Save Password prompt here, which no touch reaches: relaunched past it (the session is kept).',
+            '  - on: ios',
+            '    do:',
+            '      - app.relaunch',
+            ...(r.route ? [`      - app.wait: ${routeStep(r.route)}`] : []),
+          ];
     return [`  - app.wait: { request: ${yaml(`${r.method} ${r.path}`)} }`];
   });
 
