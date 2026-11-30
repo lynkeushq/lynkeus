@@ -813,3 +813,27 @@ test('a FastSim host is given a file of its own to keep the app’s storage in',
   });
   assert.match(fs.readFileSync(said, 'utf8'), /lynkeus-storage-[^/]+\/storage\.json/);
 });
+
+test('a FastSim host whose app threw before it registered is reported at once with the error, not waited on', async () => {
+  const p = project();
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  fs.mkdirSync(path.join(kit, 'bin'));
+  // The host stays up, as FastSim's does, and its log says the bundle threw.
+  fs.writeFileSync(
+    path.join(kit, 'bin', 'fastsim-run'),
+    `#!/bin/sh\nprintf '%s\\n' "Error: Failed to get NitroModules: The native NitroModules Turbo/Native-Module could not be found" 'Invariant Violation: "main" has not been registered.' > "${bundle}/hosts/$2.err"\nsleep 30\n`,
+    { mode: 0o755 },
+  );
+  const forPort = () => ({ base: { ...p.base, device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined });
+  const started = Date.now();
+  const outcome = await execute(['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], {
+    ...p.base,
+    forPort: forPort as never,
+  });
+  assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`);
+  assert.match(outcome.text ?? '', /its app never started: Error: Failed to get NitroModules[^\n]*the host's log: .*hosts\/\d+\.err/);
+});

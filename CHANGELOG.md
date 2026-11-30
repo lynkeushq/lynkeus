@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A FastSim host whose app threw before it registered ("Failed to get NitroModules" … "main has not been registered") was waited on for the whole host timeout, 600 s, and the answer only pointed at the log. The run now reads the host's log while it waits and reports the error at once. Unit test.
 - `cases.interruptions` with `see` given as an object crashed every step with "raw.startsWith is not a function". The list is now checked before the run and refused with the shape it takes, and `see` may be `{ testId }` or `{ text }`. Unit test.
 - `setup` treated a React Native CLI app that uses Expo modules as an Expo app: it ran `expo run:ios` (its pod install failed) and `expo start` (the bundle broke with "Property 'require' doesn't exist"). The project's own scripts now decide (`react-native start`/`run-ios` means React Native's CLI), and its own `pod-install` script installs the pods. Unit test.
 - `ci setup`'s time estimate counted evidence runs (frames and film, many times slower), so it jumped from 2 s to 18 s with nothing changed. Runs that kept frames or film no longer count, and the estimate says which runs it comes from. Unit test.

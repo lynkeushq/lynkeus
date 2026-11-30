@@ -1097,6 +1097,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         if (failure === late) break;
         if ((failure as { code?: string }).code === 'port-in-use')
           return `port ${port} is taken by another process (a \`lynkeus mcp\` server or another run's driver?): its host cannot attach to this run. Stop that process, or give this run other --ports`;
+        const dead = appNeverStarted(hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined);
+        if (dead) return `the host on port ${port} runs, and its app never started: ${dead}`;
         await new Promise((r) => setTimeout(r, Math.max(0, ATTACH_PROBE_MS - (Date.now() - tried))));
       }
       if (halt.signal.aborted) return undefined;
@@ -1584,6 +1586,26 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     return { code, reports, notes: told };
   }
   return { text: summary, json: reports, code, reports, notes: told };
+};
+
+/**
+ * Why a host's app never started, read off the host's log: the JavaScript threw before it registered, so nothing will
+ * attach however long the run waits (trial run 34: FastSim waited 600 s twice on "Failed to get NitroModules").
+ * The thrown error's first line and the log's path; undefined while the log says no such thing.
+ */
+export const appNeverStarted = (log: string | undefined): string | undefined => {
+  if (!log) return undefined;
+  let said: string;
+  try {
+    said = fs.readFileSync(log, 'utf8');
+  } catch {
+    return undefined;
+  }
+  if (!/has not been registered/.test(said)) return undefined;
+  const lines = said.split('\n').map((l) => l.trim());
+  const thrown = lines.find((l) => /\b(Error|ReferenceError|TypeError|SyntaxError|Invariant Violation)\b/.test(l) && !/has not been registered/.test(l));
+  const registered = lines.find((l) => /has not been registered/.test(l))!;
+  return `${(thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered; the host's log: ${log})`;
 };
 
 /**
