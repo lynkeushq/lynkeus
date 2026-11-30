@@ -966,3 +966,40 @@ test('a fatal error an earlier host left in the port’s log is not blamed on th
   assert.match(outcome.text ?? '', /did not bring its app within 2\.5 s/);
   assert.doesNotMatch(outcome.text ?? '', /runOnUISync/);
 });
+
+test('a frame with a sheet another process draws over an active app is flagged as not of the app', async (t) => {
+  // Trial run 35: iOS's Save Password sheet covered sign-in's frames 11 to 13, the app stayed active, and evidence
+  // said none showed a system view.
+  const sharp = await import('sharp').then((m) => m.default).catch(() => undefined);
+  if (!sharp) return t.skip('sharp is not installed');
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } })
+    .png()
+    .toBuffer();
+  let sheet = false;
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, appState: 'active', call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => (sheet ? { ...SCREEN, system: { frame: { x: 0, y: 400, w: 390, h: 444 } } } : SCREEN),
+    screenshot: async (file: string) => fs.writeFileSync(file, png),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-frames-sheet-'));
+  const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = () =>
+    runCase(parseCase('---\nid: f\n---\nsteps:\n  - app.see: { route: Home }\n', 'f.md'), { base, config: {}, evidence: { dir, screenshots: true } });
+  assert.ok(!(await run()).warnings?.some((w) => w.startsWith('frame not of the app')));
+  sheet = true;
+  const covered = await run();
+  assert.ok(
+    covered.warnings?.some((w) =>
+      /^frame not of the app at step 1 \(app\.see route: Home\): a view the app did not draw is in front of it, drawn by another process/.test(w),
+    ),
+    (covered.warnings ?? []).join('\n'),
+  );
+});
