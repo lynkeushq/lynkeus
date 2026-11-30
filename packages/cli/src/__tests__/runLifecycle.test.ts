@@ -1003,3 +1003,29 @@ test('a frame with a sheet another process draws over an active app is flagged a
     (covered.warnings ?? []).join('\n'),
   );
 });
+
+test('a FastSim host that printed a fatal error before its runtime was ready, then exited, says that error', async () => {
+  const { fatalJsError } = await import('../commands/cases.js');
+  // Trial run 35's Android host, as a kit that prints only the line and not React Native's report would leave it.
+  assert.equal(fatalJsError('[stub] RNUtils\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
+  assert.equal(fatalJsError('[stub] RNUtils\n'), undefined);
+  const p = project();
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-android');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  fs.mkdirSync(path.join(kit, 'bin'));
+  fs.writeFileSync(
+    path.join(kit, 'bin', 'fastsim-run'),
+    `#!/bin/sh\nprintf '%s\\n' '[js] [runtime not ready]: TypeError: undefined is not a function' '[time] start 148.601 ms' > "${bundle}/hosts/$2.err"\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  const forPort = () => ({ base: { ...p.base, device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined });
+  const outcome = await execute(['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], {
+    ...p.base,
+    forPort: forPort as never,
+  });
+  assert.match(outcome.text ?? '', /TypeError: undefined is not a function \(a fatal error in the app's JavaScript as it loaded/);
+  assert.doesNotMatch(outcome.text ?? '', /\[time\] start/);
+});
