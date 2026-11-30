@@ -4,6 +4,7 @@ import { fastsimRecord, headlessRecord } from '../cases/flakes.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { AgentError, type PortApp } from 'lynkeus-client';
 import type { HelloEvent } from 'lynkeus-protocol';
@@ -233,6 +234,15 @@ export const attachFailureCheck = (error: unknown, port: number, attachFix: stri
  */
 export const hostTestFlag = (root: string): string =>
   /\btestRegex\b/.test(jestConfigText(root)) ? '--testRegex=/\\.lynkeus/host/[^/]+\\.host\\.tsx$' : '--testMatch=**/.lynkeus/host/*.host.tsx';
+
+/**
+ * The preload that gives each module's require a `context` under jest, as Metro's has (an app that mounts Expo Router
+ * with `require.context`), as NODE_OPTIONS words; none when this CLI runs from its sources, which hold no build of it.
+ */
+export const requireContextPreload = (): string[] => {
+  const file = fileURLToPath(new URL('../hostRequireContext.cjs', import.meta.url));
+  return fs.existsSync(file) ? ['--require', JSON.stringify(file)] : [];
+};
 
 /** jest's own bin in the app, run by this node; \`npx jest\` spends a few hundred ms finding it on every start. */
 export const jestCommand = (root: string): { command: string; args: string[] } => {
@@ -486,7 +496,7 @@ export const headlessCommands = [
         );
       fs.writeFileSync(testFile, hostTest(rel.startsWith('.') ? rel : `./${rel}`, port, ctx.config, path.basename(ctx.root), unmock));
       // Node resolves `localhost` to ::1 first; local backends usually listen on IPv4 only.
-      const nodeOptions = [process.env.NODE_OPTIONS, '--dns-result-order=ipv4first'].filter(Boolean).join(' ');
+      const nodeOptions = [process.env.NODE_OPTIONS, '--dns-result-order=ipv4first', ...requireContextPreload()].filter(Boolean).join(' ');
       // LYNKEUS_HEADLESS tells the app's jest setup a host is starting, not its unit tests: a setup that stubs a native
       // SDK whole can leave it real there, so the call reaches the stand-in `nativeMocks` shows.
       // The config's native constants reach the host's environment, where the app's jest setup (installDefaultMocks) reads them before the app does.
