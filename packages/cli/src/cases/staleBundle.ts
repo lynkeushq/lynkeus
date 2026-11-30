@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -318,3 +318,72 @@ export const staleDeviceJs = (appDir: string, js: JsAgeNow, atMs: number, skip: 
 /** The warning a run gives about an app on a device running older JavaScript than its source. */
 export const staleJsWarning = (stale: StaleJs, where: string): string =>
   `⚠ the app on ${where} runs JavaScript older than ${stale.newest} (changed ${stale.changedAgoS} s ago; the app's code is from ${stale.codeAgoS} s ago, its ${stale.refreshed ? 'last Fast Refresh' : 'load, with no Fast Refresh since'}): the cases test the code as it was. Reload the app (r in Metro, or relaunch it), check that Fast Refresh is on and Metro reaches the app, then run again`;
+
+// Where generated files are build outputs or native copies, not what the app's JavaScript reads.
+const NOT_READ = /^(node_modules|ios|android|\.lynkeus|\.expo|\.git|build|coverage|DerivedData|vendor)(\/|$)|\/node_modules\//;
+const READ_BY_JS = /\.(json|[cm]?[jt]sx?)$/;
+const MOST_GENERATED = 5000;
+
+export type StaleCopy = { copy: string; source: string };
+
+/**
+ * Generated files the app's JavaScript reads that are older than the tracked file they come from: gitignored copies a
+ * script makes at install (Mattermost builds dist/assets/i18n/en.json from assets/base/i18n/en.json at postinstall),
+ * so a text changed in the source is not what the app shows until the script runs again (trial run 34). A copy is
+ * matched to the one tracked file whose path ends as its own does, folder and name; a copy with its source's content is
+ * current, whatever its date.
+ */
+export const staleGeneratedCopies = (root: string): StaleCopy[] => {
+  const git = (...args: string[]) => {
+    try {
+      return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
+    } catch {
+      return '';
+    }
+  };
+  const ignored = git('ls-files', '-o', '-i', '--exclude-standard', '--directory')
+    .split('\n')
+    .filter((p) => p && !NOT_READ.test(p));
+  if (!ignored.length) return [];
+  const files: string[] = [];
+  const walk = (rel: string) => {
+    if (files.length >= MOST_GENERATED) return;
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(path.join(root, rel));
+    } catch {
+      return;
+    }
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(path.join(root, rel))) walk(path.join(rel, name));
+    } else if (READ_BY_JS.test(rel)) files.push(rel.split(path.sep).join('/'));
+  };
+  for (const p of ignored) walk(p.replace(/\/$/, ''));
+  if (!files.length) return [];
+  const byTail = new Map<string, string[]>();
+  for (const tracked of git('ls-files').split('\n').filter(Boolean)) {
+    const tail = tracked.split('/').slice(-2).join('/');
+    byTail.set(tail, [...(byTail.get(tail) ?? []), tracked]);
+  }
+  const out: StaleCopy[] = [];
+  for (const copy of files) {
+    const tail = copy.split('/').slice(-2).join('/');
+    if (!tail.includes('/')) continue;
+    const sources = byTail.get(tail);
+    if (sources?.length !== 1) continue;
+    const source = sources[0]!;
+    try {
+      const [c, s] = [fs.statSync(path.join(root, copy)), fs.statSync(path.join(root, source))];
+      if (s.mtimeMs <= c.mtimeMs + IN_FLIGHT_MS) continue;
+      if (fs.readFileSync(path.join(root, copy)).equals(fs.readFileSync(path.join(root, source)))) continue;
+      out.push({ copy, source });
+    } catch {
+      // Gone meanwhile.
+    }
+  }
+  return out;
+};
+
+/** The warning a run gives about generated copies older than their sources. */
+export const staleCopiesWarning = (stale: StaleCopy[]): string =>
+  `⚠ ${stale[0]!.copy} is older than ${stale[0]!.source}, and differs from it${stale.length > 1 ? ` (and ${stale.length - 1} more generated file(s))` : ''}: the app reads a copy a script made (often at postinstall), so a change to the source is not what it shows until that script runs again; run it, then reload the app`;

@@ -24,8 +24,12 @@ export const isAppFolder = (root: string): boolean => ['package.json', 'pubspec.
  * The `cases.targets` to propose when a project declares none: FastSim for each of the app's platforms when this
  * machine has it installed (a seat downloaded it), else headless and the app's device platforms.
  */
-export const proposeTargets = (o: { fastsim: readonly Platform[]; platforms: readonly Platform[] }): TargetName[] =>
-  o.fastsim.length > 0 ? o.platforms.map((p): TargetName => `fastsim:${p}`) : ['headless', ...o.platforms];
+export const proposeTargets = (o: { fastsim: readonly Platform[]; platforms: readonly Platform[]; headlessFails?: boolean }): TargetName[] =>
+  o.fastsim.length > 0 ? o.platforms.map((p): TargetName => `fastsim:${p}`) : [...(o.headlessFails ? [] : (['headless'] as TargetName[])), ...o.platforms];
+
+/** Headless runs this app's cases as far as its record says: set up and passed one; set up and never passed one in several tries. */
+export const headlessProven = (facts: Pick<RunFacts, 'headless' | 'headlessRecord'>): 'yes' | 'no' | 'unknown' | 'unset' =>
+  !facts.headless.ok ? 'unset' : !facts.headlessRecord ? 'yes' : facts.headlessRecord.passed > 0 ? 'yes' : facts.headlessRecord.failed > 0 ? 'no' : 'unknown';
 
 /** The simulators, emulators and phones this machine has up; asking takes a fraction of a second, and none without Xcode or adb. */
 export const machineTargets = async (): Promise<{ simulators: DeviceInfo[]; android: DeviceInfo[] }> => {
@@ -40,6 +44,8 @@ export type RunFacts = {
   simulators?: DeviceInfo[];
   android?: (DeviceInfo & { reversed?: boolean })[];
   headless: SetupCheck;
+  /** The cases headless has passed and failed on this app; undefined when not read. */
+  headlessRecord?: { passed: number; failed: number };
   fastsim: { version: string; variant: string }[];
   /** Why the installed FastSim cannot start here (no entitlement, no sign-in), when lynkeus.io said so. */
   fastsimRefused?: string;
@@ -101,7 +107,7 @@ const declaredChecks = (facts: RunFacts): SetupCheck[] => {
   const group = 'targets' as const;
   if (typeof t.declared === 'string') return [{ what: t.declared, ok: false, group, fix: 'fix cases.targets in lynkeus.config.json' }];
   if (!t.declared) {
-    const proposed = proposeTargets({ fastsim: facts.fastsimRefused ? [] : t.kits, platforms: t.platforms });
+    const proposed = proposeTargets({ fastsim: facts.fastsimRefused ? [] : t.kits, platforms: t.platforms, headlessFails: headlessProven(facts) === 'no' });
     return [
       {
         what: 'cases.targets: none declared, so nothing says where a case must pass',
@@ -141,12 +147,29 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
     );
     if (phones.length) checks.push({ what: `${plural(phones.length, 'phone')} on adb: ${listed(phones)}`, ok: true, group });
   }
-  checks.push({
-    ...facts.headless,
-    what: facts.headless.ok ? 'headless, in Node with no simulator: ready' : 'headless, in Node with no simulator: not set up',
-    optional: true,
-    group,
-  });
+  const proven = headlessProven(facts);
+  const record = facts.headlessRecord;
+  checks.push(
+    !facts.headless.ok
+      ? { ...facts.headless, what: 'headless, in Node with no simulator: not set up', optional: true, group }
+      : proven === 'yes'
+        ? { ...facts.headless, what: `headless, in Node with no simulator: ready${record?.passed ? ', and cases passed on it' : ''}`, optional: true, group }
+        : proven === 'no'
+          ? {
+              what: `headless, in Node with no simulator: set up, and no case has passed on it (${record!.failed} failed): it may not render this app`,
+              ok: false,
+              optional: true,
+              group,
+              fix: '`lynkeus headless doctor` says which native module it lacks; a Simulator or emulator runs the app as it is',
+            }
+          : {
+              what: 'headless, in Node with no simulator: set up, not yet seen running this app',
+              ok: false,
+              optional: true,
+              group,
+              fix: 'run one case there (`case run --host <case>`) before writing on it: a host that starts may still render nothing of an app whose native modules it lacks',
+            },
+  );
   checks.push(
     facts.fastsim.length && facts.fastsimRefused
       ? {
@@ -177,24 +200,28 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
   const usable = facts.fastsim.length > 0 && !facts.fastsimRefused && (!named || named.some((t) => t.startsWith('fastsim')));
   const write = usable
     ? 'FastSim'
-    : facts.headless.ok
+    : proven === 'yes'
       ? 'headless (`case run --host`)'
       : facts.attached
         ? `the attached app (${facts.attached})`
         : device
           ? `a development build on ${device}`
-          : 'a development build on a Simulator or emulator, or headless after `lynkeus headless init`';
+          : proven === 'unknown'
+            ? 'headless once one case passes there (`case run --host <case>`), else a development build on a Simulator or emulator'
+            : 'a development build on a Simulator or emulator, or headless after `lynkeus headless init`';
   const declared = Array.isArray(facts.targets?.declared) ? facts.targets.declared : undefined;
   const inCi = declared?.filter((t) => CI_TARGETS.includes(t));
   const ci = inCi?.length
     ? `\`lynkeus ci\` runs the declared ${inCi.join(', ')}${inCi.length < declared!.length ? ` (${declared!.filter((t) => !inCi.includes(t)).join(', ')} need a device)` : ''}`
     : usable
       ? 'FastSim hosts side by side (`case run --jobs <n> --host-command`, see its README)'
-      : `headless (\`case run --host\`, no simulator and no build${facts.headless.ok ? '' : ', after `lynkeus headless init`'})`;
+      : proven === 'no'
+        ? 'nothing yet: headless has not rendered this app, and devices are not in CI'
+        : `headless (\`case run --host\`, no simulator and no build${facts.headless.ok ? '' : ', after `lynkeus headless init`'})`;
   const done = declared
     ? `a case is done when \`case run --on targets\` passes on the project's targets (${declared.join(', ')})`
     : facts.targets
-      ? `a case is done when it passes on the project's targets, and none are declared: ask the person which matter (proposed: ${json(proposeTargets({ fastsim: facts.fastsimRefused ? [] : facts.targets.kits, platforms: facts.targets.platforms }))}), set cases.targets, then check with \`case run --on targets\``
+      ? `a case is done when it passes on the project's targets, and none are declared: ask the person which matter (proposed: ${json(proposeTargets({ fastsim: facts.fastsimRefused ? [] : facts.targets.kits, platforms: facts.targets.platforms, headlessFails: headlessProven(facts) === 'no' }))}), set cases.targets, then check with \`case run --on targets\``
       : 'a case is done when `case run --on targets` passes on the targets the project declared (cases.targets)';
   return { checks, declared: declaredChecks(facts), advice: `write cases on ${write}; ${done}; in CI: ${ci}` };
 };

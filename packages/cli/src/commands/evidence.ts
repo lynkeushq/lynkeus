@@ -42,9 +42,17 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
   for (const run of runs)
     for (const report of run.reports) {
       let before: string | undefined;
+      let beforeRoute: string | undefined;
       report.steps.forEach((step, i) => {
         const now = step.screenshot ? hash(step.screenshot) : undefined;
-        if (now && before && now === before && ACTS.test(step.step))
+        // A navigation that lands after the frame was taken did change the screen: the step's route moved, or the
+        // next step (a wait or a look, no action of its own) shows another frame (trial run 34).
+        const next = report.steps[i + 1];
+        const landedLater =
+          (step.route !== undefined && beforeRoute !== undefined && step.route !== beforeRoute) ||
+          (!!next && !ACTS.test(next.step) && next.status === 'passed' && !!next.screenshot && hash(next.screenshot) !== now);
+        if (step.route !== undefined) beforeRoute = step.route;
+        if (now && before && now === before && ACTS.test(step.step) && !landedLater)
           out.push(
             `${run.label} ${report.id} step ${i + 1} (${step.step.slice(0, 60)}): same frame as the step before, the action changed nothing on screen (${step.screenshot})`,
           );

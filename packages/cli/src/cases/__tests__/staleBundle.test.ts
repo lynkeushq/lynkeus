@@ -357,3 +357,31 @@ test('a changed input with an older date is still a change: content decides, not
   at(path.join(root, 'About.js'), 500, 'export const text = 2\n');
   assert.equal(staleBundle(RUN, root)?.newest, 'About.js');
 });
+
+test('a gitignored copy the app reads, older than its tracked source and different, is named; one current or alike is not', async () => {
+  const { staleGeneratedCopies, staleCopiesWarning } = await import('../staleBundle.js');
+  const { execFileSync } = await import('node:child_process');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-generated-'));
+  const write = (rel: string, text: string, at?: number) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+    if (at) fs.utimesSync(path.join(root, rel), at, at);
+  };
+  const now = Date.now() / 1000;
+  write('.gitignore', 'dist\nnode_modules\n');
+  write('assets/base/i18n/en.json', '{"threads.replies":"1 answer"}', now);
+  write('assets/base/i18n/es.json', '{"threads.replies":"1 respuesta"}', now);
+  write('dist/assets/i18n/en.json', '{"threads.replies":"1 reply"}', now - 600);
+  write('dist/assets/i18n/es.json', '{"threads.replies":"1 respuesta"}', now - 600);
+  write('node_modules/x/i18n/en.json', '{}', now - 600);
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  const stale = staleGeneratedCopies(root);
+  assert.deepEqual(stale, [{ copy: 'dist/assets/i18n/en.json', source: 'assets/base/i18n/en.json' }]);
+  assert.match(
+    staleCopiesWarning(stale),
+    /^⚠ dist\/assets\/i18n\/en\.json is older than assets\/base\/i18n\/en\.json, and differs from it: the app reads a copy a script made/,
+  );
+  write('dist/assets/i18n/en.json', '{"threads.replies":"1 answer"}', now + 5);
+  assert.deepEqual(staleGeneratedCopies(root), []);
+});

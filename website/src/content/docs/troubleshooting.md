@@ -200,7 +200,7 @@ lynkeus screen
 - When its words are listed, press its button by its text, as a person would: `lynkeus press "Not Now"`. To get past it in any step of any case, add it to [`cases.interruptions`](/reference/configuration/#casesinterruptions): `see` its text, `do` the press.
 - When the line says another process draws it (iOS draws "Save Password?" that way), nothing from inside the app can read or tap it. Relaunch the app, or answer it on the device. To keep a suite from meeting it, sign in through an app command (`qa.register`) rather than through the form.
 - iOS raises that sheet a moment after the form goes away, so it can appear inside the next case, after its own `reset` or sign-out. When a case has not yet pressed, typed or swiped and a step lands under a view another process draws, Lynkeus relaunches the app, runs the steps before it again (app commands, mocks, waits), runs the step again, and warns that it did. A save-password prompt whose words are listed is answered "Not Now". Each happens at most once per case, on a Simulator or device; after the case has touched the app, the step fails as before, since a relaunch would lose where it was.
-- A permission prompt the OS shows at launch, such as iOS's or Android's notifications request, leaves the app inactive, and its buttons are in no tree Lynkeus reads: `press "Don't Allow"` answers `No element matches`, now with this explanation. Answer it before the case: `lynkeus os permissions grant notifications` on Android, `grant camera`, `photos`, `location` and the like on both. The iOS Simulator cannot answer the notifications prompt beforehand; answer it once by hand, and it is kept until the app is erased.
+- A permission prompt the OS shows at launch, such as iOS's or Android's notifications request, leaves the app inactive, and its buttons are in no tree Lynkeus reads: `press "Don't Allow"` answers `No element matches`, now with this explanation. Answer it before the case: `lynkeus os permissions grant notifications` on Android, `grant camera`, `photos`, `location` and the like on both. The iOS Simulator cannot answer the notifications prompt beforehand; answer it once by hand, and it is kept until the app is erased. When the app asks at launch and a fresh install meets it every time, have the app skip asking in a QA build: a command it registers (`qa.register`) or a debug flag it reads, so cases never meet the prompt.
 - On a development build with expo-dev-client, the same line on the first launch is usually Expo's dev-menu onboarding sheet ("This is the developer menu… Continue"), drawn natively outside React. `lynkeus setup` marks it seen after a fresh build and launches the app once more without it; otherwise `lynkeus status` marks it seen on every booted Simulator and emulator, and the next launch of the app does not show it.
 
 React Native's own development banner ("Refreshing...", "Loading from Metro..."), which a development build or the Expo dev client shows at the top while Metro sends new code, is not a system view: Lynkeus knows its window by the class that handles its touches and leaves it out, and `idle`, and so each frame of a run, waits until it has gone. An app built with an older `lynkeus-agent` still lists it as `+system` until it is rebuilt.
@@ -318,6 +318,14 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 - In cases, add it to `cases.interruptions` in `lynkeus.config.json`. See [Interruptions](/reference/case-format/#interruptions).
 - For `smoke` and `crawl`, pass `--overlay-when '#key-1' --overlay-flow flows/keypad.json`.
 - By hand, compose it from commands: `lynkeus wait '#key-1'`, `lynkeus press '#key-1'`, `lynkeus wait '#key-1' --gone`.
+
+### A changed text still passes, or the old one still shows
+
+**What you see.** You changed a string (a translation, a config value), and the case that checks the old text still passes. `case run` starts with `⚠ dist/assets/i18n/en.json is older than assets/base/i18n/en.json, and differs from it`.
+
+**Why.** The app reads a copy of that file that a script generates, often at `postinstall`, into a folder git ignores. Until the script runs again, the app shows what the copy says. Lynkeus compares each such copy the app's JavaScript can read with the one tracked file whose path ends like it, and names the ones older than their source and different from it.
+
+**Fix.** Run the script that makes the copy (the project's `postinstall`, or the one it calls), reload the app, and run the case again.
 
 ## The map
 

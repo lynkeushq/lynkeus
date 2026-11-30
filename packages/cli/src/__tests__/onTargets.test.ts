@@ -224,18 +224,37 @@ test('a failure on any target fails the run, with its step and error on its line
   assert.doesNotMatch(verbose.outcome.text ?? '', /run that target again/);
 });
 
-test('a mock no request matched is said under the case on each target, passed or not, brief or not', async () => {
+test('a mock no request matched is said under the case on each target; brief counts such passes on one line', async () => {
   const plans = { simulator: { flags: {}, jobs: 1 }, headless: host() };
   const warning = 'mock rule GET /v1/feed.json never matched; GET /api/v1/api.json went to the network';
   const results = {
     simulator: { code: 0, reports: [passed('podcast-error', { warnings: [warning, 'no film: the recorder wrote no file'] })] },
     headless: { code: 0, reports: [passed('podcast-error')] },
   };
-  for (const brief of [false, true]) {
-    const { outcome } = await onTargets({ plans, results, cases: ['podcast-error'], brief });
-    assert.match(outcome.text ?? '', new RegExp(`✅ simulator {2}podcast-error\n {4}⚠ ${warning.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`));
-    assert.doesNotMatch(outcome.text ?? '', /no film/);
-  }
+  const { outcome } = await onTargets({ plans, results, cases: ['podcast-error'] });
+  assert.match(outcome.text ?? '', new RegExp(`✅ simulator {2}podcast-error\n {4}⚠ ${warning.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`));
+  assert.doesNotMatch(outcome.text ?? '', /no film/);
+  const brief = await onTargets({ plans, results, cases: ['podcast-error'], brief: true });
+  assert.doesNotMatch(brief.outcome.text ?? '', /✅ simulator/);
+  assert.match(
+    brief.outcome.text ?? '',
+    /^⚠ 1 passed with a warning that they may have passed on the wrong thing .*: podcast-error \(simulator\); without brief, each says which$/m,
+  );
+});
+
+test('cases that failed alike on a target are one line, with the first of them named', async () => {
+  const plans = { headless: host() };
+  const alike = (id: string) => failed(id, 'Timed out waiting for {"testId":"channel_list.screen"}');
+  const ids = Array.from({ length: 27 }, (_, i) => `nav-${String(i).padStart(2, '0')}`);
+  const results = { headless: { code: 1, reports: [...ids.map(alike), failed('other')] } };
+  const { outcome } = await onTargets({ plans, results, cases: [...ids, 'other'] });
+  const text = outcome.text ?? '';
+  assert.match(
+    text,
+    /^❌ headless {2}27 cases — step 2\/3 app\.see: "#welcome": Timed out waiting for \{"testId":"channel_list\.screen"\}: nav-00, nav-01, nav-02, nav-03, nav-04 and 22 more$/m,
+  );
+  assert.match(text, /^❌ headless {2}other — /m);
+  assert.equal(text.split('\n').filter((l) => l.startsWith('❌')).length, 2);
 });
 
 test('a target whose run could not start fails the run and says why', async () => {

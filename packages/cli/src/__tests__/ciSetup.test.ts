@@ -451,3 +451,20 @@ test('the time estimate leaves out runs that kept frames or film, and says which
     /all 1 cases about 2 s on 2 hosts \(from the last passing run of 1 of them on this machine, 2026-11-28, leaving out runs that kept frames or film;/,
   );
 });
+
+test('ci setup warns that a headless job would fail every case when no case ever passed on headless here', async () => {
+  const { Flakes } = await import('../cases/flakes.js');
+  const { root, config } = repo('', {});
+  const ledger = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+  ledger.note(
+    { id: 'home', file: 'home.md', result: 'failed', ms: 9000, steps: [{ step: 'app.see #home', status: 'failed', ms: 9000, error: 'x' }] },
+    new Date(),
+    undefined,
+    { where: 'host:ios' },
+  );
+  ledger.save();
+  assert.match(setupCi(root, config).lines[0]!, /^⚠ no case has passed on headless for this app \(1 failed\): a CI job there would fail every case/);
+  ledger.note({ id: 'home', file: 'home.md', result: 'passed', ms: 900, steps: [] }, new Date(), undefined, { where: 'host:ios' });
+  ledger.save();
+  assert.doesNotMatch(setupCi(root, config).lines.join('\n'), /no case has passed on headless/);
+});

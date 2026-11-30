@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { headlessRecord } from '../cases/flakes.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -291,7 +292,8 @@ export const proposeCasesTargets = (root: string, config: LynkeusConfig, kits: P
   } catch {
     return `cases.targets: not written, ${path.basename(file)} is not JSON Lynkeus can read; add "cases": { "targets": [...] } yourself`;
   }
-  const proposed = proposeTargets({ fastsim: kits, platforms: appPlatforms(root) });
+  const tried = headlessRecord(root);
+  const proposed = proposeTargets({ fastsim: kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
   const from = `${kits.length ? 'the FastSim installed here' : 'this machine (no FastSim installed)'} and the app's platforms`;
   if (write === undefined)
     return `cases.targets: none declared; proposed ${JSON.stringify(proposed)} (from ${from}). Where a case must pass is the person's call: ask them, then write it (\`lynkeus init --targets proposed\`, or --targets headless,ios)`;
@@ -405,6 +407,7 @@ export const headlessCommands = [
         simulators: found?.simulators,
         android: found?.android.map((d) => ({ ...d, reversed: reversed.includes(d.id) })),
         headless: runtime.headlessCheck(ctx.root, entryOf(ctx)),
+        headlessRecord: headlessRecord(ctx.root),
         fastsim: installedFastsim(),
         fastsimCache: fastsimCacheNote(),
         ...(isAppFolder(ctx.root)

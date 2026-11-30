@@ -69,6 +69,8 @@ import {
   staleDeviceJs,
   staleJsWarning,
   startsFastsim,
+  staleCopiesWarning,
+  staleGeneratedCopies,
 } from '../cases/staleBundle.js';
 import { fastsimCacheNote, fastsimRefusal, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
 import { writeRunReport } from './localReport.js';
@@ -736,6 +738,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
+  // Generated files the app reads, older than their sources: said before the run, and again in its answer.
+  const staleCopies = ctx.flags['dry-run'] ? [] : staleGeneratedCopies(ctx.root);
+  const copiesNote = staleCopies.length ? staleCopiesWarning(staleCopies) : undefined;
+  if (copiesNote) ctx.err(copiesNote);
   const interruptions = interruptionsProblem(config.interruptions);
   if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
@@ -1537,6 +1543,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     ? nativeHttpNote(nativeHttpClients(ctx.root))
     : undefined;
   const notes = [
+    ...(copiesNote ? [copiesNote] : []),
     ...(nativeHttp ? [`⚠ ${nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
@@ -1580,20 +1587,29 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   ];
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
   const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);
+  // A dry run ran nothing: each case is said parsed, and its steps opened only where one cannot run (or verbose asks):
+  // every case's full listing was 8.6 KB of an agent's context in trial run 34, for nothing it had to read.
+  const dryLines = (id: string): string => {
+    const listed = expandSteps(cases.find((c) => c.id === id)!, config);
+    const steps = listed.filter((l) => /^\s+\d+\. /.test(l)).length;
+    return verbose || listed.some((l) => l.includes('✗')) ? `\n${listed.join('\n')}` : ` (${steps} step${steps === 1 ? '' : 's'}; verbose lists them)`;
+  };
   const summary = [
     ...reports.map(
       (r) =>
-        `${{ passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
+        `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
         (ctx.attached && r.result !== 'passed'
           ? `\n${describe(r, { verbose, headline: false })}`
           : r.warnings?.length
             ? `\n${r.warnings.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
-        (dry ? `\n${expandSteps(cases.find((c) => c.id === r.id)!, config).join('\n')}` : ''),
+        (dry ? dryLines(r.id) : ''),
     ),
     ...left,
-    `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+    dry
+      ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
+      : `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     ...notes,
     ...uploadedUnder,
   ].join('\n');
