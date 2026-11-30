@@ -1,3 +1,4 @@
+import { nativeViewHints, nativeViewsEnv, nativeViewsProblem } from '../cases/nativeViews.js';
 import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
 import { nativeModuleOwner } from '../cases/nativeSpecs.js';
@@ -745,6 +746,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   if (copiesNote) ctx.err(copiesNote);
   const interruptions = interruptionsProblem(config.interruptions);
   if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
+  const views = nativeViewsProblem(config.nativeViews);
+  if (views) return { text: `${views} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
   const usual = resolveLaunch({}, ctx.config);
   const overridden =
@@ -797,6 +800,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   // Asked before this run writes itself in.
   let ranOnDevice = false;
   let framesMs = 0;
+  // What FastSim hosts said of native views they do not have: once each in the answer.
+  const viewHints = new Set<string>();
   let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
@@ -1009,6 +1014,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     }
     // The config's native constants reach the host's environment: it reads them when it starts, before the app does.
     const nativeValues = nativeValuesEnv(config.nativeMocks, ctx.root);
+    const nativeViews = nativeViewsEnv(config.nativeViews);
     // Asked for each host started: a run may outlast the grant it began with.
     const hostEnv = async (): Promise<NodeJS.ProcessEnv> => {
       const got = grants && 'env' in grants ? await grants.env() : { env: process.env };
@@ -1019,6 +1025,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         ...got.env,
         ...(token && !got.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
+        ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
       };
     };
     // Why a host that runs never brought its app, when its log or its bundle tells: an agent kept off for want of a token.
@@ -1374,6 +1381,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                     : {}),
                   onStep: (p) => emit({ type: 'step', at: now(), id: c.id, job: index, ...p }),
                 });
+                // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
+                if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);
                 const mine = keepHosts ? kept[index] : host;
                 const lost = report.result === 'failed' && mine ? ((await hostLost(mine, undefined)) ?? agentSilent(report, mine, headlessHosts)) : undefined;
                 if (lost) {
@@ -1588,6 +1597,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         })
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
+    ...[...viewHints].map((hint) => `⚠ ${hint}`),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
     ...iterationHints({
       reports,

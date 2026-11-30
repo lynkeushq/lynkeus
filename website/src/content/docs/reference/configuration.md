@@ -227,6 +227,7 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.interruptions` | array | none | What the app may put in the way of any step, and the steps that get past it. |
 | `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
+| `cases.nativeViews` | object | none | Native views Lynkeus FastSim does not have, drawn as a host component it knows (`"TextInput"`). |
 | `cases.serverEvents` | object | none | A fixture that says what the backend told its own analytics during each step, for reports. |
 | `cases.appEvents` | object | none | The service the app's own event list feeds, so a report names it instead of "App". |
 
@@ -349,3 +350,15 @@ Lynkeus FastSim draws no in-app browser: an `ASWebAuthenticationSession` (a sign
 ```
 
 `{ "ios": "…" }` sets it for iOS only. A case then checks that the browser opened where it should with [`app.see: { browser: … }`](/reference/case-format/#appsee), and goes on as the app does once the provider answers. On a device the session is real, and a person or a test account signs in.
+
+### `cases.nativeViews`
+
+Lynkeus FastSim does not have every native view an app may ship. One it lacks draws as an empty box, and typing never reaches it. When such a view is a host component FastSim knows with a feature added (a `TextInput` that also takes pasted images, say), `nativeViews` has FastSim draw and type it as that component:
+
+```json
+"cases": {
+  "nativeViews": { "PasteTextInput": "TextInput" }
+}
+```
+
+Each key is the view's name as the app's native code registers it; each value is the host component it is drawn as, and today that can only be `"TextInput"`. Any other value stops `case run` before it starts a host, naming the ones accepted. Every FastSim host gets the map as it starts (`LYNKEUS_NATIVE_VIEWS`, JSON). When the app mounts a view FastSim lacks that carries a `TextInput`'s props, the host says so, and the run's answer repeats that line with the `nativeViews` entry that fixes it. On a device the view is the real one and this setting is not used.

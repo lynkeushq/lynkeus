@@ -76,6 +76,11 @@ export type CasesConfig = {
    */
   nativeMocks?: Record<string, NativeMock | null>;
   /**
+   * Native views Lynkeus FastSim does not have, drawn as a host component it does: `{ "PasteTextInput": "TextInput" }`
+   * for a TextInput with a feature added. Passed to each FastSim host as it starts (LYNKEUS_NATIVE_VIEWS).
+   */
+  nativeViews?: Record<string, string>;
+  /**
    * How a native HTTP client's answer is built, keyed by its module (`ApiClient`): which field holds the status, the
    * body and, if it has them, the headers and an ok flag. With it, `app.mock` answers that client's calls in its own
    * shape; without it, a mock that matches one fails the step and says to set this.

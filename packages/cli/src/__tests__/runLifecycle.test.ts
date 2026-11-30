@@ -1148,3 +1148,43 @@ test('a case checks the in-app browser the app opened from its FastSim host’s 
   const elsewhere = await run('  - app.see: { browser: example.com }\n', '');
   assert.equal(elsewhere.result, 'unsupported');
 });
+
+test('cases.nativeViews reaches each FastSim host as LYNKEUS_NATIVE_VIEWS, is refused when invalid, and the host’s hint is in the answer', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'cases', 'slow.md'), '---\nid: compose\n---\nsteps:\n  - app.press: "#go"\n');
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  fs.mkdirSync(path.join(kit, 'bin'));
+  const got = path.join(kit, 'views');
+  // The host keeps what it was given, and says it met a view it does not have.
+  fs.writeFileSync(
+    path.join(kit, 'bin', 'fastsim-run'),
+    `#!/bin/sh\nprintf '%s' "$LYNKEUS_NATIVE_VIEWS" > "${got}"\nprintf '%s\\n' "[fastsim] PasteTextInput is a native view with a TextInput's props that FastSim does not have: it draws as an empty box and typing does not reach it. If it is a TextInput with a feature added, \\"nativeViews\\": { \\"PasteTextInput\\": \\"TextInput\\" } in lynkeus.config.json's cases makes FastSim draw and type it as one." > "${bundle}/hosts/$2.err"\nsleep 30\n`,
+    { mode: 0o755 },
+  );
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: ['clock'] }, port: p.port, call: async () => null },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    press: async () => ({ x: 0, y: 0, mode: 'native' }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const forPort = () => ({ base: { ...p.base, device: async () => app }, stop: async () => undefined });
+  const argv = ['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)];
+  const refused = await execute(argv, { ...p.base, config: { cases: { nativeViews: { PasteTextInput: 'Text' } } }, forPort: forPort as never });
+  assert.equal(refused.code, 2);
+  assert.match(
+    refused.text ?? '',
+    /cases\.nativeViews\.PasteTextInput is "Text": Lynkeus FastSim draws a native view only as "TextInput" \(lynkeus\.config\.json\)/,
+  );
+  assert.ok(!fs.existsSync(got), 'no host started');
+  const run = await execute(argv, { ...p.base, config: { cases: { nativeViews: { PasteTextInput: 'TextInput' } } }, forPort: forPort as never });
+  assert.equal(fs.readFileSync(got, 'utf8'), '{"PasteTextInput":"TextInput"}');
+  assert.match(run.text ?? '', /⚠ PasteTextInput is a native view with a TextInput's props that FastSim does not have/);
+});

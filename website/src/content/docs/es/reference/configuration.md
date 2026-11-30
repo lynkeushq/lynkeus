@@ -233,6 +233,7 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.interruptions` | lista | ninguno | Lo que la app puede poner en medio de cualquier paso, y cómo quitarlo. |
 | `cases.nativeHttp` | objeto | ninguno | La forma de la respuesta de un cliente HTTP nativo, para que `app.mock` responda sus llamadas. |
 | `cases.nativeMocks` | objeto | ninguno | Qué responden los SDK nativos que un host sin pantalla no puede ejecutar, y el valor de las constantes nativas que el host no conoce. |
+| `cases.nativeViews` | objeto | ninguno | Vistas nativas que Lynkeus FastSim no tiene, dibujadas como un componente que sí conoce (`"TextInput"`). |
 | `cases.serverEvents` | objeto | ninguno | Un fixture que dice qué le contó el backend a su propia analítica en cada paso, para los reportes. |
 | `cases.appEvents` | objeto | ninguno | El servicio al que va la lista de eventos propia de la app, para que el reporte lo nombre en vez de "App". |
 
@@ -381,6 +382,8 @@ La app lee una constante la primera vez que toca el módulo, de modo que el host
 
 El valor correcto está en el código nativo de la librería. Busca en `node_modules/<librería>` el fuente de iOS (`constantsToExport`, `getConstants`) o de Android (`getConstants()` del módulo en Java o Kotlin) que la define, o pídeselo a un agente: la respuesta de `case_run` por MCP trae la misma lista.
 
+Solo se detectan las propiedades leídas directamente del módulo. Lo que la app obtiene con `getConstants()` viene de un objeto simple: una clave que falta ahí da `undefined` y no se lista.
+
 #### La vuelta del inicio de sesión en un navegador dentro de la app
 
 Lynkeus FastSim no dibuja navegadores dentro de la app. Una `ASWebAuthenticationSession` (el inicio de sesión de `openAuthSessionAsync` en expo-web-browser, de react-native-app-auth o de la sesión de autenticación de react-native-inappbrowser) no tiene una página donde iniciar sesión, así que la sesión necesita la URL con la que el proveedor habría devuelto a la app. Se la das como una constante con la clase nativa como clave; así le llega a cualquier librería que abra la sesión:
@@ -393,7 +396,18 @@ Lynkeus FastSim no dibuja navegadores dentro de la app. Una `ASWebAuthentication
 
 Con `{ "ios": "…" }` vale solo en iOS. El caso comprueba que el navegador se abrió donde correspondía con [`app.see: { browser: … }`](/es/reference/case-format/#appsee) y sigue como sigue la app cuando el proveedor responde. En un dispositivo la sesión es real: inicia sesión una persona o una cuenta de prueba.
 
-Solo se detectan las propiedades leídas directamente del módulo. Lo que la app obtiene con `getConstants()` viene de un objeto simple: una clave que falta ahí da `undefined` y no se lista.
+
+### `cases.nativeViews`
+
+Lynkeus FastSim no tiene todas las vistas nativas que puede traer una app. Una que no tiene se dibuja como una caja vacía y lo que se escribe nunca le llega. Si esa vista es un componente que FastSim sí conoce con algo agregado, por ejemplo un `TextInput` que además acepta pegar imágenes, `nativeViews` le dice a FastSim que la dibuje y la trate como ese componente:
+
+```json
+"cases": {
+  "nativeViews": { "PasteTextInput": "TextInput" }
+}
+```
+
+La clave es el nombre con el que el código nativo de la app registra la vista; el valor, el componente con el que FastSim la dibuja. Hoy el único valor posible es `"TextInput"`: con cualquier otro, `case run` no arranca y dice cuáles acepta. Cada host de FastSim recibe este mapa al arrancar (`LYNKEUS_NATIVE_VIEWS`, en JSON). Cuando la app monta una vista que FastSim no tiene y que lleva las props de un `TextInput`, el host lo dice y la respuesta de `case run` repite esa línea, con el `nativeViews` que la resuelve. En un dispositivo la vista es la real y esta configuración no se usa.
 
 ## Lo que no va en este archivo
 
