@@ -500,7 +500,7 @@ export const headlessCommands = [
       // LYNKEUS_HEADLESS tells the app's jest setup a host is starting, not its unit tests: a setup that stubs a native
       // SDK whole can leave it real there, so the call reaches the stand-in `nativeMocks` shows.
       // The config's native constants reach the host's environment, where the app's jest setup (installDefaultMocks) reads them before the app does.
-      const nativeValues = nativeValuesEnv(ctx.config.cases?.nativeMocks);
+      const nativeValues = nativeValuesEnv(ctx.config.cases?.nativeMocks, ctx.root);
       const apiEnv = apiEnvOf(ctx);
       const expoConfig = expoConfigJson(ctx.root);
       const env = {

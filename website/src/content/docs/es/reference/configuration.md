@@ -331,6 +331,7 @@ Cada clave tiene la forma `Módulo.método`, con el nombre del módulo nativo ta
 | Campo | Qué hace |
 |---|---|
 | `result` | El valor con el que se resuelve la llamada. |
+| `sync` | Opcional, junto con `result`. La llamada devuelve `result` directamente en lugar de una Promise. Si no lo pones, Lynkeus lo deduce del spec TurboModule del módulo: un método que no devuelve una Promise (`getWindowDimensions: () => WindowDimensions`) responde en el momento. En Lynkeus FastSim, las entradas con `result` le llegan al host cuando arranca, así que también se responde una llamada que la app hace mientras carga. |
 | `screen` | Muestra una página sustituta, con `title`, y opcionalmente `subtitle`, `image` (una URI) y `buttons`. |
 
 `buttons` es un objeto que va de la etiqueta de cada botón al resultado que devuelve. Cada botón se puede pulsar como `#native-mock-<etiqueta>`.

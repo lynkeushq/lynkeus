@@ -55,6 +55,11 @@ export type NativeMock = {
   android?: unknown;
   /** The property does not exist on this platform (`true` for both, or the platforms listed): it reads as undefined. */
   absent?: boolean | ('ios' | 'android')[];
+  /**
+   * With `result`: the call returns it at once instead of resolving a Promise with it. Read from the module's TurboModule
+   * spec when left out (a method declared to return no Promise); set it where there is no spec.
+   */
+  sync?: boolean;
 };
 
 export type CasesConfig = {

@@ -299,6 +299,7 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 | Key | Type | Meaning |
 |---|---|---|
 | `result` | any | What the call resolves with. |
+| `sync` | boolean | Optional, with `result`. The call returns `result` at once instead of resolving a Promise with it. When it is left out, it comes from the module's TurboModule spec: a method declared to return no Promise (`getWindowDimensions: () => WindowDimensions`) returns at once. On Lynkeus FastSim, `result` entries reach the host as it starts, so a call the app makes while it loads is answered too. |
 | `screen` | object | A stand-in page shown in place of the SDK's own screen. |
 | `screen.title` | string | The page's title. |
 | `screen.subtitle` | string | Optional. A second line. |

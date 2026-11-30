@@ -1000,7 +1000,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       if ('failed' in grants) return grants.failed;
     }
     // The config's native constants reach the host's environment: it reads them when it starts, before the app does.
-    const nativeValues = nativeValuesEnv(config.nativeMocks);
+    const nativeValues = nativeValuesEnv(config.nativeMocks, ctx.root);
     // Asked for each host started: a run may outlast the grant it began with.
     const hostEnv = async (): Promise<NodeJS.ProcessEnv> => {
       const got = grants && 'env' in grants ? await grants.env() : { env: process.env };
@@ -1035,7 +1035,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     // Why a host this run started is gone, from how it exited and, for a FastSim host, the last line of its log.
     const hostGone = (host: ChildProcess, port: number): string | undefined => {
       if (!exited(host)) return undefined;
-      const said = hostCommand ? lastLogLine(fastsimHostLog(hostCommand, port, ctx.root)) : undefined;
+      const log = hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined;
+      // The error that stopped the app, when the log has one; its last line is often only the host's timing.
+      const said = appNeverStarted(log, ctx.root) ?? lastLogLine(log);
       return `the host on port ${port} ${lastWords.get(host)?.() ?? `exited (${host.exitCode ?? host.signalCode})`}${said ? `: ${said}` : ''}`;
     };
     // A job whose host died, or never brought its app, cannot run the cases left: they are not run, and the run says why.
@@ -1637,7 +1639,10 @@ const LOADER_FRAMES = new Set(['anonymous', 'loadModuleImplementation', 'guarded
  */
 export const fatalJsError = (said: string): string | undefined => {
   const fatal = /\.isFatal\s+(?:1|true)\b/.exec(said);
-  if (!fatal) return undefined;
+  // A host that prints the error before React Native's handler does (or without it): Hermes throws before the
+  // runtime is ready, so nothing of the app runs after it.
+  const early = /\[runtime not ready\]:\s*([^\n]+)/.exec(said)?.[1]?.trim();
+  if (!fatal) return early ? early.slice(0, 300) : undefined;
   const start = said.lastIndexOf('ProcessedError {', fatal.index);
   if (start < 0) return undefined;
   const block = said.slice(start, fatal.index);

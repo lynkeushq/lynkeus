@@ -63,8 +63,34 @@ const constantsOf = (member: string, text: string): string[] => {
     .filter((name): name is string => name !== undefined);
 };
 
+/** The text after the parenthesis that opens at `open` closes, or undefined when it never does. */
+const afterParens = (text: string, open: number): string | undefined => {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return text.slice(i + 1);
+  }
+  return undefined;
+};
+
+/**
+ * Whether a method member answers with a Promise: `load(): Promise<X>` and `load: () => Promise<X>` do, `isTablet():
+ * boolean` and `getWindowDimensions: () => Dimensions` return their value at once. Undefined when it cannot tell.
+ */
+const returnsPromise = (member: string, name: string): boolean | undefined => {
+  const rest = member
+    .slice(member.indexOf(name) + name.length)
+    .replace(/^\?/, '')
+    .trimStart();
+  const open = rest.startsWith('(') ? 0 : rest.startsWith(':') ? rest.indexOf('(') : -1;
+  if (open < 0) return undefined;
+  const after = afterParens(rest, open)?.trimStart();
+  const type = after?.startsWith('=>') ? after.slice(2) : after?.startsWith(':') ? after.slice(1) : undefined;
+  return type === undefined ? undefined : /^\s*Promise\s*</.test(type);
+};
+
 /** The module a spec file registers and the kind of each member, from its source; undefined when it registers none. */
-export const parseSpec = (source: string): { module: string; members: Map<string, NativeMemberKind> } | undefined => {
+export const parseSpec = (source: string): { module: string; members: Map<string, NativeMemberKind>; sync: Set<string> } | undefined => {
   const text = withoutComments(source);
   const registered = /TurboModuleRegistry\.(?:get|getEnforcing)\s*<\s*([\w$]+)\s*>\s*\(\s*['"]([^'"]+)['"]/.exec(text);
   if (!registered) return undefined;
@@ -73,6 +99,7 @@ export const parseSpec = (source: string): { module: string; members: Map<string
   const body = declared ? braced(text, declared.index + declared[0].length - 1) : undefined;
   if (body === undefined) return undefined;
   const kinds = new Map<string, NativeMemberKind>();
+  const sync = new Set<string>();
   for (const member of members(body.replace(/^\|/, '').replace(/\|$/, ''))) {
     const found = MEMBER.exec(member);
     if (!found) continue;
@@ -83,8 +110,9 @@ export const parseSpec = (source: string): { module: string; members: Map<string
     }
     const type = found[2] === '(' ? '(' : member.slice(found[0].length).trimStart();
     kinds.set(name, type.startsWith('(') ? 'method' : 'constant');
+    if (type.startsWith('(') && returnsPromise(member, name) === false) sync.add(name);
   }
-  return { module: module!, members: kinds };
+  return { module: module!, members: kinds, sync };
 };
 
 const specDir = (pkgDir: string): string | undefined => {
@@ -136,11 +164,11 @@ const specFiles = (dir: string, depth = 2): string[] => {
 };
 
 /** The members of `modules` as the specs under `root` declare them; a module with no spec found is left out. */
-export const readNativeSpecs = (root: string, modules: Iterable<string>): NativeSpecs => {
+const specsOf = (root: string, modules: Iterable<string>): Map<string, NonNullable<ReturnType<typeof parseSpec>>> => {
   const wanted = new Set(modules);
-  const specs: NativeSpecs = new Map();
+  const specs = new Map<string, NonNullable<ReturnType<typeof parseSpec>>>();
   if (wanted.size === 0) return specs;
-  for (const pkg of packageDirs(root)) {
+  for (const pkg of [...new Set([...packageDirs(root), ...workspaceDirs(root)])]) {
     const dir = specDir(pkg);
     if (!dir) continue;
     for (const file of specFiles(dir)) {
@@ -153,11 +181,18 @@ export const readNativeSpecs = (root: string, modules: Iterable<string>): Native
       }
       if (!source.includes('TurboModuleRegistry')) continue;
       const spec = parseSpec(source);
-      if (spec && wanted.has(spec.module) && !specs.has(spec.module)) specs.set(spec.module, spec.members);
+      if (spec && wanted.has(spec.module) && !specs.has(spec.module)) specs.set(spec.module, spec);
     }
   }
   return specs;
 };
+
+export const readNativeSpecs = (root: string, modules: Iterable<string>): NativeSpecs =>
+  new Map([...specsOf(root, modules)].map(([module, spec]) => [module, spec.members]));
+
+/** The methods of `modules` whose spec declares a value returned at once, not a Promise: module, then method names. */
+export const readSyncMethods = (root: string, modules: Iterable<string>): Map<string, Set<string>> =>
+  new Map([...specsOf(root, modules)].map(([module, spec]) => [module, spec.sync]));
 
 /** The app's own packages its workspaces name (`libraries/*`, `packages/@scope/*`), where a module's spec may live too. */
 const workspaceDirs = (root: string): string[] => {
