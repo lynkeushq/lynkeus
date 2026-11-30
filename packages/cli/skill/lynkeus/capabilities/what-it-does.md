@@ -9,11 +9,11 @@ Free except Lynkeus FastSim and cloud reports past the Free plan. Needs the app 
 | Explore the app | `screen`, `press`, `type`, `crawl`, `map_plan` | |
 | Smoke screens; record taps as a case | `smoke`, `record` | record: Simulator or emulator |
 | Evidence, offline report | `evidence`, `report_html` | film: device or FastSim |
-| Share reports, history, flaky | `reports` | a key. Free: 1 project, frames 7 days. Team: films, 90 days, flaky |
+| Share reports, history, flaky; trends | `reports`, `cloud` | a key. Free: 1 project, 7 days. Team: films, 90 days, flaky |
 | CI on pull requests, with a comment | `ci_setup` | GitHub Actions; others are told how |
 | What a change reaches; coverage | `case_impact`, `case_coverage` | |
 | Backend traces, analytics events | `case_run` with `traces`, `lynkeus events`, `lynkeus funnel check` | OpenTelemetry for traces |
 | Fast, repeatable runs and frames | `fastsim_install`, `fastsim_start` | Team plan |
 | Fake the outside | `mock`, `os_deeplink`, `os_language`, `os_appstate`, `call` | |
 
-Not yet: physical iPhones, Expo Go, apps not made with React Native, load testing. Headless draws no pixels, nor camera, push or WebView content.
+Not yet: physical iPhones, Expo Go, non-React Native apps, load testing. Headless draws no pixels, nor camera, push or WebView content.

@@ -1482,6 +1482,14 @@ No argument takes the key and nothing prints it. Plans and billing are not here:
 | `--push-on <list>` | what `report.push` has, else `evidence,ci` | `setup`: which runs upload by themselves: `case-run`, `evidence`, `ci`, comma-separated, or `none`. |
 | `--runs <n>` | per action | `list`, `history`, `flaky`: how many runs to read. |
 
+### `lynkeus cloud`
+
+```bash
+lynkeus cloud [tool] [--args <json>]
+```
+
+Asks the reports service (lynkeus.io) one of its MCP tools with the project's reports key (`LYNKEUS_REPORTS_KEY`, else `.lynkeus/reports.env`), which nothing prints. With no tool it lists the service's tools with their arguments: today `pass_rate_trend`, `case_durations`, `flaky_trend`, `events_and_errors`, `usage`, and the report readers (`list_runs`, `get_run`, `get_case`, `get_step`, `get_frame`, `case_history`, `flaky_cases`). With one, it calls it with `--args`, a JSON object, and prints its answer on one line; an image a tool answers is saved under `.lynkeus/cloud/` and its path printed. A tool that takes `project` gets `report.project` (else the app's folder name) unless the arguments name one; `"project": ""` asks about the whole organization. A tool the service adds appears with no new CLI. Exit code 1 when the service refuses the key or the tool fails, 2 for bad arguments or an unknown tool. Over MCP it is the `cloud` tool.
+
 ### `lynkeus report push`
 
 ```bash

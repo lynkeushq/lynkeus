@@ -1506,6 +1506,18 @@ Ningún argumento recibe la clave y nada la imprime. El plan y los pagos no est�
 | `--push-on <list>` | En `setup`: qué ejecuciones se suben solas, `case-run`, `evidence`, `ci` separadas por coma, o `none`. Por defecto, lo que ya tenga `report.push` y, si no hay nada, `evidence,ci`. |
 | `--runs <n>` | En `list`, `history` y `flaky`: cuántas ejecuciones leer. |
 
+### `lynkeus cloud`
+
+```bash
+lynkeus cloud [herramienta] [--args <json>]
+```
+
+Le pide al servicio de reportes (lynkeus.io) una de sus herramientas MCP, con la clave de reportes del proyecto (`LYNKEUS_REPORTS_KEY`, o si no `.lynkeus/reports.env`); la clave nunca se imprime.
+
+Sin una herramienta, lista las que ofrece el servicio y los argumentos de cada una. Hoy son `pass_rate_trend`, `case_durations`, `flaky_trend`, `events_and_errors` y `usage`, más las que leen reportes (`list_runs`, `get_run`, `get_case`, `get_step`, `get_frame`, `case_history`, `flaky_cases`). Con una, la llama con `--args`, un objeto JSON, y muestra la respuesta en una línea. Si la herramienta devuelve una imagen, se guarda en `.lynkeus/cloud/` y se muestra la ruta.
+
+Si la herramienta acepta `project` y los argumentos no lo traen, recibe `report.project` (o, si no está, el nombre de la carpeta de la app). Con `"project": ""` la consulta es sobre toda la organización. Una herramienta nueva del servicio aparece sin actualizar la CLI. Sale con 1 si el servicio rechaza la clave o la herramienta falla, y con 2 si los argumentos están mal o la herramienta no existe. Por MCP es la herramienta `cloud`.
+
 ### `lynkeus report push`
 
 ```bash

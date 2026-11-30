@@ -212,6 +212,27 @@ Cada línea es una ejecución (y debajo, los casos que pasaron pero [dejaron de 
 
 `report flakes` y `report history` leen las mismas ejecuciones para encontrar los casos que no siempre pasan. Están en [tests intermitentes](/es/guides/flaky-tests/).
 
+### Tendencias, en números
+
+El servicio también calcula tendencias sobre tus ejecuciones, a partir de lo que cada una ya subió. Responde:
+
+- cuántos casos pasaron al primer intento, por día o por ejecución;
+- cuánto tarda cada caso (p50 y p95, y cómo cambió);
+- cuántos casos fueron intermitentes cada semana (Team);
+- qué casos que pasan dejaron de enviar eventos de analítica o encontraron errores nuevos, y en qué commit;
+- cuánto usas de tu plan.
+
+`lynkeus cloud` se lo pide con la clave del proyecto, así que a un agente que usa el MCP de Lynkeus no le hace falta nada más:
+
+```bash
+npx lynkeus cloud                                                  # qué ofrece el servicio y los argumentos de cada herramienta
+npx lynkeus cloud pass_rate_trend --args '{"by":"run","target":"ios"}'
+npx lynkeus cloud case_durations --args '{"branch":"main"}'
+npx lynkeus cloud usage
+```
+
+Todas aceptan `project` (por defecto este; `"project": ""` para toda la organización), `target`, `branch` y hasta cuándo mirar hacia atrás (`days`, `runs`). La respuesta es una sola línea de JSON. Si el servicio agrega una herramienta, aparece en la lista sin actualizar la CLI. Por MCP es la herramienta `cloud`.
+
 Un cliente MCP como Claude, Claude Code o Cursor también puede leer las ejecuciones de tu organización, con tu sesión y solo en modo lectura, conectándose a `https://lynkeus.io/mcp`. La primera vez, el cliente abre Lynkeus para pedir tu aprobación; puedes desconectarlo en **Members**.
 
 ## Problemas frecuentes

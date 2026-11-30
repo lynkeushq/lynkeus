@@ -8,4 +8,4 @@
 
 `--push` / `--no-push` override one run. A failed upload leaves results and exit code; the answer says how to retry (`report push <dir>`): tell the person.
 
-Reading: `reports` with `list`, `history` (`what`: case id), `flaky` (Team plan); `push` (`what`: run dir). Plans and billing are the person's, in their terminal.
+Reading: `reports` with `list`, `history` (`what`: case id), `flaky` (Team plan); `push` (`what`: run dir). Trends in numbers: `cloud` with no tool lists the service's (pass_rate_trend, case_durations, flaky_trend, events_and_errors, usage); `tool` + `args` (JSON) calls one, this project unless `"project": ""`. Plans and billing are the person's, in their terminal.

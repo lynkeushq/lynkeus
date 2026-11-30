@@ -230,6 +230,19 @@ npx lynkeus report flakes --project myapp            # cases that do not always 
 
 `report history` and `report flakes` are explained in [Flaky tests](/guides/flaky-tests/).
 
+### Trends, in numbers
+
+The service also answers trends over your runs, computed from what each run already sent: how many cases passed at the first try per day or per run, how long each case takes (p50 and p95, and how that moved), how many cases were flaky each week (Team), which passing cases stopped sending analytics events or met new errors and in which commit, and your plan's usage. `lynkeus cloud` asks for them with the project's key, so an agent that uses Lynkeus's MCP needs nothing else:
+
+```bash
+npx lynkeus cloud                                                  # what the service offers, with each tool's arguments
+npx lynkeus cloud pass_rate_trend --args '{"by":"run","target":"ios"}'
+npx lynkeus cloud case_durations --args '{"branch":"main"}'
+npx lynkeus cloud usage
+```
+
+Each tool takes `project` (this one by default; `"project": ""` for the whole organization), `target`, `branch` and how far back (`days`, `runs`). Answers are one line of JSON. A tool the service adds shows up in the list with no new CLI. Over MCP it is the `cloud` tool.
+
 ## Watch a long run
 
 A suite of hundreds of cases takes a while. While it goes on, `case run` says where it is:
