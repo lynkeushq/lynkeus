@@ -64,7 +64,7 @@ test('a file that computes anything is not a string table; one of tables with a 
     [`const en = { a: 'b', n: 1 };`, 'en.n is a number'],
     [`const en = { a: 'b', [key]: 'c' };`, 'en has a computed key'],
     [`const en = { a: 'b', b };`, 'en has a method or shorthand'],
-    [`const en = { a: \`x\${y}\` };`, 'en.a is a template with ${…}'],
+    [`const en = { a: \`x\${y}\` };`, 'en.a is a template with a placeholder'],
     [`const en = { tips: ['a', count] };`, 'en.tips.1 is not a string'],
   ])
     assert.deepEqual(await readStringTable(source!, 'x.ts'), { why }, source);

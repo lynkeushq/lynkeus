@@ -73,7 +73,7 @@ const leaf = (ts: Ts, node: Node, table: string, key: string[], out: StringEntry
     }
     return undefined;
   }
-  const what = ts.isTemplateExpression(value) ? 'a template with ${…}' : ts.isNumericLiteral(value) ? 'a number' : 'not a string';
+  const what = ts.isTemplateExpression(value) ? 'a template with a placeholder' : ts.isNumericLiteral(value) ? 'a number' : 'not a string';
   return `${[table, ...key].join('.')} is ${what}`;
 };
 
