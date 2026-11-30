@@ -596,3 +596,29 @@ test('an app with Expo modules whose own scripts run React Native’s CLI builds
   write(silent, { 'package.json': JSON.stringify({ dependencies: { expo: '55.0.5', 'react-native': '0.83.2' } }) });
   assert.equal(isExpo(silent), true);
 });
+
+test('an action whose navigation lands after its frame is not called one that changed nothing', () => {
+  const frames: Record<string, string> = { '/g/1.avif': 'list', '/g/2.avif': 'list', '/g/3.avif': 'channel', '/g/4.avif': 'channel', '/g/5.avif': 'channel' };
+  const run = (steps: CaseReport['steps']) => [
+    { label: 'ios', dir: '/g', reports: [{ id: 'open', file: 'open.md', result: 'passed', ms: 1, steps } as CaseReport] },
+  ];
+  // The press's frame still shows the list; the wait after it shows the channel: the press did change the screen.
+  const later = suspectFrames(
+    run([
+      { step: 'app.see #channel_list', status: 'passed', ms: 1, screenshot: '/g/1.avif' },
+      { step: 'app.press #town-square', status: 'passed', ms: 1, screenshot: '/g/2.avif' },
+      { step: 'app.wait #channel.screen', status: 'passed', ms: 1, screenshot: '/g/3.avif' },
+    ]),
+    (f) => frames[f],
+  );
+  assert.deepEqual(later, []);
+  // A press after which nothing ever changed is still named.
+  const nothing = suspectFrames(
+    run([
+      { step: 'app.see #channel', status: 'passed', ms: 1, screenshot: '/g/4.avif' },
+      { step: 'app.press #nowhere', status: 'passed', ms: 1, screenshot: '/g/5.avif' },
+    ]),
+    (f) => frames[f],
+  );
+  assert.equal(nothing.length, 1);
+});
