@@ -160,7 +160,7 @@ test('reachOfChanges keeps a testID rename off the screens and hands its IDs on,
 });
 
 test('a testID a navigator option names (tabBarButtonTestID) counts as a testID, and its label option as a label', async () => {
-  // Trial run 35: Mattermost renamed its saved tab's testID in an Expo Router layout, and no case was flagged.
+  // Trial run 35: an app renamed its saved tab's testID in an Expo Router layout, and no case was flagged.
   const layout = (id: string, label: string) => `export default function TabLayout() {
   return (
     <Tabs>

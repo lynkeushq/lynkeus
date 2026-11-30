@@ -577,7 +577,7 @@ test('an app with Expo modules whose own scripts run React Native’s CLI builds
       dependencies: { expo: '55.0.23', 'react-native': '0.83.9' },
       scripts: { start: 'react-native start --host 127.0.0.1', ios: 'react-native run-ios', 'pod-install': 'cd ios && RCT_NEW_ARCH_ENABLED=1 pod install' },
     }),
-    'app.json': JSON.stringify({ name: 'Mattermost', expo: { scheme: 'mattermost' } }),
+    'app.json': JSON.stringify({ name: 'ChatApp', expo: { scheme: 'chatapp' } }),
     'ios/Podfile': '',
     Gemfile: '',
   });

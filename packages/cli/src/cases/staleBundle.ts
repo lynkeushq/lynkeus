@@ -328,7 +328,7 @@ export type StaleCopy = { copy: string; source: string };
 
 /**
  * Generated files the app's JavaScript reads that are older than the tracked file they come from: gitignored copies a
- * script makes at install (Mattermost builds dist/assets/i18n/en.json from assets/base/i18n/en.json at postinstall),
+ * script makes at install (translations copied from assets/base/i18n/en.json to dist/assets/i18n/en.json at postinstall),
  * so a text changed in the source is not what the app shows until the script runs again (trial run 34). A copy is
  * matched to the one tracked file whose path ends as its own does, folder and name; a copy with its source's content is
  * current, whatever its date.

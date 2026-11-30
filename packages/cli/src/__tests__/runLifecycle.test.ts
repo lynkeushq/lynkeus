@@ -876,29 +876,26 @@ test('a FastSim app that died on a native module’s constants names the package
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), text);
   };
-  // Mattermost's shape: a local workspace package, its spec under codegenConfig.jsSrcsDir.
-  write('package.json', JSON.stringify({ name: 'mattermost-mobile', workspaces: ['libraries/@mattermost/*'] }));
+  // A local workspace package, its spec under codegenConfig.jsSrcsDir.
+  write('package.json', JSON.stringify({ name: 'chat-app', workspaces: ['libraries/@acme/*'] }));
+  write('libraries/@acme/app-utils/package.json', JSON.stringify({ name: '@acme/app-utils', codegenConfig: { name: 'AppUtilsSpec', jsSrcsDir: 'src' } }));
   write(
-    'libraries/@mattermost/rnutils/package.json',
-    JSON.stringify({ name: '@mattermost/rnutils', codegenConfig: { name: 'RNUtilsSpec', jsSrcsDir: 'src' } }),
-  );
-  write(
-    'libraries/@mattermost/rnutils/src/NativeRNUtils.ts',
-    "import type {TurboModule} from 'react-native';\nimport {TurboModuleRegistry} from 'react-native';\ntype Constants = Readonly<{\n  appGroupIdentifier: string;\n  appGroupSharedDirectory: Readonly<{sharedDirectory: string; databasePath: string}>;\n}>;\nexport interface Spec extends TurboModule {\n  readonly getConstants: () => Constants;\n  isRunningInSplitView(): {isSplit: boolean};\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('RNUtils');\n",
+    'libraries/@acme/app-utils/src/NativeAppUtils.ts',
+    "import type {TurboModule} from 'react-native';\nimport {TurboModuleRegistry} from 'react-native';\ntype Constants = Readonly<{\n  appGroupIdentifier: string;\n  appGroupSharedDirectory: Readonly<{sharedDirectory: string; databasePath: string}>;\n}>;\nexport interface Spec extends TurboModule {\n  readonly getConstants: () => Constants;\n  isRunningInSplitView(): {isSplit: boolean};\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('AppUtils');\n",
   );
   // The workspace is linked into node_modules, as yarn and npm workspaces do; the hint names where the source lives.
-  fs.mkdirSync(path.join(root, 'node_modules/@mattermost'), { recursive: true });
-  fs.symlinkSync('../../libraries/@mattermost/rnutils', path.join(root, 'node_modules/@mattermost/rnutils'));
+  fs.mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
+  fs.symlinkSync('../../libraries/@acme/app-utils', path.join(root, 'node_modules/@acme/app-utils'));
   write('node_modules/other-lib/package.json', JSON.stringify({ name: 'other-lib', codegenConfig: { jsSrcsDir: 'js' } }));
   write('node_modules/other-lib/js/NativeOther.ts', "export default TurboModuleRegistry.get<Spec>('Other');\n");
   write(
     'hosts/8128.err',
-    'Error: [FastSim: RNUtils.getConstants() answered nothing; the app read appGroupIdentifier]\nInvariant Violation: "main" has not been registered.\n',
+    'Error: [FastSim: AppUtils.getConstants() answered nothing; the app read appGroupIdentifier]\nInvariant Violation: "main" has not been registered.\n',
   );
   const said = appNeverStarted(path.join(root, 'hosts/8128.err'), root) ?? '';
   assert.match(
     said,
-    /RNUtils is @mattermost\/rnutils's native module \(spec libraries\/@mattermost\/rnutils\/src\/NativeRNUtils\.ts; its constants: appGroupIdentifier, appGroupSharedDirectory\): give FastSim their values in cases\.nativeMocks/,
+    /AppUtils is @acme\/app-utils's native module \(spec libraries\/@acme\/app-utils\/src\/NativeAppUtils\.ts; its constants: appGroupIdentifier, appGroupSharedDirectory\): give FastSim their values in cases\.nativeMocks/,
   );
 });
 
@@ -921,7 +918,7 @@ E1130 05:17:23.413407 4017217920 DefaultOnJsErrorHandler.h:18] [onJsError called
   .id = 1
   .isFatal 1
 }
-[stub] RNUtils
+[stub] AppUtils
 `;
 
 const fatalHost = (logNow: boolean) => {
@@ -1007,8 +1004,8 @@ test('a frame with a sheet another process draws over an active app is flagged a
 test('a FastSim host that printed a fatal error before its runtime was ready, then exited, says that error', async () => {
   const { fatalJsError } = await import('../commands/cases.js');
   // Trial run 35's Android host, as a kit that prints only the line and not React Native's report would leave it.
-  assert.equal(fatalJsError('[stub] RNUtils\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
-  assert.equal(fatalJsError('[stub] RNUtils\n'), undefined);
+  assert.equal(fatalJsError('[stub] AppUtils\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
+  assert.equal(fatalJsError('[stub] AppUtils\n'), undefined);
   const p = project();
   const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
   const bundle = path.join(p.root, '.lynkeus', 'fastsim-android');

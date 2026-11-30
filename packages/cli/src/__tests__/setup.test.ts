@@ -536,7 +536,7 @@ test('init writes the mount as the entry spaces its braces, and puts what it tou
   write(root, {
     'package.json': JSON.stringify({ name: 'mm', dependencies: { 'react-native': '0.83.9' }, devDependencies: { eslint: '9.0.0' } }),
     'index.tsx':
-      "import {AppRegistry, Platform} from 'react-native';\nimport {logInfo} from './app/utils/log';\n\nAppRegistry.registerComponent('Mattermost', () => App);\n",
+      "import {AppRegistry, Platform} from 'react-native';\nimport {logInfo} from './app/utils/log';\n\nAppRegistry.registerComponent('ChatApp', () => App);\n",
     'babel.config.js': "module.exports = {\n    presets: ['module:@react-native/babel-preset'],\n};\n",
     'node_modules/.bin/eslint': `#!/bin/sh\necho "$@" > "${root}/eslint-args.txt"\n`,
   });

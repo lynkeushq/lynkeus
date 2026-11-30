@@ -16,7 +16,7 @@ import { type NativeSpecs, readSyncMethods } from './nativeSpecs.js';
 const isConstant = (entry: unknown): boolean =>
   typeof entry === 'object' && entry !== null && ['value', 'ios', 'android', 'absent'].some((key) => Object.hasOwn(entry, key));
 
-/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"RNUtils.isRunningInSplitView": { "result": … }`). */
+/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"AppUtils.isRunningInSplitView": { "result": … }`). */
 const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
   typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'result') && !Object.hasOwn(entry, 'screen');
 
@@ -24,8 +24,8 @@ const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
  * The constants and call results of the cases config's `nativeMocks`, as JSON for the host's environment
  * (`LYNKEUS_NATIVE_VALUES`): a host reads them when it starts, before the app's first read of a native module. A call
  * result goes as `{ "result": r }`, which a FastSim host answers as a Promise, or with `"sync": true` as the value
- * itself: what the module's TurboModule spec declares under `root` (a method that returns no Promise, as Mattermost's
- * RNUtils.isRunningInSplitView), unless the entry sets `sync`. Undefined when there are none.
+ * itself: what the module's TurboModule spec declares under `root` (a method that returns no Promise, such as
+ * an app module's isRunningInSplitView), unless the entry sets `sync`. Undefined when there are none.
  */
 export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root?: string): string | undefined => {
   const entries = Object.entries(mocks ?? {});

@@ -39,35 +39,35 @@ test('the host gets the constants and call results of nativeMocks, and none of t
 });
 
 test('a call result is answered at once where the module’s spec declares no Promise, unless the entry says otherwise', () => {
-  // Mattermost's RNUtils: isRunningInSplitView and getWindowDimensions return their value, deleteDatabase a Promise.
+  // An app module of a workspace package: isRunningInSplitView and getWindowDimensions return their value, deleteDatabase a Promise.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-sync-'));
   const write = (rel: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), text);
   };
-  write('package.json', JSON.stringify({ name: 'chat', workspaces: ['libraries/@mattermost/*'] }));
-  write('libraries/@mattermost/rnutils/package.json', JSON.stringify({ name: '@mattermost/rnutils', codegenConfig: { jsSrcsDir: 'src' } }));
+  write('package.json', JSON.stringify({ name: 'chat', workspaces: ['libraries/@acme/*'] }));
+  write('libraries/@acme/app-utils/package.json', JSON.stringify({ name: '@acme/app-utils', codegenConfig: { jsSrcsDir: 'src' } }));
   write(
-    'libraries/@mattermost/rnutils/src/NativeRNUtils.ts',
-    "type WindowDimensions = Readonly<{width: Double; height: Double}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isRunningInSplitView(): Readonly<{isSplit: boolean; isTablet: boolean}>;\n    getWindowDimensions: () => WindowDimensions;\n    deleteDatabase(name: string): Promise<boolean>;\n    lockOrientation: (orientation?: string) => void;\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('RNUtils');\n",
+    'libraries/@acme/app-utils/src/NativeAppUtils.ts',
+    "type WindowDimensions = Readonly<{width: Double; height: Double}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isRunningInSplitView(): Readonly<{isSplit: boolean; isTablet: boolean}>;\n    getWindowDimensions: () => WindowDimensions;\n    deleteDatabase(name: string): Promise<boolean>;\n    lockOrientation: (orientation?: string) => void;\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('AppUtils');\n",
   );
   const env = JSON.parse(
     nativeValuesEnv(
       {
-        'RNUtils.isRunningInSplitView': { result: { isSplit: false, isTablet: false } },
-        'RNUtils.getWindowDimensions': { result: { width: 402, height: 874 } },
-        'RNUtils.deleteDatabase': { result: true },
-        'RNUtils.lockOrientation': { result: null, sync: false },
+        'AppUtils.isRunningInSplitView': { result: { isSplit: false, isTablet: false } },
+        'AppUtils.getWindowDimensions': { result: { width: 402, height: 874 } },
+        'AppUtils.deleteDatabase': { result: true },
+        'AppUtils.lockOrientation': { result: null, sync: false },
         'Unknown.thing': { result: 1 },
       },
       root,
     ) ?? '',
   );
   assert.deepEqual(env, {
-    'RNUtils.isRunningInSplitView': { result: { isSplit: false, isTablet: false }, sync: true },
-    'RNUtils.getWindowDimensions': { result: { width: 402, height: 874 }, sync: true },
-    'RNUtils.deleteDatabase': { result: true },
-    'RNUtils.lockOrientation': { result: null },
+    'AppUtils.isRunningInSplitView': { result: { isSplit: false, isTablet: false }, sync: true },
+    'AppUtils.getWindowDimensions': { result: { width: 402, height: 874 }, sync: true },
+    'AppUtils.deleteDatabase': { result: true },
+    'AppUtils.lockOrientation': { result: null },
     'Unknown.thing': { result: 1 },
   });
 });

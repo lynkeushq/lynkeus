@@ -2,7 +2,7 @@
  * Expo Router's routes, read from its files: each file under the router's root is a screen, named as React
  * Navigation names it inside the nearest `_layout` (`channel_list`, `(authenticated)`), declared by that layout, and
  * each folder with a layout of its own is a navigator route in its parent's. The root is where the app's
- * `require.context` hands ExpoRoot its routes (Mattermost: `./app/routes`), else expo-router's `root` option in
+ * `require.context` hands ExpoRoot its routes (an RN CLI app's `./app/routes`), else expo-router's `root` option in
  * app.json, else `app` (or `src/app`).
  */
 import fs from 'node:fs';

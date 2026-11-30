@@ -28,7 +28,7 @@ const manifestOf = (root: string): Manifest | undefined => {
 /**
  * Whether the app builds and bundles with Expo's CLI. An app that only uses Expo modules (expo installed, its own
  * scripts on `react-native start` and `run-ios`) builds with React Native's: Expo's run:ios and start broke its pods
- * and its bundle (trial run 34, Mattermost: "Property 'require' doesn't exist"). The project's scripts say which.
+ * and its bundle (trial run 34, an RN CLI app with Expo modules: "Property 'require' doesn't exist"). The project's scripts say which.
  */
 export const isExpo = (root: string): boolean => {
   const manifest = manifestOf(root);
@@ -121,7 +121,7 @@ export const reactNative: RuntimeAdapter = {
   beforeBuild: (root, device) => {
     const why = device.platform === 'ios' ? podsStale(root) : undefined;
     if (!why) return [];
-    // The project's own pod install knows what its pods need (Mattermost's sets RCT_NEW_ARCH_ENABLED=1).
+    // The project's own pod install knows what its pods need (one may set RCT_NEW_ARCH_ENABLED=1).
     const own = ['pod-install', 'pods', 'ios:pods'].find((name) => manifestOf(root)?.scripts?.[name]);
     if (own) return [{ argv: ['npm', 'run', own], cwd: root, why }];
     const ios = path.join(root, 'ios');

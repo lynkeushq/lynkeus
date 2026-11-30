@@ -193,7 +193,7 @@ test('Expo Router routes are read from the folder the app hands ExpoRoot, named 
   };
   write('package.json', JSON.stringify({ name: 'mm', dependencies: { 'expo-router': '6.0.0', 'react-native': '0.83.9' } }));
   write('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', strict: false }, include: ['app', 'share_extension', 'index.tsx'] }));
-  // Mattermost's shape: routes under app/routes, mounted by index.tsx; a share extension declares a navigator of its own.
+  // An RN CLI app's shape: routes under app/routes, mounted by index.tsx; a share extension declares a navigator of its own.
   write('index.tsx', "export function App() {\n  const ctx = require.context('./app/routes');\n  return <ExpoRoot context={ctx}/>;\n}\n");
   write('app/routes/_layout.tsx', '<Stack><Stack.Screen name="(authenticated)" /><Stack.Screen name="(unauthenticated)" /></Stack>\n');
   write('app/routes/index.tsx', 'export default function Index() { return null }\n');

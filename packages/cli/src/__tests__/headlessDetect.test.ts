@@ -155,17 +155,17 @@ test('a changed entry or root component is found without knowing the framework l
 
 test('of several registrations, the root is the one under the app’s name, not an Android share extension registered first', () => {
   const app = project({
-    'app.json': JSON.stringify({ name: 'Mattermost', displayName: 'Mattermost', expo: { scheme: 'mattermost' } }),
+    'app.json': JSON.stringify({ name: 'ChatApp', displayName: 'ChatApp', expo: { scheme: 'chatapp' } }),
     'index.tsx': [
       "import {AppRegistry, Platform} from 'react-native';",
       "if (Platform.OS === 'android') {",
       "    const ShareExtension = require('./share_extension/index.tsx').default;",
-      "    AppRegistry.registerComponent('MattermostShare', () => ShareExtension);",
+      "    AppRegistry.registerComponent('ChatShare', () => ShareExtension);",
       '}',
       'export function App() {',
       "    return <ExpoRoot context={require.context('./app/routes')}/>;",
       '}',
-      "AppRegistry.registerComponent('Mattermost', () => App);",
+      "AppRegistry.registerComponent('ChatApp', () => App);",
       '',
     ].join('\n'),
     'share_extension/index.tsx': 'export default () => null\n',

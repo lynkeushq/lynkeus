@@ -130,7 +130,7 @@ type Style = { quote: "'" | '"'; semi: boolean; tight?: boolean };
 
 export const importStyle = (text: string): Style => {
   const imports = [...text.matchAll(IMPORT)];
-  // `import {auto}` or `import { auto }`: what the file's own braces do (Mattermost's lint wants them tight).
+  // `import {auto}` or `import { auto }`: what the file's own braces do (a lint that wants them tight).
   const braces = [...text.matchAll(/\{(\s?)[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*(\s?)\}/g)];
   const tight = braces.length > 0 && braces.filter((m) => m[1] === '' && m[2] === '').length > braces.length / 2;
   if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text), tight };
