@@ -325,8 +325,9 @@ prefix such as `` t(`settings.${name}`) ``) and the cases whose steps name the c
 not every screen that imports it. When a changed key is named nowhere by its whole key (a hook bound to a prefix, a
 key built at runtime), every importer counts as before and a line names the key.
 
-A file whose change is only the values of `testID`, `nativeID`, `accessibilityLabel` or `aria-label` (string
-literals or templates, as JSX props or object properties), or only comments and formatting, reaches no screen
+A file whose change is only the values of `testID`, `nativeID`, `accessibilityLabel` or `aria-label`, or of a
+navigator option ending in `TestID` or `AccessibilityLabel` (`tabBarButtonTestID`) (string literals or templates, as
+JSX props or object properties), or only comments and formatting, reaches no screen
 through imports. A renamed or removed testID reaches the cases whose steps name it, old or new (`#id`, `#id[2]`, a
 `testId` field, or a macro the case calls that names it; a template's `${…}` matches any text). A changed label
 reaches the cases that name its old or new text. Any other change in the file, even a testID now read from a
