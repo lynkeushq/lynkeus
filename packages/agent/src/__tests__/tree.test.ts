@@ -144,6 +144,17 @@ describe('snapshotElements', () => {
     expect(elements.map((e) => [e.text, e.frame.x])).toEqual([['Go Long', 20]]);
   });
 
+  it('places the controls of an iOS sheet where its views stand, a row lower than its surface says', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    install(composite([host('RCTView', { testID: 'modal-row-3', onClick: () => null }, [0, 198, 402, 48])]));
+    // The pageSheet shows the modal's surface 58 points lower than its origin: the native side says where the view is.
+    jest.spyOn(touch, 'frames').mockImplementation((tags) => tags.map(() => [0, 256, 402, 48]));
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(({ y }) => (y > 256 && y < 304 ? [1] : [])));
+    const row = snapshotElements().elements.find((e) => e.testId === 'modal-row-3')!;
+    expect(row.frame).toEqual({ x: 0, y: 256, w: 402, h: 48 });
+    expect(row.covered).toBeUndefined();
+  });
+
   it('drops text outside the window by its shadow frame where there is no native view to ask (iOS)', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     install(composite([host('RCTText', {}, [420, 100, 100, 20], [text('next page')])]));
