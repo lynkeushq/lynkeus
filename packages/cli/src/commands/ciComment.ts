@@ -359,6 +359,8 @@ export const commentOf = (o: {
   picked?: string;
   notes?: string[];
   headline?: string;
+  /** Nothing could be tested, and why: the check fails, so a pull request does not go green untested. */
+  untested?: string;
   /** The workflow run whose artifact holds each run folder. */
   artifactUrl?: string;
   /** The app's folder, to read case files from. */
@@ -408,7 +410,7 @@ export const commentOf = (o: {
                 : `All ${total} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
               : `${passed} of ${total} cases passed, the rest could not run here`);
   const allPassed = passed === total && total > 0 && !stopped.length;
-  const mark = failures.length ? '❌' : allPassed ? '✅' : '⚪';
+  const mark = failures.length || o.untested ? '❌' : allPassed ? '✅' : '⚪';
 
   const body = one
     ? detailed({ root: o.root, f: one, cause: causeOf(one, o.change), drawn: drawn(one.target) })
@@ -452,6 +454,7 @@ export const commentOf = (o: {
   return [
     COMMENT_MARKER,
     `### ${mark} ${headline}`,
+    ...(o.untested ? ['', `Nothing in this pull request was tested, so this check fails: ${plain(o.untested)}.`] : []),
     // Said only of cases that ran and passed: a run that stopped checked nothing it did not reach.
     ...(allPassed && o.change && !o.change.everything ? ['', passedSentence(o.change, events.length > 0)] : []),
     ...(stopped.length ? ['', `The run could not finish: ${plain(stopped.join('; '))}. The job log says why.`] : []),

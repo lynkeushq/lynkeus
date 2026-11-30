@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `lynkeus ci` exited 0 when the cases had no target CI can run (`cases.targets` naming only devices), so a pull request went green untested. It now fails, and the comment says nothing was tested and why. Unit test.
 - A field with a floating label drawn over its middle read `~covered`, and a check on it failed as covered. A control whose centre something else takes is now tried at points inside it; one that reaches it makes it uncovered and is where presses and typing touch (`touchAt` in the element). Unit tests.
 - With a Simulator's app and an emulator's app on one port, the app that reloaded during a call (its own reset) lost the port to the other device's app, which was then sent the call meant for it ("reset timed out … nothing at all came from the app"). An app that leaves while a call waits on it now keeps the port for its window, and the call reaches it when it is back. Unit test.
 - A press of a button on a permission prompt the OS draws ("No permitir" on iOS's notifications request) said only "No element matches". It now says the app is under a prompt Lynkeus cannot press and how to answer it beforehand; `os permissions grant notifications` grants POST_NOTIFICATIONS on Android, and on iOS says the Simulator cannot pre-answer that prompt. Unit tests.

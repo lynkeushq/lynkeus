@@ -128,3 +128,16 @@ test('case impact, map check and ci --affected fail on a diff they cannot make, 
   assert.equal(impact.code, 0, impact.error);
   assert.match(impact.text ?? '', /^1 source file changed against origin\/main/);
 });
+
+test('ci --affected fails when the cases have no target CI can run, instead of passing a pull request untested', async () => {
+  const root = checkout(upstream());
+  const devices = { ...base(root), config: { cases: { dir: 'cases', targets: ['ios', 'android'] } } } as Base;
+  const outcome = await execute(['ci', '--dry-run'], devices);
+  assert.equal(outcome.code, 1, outcome.text);
+  assert.match(outcome.text ?? '', /no declared target CI can run .*Add headless or FastSim to cases\.targets/);
+  const comment = fs.readFileSync(path.join(root, 'lynkeus-run', 'comment.md'), 'utf8');
+  assert.match(
+    comment,
+    /^<!-- lynkeus results -->\n### ❌ lynkeus: nothing was tested\n\nNothing in this pull request was tested, so this check fails: no declared target CI can run/,
+  );
+});
