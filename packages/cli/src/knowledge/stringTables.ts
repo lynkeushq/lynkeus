@@ -234,7 +234,7 @@ export const narrowStringTables = async (
         const source = contentOf(f);
         // Every form a key is named in holds its first part: a cheap test before the regular expressions, for a JSON
         // table checked against every file of the app.
-        return source !== undefined && source.includes(change.key[0]!) && namesKey(source, change.key);
+        return !!source?.includes(change.key[0]!) && namesKey(source, change.key);
       });
       for (const f of naming) users.add(f);
       // A string no file names by its key may still be shown (a key built at runtime, a prefix bound elsewhere); one only added is shown nowhere yet.
