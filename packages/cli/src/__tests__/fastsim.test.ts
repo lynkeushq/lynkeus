@@ -6,7 +6,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { type FastsimRelease, fastsimVariant, installedFastsim, installFastsim, newestFirst } from '../commands/fastsim.js';
+import {
+  ensureHostLine,
+  type FastsimRelease,
+  fastsimVariant,
+  installedFastsim,
+  installFastsim,
+  installHostLine,
+  kitHostLines,
+  lineOfHost,
+  newestFirst,
+} from '../commands/fastsim.js';
 
 const archive = (files: Record<string, string>) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-src-'));
@@ -213,4 +223,109 @@ test('the FastSim folder in use is said with the variable that moved it, so a sh
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
   }
+});
+
+// Host lines (decision B with FastSim): a host built against another react-native-worklets line ships apart from the
+// kit, as the variant `<variant>-<line>`, and holds only bin/fastsim-host-<line>, which uses the kit's lib/.
+const lineKit = async () => {
+  const base = archive({
+    'bin/fastsim-host': 'host',
+    'lib/libhermes.dylib': 'kit lib',
+    'share/licensed': 'darwin-arm64-ios\n',
+    'share/host-lines.tsv': '# host\tworklets\nfastsim-host-w08\t0.8.x\n',
+  });
+  const line = archive({ 'bin/fastsim-host-w08': 'w08 host', 'lib/libhermes.dylib': 'not the kit lib' });
+  const releases = [
+    { version: '2026.11.29.5', variant: 'darwin-arm64-ios', sha256: sha(base), bytes: base.length, signature: sign(base) },
+    { version: '2026.11.29.5', variant: 'darwin-arm64-ios-w08', sha256: sha(line), bytes: line.length, signature: sign(line) },
+  ];
+  const served = service(releases, { '2026.11.29.5/darwin-arm64-ios': base, '2026.11.29.5/darwin-arm64-ios-w08': line });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-lines-'));
+  const { dir: kit } = await installFastsim({ ...options(served.fetchImpl, dir), variant: 'darwin-arm64-ios' });
+  return { ...served, kit, line, releases };
+};
+
+test('a host line is fetched from the service as the kit is, checked, and added to the kit without replacing a file of it', async () => {
+  const { asked, fetchImpl, kit } = await lineKit();
+  assert.deepEqual(kitHostLines(kit), ['fastsim-host-w08']);
+  assert.equal(lineOfHost('fastsim-host-w08'), 'w08');
+  assert.equal(lineOfHost('fastsim-host'), undefined);
+  const got = await installHostLine({ cloud: 'https://lynkeus.io', key: 'lk_abc', kit, line: 'w08', fetchImpl, releaseKey: pair.publicKey });
+  assert.equal(got.installed, true);
+  assert.equal(fs.readFileSync(path.join(kit, 'bin', 'fastsim-host-w08'), 'utf8'), 'w08 host');
+  assert.equal(fs.readFileSync(path.join(kit, 'lib', 'libhermes.dylib'), 'utf8'), 'kit lib');
+  assert.equal(fs.readFileSync(path.join(kit, '.lines', 'w08.sha256'), 'utf8').trim(), got.release.sha256);
+  assert.ok(
+    asked.some((a) => a.url.endsWith('/v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-w08') && a.auth === 'Bearer lk_abc' && a.redirect === 'manual'),
+  );
+  // Once per kit version: asked again, it is kept.
+  const again = await installHostLine({ cloud: 'https://lynkeus.io', key: 'lk_abc', kit, line: 'w08', fetchImpl, releaseKey: pair.publicKey });
+  assert.equal(again.installed, false);
+  assert.equal(asked.filter((a) => a.url.endsWith('-w08')).length, 1);
+});
+
+test('a host line that is damaged, unsigned or not on the service is refused, and nothing is added', async () => {
+  const { kit, line, releases } = await lineKit();
+  const tampered = releases.map((r) => (r.variant.endsWith('-w08') ? { ...r, sha256: '0'.repeat(64) } : r));
+  const damaged = service(tampered, { '2026.11.29.5/darwin-arm64-ios-w08': line });
+  await assert.rejects(
+    installHostLine({ cloud: 'https://lynkeus.io', key: 'k', kit, line: 'w08', fetchImpl: damaged.fetchImpl, releaseKey: pair.publicKey }),
+    /fastsim-host-w08 of Lynkeus FastSim 2026\.11\.29\.5 arrived damaged/,
+  );
+  const other = crypto.generateKeyPairSync('ed25519');
+  const forged = releases.map((r) => (r.variant.endsWith('-w08') ? { ...r, signature: crypto.sign(null, line, other.privateKey).toString('base64') } : r));
+  const unsigned = service(forged, { '2026.11.29.5/darwin-arm64-ios-w08': line });
+  await assert.rejects(
+    installHostLine({ cloud: 'https://lynkeus.io', key: 'k', kit, line: 'w08', fetchImpl: unsigned.fetchImpl, releaseKey: pair.publicKey }),
+    /is not signed by Lynkeus: not installed/,
+  );
+  const none = service(
+    releases.filter((r) => !r.variant.endsWith('-w08')),
+    {},
+  );
+  await assert.rejects(
+    installHostLine({ cloud: 'https://lynkeus.io', key: 'k', kit, line: 'w08', fetchImpl: none.fetchImpl, releaseKey: pair.publicKey }),
+    /no fastsim-host-w08 for Lynkeus FastSim 2026\.11\.29\.5 \(darwin-arm64-ios\) on the service \(fastsim-2026\.11\.29\.5-darwin-arm64-ios-w08\.tar\.gz\)/,
+  );
+  assert.ok(!fs.existsSync(path.join(kit, 'bin', 'fastsim-host-w08')));
+  assert.ok(!fs.existsSync(path.join(kit, '.lines')));
+});
+
+test('a run whose bundle needs a host line the kit lacks fetches it, and offline names the archive to fetch', async () => {
+  const { fetchImpl, kit } = await lineKit();
+  const was = process.env.LYNKEUS_CLOUD_KEY;
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
+  try {
+    const lines: string[] = [];
+    const ctx = { root: kit, attached: true, err: (l: string) => lines.push(l), flags: {} } as never;
+    assert.deepEqual(await ensureHostLine(ctx, { kit, host: 'fastsim-host' }), {});
+    const offline = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    const failed = await ensureHostLine(ctx, { kit, host: 'fastsim-host-w08', fetchImpl: offline, releaseKey: pair.publicKey });
+    assert.ok('failed' in failed);
+    assert.match(
+      failed.failed.text ?? '',
+      /the bundle runs on fastsim-host-w08, which the Lynkeus FastSim in .* lacks, and fetching it failed: fetch failed\. It comes as fastsim-2026\.11\.29\.5-darwin-arm64-ios-w08\.tar\.gz \(with \.sha256 and \.sig\) from lynkeus\.io: `lynkeus fastsim install --line w08`/,
+    );
+    const fetched = await ensureHostLine(ctx, { kit, host: 'fastsim-host-w08', fetchImpl, releaseKey: pair.publicKey });
+    assert.match('fetched' in fetched ? (fetched.fetched ?? '') : '', /fetched it \(fastsim-2026\.11\.29\.5-darwin-arm64-ios-w08\.tar\.gz\)/);
+    // Held now: nothing is asked.
+    assert.deepEqual(await ensureHostLine(ctx, { kit, host: 'fastsim-host-w08', fetchImpl: offline }), {});
+  } finally {
+    if (was === undefined) delete process.env.LYNKEUS_CLOUD_KEY;
+    else process.env.LYNKEUS_CLOUD_KEY = was;
+  }
+});
+
+test('a bundle names its host in its host file, else its bundle.json, else it runs on the kit’s own', async () => {
+  const { bundleHost } = await import('../commands/cases.js');
+  const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-bundle-host-'));
+  assert.equal(bundleHost(bundle), 'fastsim-host');
+  fs.writeFileSync(path.join(bundle, 'bundle.json'), JSON.stringify({ platform: 'ios', host: 'fastsim-host-w08' }));
+  assert.equal(bundleHost(bundle), 'fastsim-host-w08');
+  fs.writeFileSync(path.join(bundle, 'host'), 'fastsim-host\n');
+  assert.equal(bundleHost(bundle), 'fastsim-host');
+  fs.writeFileSync(path.join(bundle, 'host'), '../../bin/sh\n');
+  assert.equal(bundleHost(bundle), 'fastsim-host-w08');
 });

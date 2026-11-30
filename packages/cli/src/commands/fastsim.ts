@@ -152,6 +152,19 @@ export type InstallOptions = {
 
 export type InstallResult = { release: FastsimRelease; dir: string; installed: boolean };
 
+/** A release's archive, checked against its SHA-256 and its signature as a base kit's is; throws when either fails. */
+const downloadVerified = async (o: Omit<InstallOptions, 'version' | 'variant' | 'dir'>, release: FastsimRelease, what: string): Promise<Buffer> => {
+  const fetchImpl = o.fetchImpl ?? fetch;
+  const auth = { authorization: `Bearer ${o.key}`, [MACHINE_HEADER]: machineId() };
+  const download = await fetchImpl(`${serviceBase(o.cloud)}/v1/fastsim/releases/${release.version}/${release.variant}`, { headers: auth, redirect: 'manual' });
+  if (!download.ok) throw new Error(await failure(download, `cannot download ${what}`, o.signedIn));
+  const archive = Buffer.from(await download.arrayBuffer());
+  const digest = crypto.createHash('sha256').update(archive).digest('hex');
+  if (digest !== release.sha256) throw new Error(`${what} arrived damaged: its digest is ${digest}, the release says ${release.sha256}`);
+  if (!isSigned(archive, release.signature, o.releaseKey ?? RELEASE_KEY)) throw new Error(`${what} is not signed by Lynkeus: not installed`);
+  return archive;
+};
+
 export const installFastsim = async (o: InstallOptions): Promise<InstallResult> => {
   const fetchImpl = o.fetchImpl ?? fetch;
   const base = serviceBase(o.cloud);
@@ -172,15 +185,7 @@ export const installFastsim = async (o: InstallOptions): Promise<InstallResult> 
   const marker = path.join(target, '.sha256');
   if (!o.force && fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim() === release.sha256) return { release, dir: target, installed: false };
 
-  const download = await fetchImpl(`${base}/v1/fastsim/releases/${release.version}/${release.variant}`, { headers: auth, redirect: 'manual' });
-  if (!download.ok) throw new Error(await failure(download, `cannot download Lynkeus FastSim ${release.version}`, o.signedIn));
-  const archive = Buffer.from(await download.arrayBuffer());
-  const digest = crypto.createHash('sha256').update(archive).digest('hex');
-  if (digest !== release.sha256)
-    throw new Error(`Lynkeus FastSim ${release.version} arrived damaged: its digest is ${digest}, the release says ${release.sha256}`);
-
-  if (!isSigned(archive, release.signature, o.releaseKey ?? RELEASE_KEY))
-    throw new Error(`Lynkeus FastSim ${release.version} is not signed by Lynkeus: not installed`);
+  const archive = await downloadVerified(o, release, `Lynkeus FastSim ${release.version}`);
 
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const staging = fs.mkdtempSync(path.join(path.dirname(target), `.${release.variant}-`));
@@ -199,6 +204,144 @@ export const installFastsim = async (o: InstallOptions): Promise<InstallResult> 
     fs.rmSync(staging, { recursive: true, force: true });
   }
   return { release, dir: target, installed: true };
+};
+
+/**
+ * A FastSim host line: a host built against other versions of an app's react-native-worklets and reanimated
+ * (`fastsim-host-w08`), packaged apart from the kit as `fastsim-<version>-<variant>-<line>.tar.gz` and listed by the
+ * service as the variant `<variant>-<line>`. It holds only `bin/fastsim-host-<line>`, which uses the kit's lib/.
+ */
+export const HOST_PREFIX = 'fastsim-host';
+const LINE = /^[a-z0-9]{1,16}$/;
+
+/** The line a host's binary name is of (`fastsim-host-w08` → `w08`); undefined for the kit's own `fastsim-host`. */
+export const lineOfHost = (host: string): string | undefined => {
+  const line = host.startsWith(`${HOST_PREFIX}-`) ? host.slice(HOST_PREFIX.length + 1) : undefined;
+  return line && LINE.test(line) ? line : undefined;
+};
+
+/** What the kit at `kit` is: its release (the folder it was installed in) and its variant (share/licensed). */
+export const kitRelease = (kit: string): { version: string; variant: string } | undefined => {
+  const version = path.basename(path.dirname(kit));
+  let variant = '';
+  try {
+    variant = fs.readFileSync(path.join(kit, 'share', 'licensed'), 'utf8').trim();
+  } catch {
+    try {
+      variant = fs.readFileSync(path.join(kit, 'share', 'variant'), 'utf8').trim();
+    } catch {}
+  }
+  return RELEASE_PART.test(version) && RELEASE_PART.test(variant) ? { version, variant } : undefined;
+};
+
+/** The archive a line of the kit at `kit` comes in, as the service names it: what to fetch by hand when offline. */
+export const lineArchiveName = (kit: string, line: string): string => {
+  const release = kitRelease(kit);
+  return release ? `fastsim-${release.version}-${release.variant}-${line}.tar.gz` : `fastsim-<version>-<variant>-${line}.tar.gz`;
+};
+
+/** The host lines the kit at `kit` knows (`share/host-lines.tsv`), by binary name; empty for a kit without the table. */
+export const kitHostLines = (kit: string): string[] => {
+  try {
+    return fs
+      .readFileSync(path.join(kit, 'share', 'host-lines.tsv'), 'utf8')
+      .split('\n')
+      .map((l) => l.split('\t')[0]!.trim())
+      .filter((h) => h && !h.startsWith('#'));
+  } catch {
+    return [];
+  }
+};
+
+export type LineOptions = Omit<InstallOptions, 'version' | 'variant' | 'dir'> & { kit: string; line: string };
+
+/**
+ * Fetches host line `line` of the kit at `kit` from the service, checks it as a kit's archive is checked (its SHA-256
+ * and its signature), and unpacks it over the kit without replacing any file there. Kept once per kit: a marker in
+ * `.lines/<line>.sha256` and the binary there mean it is in.
+ */
+export const installHostLine = async (o: LineOptions): Promise<{ release: FastsimRelease; installed: boolean; host: string }> => {
+  if (!LINE.test(o.line)) throw new Error(`"${o.line}" is no FastSim host line (w08, for one)`);
+  const kit = kitRelease(o.kit);
+  if (!kit) throw new Error(`${o.kit} is no Lynkeus FastSim that \`lynkeus fastsim install\` installed: its release and variant cannot be read`);
+  const host = `${HOST_PREFIX}-${o.line}`;
+  const binary = path.join(o.kit, 'bin', host);
+  const marker = path.join(o.kit, '.lines', `${o.line}.sha256`);
+  const fetchImpl = o.fetchImpl ?? fetch;
+  const auth = { authorization: `Bearer ${o.key}`, [MACHINE_HEADER]: machineId() };
+  const listed = await fetchImpl(`${serviceBase(o.cloud)}/v1/fastsim/releases`, { headers: auth, redirect: 'manual' });
+  if (!listed.ok) throw await refusal(listed, 'cannot list Lynkeus FastSim releases', o.signedIn);
+  const { releases } = (await listed.json()) as { releases: FastsimRelease[] };
+  const release = pickRelease(releases ?? [], kit.version, `${kit.variant}-${o.line}`);
+  if (!release)
+    throw new Error(
+      `no ${host} for Lynkeus FastSim ${kit.version} (${kit.variant}) on the service (${lineArchiveName(o.kit, o.line)}); a newer FastSim may have it: \`lynkeus fastsim install\``,
+    );
+  if (!RELEASE_PART.test(release.variant) || !/^[0-9a-f]{64}$/.test(release.sha256)) throw new Error('the service answered a release that is not well formed');
+  if (!o.force && fs.existsSync(binary) && fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim() === release.sha256)
+    return { release, installed: false, host };
+  const archive = await downloadVerified(o, release, `${host} of Lynkeus FastSim ${kit.version}`);
+  const staging = fs.mkdtempSync(path.join(o.kit, '.line-'));
+  try {
+    const file = path.join(staging, 'archive.tar.gz');
+    fs.writeFileSync(file, archive);
+    const unpacked = path.join(staging, 'unpacked');
+    fs.mkdirSync(unpacked);
+    const tar = spawnSync('tar', ['-xzf', file, '-C', unpacked, '--no-same-owner'], { encoding: 'utf8' });
+    if (tar.status !== 0) throw new Error(`cannot unpack ${host}: ${(tar.stderr || tar.error?.message || '').trim()}`);
+    if (!fs.existsSync(path.join(unpacked, 'bin', host))) throw new Error(`${lineArchiveName(o.kit, o.line)} holds no bin/${host}: not installed`);
+    // Over the kit, adding only: the line shares the kit's lib/ and must not change a file of it.
+    const add = (from: string, to: string) => {
+      for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+        const source = path.join(from, entry.name);
+        const target = path.join(to, entry.name);
+        if (entry.isDirectory()) {
+          fs.mkdirSync(target, { recursive: true });
+          add(source, target);
+        } else if (entry.isFile() && (!fs.existsSync(target) || (o.force && target === binary))) {
+          fs.copyFileSync(source, target);
+          fs.chmodSync(target, fs.statSync(source).mode & 0o777);
+        }
+      }
+    };
+    add(unpacked, o.kit);
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, `${release.sha256}\n`);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+  return { release, installed: true, host };
+};
+
+/**
+ * The kit a host command starts (`<kit>/bin/fastsim-run …`) lacks the host its bundle asks for (`<bundle>/host`):
+ * fetched now with the same credentials as a grant, or why it could not be, naming the archive to fetch by hand.
+ * Nothing for any other command, a bundle on the kit's own host, or a line the kit holds.
+ */
+export const ensureHostLine = async (
+  ctx: Ctx,
+  o: { kit: string; host: string; deps?: SignInDeps; fetchImpl?: typeof fetch; releaseKey?: crypto.KeyObject },
+): Promise<{ fetched?: string } | { failed: Result }> => {
+  if (o.host === HOST_PREFIX || fs.existsSync(path.join(o.kit, 'bin', o.host))) return {};
+  const line = lineOfHost(o.host);
+  const by = `the bundle runs on ${o.host}, which the Lynkeus FastSim in ${o.kit} lacks`;
+  if (!line) return { failed: { text: `${by}, and "${o.host}" names no host line`, code: 1 } };
+  const named = lineArchiveName(o.kit, line);
+  try {
+    const cloud = fastsimCloud(undefined);
+    const got = await withCredentials(ctx, o.deps ?? {}, cloud, (key, signedIn) =>
+      installHostLine({ cloud, key, signedIn, kit: o.kit, line, fetchImpl: o.fetchImpl, releaseKey: o.releaseKey ?? RELEASE_KEY }),
+    );
+    if (!got) return { failed: { text: `${by}: ${NO_CREDENTIALS(cloud)} (it comes as ${named})`, code: 2 } };
+    return { fetched: `${by}: fetched it (${named}) into ${path.join(o.kit, 'bin', o.host)}` };
+  } catch (error) {
+    return {
+      failed: {
+        text: `${by}, and fetching it failed: ${(error as Error).message.split('\n')[0]}. It comes as ${named} (with .sha256 and .sig) from lynkeus.io: \`lynkeus fastsim install --line ${line}\` once the service can be reached`,
+        code: failedCode(error),
+      },
+    };
+  }
 };
 
 const GRANT_MIN_LEFT_MS = 5 * 60_000;
@@ -292,12 +435,17 @@ export type SignInDeps = {
   open?: LoginOptions['open'];
 };
 
+/** The kit folder whose `bin/fastsim-run` a host command starts; undefined for any other command. */
+export const fastsimKitOf = (command: string, cwd: string): string | undefined => {
+  const run = /(?:^|[\s"'=])((?:[^\s"']*\/)?bin\/fastsim-run)(?=[\s"']|$)/.exec(command)?.[1];
+  return run ? path.dirname(path.dirname(path.resolve(cwd, run.replace(/^~(?=\/)/, os.homedir())))) : undefined;
+};
+
 /** The variant of an installed licensed Lynkeus FastSim whose `bin/fastsim-run` a host command starts; undefined for any other command. */
 export const licensedFastsimVariant = (command: string, cwd: string): string | undefined => {
-  const run = /(?:^|[\s"'=])((?:[^\s"']*\/)?bin\/fastsim-run)(?=[\s"']|$)/.exec(command)?.[1];
-  if (!run) return undefined;
+  const kit = fastsimKitOf(command, cwd);
+  if (!kit) return undefined;
   try {
-    const kit = path.dirname(path.dirname(path.resolve(cwd, run.replace(/^~(?=\/)/, os.homedir()))));
     const variant = fs.readFileSync(path.join(kit, 'share', 'licensed'), 'utf8').trim();
     return RELEASE_PART.test(variant) ? variant : undefined;
   } catch {
@@ -502,6 +650,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       variant: { type: 'string', help: "a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android)", value: 'name' },
       cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' },
       force: { type: 'boolean', help: 'download again even when that release is installed' },
+      line: { type: 'string', help: "also a host line the app's react-native-worklets needs (w08), into that release", value: 'line' },
       'no-browser': { type: 'boolean', help: 'when a sign-in is needed, print its address instead of opening it' },
     },
     needs: 'nothing',
@@ -526,9 +675,21 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
           const readme = path.join(dir, 'README.md');
           const how = fs.existsSync(readme) ? `; how to run it: ${readme}` : '';
           const newer = newerInstalled(release, fastsimCacheDir());
+          const line =
+            typeof ctx.flags.line === 'string'
+              ? await installHostLine({ cloud, key, signedIn, kit: dir, line: ctx.flags.line, force: ctx.flags.force === true, releaseKey })
+              : undefined;
           return {
-            text: `${installed ? 'installed' : 'already installed:'} Lynkeus FastSim ${release.version} (${release.variant}) in ${dir}${how}${newer ? `\nruns use the newer ${path.basename(path.dirname(newer))} already installed in ${newer}` : ''}`,
-            json: { ...release, dir, installed, ...(newer ? { uses: newer } : {}) },
+            text: `${installed ? 'installed' : 'already installed:'} Lynkeus FastSim ${release.version} (${release.variant}) in ${dir}${how}${
+              line ? `\n${line.installed ? 'installed' : 'already installed:'} ${line.host} in ${path.join(dir, 'bin', line.host)}` : ''
+            }${newer ? `\nruns use the newer ${path.basename(path.dirname(newer))} already installed in ${newer}` : ''}`,
+            json: {
+              ...release,
+              dir,
+              installed,
+              ...(line ? { line: { host: line.host, installed: line.installed, sha256: line.release.sha256 } } : {}),
+              ...(newer ? { uses: newer } : {}),
+            },
           };
         });
         return result ?? { text: NO_CREDENTIALS(cloud), code: 2 };

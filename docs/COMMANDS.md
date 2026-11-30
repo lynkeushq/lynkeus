@@ -1055,7 +1055,7 @@ Creates a per-run token with LYNKEUS_REPORTS_KEY (or LYNKEUS_CLOUD_KEY), connect
 | `--prefix <path>` | allowed backend path prefix (default `/api/mobile/`) |
 | `--ttl <seconds>` | session lifetime in seconds (max 3600) (default `900`) |
 
-### `lynkeus fastsim install [--version <version>] [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--force] [--no-browser]`
+### `lynkeus fastsim install [--version <version>] [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--force] [--line <line>] [--no-browser]`
 
 Download Lynkeus FastSim for this machine and a platform from lynkeus.io with the organization's key
 
@@ -1068,6 +1068,7 @@ Asks lynkeus.io which Lynkeus FastSim releases the organization may install (wit
 | `--variant <name>` | a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android) |
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--force` | download again even when that release is installed |
+| `--line <line>` | also a host line the app's react-native-worklets needs (w08), into that release |
 | `--no-browser` | when a sign-in is needed, print its address instead of opening it |
 
 ### `lynkeus fastsim grant [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--print]`

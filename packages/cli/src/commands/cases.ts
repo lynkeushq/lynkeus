@@ -73,7 +73,7 @@ import {
   staleCopiesWarning,
   staleGeneratedCopies,
 } from '../cases/staleBundle.js';
-import { fastsimCacheNote, fastsimRefusal, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
+import { ensureHostLine, fastsimCacheNote, fastsimKitOf, fastsimRefusal, hostGrantEnv, installedFastsim, installedKit, runGrants } from './fastsim.js';
 import { writeRunReport } from './localReport.js';
 import { pushes, redact, reportProject, service, type Service } from '../reportsConfig.js';
 import { describeChanges, type LiveRun, pushRun, startLiveRun, describeLeftOut } from './report.js';
@@ -996,6 +996,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       rebundled = fresh.note;
       if (rebundled) ctx.err(rebundled);
+      // A bundle for an app on another worklets line runs on a host the kit may not hold yet: fetched once per kit.
+      const kit = fastsimKitOf(hostCommand, ctx.root);
+      const bundle = fastsimBundleDir(hostCommand, ctx.root);
+      if (kit && bundle) {
+        const line = await ensureHostLine(ctx, { kit, host: bundleHost(bundle) });
+        if ('failed' in line) return line.failed;
+        if (line.fetched) ctx.err(line.fetched);
+      }
       grants = await runGrants(ctx, hostCommand);
       if ('failed' in grants) return grants.failed;
     }
@@ -1731,6 +1739,23 @@ export const fastsimBundles = (root: string): string[] => {
   return folders(path.join(root, '.lynkeus'))
     .flatMap((dir) => (isBundle(dir) ? [dir] : path.basename(dir).startsWith('fastsim') ? folders(dir).filter(isBundle) : []))
     .sort((a, b) => built(b) - built(a));
+};
+
+/**
+ * The host binary a bundle fastsim-bundle made runs on: its `host` file (`fastsim-host-w08` for an app on another
+ * react-native-worklets line), else `host` in its bundle.json, else the kit's own `fastsim-host` (older bundles).
+ */
+export const bundleHost = (bundle: string): string => {
+  const valid = (h: unknown) => (typeof h === 'string' && /^fastsim-host(-[a-z0-9]{1,16})?$/.test(h.trim()) ? h.trim() : undefined);
+  try {
+    const named = valid(fs.readFileSync(path.join(bundle, 'host'), 'utf8'));
+    if (named) return named;
+  } catch {}
+  try {
+    const named = valid((JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { host?: unknown }).host);
+    if (named) return named;
+  } catch {}
+  return 'fastsim-host';
 };
 
 /** The platform a bundle fastsim-bundle made draws, from its host.args; undefined when it has none. */
