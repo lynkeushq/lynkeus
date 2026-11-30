@@ -20,7 +20,19 @@ export type ChangedCases = {
 
 /** Configuration every run goes through: a change there can change what any case does. */
 const SHARED = ['launch', 'apiUrl', 'apiEnv', 'entry', 'language', 'locale', 'errorCopy'] as const;
-const SHARED_CASES = ['nativeMocks', 'fixtures', 'inspect', 'refs', 'interruptions', 'serverEvents', 'appEvents', 'targets', 'flows', 'dir'] as const;
+const SHARED_CASES = [
+  'nativeMocks',
+  'nativeHttp',
+  'fixtures',
+  'inspect',
+  'refs',
+  'interruptions',
+  'serverEvents',
+  'appEvents',
+  'targets',
+  'flows',
+  'dir',
+] as const;
 
 const NOT_A_CASE = /^(README|FORMAT|CATALOG)\.md$/i;
 

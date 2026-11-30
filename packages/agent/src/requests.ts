@@ -254,7 +254,8 @@ export const trackNative = (method: string, url: string, via: string, startedAt:
   record.via = via;
   const bodies = keepBodies;
   if (bodies && sent) record.request = exchange(sent.headers ?? {}, sent.body);
-  return (status: number, error?: unknown, answered?: { headers?: Record<string, string>; body?: unknown }) => {
+  return (status: number, error?: unknown, answered?: { headers?: Record<string, string>; body?: unknown }, mocked = false) => {
+    if (mocked) record.mocked = true;
     finish(status, error);
     if (bodies && answered)
       record.response = exchange(

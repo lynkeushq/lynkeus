@@ -2209,6 +2209,44 @@ test('a request check in an app with a native HTTP client says why it may see no
   assert.equal(report.result, 'failed');
   assert.match(
     report.steps[0]!.error ?? '',
-    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*app\.mock does not answer them yet\)/,
+    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
   );
+});
+
+test('a mock that matched a native HTTP client with no answer shape fails the step that ran, saying to set it', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  (d.server as unknown as { hello: unknown }).hello = { platform: 'ios', native: true, commands: ['nativeHttp', 'netmock'] };
+  const asked: unknown[] = [];
+  let unshaped: { said: string }[] = [];
+  const said =
+    'lynkeus: app.mock matched ApiClient.get (GET https://mm.test/api/v4/posts/flagged), a native HTTP client, and Lynkeus does not know the shape of its answer: set cases.nativeHttp.ApiClient in lynkeus.config.json';
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; take?: boolean; shapes?: unknown }) => {
+      if (name === 'nativeHttp') {
+        asked.push(params);
+        const out = { unshaped };
+        if (params.take) unshaped = [];
+        return out;
+      }
+      return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+    },
+  });
+  const press = d.press.bind(d);
+  (d as unknown as { press: typeof press }).press = async (params) => {
+    // The press opens the saved messages, and the app asks the client: the mock matches, and the shape is missing.
+    unshaped = [{ said }];
+    return press(params);
+  };
+  const c = parseCase(
+    '---\nid: saved\n---\nsteps:\n  - app.mock: { route: "GET /api/v4/posts/flagged", body: { order: [] } }\n  - app.press: "#refresh"\n',
+    'saved.md',
+  );
+  const shapes = { ApiClient: { status: 'code', ok: 'ok', headers: 'headers', body: 'data' } };
+  const report = await runCase(c, { base, config: { ...config, nativeHttp: shapes }, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.equal(report.steps[1]?.status, 'failed');
+  assert.match(report.steps[1]?.error ?? '', /set cases\.nativeHttp\.ApiClient in lynkeus\.config\.json/);
+  // The case began by telling the app the shapes it was given.
+  assert.deepEqual(asked[0], { shapes });
 });

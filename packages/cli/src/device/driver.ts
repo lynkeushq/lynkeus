@@ -66,6 +66,7 @@ const OBSERVING = new Set([
   'nativeValues',
   'netmock',
   'nativeMocks',
+  'nativeHttp',
 ]);
 
 // After Lynkeus starts the app again, the commands that follow wait this long for it to attach: a development build

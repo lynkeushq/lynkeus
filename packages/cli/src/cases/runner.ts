@@ -69,6 +69,12 @@ export type CasesConfig = {
    * `app.call: { command: nativeMocks, params: { set: { … } } }`, and `null` takes a key's mock away.
    */
   nativeMocks?: Record<string, NativeMock | null>;
+  /**
+   * How a native HTTP client's answer is built, keyed by its module (`ApiClient`): which field holds the status, the
+   * body and, if it has them, the headers and an ok flag. With it, `app.mock` answers that client's calls in its own
+   * shape; without it, a mock that matches one fails the step and says to set this.
+   */
+  nativeHttp?: Record<string, { status: string; body: string; ok?: string; headers?: string }>;
   /** Where cases live (default `cases`). */
   dir?: string;
   /**
@@ -782,7 +788,7 @@ export const lacking = (message: string): string | undefined =>
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
-  'analytics biometrics clock events exit heap logs memory nativeMocks nativeValues netmock networkBodies profile record screenshot still stores traceContext'.split(
+  'analytics biometrics clock events exit heap logs memory nativeHttp nativeMocks nativeValues netmock networkBodies profile record screenshot still stores traceContext'.split(
     ' ',
   ),
 );
@@ -980,6 +986,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const matchedBefore = new Set<string>();
   const ruleKey = (r: { method?: string; path?: string }) => `${r.method ?? '*'} ${r.path}`;
   type NetList = { rules?: { method?: string; path?: string; hits?: number }[]; holds?: { method?: string; path?: string; hits?: number }[] };
+  // How the app's native HTTP clients answer, for the case's mocks to answer in their shape (an agent that knows them).
+  const speaksNativeHttp = (d: Device | undefined) => !!d?.server.hello?.commands?.includes('nativeHttp');
+  const sendShapes = async (): Promise<void> => {
+    if (!config.nativeHttp) return;
+    const d = await device().catch(() => undefined);
+    if (speaksNativeHttp(d)) await d!.command('nativeHttp', { shapes: config.nativeHttp }).catch(() => undefined);
+  };
+  // A mock that matched a native client whose answer has no shape failed the app's call: the step that ran fails too.
+  const unshapedMock = async (): Promise<void> => {
+    if (!mocksSet) return;
+    const d = await device().catch(() => undefined);
+    if (!speaksNativeHttp(d)) return;
+    const got = (await d!.command('nativeHttp', { take: true }).catch(() => undefined)) as { unshaped?: { said: string }[] } | undefined;
+    if (got?.unshaped?.length) throw new Error(got.unshaped[0]!.said);
+  };
   const noteAnswered = async (): Promise<void> => {
     if (!caseMocks.length) return;
     const d = await device().catch(() => undefined);
@@ -1761,6 +1782,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A remount in a kept host is the reset between cases, and takes its quiet: modules, fonts and i18n are loaded already.
     await d.idle({ quietMs: remounted ? 100 : 300, timeoutMs: 8000 }).catch(() => undefined);
     if (config.nativeMocks) await d.command('nativeMocks', { replace: config.nativeMocks }).catch(() => undefined);
+    await sendShapes();
     if (hostFilm.start && !hostFilm.on) hostFilm.on = await hostFilm.start();
     return how;
   };
@@ -2475,6 +2497,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     await d?.command('nativeMocks', { replace: config.nativeMocks }).catch(() => undefined);
   }
+  if (!options.setupOnly && !options.dry) await sendShapes();
   // Each app step gets a span id the host puts in the `traceparent` of every request the app sends while it
   // runs; a backend that exports traces to the run files what it did under that step.
   const tracing =
@@ -2585,6 +2608,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     trail = undefined;
     try {
       const outcome = await performClear(step);
+      await unshapedMock();
       if (step.verb.startsWith('app.') || config.macros?.[step.verb]) await timed('events', () => collect(steps.length + 1));
       const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms: Date.now() - t0, ...phased(phases) };
       steps.push(done);
