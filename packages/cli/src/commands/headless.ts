@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { headlessRecord } from '../cases/flakes.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -405,6 +406,7 @@ export const headlessCommands = [
         simulators: found?.simulators,
         android: found?.android.map((d) => ({ ...d, reversed: reversed.includes(d.id) })),
         headless: runtime.headlessCheck(ctx.root, entryOf(ctx)),
+        headlessRecord: headlessRecord(ctx.root),
         fastsim: installedFastsim(),
         fastsimCache: fastsimCacheNote(),
         ...(isAppFolder(ctx.root)

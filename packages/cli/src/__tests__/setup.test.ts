@@ -507,3 +507,26 @@ test('a settled screen waits for a drawer to finish sliding in, with nothing cov
   const device = { screen: async () => screen(), idle: async () => ({ idle: true }), waitFor: async () => undefined, server: {} } as unknown as Device;
   assert.equal((await settledScreen(device)).elements[0]!.frame.x, 0);
 });
+
+test('status calls headless ready only once a case passed on it, and recommends it for neither writing nor CI when none ever did', () => {
+  const facts = {
+    port: 8123,
+    simulators: [sim],
+    android: [],
+    headless: headlessReady,
+    fastsim: [],
+    targets: { declared: undefined, platforms: ['ios' as const], kits: [], bundles: [] },
+  };
+  const failing = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 9 } });
+  const line = failing.checks.find((c) => c.what.startsWith('headless'))!;
+  assert.equal(line.ok, false);
+  assert.match(line.what, /set up, and no case has passed on it \(9 failed\): it may not render this app/);
+  assert.match(failing.advice, /^write cases on a development build on iPhone 17 Pro;/);
+  assert.match(failing.advice, /in CI: nothing yet: headless has not rendered this app/);
+  assert.doesNotMatch(JSON.stringify(failing.declared), /headless/);
+  const fresh = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 0 } });
+  assert.match(fresh.checks.find((c) => c.what.startsWith('headless'))!.what, /set up, not yet seen running this app/);
+  const proven = runTargets({ ...facts, headlessRecord: { passed: 3, failed: 1 } });
+  assert.match(proven.checks.find((c) => c.what.startsWith('headless'))!.what, /ready, and cases passed on it/);
+  assert.match(proven.advice, /^write cases on headless/);
+});

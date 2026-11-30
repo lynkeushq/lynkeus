@@ -196,3 +196,35 @@ export class Flakes {
     fs.writeFileSync(this.file, `${JSON.stringify(this.ledger, null, 2)}\n`);
   }
 }
+
+/**
+ * Whether a headless host has rendered this app: the cases kept on it (every ledger under .lynkeus, by `where`),
+ * passed and failed. A host that starts is no proof: trial run 34's rendered nothing, and status called it ready.
+ */
+export const headlessRecord = (root: string): { passed: number; failed: number } => {
+  const dir = path.join(root, '.lynkeus');
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => /^flakes(\.[\w-]+)?\.json$/.test(f));
+  } catch {
+    return { passed: 0, failed: 0 };
+  }
+  let passed = 0;
+  let failed = 0;
+  for (const file of files) {
+    let ledger: Ledger = {};
+    try {
+      ledger = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Ledger;
+    } catch {
+      continue;
+    }
+    const headless = file === 'flakes.headless.json';
+    for (const entry of Object.values(ledger))
+      for (const o of entry.last ?? []) {
+        if (!headless && !o.where?.startsWith('host:')) continue;
+        if (o.result === 'passed') passed += 1;
+        else if (o.result === 'failed') failed += 1;
+      }
+  }
+  return { passed, failed };
+};

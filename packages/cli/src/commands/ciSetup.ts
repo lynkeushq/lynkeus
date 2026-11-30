@@ -4,6 +4,7 @@
  * runs; no value is ever asked for, read or printed.
  */
 import { execFileSync } from 'node:child_process';
+import { headlessRecord } from '../cases/flakes.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -296,7 +297,15 @@ export const setupCi = (
   const fastsim = targets.filter((t) => t.startsWith('fastsim')).length;
   const api = config.apiEnv ?? detectApiEnv(root);
   const blocked = uninstallable(root);
+  // A job on headless that never rendered this app would only fail every case, or pass a run that tested nothing.
+  const record = targets.length === 0 || targets.includes('headless') ? headlessRecord(root) : undefined;
+  const headlessBlind = record && record.passed === 0 && record.failed > 0;
   const lines = [
+    ...(headlessBlind
+      ? [
+          `⚠ no case has passed on headless for this app (${record!.failed} failed): a CI job there would fail every case; run one case with \`case run --host\` to see why (\`lynkeus headless doctor\`), or declare FastSim in cases.targets`,
+        ]
+      : []),
     ...(blocked ? [`⚠ this workflow would fail at install: ${blocked}; ${installAdvice(blocked)}`] : []),
     `CI: ${found.providers.length ? found.providers.map((p) => PROVIDERS[p]).join(', ') : 'none found (GitHub Actions is written)'}${found.easBuild && !found.providers.includes('eas') ? '; eas.json is EAS Build, not a pull request job' : ''}`,
     ...(found.wired.length ? [`already runs Lynkeus: ${found.wired.join(', ')}`] : []),
