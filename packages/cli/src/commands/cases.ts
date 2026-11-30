@@ -1000,7 +1000,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       if ('failed' in grants) return grants.failed;
     }
     // The config's native constants reach the host's environment: it reads them when it starts, before the app does.
-    const nativeValues = nativeValuesEnv(config.nativeMocks);
+    const nativeValues = nativeValuesEnv(config.nativeMocks, ctx.root);
     // Asked for each host started: a run may outlast the grant it began with.
     const hostEnv = async (): Promise<NodeJS.ProcessEnv> => {
       const got = grants && 'env' in grants ? await grants.env() : { env: process.env };

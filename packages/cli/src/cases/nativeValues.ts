@@ -10,19 +10,36 @@ import type { RunNativeValue } from 'lynkeus-protocol';
 
 import { appIdsOf } from '../device/devMenu.js';
 
-import type { NativeSpecs } from './nativeSpecs.js';
+import { type NativeSpecs, readSyncMethods } from './nativeSpecs.js';
 
 /** Whether a `nativeMocks` entry sets a constant (and not what a call answers). */
 const isConstant = (entry: unknown): boolean =>
   typeof entry === 'object' && entry !== null && ['value', 'ios', 'android', 'absent'].some((key) => Object.hasOwn(entry, key));
 
+/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"RNUtils.isRunningInSplitView": { "result": … }`). */
+const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
+  typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'result') && !Object.hasOwn(entry, 'screen');
+
 /**
- * The constants of the cases config's `nativeMocks`, as JSON for the host's environment (`LYNKEUS_NATIVE_VALUES`): a
- * host reads them when it starts, before the app's first read of a native module. Undefined when there are none.
+ * The constants and call results of the cases config's `nativeMocks`, as JSON for the host's environment
+ * (`LYNKEUS_NATIVE_VALUES`): a host reads them when it starts, before the app's first read of a native module. A call
+ * result goes as `{ "result": r }`, which a FastSim host answers as a Promise, or with `"sync": true` as the value
+ * itself: what the module's TurboModule spec declares under `root` (a method that returns no Promise, as Mattermost's
+ * RNUtils.isRunningInSplitView), unless the entry sets `sync`. Undefined when there are none.
  */
-export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined): string | undefined => {
-  const constants = Object.entries(mocks ?? {}).filter(([, entry]) => isConstant(entry));
-  return constants.length > 0 ? JSON.stringify(Object.fromEntries(constants)) : undefined;
+export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root?: string): string | undefined => {
+  const entries = Object.entries(mocks ?? {});
+  const calls = entries.filter((pair): pair is [string, { result: unknown; sync?: unknown }] => isCall(pair[1]));
+  const unsaid = calls.filter(([, e]) => typeof e.sync !== 'boolean').map(([key]) => key.slice(0, Math.max(0, key.indexOf('.'))));
+  const declared = root && unsaid.length ? readSyncMethods(root, unsaid.filter(Boolean)) : new Map<string, Set<string>>();
+  const syncOf = (key: string, e: { sync?: unknown }) =>
+    typeof e.sync === 'boolean' ? e.sync : !!declared.get(key.slice(0, key.indexOf('.')))?.has(key.slice(key.indexOf('.') + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of entries) {
+    if (isConstant(entry)) out[key] = entry;
+    else if (isCall(entry) && key.includes('.')) out[key] = { result: entry.result, ...(syncOf(key, entry) ? { sync: true } : {}) };
+  }
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : undefined;
 };
 
 const keyOf = (r: RunNativeValue) => `${r.platform}:${r.module}.${r.property ?? ''}`;
