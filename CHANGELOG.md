@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `report history` (and the `reports` tool's history) says `+N uncommitted` for a run made with files not yet committed, so two runs of one commit are told apart; it needs the reports service's `changedCount` (lynkeus-cloud #81). Unit test.
 - Shorter answers where an agent paid for repetition (trial run 34: case_run outputs 140 KB in one session): cases that failed alike on a target are one line with the first five named (an 11 KB answer becomes 1.6 KB), each case line's error keeps its first 220 characters, and a dry run says each case parsed with its step count, opening only a case that cannot run as written (8.6 KB becomes 0.5 KB); `verbose` gives everything. A dry run no longer says "passed". In `brief`, passes that carry a warning are counted on one line instead of listed. Unit tests.
 - What `init` added failed the project's lint (11 ESLint errors in Mattermost's index.tsx and metro.config.js). The mount now spaces its braces as the entry does, and the files init changed go through the project's own `eslint --fix` (or `prettier --write`) when it has one. Unit test.
 - A text change passed on old text because the app read a gitignored copy a script made at postinstall (Mattermost's dist/assets), which the "older JavaScript" check does not see. `case run` now names a generated copy the app's JavaScript can read that is older than its tracked source and differs from it. Unit test.
