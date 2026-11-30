@@ -567,7 +567,7 @@ test('a case its targets leave out of a host run is listed as skipped and counte
   const p = project();
   fs.writeFileSync(path.join(p.root, 'cases', 'device.md'), '---\nid: device\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
   const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
-  assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1\/1 passed, 1 skipped/);
+  assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1 case parsed, nothing run/);
 });
 
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
@@ -854,4 +854,17 @@ test('a host that exits says why, from what it wrote to stderr, when it keeps no
     { ...p.base, forPort: forPort as never },
   );
   assert.match(outcome.text ?? '', /exited \(1\): Error: Cannot find module 'yoga-layout'/);
+});
+
+test('a dry run says each case parsed, opens only a case that cannot run as written, and runs nothing', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'cases', 'bad.md'), '---\nid: bad\n---\nsteps:\n  - app.nope: 1\n');
+  const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
+  const text = run.text ?? '';
+  assert.match(text, /^· slow \(2 steps; verbose lists them\)$/m);
+  assert.match(text, /^✗ bad\n[\s\S]*app\.nope.*✗ app\.nope is not a step/m);
+  assert.match(text, /^2 cases parsed, nothing run; 1 cannot run as written$/m);
+  assert.doesNotMatch(text, /passed|✅/);
+  const all = await execute(['case', 'run', '--host', '--dry-run', '--verbose'], p.base);
+  assert.match(all.text ?? '', /app\.wait/);
 });

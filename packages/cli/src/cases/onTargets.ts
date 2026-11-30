@@ -144,7 +144,10 @@ export const budgetAdvice = (left: string[]): string =>
     : 'every case ran; give budget more seconds if its last one was cut short';
 
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
+// From this many cases failing alike on a target, they are said on one line.
+const GROUP_FAILED = 3;
 const STEP_CHARS = 100;
+const WHY_CHARS = 220;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -178,7 +181,8 @@ export const caseLine = (report: SuiteReport, label: string): string => {
   const lost = report.diagnosis?.find((d) => d.startsWith('during this case the host'));
   const why = report.result === 'unsupported' ? 'not on this host' : (step?.error?.split('\n')[0] ?? report.diagnosis?.[0] ?? 'failed, with no error given');
   const where = step ? `step ${at + 1}/${report.steps.length} ${clip(step.step, STEP_CHARS)}: ` : '';
-  return `${head} — ${where}${why}${lost ? ` (${lost})` : ''}`;
+  // An error's first line can carry its whole advice (a navigation error is 500 characters); the line keeps its start.
+  return `${head} — ${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
 };
 
 const indent = (text: string, by: string) =>
@@ -301,17 +305,51 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
 
   const width = Math.max(...lanes.map((l) => l.label.length));
   const lines: string[] = [];
+  // Cases that failed alike on a target (the same step, the same error) are one line: trial run 34's 74 cases that
+  // each failed at their sign-in made an 11 KB answer of one fact.
+  const failedAlike = new Map<string, string[]>();
+  for (const c of o.cases)
+    for (const { lane, result } of results) {
+      const report = result.reports?.find((r) => r.id === c.id);
+      if (report?.result !== 'failed') continue;
+      const line = caseLine(report, lane.label.padEnd(width));
+      const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
+      failedAlike.set(key, [...(failedAlike.get(key) ?? []), report.id]);
+    }
+  const grouped = new Set<string>();
+  // Passing with a warning that it may have passed on the wrong thing: in brief, counted on one line.
+  const warned: string[] = [];
   for (const c of o.cases)
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
       if (!report) continue;
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
       const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)));
-      if (o.brief && report.result === 'passed' && !report.retried && telling.length === 0) continue;
-      lines.push(caseLine(report, lane.label.padEnd(width)));
+      if (o.brief && report.result === 'passed' && !report.retried) {
+        if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+        continue;
+      }
+      const line = caseLine(report, lane.label.padEnd(width));
+      const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
+      const alike = report.result === 'failed' ? (failedAlike.get(key) ?? []) : [];
+      if (alike.length >= GROUP_FAILED) {
+        if (grouped.has(key)) continue;
+        grouped.add(key);
+        const shown = alike.slice(0, 5);
+        lines.push(
+          `${MARK.failed} ${lane.label.padEnd(width)}  ${alike.length} cases${line.slice(line.indexOf(' — '))}: ${shown.join(', ')}${alike.length > shown.length ? ` and ${alike.length - shown.length} more` : ''}`,
+        );
+        if (o.verbose) lines.push(indent(o.detail(report), '    '));
+        continue;
+      }
+      lines.push(line);
       if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
       else lines.push(...telling.map((w) => `    ⚠ ${w}`));
     }
+  if (warned.length)
+    lines.push(
+      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing (a mock no request matched, a press on part of a label): ${warned.slice(0, 5).join(', ')}${warned.length > 5 ? ` and ${warned.length - 5} more` : ''}; without brief, each says which`,
+    );
   for (const { lane, result } of results)
     if (!result.reports) {
       const said = (result.text ?? `exit ${result.code}`).split('\n');
