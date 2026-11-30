@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With a Simulator's app and an emulator's app on one port, the app that reloaded during a call (its own reset) lost the port to the other device's app, which was then sent the call meant for it ("reset timed out … nothing at all came from the app"). An app that leaves while a call waits on it now keeps the port for its window, and the call reaches it when it is back. Unit test.
 - A press of a button on a permission prompt the OS draws ("No permitir" on iOS's notifications request) said only "No element matches". It now says the app is under a prompt Lynkeus cannot press and how to answer it beforehand; `os permissions grant notifications` grants POST_NOTIFICATIONS on Android, and on iOS says the Simulator cannot pre-answer that prompt. Unit tests.
 - `headless init` took an Android share extension registered first in the entry for the app's root; the registration under the app's own name (app.json), else one outside a platform branch, is the root now, also when it is declared in the entry itself. A host that exits without a log of its own now says why, from what it wrote to stderr (it said only "exit (1)"). Unit tests; the trial app's entry now resolves to its App.
 - A FastSim host whose app threw before it registered ("Failed to get NitroModules" … "main has not been registered") was waited on for the whole host timeout, 600 s, and the answer only pointed at the log. The run now reads the host's log while it waits and reports the error at once. Unit test.

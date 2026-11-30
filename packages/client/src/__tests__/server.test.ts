@@ -586,3 +586,20 @@ test('a phone that is gone says Metro may be why it cannot come back', async () 
   await new Promise((r) => setTimeout(r, 100));
   await assert.rejects(server.call('screen', undefined, 20_000), /If Metro is not running, the app cannot load its JavaScript again: `setup` starts it/);
 });
+
+test('an app that leaves while a call waits on it keeps the port: the other device’s app is turned away, and the call goes to the first when it is back', async () => {
+  const any = await serve({ token: 'secret', goneMs: 3000 });
+  // The app's own reset reloads it: it leaves without answering, and the emulator's app dials in the gap.
+  const ios = await fakeApp(any, (m) => {
+    if (m.method === 'reset') setTimeout(() => ios.socket.close(), 10);
+    else return { result: { on: 'ios' } };
+  });
+  await any.waitForApp(2000);
+  const reset = any.call('reset', undefined, 5000);
+  await new Promise((resolve) => any.once('disconnected', resolve));
+  const android = await fakeApp(any, () => ({ result: { on: 'android' } }), 'secret', 'android');
+  assert.equal(await new Promise<number>((resolve) => android.socket.once('close', (code) => resolve(code))), 1013);
+  const back = await fakeApp(any, () => ({ result: { on: 'ios' } }));
+  assert.deepEqual(await reset, { on: 'ios' });
+  back.socket.close();
+});
