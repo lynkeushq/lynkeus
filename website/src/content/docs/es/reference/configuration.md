@@ -231,6 +231,7 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.refs` | objeto | ninguno | Qué parámetros apuntan a algo que creó un paso anterior. Ver abajo. |
 | `cases.macros` | objeto | ninguno | Pasos propios del proyecto: un nombre y la lista de pasos que representa. |
 | `cases.interruptions` | lista | ninguno | Lo que la app puede poner en medio de cualquier paso, y cómo quitarlo. |
+| `cases.nativeHttp` | objeto | ninguno | La forma de la respuesta de un cliente HTTP nativo, para que `app.mock` responda sus llamadas. |
 | `cases.nativeMocks` | objeto | ninguno | Qué responden los SDK nativos que un host sin pantalla no puede ejecutar, y el valor de las constantes nativas que el host no conoce. |
 | `cases.serverEvents` | objeto | ninguno | Un fixture que dice qué le contó el backend a su propia analítica en cada paso, para los reportes. |
 | `cases.appEvents` | objeto | ninguno | El servicio al que va la lista de eventos propia de la app, para que el reporte lo nombre en vez de "App". |
@@ -300,6 +301,26 @@ Cada entrada describe algo que la app puede mostrar en cualquier momento, como u
 | `see` | texto (un objetivo) | Lo que delata la interrupción, por ejemplo `"#unlock-keypad"`. |
 | `do` | lista de pasos | Los pasos que la resuelven. |
 | `unless` | texto (expresión regular) | Opcional. Si el paso en curso coincide con esta expresión, es un paso que trata justamente de esa pantalla y se deja en paz. No distingue mayúsculas. |
+
+### `cases.nativeHttp`
+
+Una app que manda sus requests con un cliente HTTP nativo (como `@mattermost/react-native-network-client` en Mattermost) recibe las respuestas armadas por ese cliente, no como una respuesta de `fetch`. Lynkeus ve esos requests en un build de desarrollo, y `app.mock` los puede responder cuando conoce esa forma. Cada clave es el módulo nativo del cliente, y su valor dice en qué campo va cada parte de la respuesta.
+
+```json
+"nativeHttp": {
+  "ApiClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
+  "GenericClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" }
+}
+```
+
+| Clave | Qué indica |
+|---|---|
+| `status` | El campo con el status HTTP. Obligatoria. |
+| `body` | El campo con el cuerpo; si es JSON, va ya parseado. Obligatoria. |
+| `ok` | Un campo que vale `true` si el status es menor que 400. |
+| `headers` | El campo con los headers del mock. |
+
+Si un mock coincide con una llamada de un cliente que no tiene su forma acá, la llamada de la app falla, el paso que se estaba ejecutando también, y el error explica qué configurar.
 
 ### `cases.nativeMocks`
 

@@ -225,6 +225,7 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.start` | string | none | The route a case begins on, such as the first screen a signed-in person sees. `lynkeus case new` draws its way to the case's screen from here when `--from` is not given. |
 | `cases.macros` | object | none | Steps of your own: a name, and the list of steps it stands for. |
 | `cases.interruptions` | array | none | What the app may put in the way of any step, and the steps that get past it. |
+| `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
 | `cases.serverEvents` | object | none | A fixture that says what the backend told its own analytics during each step, for reports. |
 | `cases.appEvents` | object | none | The service the app's own event list feeds, so a report names it instead of "App". |
@@ -270,6 +271,26 @@ Each entry has three keys.
 | `see` | string | A target. When it is on screen, the interruption is in the way. |
 | `do` | array of steps | The steps that get past it. |
 | `unless` | string | Optional. A regular expression (case-insensitive). A step whose own words match it is about the interruption, and is left alone. |
+
+### `cases.nativeHttp`
+
+An app that sends requests from a native HTTP client (Mattermost's `@mattermost/react-native-network-client`) gets its answers as that client builds them, not as a `fetch` response. Lynkeus sees those requests in a development build, and `app.mock` answers them once it knows the shape: each key is the client's native module, each value names the field that holds each part of the answer.
+
+```json
+"nativeHttp": {
+  "ApiClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
+  "GenericClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `status` | The field that holds the HTTP status. Required. |
+| `body` | The field that holds the body, parsed from JSON when it is JSON. Required. |
+| `ok` | A field set to whether the status is below 400. |
+| `headers` | The field that holds the mock's headers. |
+
+A mock that matches a client's call with no shape here fails the app's call and the step that ran, and says to set it.
 
 ### `cases.nativeMocks`
 

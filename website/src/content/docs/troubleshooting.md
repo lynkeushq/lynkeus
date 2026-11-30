@@ -168,7 +168,7 @@ If the newest agent still fails, open an issue with that first error and the out
 
 **Why.** Some apps send their requests from native code, through a module such as `@mattermost/react-native-network-client`, not through `fetch` or `XMLHttpRequest`, which is where Lynkeus watches. In a development build, `lynkeus-agent` 0.7.7 and later also watches the clients it knows: a module whose name says HTTP (`ApiClient`, `GenericClient`, `NitroFetch` and the like), and only its calls that send a request (a verb, an upload, a download), name a URL and return a Promise; a client's setup calls and its WebSocket module are left alone. Those requests are listed as any other, marked with the module method that sent them (`via ApiClient.get`). No other native module is touched.
 
-**Fix.** Update `lynkeus-agent` and rebuild the app. `app.mock` does not answer a native client's requests yet; mock them in the app (a command it registers), or check what the screen shows instead.
+**Fix.** Update `lynkeus-agent` and rebuild the app. For `app.mock` to answer a native client's requests, give the shape of its answer in [`cases.nativeHttp`](/reference/configuration/#casesnativehttp); a mock that matches a client with no shape fails the step and says so.
 
 ## Driving the app
 

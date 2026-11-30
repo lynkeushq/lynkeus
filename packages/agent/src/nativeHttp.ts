@@ -1,3 +1,5 @@
+import { mockFor, type NetRule } from './netmock';
+import { addDefault } from './registry';
 import { trackNative } from './requests';
 
 /**
@@ -57,6 +59,62 @@ const statusOf = (answer: unknown): number => {
 
 const held: Module[] = [];
 
+/**
+ * How a client's answer is built, field by field, so a mock can answer in its shape (`cases.nativeHttp` in
+ * lynkeus.config.json, sent by the runner): network-client's ApiClient is `{ status: 'code', ok: 'ok', headers:
+ * 'headers', body: 'data' }`.
+ */
+export type AnswerShape = { status: string; body: string; ok?: string; headers?: string };
+let shapes: Record<string, AnswerShape> = {};
+/** Mocks that matched a client with no shape: each failed the app's call, and fails the case's step. */
+const unshaped: { via: string; method: string; url: string; said: string }[] = [];
+
+addDefault('nativeHttp', (params) => {
+  const p = (params ?? {}) as { shapes?: Record<string, AnswerShape>; take?: boolean };
+  if (p.shapes) shapes = p.shapes;
+  const out = { shapes: Object.keys(shapes), unshaped: [...unshaped] };
+  if (p.take) unshaped.length = 0;
+  return out;
+});
+
+const answerIn = (shape: AnswerShape, rule: NetRule): Record<string, unknown> => {
+  let body: unknown = rule.body;
+  try {
+    body = rule.body === undefined ? undefined : JSON.parse(rule.body);
+  } catch {
+    // A body that is no JSON goes as the text it is.
+  }
+  return {
+    [shape.status]: rule.status,
+    ...(shape.ok ? { [shape.ok]: rule.status < 400 } : {}),
+    ...(shape.headers ? { [shape.headers]: rule.headers ?? {} } : {}),
+    [shape.body]: body,
+  };
+};
+
+const later = (ms: number | undefined) => new Promise<void>((done) => (ms ? setTimeout(done, ms) : done()));
+
+/** A case's mock answering a native client's call, in the client's own shape; it fails loudly when there is none. */
+const mocked = async (name: string, method: string, verb: string, url: string, rule: NetRule, finish: ReturnType<typeof trackNative>) => {
+  const shape = shapes[name];
+  if (!shape) {
+    const said = `lynkeus: app.mock matched ${name}.${method} (${verb} ${url}), a native HTTP client, and Lynkeus does not know the shape of its answer: set cases.nativeHttp.${name} in lynkeus.config.json, e.g. { "status": "code", "ok": "ok", "headers": "headers", "body": "data" }`;
+    unshaped.push({ via: `${name}.${method}`, method: verb, url, said });
+    const error = new Error(said);
+    finish(0, error);
+    throw error;
+  }
+  await later(rule.delayMs);
+  if (rule.lost) {
+    const error = new Error('Network request failed');
+    finish(0, error);
+    throw error;
+  }
+  const answer = answerIn(shape, rule);
+  finish(rule.status, undefined, { headers: rule.headers, body: rule.body }, true);
+  return answer;
+};
+
 /** Wraps a module's methods in place, once; answers whether it did. */
 export const observeModule = (name: string, module: unknown): boolean => {
   if (!module || typeof module !== 'object' || held.includes(module as Module) || !HTTP_MODULE.test(name)) return false;
@@ -71,10 +129,14 @@ export const observeModule = (name: string, module: unknown): boolean => {
       const url = urlOf(args);
       if (!url) return original.apply(target, args);
       const startedAt = Date.now();
+      const verb = methodOf(method, args);
+      const options = args.find((a) => a && typeof a === 'object') as { headers?: Record<string, string>; body?: unknown } | undefined;
+      // A case's mock answers before the native side is asked, as it does for XMLHttpRequest.
+      const rule = mockFor(verb, url);
+      if (rule) return mocked(name, method, verb, url, rule, trackNative(verb, url, `${name}.${method}`, startedAt, options));
       const result = original.apply(target, args);
       if (!result || typeof (result as Promise<unknown>).then !== 'function') return result;
-      const options = args.find((a) => a && typeof a === 'object') as { headers?: Record<string, string>; body?: unknown } | undefined;
-      const finish = trackNative(methodOf(method, args), url, `${name}.${method}`, startedAt, options);
+      const finish = trackNative(verb, url, `${name}.${method}`, startedAt, options);
       return (result as Promise<unknown>).then(
         (answer) => {
           const a = (answer ?? {}) as { headers?: Record<string, string>; data?: unknown; body?: unknown };
