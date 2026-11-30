@@ -49,10 +49,14 @@ const members = (body: string): string[] => {
 
 const MEMBER = /^(?:readonly\s+)?\+?([A-Za-z_$][\w$]*)\??\s*(\(|:)/;
 
-const constantsOf = (member: string): string[] => {
+/** The constants `getConstants` returns, written inline or as a named type of the spec (Mattermost's `() => Constants`). */
+const constantsOf = (member: string, text: string): string[] => {
   const arrow = member.search(/=>|\)\s*:/);
   const open = arrow < 0 ? -1 : member.indexOf('{', arrow);
-  const body = open < 0 ? undefined : braced(member, open);
+  let body = open < 0 ? undefined : braced(member, open);
+  const named = body === undefined && arrow >= 0 ? /^(?:=>|\)\s*:)\s*([A-Za-z_$][\w$]*)\s*;?\s*$/.exec(member.slice(arrow))?.[1] : undefined;
+  const declared = named ? new RegExp(`(?:interface|type)\\s+${named}\\b[^{]*\\{`).exec(text) : null;
+  if (declared) body = braced(text, declared.index + declared[0].length - 1);
   if (body === undefined) return [];
   return members(body.replace(/^\|/, '').replace(/\|$/, ''))
     .map((m) => MEMBER.exec(m)?.[1])
@@ -74,7 +78,7 @@ export const parseSpec = (source: string): { module: string; members: Map<string
     if (!found) continue;
     const name = found[1]!;
     if (name === 'getConstants') {
-      for (const constant of constantsOf(member)) kinds.set(constant, 'constant');
+      for (const constant of constantsOf(member, text)) kinds.set(constant, 'constant');
       continue;
     }
     const type = found[2] === '(' ? '(' : member.slice(found[0].length).trimStart();
@@ -153,4 +157,67 @@ export const readNativeSpecs = (root: string, modules: Iterable<string>): Native
     }
   }
   return specs;
+};
+
+/** The app's own packages its workspaces name (`libraries/*`, `packages/@scope/*`), where a module's spec may live too. */
+const workspaceDirs = (root: string): string[] => {
+  let globs: string[] = [];
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { workspaces?: string[] | { packages?: string[] } };
+    globs = Array.isArray(manifest.workspaces) ? manifest.workspaces : (manifest.workspaces?.packages ?? []);
+  } catch {
+    return [];
+  }
+  return globs.flatMap((glob) => {
+    if (!glob.endsWith('/*')) return fs.existsSync(path.join(root, glob, 'package.json')) ? [path.join(root, glob)] : [];
+    const parent = path.join(root, glob.slice(0, -2));
+    try {
+      return fs.readdirSync(parent).map((name) => path.join(parent, name));
+    } catch {
+      return [];
+    }
+  });
+};
+
+export type NativeOwner = { pkg: string; spec: string; constants: string[] };
+
+/**
+ * The package whose spec registers native module `module` (as TurboModuleRegistry.get or Expo's
+ * requireNativeModule names it), the spec file relative to the app, and the constants its `getConstants` declares:
+ * what a host that answered nothing for them needs to be given (trial run 34: FastSim's RNUtils was
+ * @mattermost/rnutils's, in libraries/@mattermost/rnutils/src/NativeRNUtils.ts).
+ */
+export const nativeModuleOwner = (root: string, module: string): NativeOwner | undefined => {
+  const named = new RegExp(
+    `(?:TurboModuleRegistry\\.(?:get|getEnforcing)\\s*<[^>]*>\\s*|requireNativeModule\\s*(?:<[^>]*>)?\\s*)\\(\\s*['"]${module.replace(/[$]/g, '\\$')}['"]`,
+  );
+  for (const pkg of [...new Set([...packageDirs(root), ...workspaceDirs(root)])]) {
+    const dir = specDir(pkg);
+    if (!dir) continue;
+    for (const file of specFiles(dir)) {
+      let source: string;
+      try {
+        if (fs.statSync(file).size > MAX_SPEC_BYTES) continue;
+        source = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      if (!named.test(withoutComments(source))) continue;
+      let name = path.basename(pkg);
+      try {
+        name = (JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')) as { name?: string }).name ?? name;
+      } catch {}
+      const spec = parseSpec(source);
+      const constants = spec?.module === module ? [...spec.members].filter(([, kind]) => kind === 'constant').map(([member]) => member) : [];
+      let real: string;
+      try {
+        // A workspace package is linked into node_modules; name it where its source lives.
+        real = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+      } catch {
+        real = path.relative(root, file);
+      }
+      return { pkg: name, spec: real, constants };
+    }
+  }
+  return undefined;
 };
