@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `case impact` and `ci --affected` stopped narrowing a string table once it held a list of strings, and ran every case without saying why. Lists (and objects in them) are read as part of the table, and a file of tables with a value that is not a string now says why every importer counts. Unit tests, and the trial app's strings file reads as a table.
 - The CI comment's "on screen" showed the run's nearest guess (the header "Books") where a changed string's new text was on screen ("Books are unavailable"). The new text comes first when the screen shows it. Unit test.
 - `case new` began a draft with a macro said to land on a route it only passed through (`app.emptyLibrary` waits for Welcome, then presses on to the library), so the draft's next press was on the wrong screen. A macro that can move on after the last route it names no longer counts as landing there, and the way through one that does is taken. Unit test.
 - `record` kept recording when the recorded app left the port and another device's app took it, and stitched that app's touches and screens into the draft. The recording now stops where the first app went, and `record stop` says which app took the port. Unit test.

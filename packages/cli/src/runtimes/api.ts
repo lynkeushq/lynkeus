@@ -59,7 +59,7 @@ export type RuntimeAdapter = {
    * for any other file: a change to one reaches the files naming its changed keys, not every importer. Without it,
    * every changed file reaches all its importers.
    */
-  stringTable?: (source: string, file: string) => Promise<StringEntry[] | undefined>;
+  stringTable?: (source: string, file: string) => Promise<StringEntry[] | { why: string } | undefined>;
   /**
    * When two versions of a source file differ only in comments, formatting, or the values that name or label its
    * elements (React Native's testID and accessibilityLabel): the values that went and came; undefined when anything

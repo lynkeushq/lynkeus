@@ -25,8 +25,13 @@ export default en
 export type Translations = typeof en
 `;
 
+const entriesOf = async (source: string, file: string) => {
+  const read = await readStringTable(source, file);
+  return Array.isArray(read) ? read : undefined;
+};
+
 test('a file of object literals of strings is a string table, read by table and key path', async () => {
-  const entries = await readStringTable(EN, 'app/i18n/en.ts');
+  const entries = await entriesOf(EN, 'app/i18n/en.ts');
   assert.deepEqual(
     entries?.map((e) => `${e.table}:${e.key.join('.')}=${e.value}`),
     [
@@ -37,7 +42,7 @@ test('a file of object literals of strings is a string table, read by table and 
       "en:demoCommunityScreen.tagLine=Plug in to Infinite Red's community",
     ],
   );
-  const constant = await readStringTable(
+  const constant = await entriesOf(
     `export const strings = { 'home': { title: \`Home\` } } as const;\nexport default { other: 'x' } satisfies Record<string, string>;`,
     's.ts',
   );
@@ -47,18 +52,57 @@ test('a file of object literals of strings is a string table, read by table and 
   );
 });
 
-test('a file that computes anything is not a string table', async () => {
+test('a file that computes anything is not a string table; one of tables with a leaf that is no string says which', async () => {
   for (const source of [
     `export const t = (k: string) => k;\nconst en = { a: 'b' };`,
-    `const en = { a: 'b', n: 1 };`,
-    `const en = { a: 'b', [key]: 'c' };`,
-    `const en = { a: 'b', b };`,
-    `const en = { a: \`x\${y}\` };`,
     `export * from './other';\nconst en = { a: 'b' };`,
     `const n = 3;`,
     `import x from 'y';`,
   ])
     assert.equal(await readStringTable(source, 'x.ts'), undefined, source);
+  for (const [source, why] of [
+    [`const en = { a: 'b', n: 1 };`, 'en.n is a number'],
+    [`const en = { a: 'b', [key]: 'c' };`, 'en has a computed key'],
+    [`const en = { a: 'b', b };`, 'en has a method or shorthand'],
+    [`const en = { a: \`x\${y}\` };`, 'en.a is a template with ${…}'],
+    [`const en = { tips: ['a', count] };`, 'en.tips.1 is not a string'],
+  ])
+    assert.deepEqual(await readStringTable(source!, 'x.ts'), { why }, source);
+});
+
+test('arrays of strings in a table, and objects inside them, are read by position', async () => {
+  const entries = await entriesOf(
+    `export const strings = {\n  books: { retry: 'Try again' },\n  tips: { items: ['Read daily', 'Keep a list', { title: 'Share' }] },\n};\n`,
+    'src/strings.ts',
+  );
+  assert.deepEqual(
+    entries?.map((e) => `${e.key.join('.')}=${e.value}`),
+    ['books.retry=Try again', 'tips.items.0=Read daily', 'tips.items.1=Keep a list', 'tips.items.2.title=Share'],
+  );
+});
+
+test('a table holding a list still narrows a changed string; one it cannot read says why every importer counts', async () => {
+  const strings = (retry: string, extra = '') =>
+    `export const strings = {\n  books: { retry: '${retry}' },\n  tips: { items: ['Read daily', 'Keep a list'] },${extra}\n};\n`;
+  const app = graph(
+    { 'src/strings.ts': [], 'src/Books.tsx': ['src/strings.ts'], 'src/Tips.tsx': ['src/strings.ts'] },
+    { Books: 'src/Books.tsx', Tips: 'src/Tips.tsx' },
+  );
+  const screens = { 'src/Books.tsx': '<Button title={strings.books.retry} />', 'src/Tips.tsx': 'strings.tips.items.map((t) => <Text>{t}</Text>)' };
+  const narrowed = await narrowStringTables(
+    ['src/strings.ts'],
+    app,
+    reading({ ...screens, 'src/strings.ts': strings('Retry') }, { 'src/strings.ts': strings('Try again') }),
+  );
+  assert.deepEqual(narrowed.files, ['src/Books.tsx']);
+  assert.match(narrowed.notes[0]!, /only strings changed \(books\.retry\)/);
+  const counted = await narrowStringTables(
+    ['src/strings.ts'],
+    app,
+    reading({ ...screens, 'src/strings.ts': strings('Retry', ' max: 5,') }, { 'src/strings.ts': strings('Try again', ' max: 5,') }),
+  );
+  assert.deepEqual(counted.files, ['src/strings.ts']);
+  assert.deepEqual(counted.notes, ['src/strings.ts: not read as a string table (strings.max is a number), so every importer counts']);
 });
 
 test('a diff of two readings names the strings added, removed and rewritten', () => {

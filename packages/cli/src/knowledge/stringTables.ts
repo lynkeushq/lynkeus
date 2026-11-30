@@ -82,8 +82,8 @@ export type StringSources = {
   now: (file: SourcePath) => string | undefined;
   /** The file at the base of the diff, or undefined when it is new. */
   before: (file: SourcePath) => string | undefined;
-  /** The runtime's string table reader. */
-  table: (source: string, file: SourcePath) => Promise<StringEntry[] | undefined>;
+  /** The runtime's string table reader: the entries, why a file of tables cannot be read as one, or nothing for code. */
+  table: (source: string, file: SourcePath) => Promise<StringEntry[] | { why: string } | undefined>;
 };
 
 const shown = (key: string[]) => key.join('.');
@@ -124,12 +124,20 @@ export const narrowStringTables = async (
   for (const file of changed) {
     const now = screenFiles.has(file) ? undefined : contentOf(file);
     const was = now === undefined ? undefined : read.before(file);
-    const after = now === undefined || was === undefined || was === now ? undefined : await read.table(now, file);
+    const read_ = now === undefined || was === undefined || was === now ? undefined : await read.table(now, file);
+    // A file of string tables with one leaf that is not a string counts whole, and says so instead of going quiet.
+    if (read_ && 'why' in read_) {
+      files.add(file);
+      notes.push(`${file}: not read as a string table (${read_.why}), so every importer counts`);
+      continue;
+    }
+    const after = read_;
     if (!after) {
       files.add(file);
       continue;
     }
-    const before = await read.table(was!, file);
+    const was_ = await read.table(was!, file);
+    const before = was_ && !('why' in was_) ? was_ : undefined;
     if (!before) {
       files.add(file);
       notes.push(`${file}: a string table now, but not at the base, so every importer counts`);
