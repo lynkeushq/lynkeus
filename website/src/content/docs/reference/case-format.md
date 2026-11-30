@@ -297,6 +297,7 @@ Letter case never matters, and spaces around a text do not count. A target that 
 | `event` | string | | The app must have reported this analytics event. |
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. |
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
+| `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser and writes `fastsim: browser opened <url>` to its host's log, which this step reads. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. While the app reports that it is busy, the step keeps waiting a little longer, up to 12 seconds in total. |
 

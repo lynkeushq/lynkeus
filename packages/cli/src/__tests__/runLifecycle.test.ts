@@ -1103,3 +1103,51 @@ test('case run fetches the host line its bundle asks for before any host starts,
     server.close();
   }
 });
+
+test('a case checks the in-app browser the app opened from its FastSim host’s log, and a failure says one opened', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-browser-'));
+  const log = path.join(dir, '8124.err');
+  // An earlier case's browser, before this case began: not this case's.
+  fs.writeFileSync(log, '[stub] RNTurboLog\nfastsim: browser opened https://old.example.org/\n');
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: ['clock'] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => SCREEN,
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+    find: async () => SCREEN.elements[0],
+    press: async () => {
+      fs.appendFileSync(log, 'fastsim: browser opened https://auth.example.com/login?client=app\n');
+      return { element: SCREEN.elements[0] };
+    },
+  } as unknown as Device;
+  const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = (steps: string, hostLog: string | undefined = log) =>
+    runCase(parseCase(`---\nid: b\n---\nsteps:\n${steps}`, 'b.md'), { base, config: {}, ...(hostLog ? { hostLog } : {}) });
+
+  const passed = await run('  - app.see: { browser: old.example.org, absent: true }\n  - app.press: "#go"\n  - app.see: { browser: auth.example.com/login }\n');
+  assert.equal(passed.result, 'passed', JSON.stringify(passed.steps));
+  assert.deepEqual(passed.browsers, ['https://auth.example.com/login?client=app']);
+
+  fs.writeFileSync(log, '');
+  const missed = await run('  - app.press: "#go"\n  - app.see: { browser: pay.example.com, timeoutMs: 50 }\n');
+  assert.equal(missed.result, 'failed');
+  assert.match(missed.steps[1]!.error ?? '', /no in-app browser opened at "pay\.example\.com" \(opened: https:\/\/auth\.example\.com\/login\?client=app\)/);
+  assert.ok(
+    missed.diagnosis?.some((d) => /^the app opened an in-app browser during the case \(https:\/\/auth\.example\.com/.test(d)),
+    JSON.stringify(missed.diagnosis),
+  );
+
+  fs.writeFileSync(log, '');
+  const unwanted = await run('  - app.press: "#go"\n  - app.see: { browser: example.com, absent: true }\n');
+  assert.match(unwanted.steps[1]!.error ?? '', /an in-app browser opened https:\/\/auth\.example\.com\/login\?client=app, which this case says it must not/);
+
+  // A host with no such log (a phone, headless) cannot tell: the step is unsupported, not failed.
+  const elsewhere = await run('  - app.see: { browser: example.com }\n', '');
+  assert.equal(elsewhere.result, 'unsupported');
+});

@@ -4,6 +4,7 @@
  * backend is prepared and read through the project's fixtures. How this app
  * logs in or what a user is belongs to the project, as macros and fixtures.
  */
+import { browsersOpened, isBrowser, logMark } from './browsers.js';
 import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -152,6 +153,8 @@ export type StepReport = {
 export type LogLine = { at: number; level: 'debug' | 'info' | 'warn' | 'error'; source: string; text: string; stack?: string };
 export type CaseReport = {
   id: string;
+  /** The in-app browsers the app opened during the case, as its FastSim host said (`fastsim: browser opened <url>`). */
+  browsers?: string[];
   title?: string;
   file: string;
   /** What the case ran, as a hash (`caseVersion`). */
@@ -230,6 +233,8 @@ export type RunOptions = {
   /** Collect the screens the app went through, for a coverage map. `fresh`: the app was started for this case. */
   routes?: boolean | 'fresh' /** The app's native log on a simulator or an emulator, read step by step into each step's logs. */;
   nativeLogs?: { take: () => LogLine[] };
+  /** The log of the host the case runs in (a FastSim host's `hosts/<port>.err`): what it says of in-app browsers. */
+  hostLog?: string;
   /**
    * The run started the host the app runs in (`--host`, `--host-command`): a frame comes from that host or not at
    * all, since simctl or adb would photograph some other device.
@@ -1292,7 +1297,33 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return false;
   };
 
+  // In-app browsers are read from the host's log from here on: one an earlier case opened is not this one's.
+  const browserMark = logMark(options.hostLog);
+  /** `app.see: { browser: "example.com" }`: an in-app browser opened at a URL holding that, within the step's time. */
+  const seeBrowser = async (params: Record<string, unknown>): Promise<void> => {
+    const wanted = String(params.browser);
+    if (!options.hostLog)
+      throw new HostLacks(
+        'in-app browser log',
+        'only a Lynkeus FastSim host says which in-app browser the app opened; a phone or a simulator shows it on screen, and a frame shows it',
+      );
+    const absent = params.absent === true;
+    const deadline = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : absent ? 0 : 3000);
+    for (;;) {
+      const opened = browsersOpened(options.hostLog, browserMark);
+      const hit = opened.find((url) => isBrowser(url, wanted));
+      if (absent ? !hit : hit) return;
+      if (Date.now() >= deadline) {
+        const seen = opened.length ? `opened: ${opened.join(', ')}` : 'none opened since the case began';
+        throw new Error(absent ? `an in-app browser opened ${hit}, which this case says it must not` : `no in-app browser opened at "${wanted}" (${seen})`);
+      }
+      await sleep(100);
+    }
+  };
+
   const see = async (value: StepValue): Promise<void> => {
+    if (value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Record<string, unknown>).browser === 'string')
+      return seeBrowser(value as Record<string, unknown>);
     const params = targetParams(value);
     const absent = params.absent === true;
     startTrail();
@@ -2802,6 +2833,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
+  const browsers = options.dry ? [] : browsersOpened(options.hostLog, browserMark);
+  if (browsers.length) {
+    report.browsers = browsers;
+    log(`  ↪ the app opened an in-app browser: ${browsers.join(', ')}`);
+  }
   if (failed && !options.dry && !options.setupOnly && !options.signal?.aborted) {
     const d = await device().catch(() => undefined);
     const away = unreachable(d?.server);
@@ -2811,6 +2847,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
     const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
     if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');
+    // An in-app browser in front of the app on a device takes what the case reads; on FastSim, none is drawn.
+    if (browsers.length)
+      why = [`  • the app opened an in-app browser during the case (${browsers.join(', ')}): FastSim draws none; on a device it is in front of the app`, why]
+        .filter(Boolean)
+        .join('\n');
     if (d?.server.connected && !away) {
       const screen = await d.screen().catch(() => undefined);
       const events = await d.trace(mark).catch(() => undefined);

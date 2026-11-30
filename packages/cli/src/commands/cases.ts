@@ -1325,6 +1325,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   routes: seenDir ? (host || reset ? 'fresh' : true) : false,
                   traces,
                   nativeLogs: native,
+                  ...(hostCommand && port !== undefined ? { hostLog: fastsimHostLog(hostCommand, port, ctx.root) } : {}),
                   ownHost: !!hostCommand,
                   signal: halt.signal,
                   // A kept headless host is reset for a relaunch, as between cases: same isolation, without booting
