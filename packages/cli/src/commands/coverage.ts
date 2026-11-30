@@ -102,6 +102,9 @@ const startOf = async (ctx: Base, routes: string[]): Promise<{ route: string; wh
   return routes[0] ? { route: routes[0], why: 'the first screen the navigator declares' } : undefined;
 };
 
+// A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone.
+const draftableEdges = <E extends { typed?: boolean }>(observed: E[]): E[] => observed.filter((e) => !e.typed);
+
 export const coverageCommands = [
   define({
     name: 'case coverage',
@@ -247,7 +250,7 @@ export const coverageCommands = [
       const first = begin ? { route: begin } : await startOf(ctx, Object.keys(graph.screens));
       if (!first) return { text: 'case new needs --from <Route>, or cases.start in lynkeus.config.json: the route graph has no screens to begin on', code: 2 };
       // Only testIDs still in the source: an edge kept from before a rename would press a control that is gone.
-      const observedEdges = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+      const observedEdges = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
       const current = currentIds(ctx.root, graph);
       const read = coverageFor(ctx, undefined);
       // A project with no cases yet has no way to offer; the route map's plan still is one.
@@ -364,7 +367,7 @@ export const wayHere = (ctx: Base, route: string | undefined): string[] | undefi
   const way = typeof read === 'string' ? undefined : wayTo(usable, read.seen, route, { macros: Object.keys(config.macros ?? {}) });
   const from = config.start ?? Object.keys(graph.screens)[0];
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
-  const observed = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+  const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
   const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
   const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path, from);
   if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });

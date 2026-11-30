@@ -328,7 +328,7 @@ export class Device {
   }
 
   type(params: CoreMethods['type']['params']): Promise<CoreMethods['type']['result']> {
-    this.#walk?.acted(false);
+    this.#walk?.typed();
     return this.server.call('type', params);
   }
 
