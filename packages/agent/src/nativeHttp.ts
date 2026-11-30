@@ -11,11 +11,14 @@ import { trackNative } from './requests';
 type Module = Record<string, unknown>;
 type Registry = { get?: (name: string) => unknown; getEnforcing?: (name: string) => unknown };
 
-// What a native HTTP client's module is called: APIClient and GenericClient (network-client), NitroFetch,
-// RNSslPinning, RNFetchBlob, ReactNativeBlobUtil, Cronet…
+// What a native HTTP client's module is called: ApiClient and GenericClient (@mattermost/react-native-network-client;
+// its WebSocketClient is no HTTP client), NitroFetch, RNSslPinning, RNFetchBlob, ReactNativeBlobUtil, Cronet…
 export const HTTP_MODULE = /network|http|fetch|request|api.?client|generic.?client|ssl.?pinning|cronet|blob.?util/i;
-const KNOWN = ['APIClient', 'GenericClient', 'NetworkClient', 'NitroFetch', 'RNSslPinning', 'RNFetchBlob', 'ReactNativeBlobUtil', 'Cronet'];
+const KNOWN = ['ApiClient', 'GenericClient', 'NetworkClient', 'NitroFetch', 'RNSslPinning', 'RNFetchBlob', 'ReactNativeBlobUtil', 'Cronet'];
 const VERBS = /^(get|post|put|patch|delete|head|options)$/i;
+// The methods that send a request: a verb (network-client's DELETE is `methodDelete`), an upload, a download, a fetch.
+// A client's other calls take its base URL too (`createClientFor`, `addClientHeadersFor`) and send nothing.
+const SENDS = /^(method)?(get|post|put|patch|delete|head|options)$|^(upload|download|fetch|request|send)/i;
 
 const isUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\//i.test(v);
 
@@ -38,7 +41,9 @@ export const urlOf = (args: unknown[]): string | undefined => {
 };
 
 const methodOf = (name: string, args: unknown[]): string => {
-  if (VERBS.test(name)) return name.toUpperCase();
+  const verb = name.replace(/^method/i, '');
+  if (VERBS.test(verb)) return verb.toUpperCase();
+  if (/^upload/i.test(name)) return 'POST';
   for (const arg of args)
     if (arg && typeof arg === 'object' && typeof (arg as { method?: unknown }).method === 'string') return (arg as { method: string }).method.toUpperCase();
   return 'GET';
@@ -58,7 +63,7 @@ export const observeModule = (name: string, module: unknown): boolean => {
   const target = module as Module;
   // A TurboModule's methods sit on its prototype (a host object): `for in` finds them where Object.keys does not.
   const methods: string[] = [];
-  for (const key in target) if (typeof target[key] === 'function') methods.push(key);
+  for (const key in target) if (typeof target[key] === 'function' && SENDS.test(key)) methods.push(key);
   let any = false;
   for (const method of methods) {
     const original = target[method] as (...a: unknown[]) => unknown;
@@ -77,7 +82,11 @@ export const observeModule = (name: string, module: unknown): boolean => {
           return answer;
         },
         (error: unknown) => {
-          finish(0, error);
+          // network-client rejects with { code, message, domain }: NSURLErrorDomain -1009, say.
+          const e = (error ?? {}) as { message?: unknown; code?: unknown; domain?: unknown };
+          const said =
+            typeof e.message === 'string' ? new Error(`${e.message}${e.domain !== undefined ? ` (${String(e.domain)} ${String(e.code)})` : ''}`) : error;
+          finish(0, said);
           throw error;
         },
       );
