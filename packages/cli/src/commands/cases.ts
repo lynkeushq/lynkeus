@@ -1401,7 +1401,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
-            if (hello) ledger?.note(report, new Date(), version, { where: whereOf(hello), app: stamp, launch: overridden });
+            if (hello)
+              ledger?.note(report, new Date(), version, {
+                where: whereOf(hello),
+                app: stamp,
+                launch: overridden,
+                evidence: !!(ctx.flags.screenshots || ctx.flags.video),
+              });
             if (typeof ctx.flags.events === 'string' && report.events) {
               const dir = path.resolve(ctx.flags.events as string, caseArtifactId(c.id));
               fs.mkdirSync(dir, { recursive: true });

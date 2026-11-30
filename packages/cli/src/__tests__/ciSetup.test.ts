@@ -435,3 +435,19 @@ test('on screen is the text the changed string became, when the screen shows it,
   const text = commentOf({ lanes: [{ dir: runDir([errorCase], 'headless') }], change: changed });
   assert.match(text, /```diff\n- expected {3}"Could not load books"\n\+ on screen {2}"Books are unavailable"\n```/);
 });
+
+test('the time estimate leaves out runs that kept frames or film, and says which runs it comes from', async () => {
+  const { Flakes } = await import('../cases/flakes.js');
+  const { root, config } = repo('', { cases: { targets: ['headless'] } });
+  const ledger = new Flakes(path.join(root, '.lynkeus', 'flakes.headless.json'));
+  const passed = (ms: number) => ({ id: 'home', file: 'home.md', result: 'passed' as const, ms, steps: [] });
+  ledger.note(passed(4000), new Date('2026-11-28T10:00:00Z'));
+  // An evidence run after it: frames and a film, nine times as slow.
+  ledger.note(passed(36000), new Date('2026-11-29T10:00:00Z'), undefined, { evidence: true });
+  ledger.save();
+  const said = setupCi(root, config).lines.join('\n');
+  assert.match(
+    said,
+    /all 1 cases about 2 s on 2 hosts \(from the last passing run of 1 of them on this machine, 2026-11-28, leaving out runs that kept frames or film;/,
+  );
+});

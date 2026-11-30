@@ -82,24 +82,37 @@ export const detectCi = (root: string): { providers: Provider[]; wired: string[]
 };
 
 /** About how long the cases take on each CI target, from what they took on this machine's last passing runs. */
-const caseSeconds = (root: string, config: LynkeusConfig, targets: TargetName[]): { cases: number; seconds?: number } => {
+export const caseSeconds = (
+  root: string,
+  config: LynkeusConfig,
+  targets: TargetName[],
+): { cases: number; seconds?: number; timed?: number; from?: string; to?: string } => {
   const files = caseFiles([], config.cases?.base ?? root, config.cases?.dir);
   if (typeof files === 'string') return { cases: 0 };
   const ids = files.flatMap(readCases).map((c) => c.id);
   let ms = 0;
-  let timed = false;
+  const timed = new Set<string>();
+  const dates: string[] = [];
   for (const target of targets.length ? targets : (['headless'] as TargetName[])) {
     const ledger = new Flakes(path.join(root, '.lynkeus', `flakes.${targetSlug(target)}.json`));
     const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
     for (const id of ids) {
-      const took = ledger.lastMs(id) ?? plain.lastMs(id);
-      if (took === undefined) continue;
-      timed = true;
-      ms += took;
+      // The last passing run that kept no frames or film: an evidence run takes many times longer (trial run 33: the
+      // estimate went from 2 s to 18 s after one).
+      const took = ledger.lastPass(id) ?? plain.lastPass(id);
+      if (!took) continue;
+      timed.add(id);
+      ms += took.ms;
+      dates.push(took.at.slice(0, 10));
     }
   }
-  return { cases: ids.length, ...(timed ? { seconds: Math.round(ms / 1000) } : {}) };
+  dates.sort();
+  return { cases: ids.length, ...(timed.size ? { seconds: Math.round(ms / 1000), timed: timed.size, from: dates[0], to: dates.at(-1) } : {}) };
 };
+
+/** Where an estimate comes from, so a jump in it can be traced to the runs it read. */
+const estimateSource = (time: ReturnType<typeof caseSeconds>): string =>
+  `from the last passing run of ${time.timed} of them on this machine${time.from ? (time.from === time.to ? `, ${time.from}` : `, ${time.from} to ${time.to}`) : ''}, leaving out runs that kept frames or film`;
 
 export type CiPlan = {
   version: { range: string; note?: string };
@@ -290,7 +303,7 @@ export const setupCi = (
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
     `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, and one comment that says what broke and which change caused it`,
     `runner: ${plan.runner}${plan.runner.startsWith('macos') ? ' (FastSim iOS needs Apple Silicon)' : ''}`,
-    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (from this machine's runs; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}`,
+    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}`,
     config.ci?.backend
       ? `backend: \`${config.ci.backend.up}\` (ci.backend)`
       : api
