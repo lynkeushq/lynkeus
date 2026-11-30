@@ -101,6 +101,8 @@ Install and compare per platform: an iOS build tells you nothing about Android.
 
 **`the host on port … did not bring its app within … s: its app's agent stayed off, as the bundle carries no Lynkeus token`.** The bundle was made without the project's token in its environment. Bundle it again with `EXPO_PUBLIC_LYNKEUS_TOKEN="$(cat .lynkeus/token)"` in front of `fastsim-bundle`, or let `case run` bundle it (it sets the token itself). In CI, the workflow `map ci --cases` writes sets it for the bundle step from the `LYNKEUS_TOKEN` secret.
 
+**`status` shows FastSim as `○ … installed, not yet seen running this app` or `this app did not start on its last host: …`.** An installed kit whose host starts proves nothing about your app: a native module FastSim lacks can stop the app as it loads. `status` marks FastSim ready only once a case has passed on it. Until then, run one case with `case run --on fastsim:ios <case>`. When the last host's app never started, `status` quotes the error from that host's log, and `init` stops proposing FastSim targets.
+
 **`the FastSim bundle at ... is older than ...`, followed by a `fastsim-bundle` command.** The app's code changed after the bundle was made and Lynkeus could not bundle it again: the host command does not start `fastsim-run` from an installed FastSim folder, or `fastsim-bundle` failed (its last lines follow). Run the command it prints, fix what it reports, and run the cases again.
 
 **`Unknown method <name> (this is a release bundle, __DEV__ is false, ...)`** or **`no command reset registered; ... (this is a release bundle ...)`**. The app registers that command inside `if (__DEV__)`, which never runs in a FastSim bundle. Move the `qa.register` call out of the check; the next run bundles the app again.

@@ -551,3 +551,53 @@ test('init writes the mount as the entry spaces its braces, and puts what it tou
     notes.join('\n'),
   );
 });
+
+test('status calls FastSim ready only once a case passed on it, and says why when the app did not start on its last host', async () => {
+  const facts = {
+    port: 8123,
+    simulators: [],
+    android: [],
+    headless: { what: 'h', ok: false },
+    fastsim: [{ version: '2026.11.29.5', variant: 'darwin-arm64-ios' }],
+    targets: { declared: undefined, platforms: ['ios' as const], kits: ['ios' as const], bundles: [] },
+  };
+  const line = (r: ReturnType<typeof runTargets>) => r.checks.find((c) => c.what.startsWith('Lynkeus FastSim'))!;
+  // Trial run 35: installed, the host started, the app threw at module init, and status said ✓.
+  const died = runTargets({
+    ...facts,
+    fastsimRecord: { passed: 0, failed: 0 },
+    fastsimDied: 'TypeError: undefined is not a function (at runOnUISync ← init ← get)',
+  });
+  assert.equal(line(died).ok, false);
+  assert.match(line(died).what, /this app did not start on its last host: TypeError: undefined is not a function \(at runOnUISync/);
+  assert.doesNotMatch(died.advice, /write cases on FastSim/);
+  assert.doesNotMatch(died.advice, /proposed: \[[^\]]*fastsim/);
+  const fresh = runTargets({ ...facts, fastsimRecord: { passed: 0, failed: 0 } });
+  assert.equal(line(fresh).ok, false);
+  assert.match(line(fresh).what, /installed, not yet seen running this app/);
+  assert.match(fresh.advice, /^write cases on FastSim once one case passes there/);
+  const failing = runTargets({ ...facts, fastsimRecord: { passed: 0, failed: 4 } });
+  assert.match(line(failing).what, /no case has passed on it \(4 failed\)/);
+  const proven = runTargets({ ...facts, fastsimRecord: { passed: 2, failed: 1 }, fastsimDied: 'an old one' });
+  assert.equal(line(proven).ok, true);
+  assert.match(line(proven).what, /, and cases passed on it$/);
+  assert.match(proven.advice, /^write cases on FastSim;/);
+});
+
+test('the last FastSim host of a project is read for an app that never started, and a later host that started clears it', async () => {
+  const { fastsimNeverStarted } = await import('../commands/cases.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-died-'));
+  const bundle = path.join(root, '.lynkeus', 'fastsim', 'ios');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'host.args'), '--platform ios');
+  const old = path.join(bundle, 'hosts', '8124.err');
+  fs.writeFileSync(
+    old,
+    'E1130 DefaultOnJsErrorHandler.h:18] [onJsError called]: ProcessedError {\n  .message = "TypeError: undefined is not a function"\n  .stack = [\n    StackFrame { .methodName = "runOnUISync" }\n  ]\n  .isFatal 1\n}\n',
+  );
+  assert.match(fastsimNeverStarted(root) ?? '', /^TypeError: undefined is not a function \(at runOnUISync\)/);
+  const later = path.join(bundle, 'hosts', '8125.err');
+  fs.writeFileSync(later, '[stub] RNTurboLog\n');
+  fs.utimesSync(old, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+  assert.equal(fastsimNeverStarted(root), undefined);
+});

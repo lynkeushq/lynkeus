@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { headlessRecord } from '../cases/flakes.js';
+import { fastsimRecord, headlessRecord } from '../cases/flakes.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -26,7 +26,7 @@ import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } f
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
 import { declaredTargets, TARGETS } from '../cases/onTargets.js';
-import { bundlePlatform, fastsimBundles } from './cases.js';
+import { bundlePlatform, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
 import { detectApiEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
@@ -293,7 +293,9 @@ export const proposeCasesTargets = (root: string, config: LynkeusConfig, kits: P
     return `cases.targets: not written, ${path.basename(file)} is not JSON Lynkeus can read; add "cases": { "targets": [...] } yourself`;
   }
   const tried = headlessRecord(root);
-  const proposed = proposeTargets({ fastsim: kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
+  const fastsimTried = fastsimRecord(root);
+  const fastsimFails = fastsimTried.passed === 0 && (fastsimTried.failed > 0 || !!fastsimNeverStarted(root));
+  const proposed = proposeTargets({ fastsim: fastsimFails ? [] : kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
   const from = `${kits.length ? 'the FastSim installed here' : 'this machine (no FastSim installed)'} and the app's platforms`;
   if (write === undefined)
     return `cases.targets: none declared; proposed ${JSON.stringify(proposed)} (from ${from}). Where a case must pass is the person's call: ask them, then write it (\`lynkeus init --targets proposed\`, or --targets headless,ios)`;
@@ -399,6 +401,7 @@ export const headlessCommands = [
       const reversed = found ? await reverseAndroid(port, found.android) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
       const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
+      const fastsimDied = isAppFolder(ctx.root) ? fastsimNeverStarted(ctx.root) : undefined;
       const where = runTargets({
         ...(refused ? { fastsimRefused: refused } : {}),
         ...(offline ? { fastsimUnchecked: true } : {}),
@@ -412,6 +415,8 @@ export const headlessCommands = [
         fastsimCache: fastsimCacheNote(),
         ...(isAppFolder(ctx.root)
           ? {
+              fastsimRecord: fastsimRecord(ctx.root),
+              ...(fastsimDied ? { fastsimDied } : {}),
               targets: {
                 declared: declaredTargets({}, ctx.config.cases?.targets),
                 platforms: appPlatforms(ctx.root),

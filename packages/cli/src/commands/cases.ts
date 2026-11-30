@@ -1683,6 +1683,30 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
 };
 
 /**
+ * Why the app did not start on the last FastSim host this project ran, from that host's log (the newest of every
+ * bundle's hosts/<port>.err); undefined when it started, or no host ran.
+ */
+export const fastsimNeverStarted = (root: string): string | undefined => {
+  let newest: { file: string; at: number } | undefined;
+  for (const bundle of fastsimBundles(root)) {
+    let logs: string[] = [];
+    try {
+      logs = fs.readdirSync(path.join(bundle, 'hosts')).filter((f) => f.endsWith('.err'));
+    } catch {
+      continue;
+    }
+    for (const name of logs) {
+      const file = path.join(bundle, 'hosts', name);
+      try {
+        const at = fs.statSync(file).mtimeMs;
+        if (!newest || at > newest.at) newest = { file, at };
+      } catch {}
+    }
+  }
+  return newest ? appNeverStarted(newest.file, root) : undefined;
+};
+
+/**
  * The folders fastsim-bundle made under the project's .lynkeus (each holds host.args), the last bundled first: its own
  * (`fastsim-ios`) and those one level into a `fastsim*` folder (`fastsim/ios`).
  */

@@ -201,7 +201,13 @@ export class Flakes {
  * Whether a headless host has rendered this app: the cases kept on it (every ledger under .lynkeus, by `where`),
  * passed and failed. A host that starts is no proof: trial run 34's rendered nothing, and status called it ready.
  */
-export const headlessRecord = (root: string): { passed: number; failed: number } => {
+export const headlessRecord = (root: string): { passed: number; failed: number } =>
+  recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+
+/** The same for FastSim: a kit that is installed and starts its host may still not start this app (trial run 35). */
+export const fastsimRecord = (root: string): { passed: number; failed: number } => recordOn(root, (where) => !!where?.startsWith('fastsim:'));
+
+const recordOn = (root: string, on: (where: string | undefined, file: string) => boolean): { passed: number; failed: number } => {
   const dir = path.join(root, '.lynkeus');
   let files: string[] = [];
   try {
@@ -218,10 +224,9 @@ export const headlessRecord = (root: string): { passed: number; failed: number }
     } catch {
       continue;
     }
-    const headless = file === 'flakes.headless.json';
     for (const entry of Object.values(ledger))
       for (const o of entry.last ?? []) {
-        if (!headless && !o.where?.startsWith('host:')) continue;
+        if (!on(o.where, file)) continue;
         if (o.result === 'passed') passed += 1;
         else if (o.result === 'failed') failed += 1;
       }
