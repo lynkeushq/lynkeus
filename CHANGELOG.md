@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `case impact` refused to run on a route map with no screen. It now lists the cases that name a changed text or testID and those the diff edits, and says that a change to code cannot be traced without screens. Unit test.
 - The route map read no screen of an Expo Router app whose routes live outside `app/` (Mattermost mounts ExpoRoot with `require.context('./app/routes')`), so coverage, impact, case new, smoke and `ci --affected` had nothing to work with. Expo Router's routes are now read from their files: the folder handed to ExpoRoot, else expo-router's `root` option, else `app/`; each named as its layout names it, and each layout folder a navigator route. Unit test; the trial app's map has 130 screens.
 - `lynkeus ci` exited 0 when the cases had no target CI can run (`cases.targets` naming only devices), so a pull request went green untested. It now fails, and the comment says nothing was tested and why. Unit test.
 - A field with a floating label drawn over its middle read `~covered`, and a check on it failed as covered. A control whose centre something else takes is now tried at points inside it; one that reaches it makes it uncovered and is where presses and typing touch (`touchAt` in the element). Unit tests.

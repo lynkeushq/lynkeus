@@ -54,7 +54,7 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
       navigatorGlobs
         ? `No navigator files matched ${navigatorGlobs.join(', ')}`
         : usesExpoRouter(root)
-          ? 'No navigator found: this app routes with Expo Router, and its routes folder was not found (the folder require.context hands ExpoRoot, expo-router\'s root option in app.json, or app/ with a _layout)'
+          ? "No navigator found: this app routes with Expo Router, and its routes folder was not found (the folder require.context hands ExpoRoot, expo-router's root option in app.json, or app/ with a _layout)"
           : 'No navigator found: no file outside node_modules declares a screen (<Stack.Screen name=…> or { screen: … })',
     );
   }

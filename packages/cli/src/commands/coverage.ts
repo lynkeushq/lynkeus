@@ -166,16 +166,27 @@ export const coverageCommands = [
       seen: { type: 'string', help: 'where `case run` kept the screens of passing cases (default .lynkeus/seen)', value: 'dir' },
       files: { type: 'boolean', help: 'print only the case files, one per line' },
     },
-    needs: 'graph',
+    needs: 'nothing',
+    readsGraph: true,
     session: false,
     mcp: 'core',
     run: async (ctx) => {
-      const read = coverageFor(ctx, ctx.flags.seen);
+      // A map with no screen still narrows by what cases name: a changed text or testID, a case the diff edits
+      // (trial run 34: impact refused every call on an empty map).
+      const graph = (() => {
+        try {
+          return ctx.graph();
+        } catch {
+          return { app: '', root: ctx.root, extractedAt: '', screens: {}, files: {}, warnings: ['there is no route map'] } as ScreenGraph;
+        }
+      })();
+      const blind = Object.keys(graph.screens).length === 0;
+      const read = coverageFor({ ...ctx, graph: () => graph }, ctx.flags.seen);
       if (typeof read === 'string') return { text: read, code: 1 };
       const base = ctx.flags.base as string;
       const runtime = await runtimeAt(ctx.root);
       const changed = changedSources(ctx.root, base, runtime.sources);
-      const { affected, code, texts, ids, notes } = await reachOfChanges(ctx.root, ctx.graph(), changed, {
+      const { affected, code, texts, ids, notes } = await reachOfChanges(ctx.root, graph, changed, {
         base,
         depth: ctx.flags.depth as number,
         runtime,
@@ -200,6 +211,11 @@ export const coverageCommands = [
       const lines = [
         `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
+        ...(blind
+          ? [
+              `the route map has no screen (${graph.warnings[0] ?? 'no navigator was found'}): a change to code is traced to no case, so only the cases that name a changed text or testID, and those the diff edits, are listed; after a code change, run them all`,
+            ]
+          : []),
         ...(told.cases.length
           ? [
               `cases to run (${told.cases.length}):`,
