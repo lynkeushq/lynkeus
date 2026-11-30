@@ -56,6 +56,85 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
   return out;
 };
 
+const ROWS = 160;
+// Past the status bar, which only some hosts draw.
+const SKIP_TOP = 10;
+const MAX_SHIFT = 24;
+const MIN_SHIFT = 6;
+
+/** A frame as the brightness of each of ROWS bands from top to bottom; undefined without sharp or a readable frame. */
+const rowProfile = async (file: string): Promise<number[] | undefined> => {
+  const name = 'sharp';
+  type Sharp = (input: string) => {
+    resize: (w: number, h: number, o: unknown) => { greyscale: () => { raw: () => { toBuffer: () => Promise<Buffer> } } };
+  };
+  const sharp = await import(name).then((m: { default: Sharp }) => m.default).catch(() => undefined);
+  if (!sharp) return undefined;
+  const pixels = await sharp(file)
+    .resize(16, ROWS, { fit: 'fill' })
+    .greyscale()
+    .raw()
+    .toBuffer()
+    .catch(() => undefined);
+  if (!pixels) return undefined;
+  return Array.from({ length: ROWS }, (_, row) => pixels.subarray(row * 16, row * 16 + 16).reduce((n, v) => n + v, 0) / 16);
+};
+
+/**
+ * How many rows `b`'s content sits below `a`'s (negative: above), when moving one over the other matches them much
+ * better than leaving them in place: a band, such as a navigation header, that one target draws and the other does not.
+ */
+export const bandShift = (a: number[], b: number[], least = MIN_SHIFT): number | undefined => {
+  const misfit = (shift: number) => {
+    let sum = 0;
+    let n = 0;
+    for (let i = SKIP_TOP; i < a.length; i++) {
+      const j = i + shift;
+      if (j < SKIP_TOP || j >= b.length) continue;
+      sum += Math.abs(a[i]! - b[j]!);
+      n += 1;
+    }
+    return n ? sum / n : Number.POSITIVE_INFINITY;
+  };
+  const still = misfit(0);
+  let best = 0;
+  for (let s = -MAX_SHIFT; s <= MAX_SHIFT; s++) if (misfit(s) < misfit(best)) best = s;
+  return Math.abs(best) >= least && misfit(best) < still * 0.6 ? best : undefined;
+};
+
+const platformOf = (label: string) => (/android|emulator/.test(label) ? 'android' : /ios|simulator/.test(label) ? 'ios' : undefined);
+// Between platforms bars differ in height anyway: only a band as tall as a whole header counts.
+const CROSS_PLATFORM_SHIFT = 13;
+
+/**
+ * The cases whose frames on two targets differ by a band one draws and the other does not (trial run
+ * 33: FastSim left out the native-stack header the emulator drew, and evidence said none looked wrong). Once a case.
+ */
+export const bandSuspects = async (runs: TargetRun[], profile: (file: string) => Promise<number[] | undefined> = rowProfile): Promise<string[]> => {
+  const out: string[] = [];
+  for (const [i, one] of runs.entries())
+    for (const other of runs.slice(i + 1)) {
+      const least = platformOf(one.label) && platformOf(one.label) === platformOf(other.label) ? MIN_SHIFT : CROSS_PLATFORM_SHIFT;
+      for (const a of one.reports) {
+        const b = other.reports.find((r) => r.id === a.id);
+        if (!b || a.steps.length !== b.steps.length) continue;
+        for (const [n, step] of a.steps.entries()) {
+          const there = b.steps[n]!;
+          if (!step.screenshot || !there.screenshot) continue;
+          const [pa, pb] = await Promise.all([profile(step.screenshot), profile(there.screenshot)]);
+          const shift = pa && pb ? bandShift(pa, pb, least) : undefined;
+          if (shift === undefined) continue;
+          const [low, high] = shift > 0 ? [other.label, one.label] : [one.label, other.label];
+          out.push(
+            `${a.id} step ${n + 1}: the screen sits ${Math.round((Math.abs(shift) * 100) / ROWS)}% lower on ${low} than on ${high}, as if a band (a navigation header, a bar) is drawn on ${low} and not on ${high}; compare ${step.screenshot} and ${there.screenshot}`,
+          );
+          break;
+        }
+      }
+    }
+  return out;
+};
+
 /**
  * Whether each case kept a film that plays: one line, naming the cases without one and why the first has none. A film
  * the recorder never finished (0 bytes, no index) is not a film.
@@ -115,7 +194,7 @@ export const evidenceCommands = [
     group: 'runs',
     summary: 'Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong',
     details:
-      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
+      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
     positionals: [{ name: 'files', help: 'case files (default: every case in cases.dir)', rest: true }],
     flags: {
       on: { type: 'string', help: 'as case run --on (default: the attached app)', value: 'targets' },
@@ -169,7 +248,7 @@ export const evidenceCommands = [
         .map((run) => ({ run, file: path.join(run.dir, REPORT_FILE) }))
         .filter(({ file }) => fs.existsSync(file))
         .map(({ run, file }) => `report${on ? ` ${run.label}` : ''}: ${file}`);
-      const suspects = suspectFrames(runs);
+      const suspects = [...suspectFrames(runs), ...(await bandSuspects(runs.filter((run) => !run.unavailable)))];
       const sheets = await contactSheets(runs.filter((run) => !run.unavailable));
       // Only a host can tell its screen still moved: a Simulator's or emulator's native transition goes unseen.
       const unchecked = on
