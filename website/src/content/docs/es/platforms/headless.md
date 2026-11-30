@@ -73,6 +73,8 @@ npx lynkeus headless doctor
 npx lynkeus headless doctor --fix
 ```
 
+Con los paquetes hechos sobre [Nitro](https://nitro.margelo.com/) (`react-native-nitro-modules`) la respuesta vacía no alcanza. Cada uno crea su objeto nativo en el momento en que se importa, y en Jest eso falla con `Failed to install Nitro`. `doctor` los marca con ⚠. `--fix` escribe un solo mock de `react-native-nitro-modules` que sirve para todos: cada hybrid object devuelve `undefined` en todos sus métodos, mientras el JavaScript del paquete sigue corriendo como siempre. Si la app necesita respuestas reales de alguno, simula ese paquete en particular. El análisis no revisa los archivos `*.test.*` ni `*.spec.*`, porque los módulos nativos de un test unitario no son cosa de la app.
+
 ### 3. Levanta el host
 
 ```bash

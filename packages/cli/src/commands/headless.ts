@@ -583,7 +583,7 @@ export const headlessCommands = [
       'Which native modules the app uses that nothing mocks yet, so the headless host would fail on them; `fix` writes stubs for them into the entry. `explain` turns the first line of a jest error into its cause.',
     run: async (ctx) => {
       if (ctx.flags.explain) {
-        const found = explainError(ctx.flags.explain as string);
+        const found = explainError(ctx.flags.explain as string, ctx.root);
         return {
           text: found.length ? describeExplanations(found).trim() : 'nothing in the catalog matches; paste the first line of the error, not the stack.',
           json: found,
