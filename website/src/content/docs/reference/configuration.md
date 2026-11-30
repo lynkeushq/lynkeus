@@ -337,3 +337,15 @@ Constants are read when the app first touches the module, so the host applies th
 The right value is in the library's native code. Look in `node_modules/<library>` for the iOS (`constantsToExport`, `getConstants`) or Android (`getConstants()` in the Java or Kotlin module) source that defines it, or ask an agent to: the MCP `case_run` answer carries the same list, with the path to look at.
 
 Only properties read straight off the module are caught. A value the app gets from `getConstants()` is a plain object: a key missing there reads as `undefined` and is not listed.
+
+#### The in-app browser's sign-in callback
+
+Lynkeus FastSim draws no in-app browser: an `ASWebAuthenticationSession` (a sign-in through expo-web-browser's `openAuthSessionAsync`, react-native-app-auth, react-native-inappbrowser's auth session) has no page to sign in on, so the session needs the URL the provider would have sent the app back to. Give it as a constant keyed by the native class, so every library that opens the session gets it:
+
+```json
+"nativeMocks": {
+  "ASWebAuthenticationSession.callbackURL": { "value": "myapp://auth?code=test-code" }
+}
+```
+
+`{ "ios": "…" }` sets it for iOS only. A case then checks that the browser opened where it should with [`app.see: { browser: … }`](/reference/case-format/#appsee), and goes on as the app does once the provider answers. On a device the session is real, and a person or a test account signs in.

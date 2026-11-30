@@ -229,3 +229,19 @@ test('the constants FastSim guesses are named beside what the app config says, w
   assert.match(ignored.at(-1) ?? '', /passes on a device or headless, not on this FastSim; .*expo-native-mocks/);
   assert.doesNotMatch(ignored.join('\n'), /"nativeMocks":/);
 });
+
+test('the in-app browser sign-in callback, keyed by the native class, reaches the host as a constant', () => {
+  // FastSim draws no ASWebAuthenticationSession: the URL the provider would have sent the app back to comes from here.
+  assert.deepEqual(
+    JSON.parse(
+      nativeValuesEnv({
+        'ASWebAuthenticationSession.callbackURL': { value: 'myapp://auth?code=test-code' },
+        'ASWebAuthenticationSession.prefersEphemeral': { ios: true },
+      }) ?? '',
+    ),
+    {
+      'ASWebAuthenticationSession.callbackURL': { value: 'myapp://auth?code=test-code' },
+      'ASWebAuthenticationSession.prefersEphemeral': { ios: true },
+    },
+  );
+});

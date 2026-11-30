@@ -381,6 +381,18 @@ La app lee una constante la primera vez que toca el módulo, de modo que el host
 
 El valor correcto está en el código nativo de la librería. Busca en `node_modules/<librería>` el fuente de iOS (`constantsToExport`, `getConstants`) o de Android (`getConstants()` del módulo en Java o Kotlin) que la define, o pídeselo a un agente: la respuesta de `case_run` por MCP trae la misma lista.
 
+#### La vuelta del inicio de sesión en un navegador dentro de la app
+
+Lynkeus FastSim no dibuja navegadores dentro de la app. Una `ASWebAuthenticationSession` (el inicio de sesión de `openAuthSessionAsync` en expo-web-browser, de react-native-app-auth o de la sesión de autenticación de react-native-inappbrowser) no tiene una página donde iniciar sesión, así que la sesión necesita la URL con la que el proveedor habría devuelto a la app. Se la das como una constante con la clase nativa como clave; así le llega a cualquier librería que abra la sesión:
+
+```json
+"nativeMocks": {
+  "ASWebAuthenticationSession.callbackURL": { "value": "myapp://auth?code=test-code" }
+}
+```
+
+Con `{ "ios": "…" }` vale solo en iOS. El caso comprueba que el navegador se abrió donde correspondía con [`app.see: { browser: … }`](/es/reference/case-format/#appsee) y sigue como sigue la app cuando el proveedor responde. En un dispositivo la sesión es real: inicia sesión una persona o una cuenta de prueba.
+
 Solo se detectan las propiedades leídas directamente del módulo. Lo que la app obtiene con `getConstants()` viene de un objeto simple: una clave que falta ahí da `undefined` y no se lista.
 
 ## Lo que no va en este archivo
