@@ -308,10 +308,10 @@ export const moveToViews = (elements: Element[], frameOf: (tag: number) => numbe
 };
 
 // On Android a view can stand somewhere other than where the shadow tree puts
-// it (a status bar lower, in an app that draws under it), and a touch goes to
-// where the view is.
+// it (a status bar lower, in an app that draws under it), and on iOS inside a sheet (a pageSheet modal shows its
+// surface lower than its origin); a touch goes to where the view is. iOS answers nothing while no sheet is up.
 const placeAsViews = (elements: Element[]): void => {
-  if (Platform.OS !== 'android') return;
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
   const tags = elements.flatMap((e) => (e.tag === undefined ? [] : [e.tag]));
   let frames: (number[] | null)[] | null;
   try {

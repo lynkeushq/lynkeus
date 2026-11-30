@@ -384,10 +384,56 @@ static id<UIKeyInput> QaKeyInput(void) {
 #endif
 }
 
-// The shadow tree and the views agree on iOS, so there is nothing to correct.
+#if DEBUG
+// A sheet (a pageSheet or formSheet modal, React Native's or a native stack's) shows its React surface lower on
+// screen than the surface's own origin, where the shadow tree places it: every control read as covered there, and a
+// press landed a row above its target (trial run 34).
+static BOOL QaSheetShown(void) {
+  for (UIWindow *window in QaWindowsFrontFirst()) {
+    for (UIViewController *vc = window.rootViewController.presentedViewController; vc; vc = vc.presentedViewController) {
+      if ([vc.presentationController isKindOfClass:UISheetPresentationController.class]) return YES;
+    }
+  }
+  return NO;
+}
+
+static void QaCollectTagged(UIView *view, NSSet<NSNumber *> *wanted, NSMutableDictionary<NSNumber *, UIView *> *found) {
+  if (view.tag > 0 && [wanted containsObject:@(view.tag)] && !found[@(view.tag)]) found[@(view.tag)] = view;
+  for (UIView *child in view.subviews) QaCollectTagged(child, wanted, found);
+}
+#endif
+
+// Where each tagged view stands on screen, while a sheet moves the app's surface; `[]` otherwise, when the shadow
+// tree and the views agree and nothing is worth the walk. Synchronous, like hitTest.
 - (NSString *)frames:(NSArray *)tags
 {
+#if DEBUG
+  __block NSString *result = @"[]";
+  void (^work)(void) = ^{
+    if (!QaSheetShown()) return;
+    NSMutableSet<NSNumber *> *wanted = [NSMutableSet setWithCapacity:tags.count];
+    for (NSNumber *tag in tags) [wanted addObject:@(tag.integerValue)];
+    NSMutableDictionary<NSNumber *, UIView *> *found = [NSMutableDictionary dictionary];
+    for (UIWindow *window in QaWindowsFrontFirst()) QaCollectTagged(window, wanted, found);
+    NSMutableArray *out = [NSMutableArray arrayWithCapacity:tags.count];
+    for (NSNumber *tag in tags) {
+      UIView *view = found[@(tag.integerValue)];
+      if (!view.window) {
+        [out addObject:[NSNull null]];
+        continue;
+      }
+      CGRect inWindow = [view convertRect:view.bounds toView:nil];
+      CGRect onScreen = [view.window convertRect:inWindow toWindow:nil];
+      [out addObject:@[ @(onScreen.origin.x), @(onScreen.origin.y), @(onScreen.size.width), @(onScreen.size.height) ]];
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:out options:0 error:nil];
+    result = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+  };
+  if (NSThread.isMainThread) work(); else dispatch_sync(dispatch_get_main_queue(), work);
+  return result;
+#else
   return @"[]";
+#endif
 }
 
 // What windows the app's React tree did not draw show in front of it: a system prompt, an alert, a native SDK's
