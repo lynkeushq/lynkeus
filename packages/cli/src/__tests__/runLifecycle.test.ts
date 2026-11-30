@@ -1029,3 +1029,77 @@ test('a FastSim host that printed a fatal error before its runtime was ready, th
   assert.match(outcome.text ?? '', /TypeError: undefined is not a function \(a fatal error in the app's JavaScript as it loaded/);
   assert.doesNotMatch(outcome.text ?? '', /\[time\] start/);
 });
+
+test('case run fetches the host line its bundle asks for before any host starts, and a line not signed by Lynkeus stops it', async () => {
+  const http = await import('node:http');
+  const crypto = await import('node:crypto');
+  const { spawnSync } = await import('node:child_process');
+  const p = project();
+  // A kit as `fastsim install` leaves it, without the w08 host; its fastsim-run marks that it ran.
+  const kit = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kits-')), '2026.11.29.5', 'darwin-arm64-ios');
+  fs.mkdirSync(path.join(kit, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(kit, 'share'));
+  fs.writeFileSync(path.join(kit, 'share', 'licensed'), 'darwin-arm64-ios\n');
+  const ran = path.join(kit, 'ran');
+  fs.writeFileSync(path.join(kit, 'bin', 'fastsim-run'), `#!/bin/sh\ntouch "${ran}"\nsleep 30\n`, { mode: 0o755 });
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  fs.writeFileSync(path.join(bundle, 'host'), 'fastsim-host-w08\n');
+  // The line on a stand-in service, signed with a key that is not Lynkeus's.
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-line-src-'));
+  fs.mkdirSync(path.join(src, 'bin'));
+  fs.writeFileSync(path.join(src, 'bin', 'fastsim-host-w08'), 'w08 host');
+  const tgz = path.join(src, '..', `${path.basename(src)}.tar.gz`);
+  assert.equal(spawnSync('tar', ['-czf', tgz, '-C', src, '.']).status, 0);
+  const archive = fs.readFileSync(tgz);
+  const stranger = crypto.generateKeyPairSync('ed25519');
+  const release = {
+    version: '2026.11.29.5',
+    variant: 'darwin-arm64-ios-w08',
+    sha256: crypto.createHash('sha256').update(archive).digest('hex'),
+    bytes: archive.length,
+    signature: crypto.sign(null, archive, stranger.privateKey).toString('base64'),
+  };
+  const asked: string[] = [];
+  const server = http.createServer((req, res) => {
+    asked.push(`${req.method} ${req.url} ${req.headers.authorization}`);
+    if (req.url === '/v1/fastsim/releases') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ releases: [release] }));
+    if (req.url === '/v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-w08') return res.writeHead(200).end(archive);
+    res.writeHead(404).end('{}');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const cloud = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  // The only saved sign-in is for the stand-in, so FastSim's service is it; the key comes from the environment.
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-config-'));
+  fs.mkdirSync(path.join(config, 'lynkeus'));
+  fs.writeFileSync(
+    path.join(config, 'lynkeus', 'credentials.json'),
+    JSON.stringify({ [cloud]: { cloud, clientId: 'c', accessToken: 'unused', expiresAt: 0, scope: '' } }),
+  );
+  const env = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, LYNKEUS_CLOUD_KEY: process.env.LYNKEUS_CLOUD_KEY };
+  process.env.XDG_CONFIG_HOME = config;
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_line';
+  try {
+    const forPort = () => ({ base: { ...p.base, device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined });
+    const outcome = await execute(['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], {
+      ...p.base,
+      forPort: forPort as never,
+    });
+    assert.ok(asked.includes('GET /v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-w08 Bearer lk_line'), asked.join('\n'));
+    assert.match(
+      outcome.text ?? '',
+      /the bundle runs on fastsim-host-w08, which the Lynkeus FastSim in .* lacks, and fetching it failed: fastsim-host-w08 of Lynkeus FastSim 2026\.11\.29\.5 is not signed by Lynkeus: not installed\. It comes as fastsim-2026\.11\.29\.5-darwin-arm64-ios-w08\.tar\.gz/,
+    );
+    assert.equal(outcome.code, 1);
+    assert.ok(!fs.existsSync(path.join(kit, 'bin', 'fastsim-host-w08')));
+    assert.ok(!fs.existsSync(ran), 'no host started');
+  } finally {
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    server.close();
+  }
+});
