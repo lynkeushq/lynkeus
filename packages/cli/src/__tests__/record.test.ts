@@ -120,6 +120,6 @@ test('a press of a button on a prompt the OS draws says the app is under it and 
   const outcome = await execute(['press', '"No permitir"'], base);
   assert.match(
     outcome.error ?? outcome.text ?? '',
-    /No element matches \{"text":"No permitir"\}: the app is inactive, under a prompt the OS draws[^]*os permissions grant <service>/,
+    /No element matches \{"text":"No permitir"\}: the app is inactive, under a prompt the OS draws[\s\S]*os permissions grant <service>/,
   );
 });
