@@ -786,7 +786,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'Show the organization’s plan, or open the page that changes it',
     details:
-      'Free keeps frames for 7 days and one project; Team keeps films too, for 90 days, and any number of projects. `--upgrade` prints the Stripe checkout for Team; `--manage` prints Stripe’s portal for the card, the invoices and cancelling.',
+      'Free keeps frames and films for 7 days and one project; Team keeps them for 90 days, with any number of projects. `--upgrade` prints the Stripe checkout for Team; `--manage` prints Stripe’s portal for the card, the invoices and cancelling.',
     flags: {
       upgrade: { type: 'boolean', help: 'print the Stripe checkout address for the Team plan' },
       manage: { type: 'boolean', help: 'print the Stripe portal address for a paying organization' },

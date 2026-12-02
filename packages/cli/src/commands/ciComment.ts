@@ -341,12 +341,23 @@ const grouped = (o: { root?: string; macros?: string[]; groups: { cause: Cause; 
             '|---|---|---|',
             ...failures.map((f) => `| ${name(f)} | ${f.step ? `step ${f.index + 1}, ${code(stepLabel(f.step), 60)}` : '—'} | ${shot(f)} |`),
           ];
+    // Each failure's screen beside the others, so a glance shows what changed on every target.
+    const pictured = failures.filter((f) => f.picture).slice(0, 4);
+    const pictures = pictured.length
+      ? [
+          '',
+          `| ${pictured.map((f) => `${code(f.c.id)}${several ? ` · ${named(f.target)}` : ''}, step ${f.index + 1}`).join(' | ')} |`,
+          `|${pictured.map(() => '---|').join('')}`,
+          `| ${pictured.map((f) => `<img src="${f.picture}" width="200" alt="${cell(f.c.id)} at step ${f.index + 1}">`).join(' | ')} |`,
+        ]
+      : [];
     const macro = failures.length > 1 ? o.macros?.find((m) => failures.every((f) => f.step?.step === m || f.step?.step.startsWith(`${m} `))) : undefined;
     return [
       '',
       `**${heading}**`,
       '',
       ...table,
+      ...pictures,
       ...(macro ? ['', `One fix covers ${failures.length === 2 ? 'both' : 'them all'}: the ${code(macro)} macro in lynkeus.config.json.`] : []),
       ...(failures[0] ? ['', '```sh', reproduce(o.root, failures[0]), '```'] : []),
     ];

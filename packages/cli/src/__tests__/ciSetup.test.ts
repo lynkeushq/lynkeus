@@ -233,6 +233,18 @@ test('headless says why there is no picture and shows the screen as text instead
   assert.match(several, /No screenshot here: the runs are not pushed/);
 });
 
+test('grouped failures show each screen side by side, one per target', () => {
+  const text = commentOf({
+    lanes: [
+      { dir: runDir([welcome], 'fastsim-ios'), report: 'https://lynkeus.io/r/ios' },
+      { dir: runDir([welcome], 'fastsim-android'), report: 'https://lynkeus.io/r/android' },
+    ],
+    change,
+  });
+  assert.match(text, /\*\*1\. Copy changed: `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`\*\*/);
+  assert.match(text, /\| `sign-in` · FastSim iOS, step 2 \| `sign-in` · FastSim Android, step 2 \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/r\/ios\/files\/sign-in\/02\.avif" width="200"[^|]*\| <img src="https:\/\/lynkeus\.io\/r\/android\/files\/sign-in\/02\.avif"/);
+});
+
 test('a pass says what was reached in a sentence; titles and errors ping nobody', () => {
   const passed = commentOf({ lanes: [{ dir: runDir([{ id: 'a', result: 'passed', steps: [], ms: 900 }], 'headless') }], change });
   assert.match(passed, /### ✅ 1 affected case passes\n\nYour change reaches `Welcome`; the cases that check it ran and passed\.\n/);
