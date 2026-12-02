@@ -64,6 +64,29 @@ test('a run goes up as its run file, its cases and the files they name, and a fi
   assert.ok(asked.every((a) => a.auth === 'Bearer lk_1'));
 });
 
+test('a failed case’s frame gets a link a pull request comment can show, kept beside the run', async () => {
+  const dir = runDir();
+  fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${JSON.stringify({ id: 'home', result: 'failed', steps: [{ step: 'app.login', status: 'failed', screenshot: 'home/01-app-login.png' }] })}\n`);
+  const asked: string[] = [];
+  const service = (links: boolean) =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/pictures')) asked.push(String(init?.body));
+      const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+      if (url.pathname === '/v1/runs') return reply(201, { id: 'r1', url: 'https://reports.test/r/abc' });
+      if (url.pathname.endsWith('/finish')) return reply(200, { url: 'https://reports.test/r/abc' });
+      if (url.pathname.endsWith('/pictures')) return links ? reply(200, { pictures: { 'home/01-app-login.png': 'https://reports.test/p/ab.png' } }) : reply(404, { error: 'not found' });
+      return reply(200, {});
+    }) as typeof fetch;
+  await pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: service(true) });
+  assert.deepEqual(asked, [JSON.stringify({ paths: ['home/01-app-login.png'] })]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'pictures.json'), 'utf8')), { 'home/01-app-login.png': 'https://reports.test/p/ab.png' });
+  // A service from before the links: no file, so the comment shows no picture rather than a broken one.
+  fs.rmSync(path.join(dir, 'push.json'), { force: true });
+  await pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: service(false) });
+  assert.ok(!fs.existsSync(path.join(dir, 'pictures.json')));
+});
+
 test('a case cannot read a file outside its run directory', async () => {
   const dir = runDir();
   const secret = path.join(os.tmpdir(), 'lynkeus-upload-secret.txt');

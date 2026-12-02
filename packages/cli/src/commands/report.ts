@@ -155,6 +155,8 @@ const statInsideRun = (dir: string, file: string): fs.Stats => {
 
 /** What the service did not keep (a film or GIF on Free), beside the run, so a comment links nothing missing. */
 export const REFUSED_FILE = 'not-kept.json';
+/** The failure frames' links a pull request comment can show, beside the run. */
+export const PICTURES_FILE = 'pictures.json';
 const noteRefused = (dir: string, refused: string[]) => {
   try {
     if (refused.length) fs.writeFileSync(path.join(dir, REFUSED_FILE), `${JSON.stringify(refused)}\n`);
@@ -279,7 +281,41 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
       }),
       'finishing the run',
     );
-  return { done, offered, filesOf, sendCase, sendPart, sendWhole, finish };
+  /**
+   * Links the service gives the failure frames a pull request comment shows, kept beside the run: GitHub shows a
+   * comment's images through its proxy, with no sign-in, so a private report's own file addresses would show broken.
+   * A service from before these links answers 404 and the comment shows none.
+   */
+  const pictures = async () => {
+    const wanted = new Set<string>();
+    const last = new Map<string, { result?: string; gif?: string; steps?: { status?: string; screenshot?: string; baseScreenshot?: string }[] }>();
+    try {
+      for (const line of fs.readFileSync(path.join(dir, 'cases.jsonl'), 'utf8').split('\n').filter(Boolean)) {
+        const c = JSON.parse(line) as { id?: string; result?: string; gif?: string; steps?: { status?: string; screenshot?: string; baseScreenshot?: string }[] };
+        last.set(String(c.id), c);
+      }
+    } catch {
+      return;
+    }
+    const refused = new Set([...done.refused, ...done.skipped.map((s) => s.split(': ')[0]!), ...done.notSent]);
+    for (const c of last.values()) {
+      if (c.result === 'passed') continue;
+      const step = [...(c.steps ?? [])].reverse().find((s) => s.status === 'failed' && s.screenshot) ?? [...(c.steps ?? [])].reverse().find((s) => s.screenshot);
+      for (const file of [step?.screenshot, step?.baseScreenshot, c.gif]) if (file && !refused.has(file) && existsInsideRun(dir, file)) wanted.add(file);
+    }
+    fs.rmSync(path.join(dir, PICTURES_FILE), { force: true });
+    if (!wanted.size) return;
+    const response = await call(`${base}/v1/runs/${id}/pictures`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ paths: [...wanted].slice(0, 20) }),
+    }).catch(() => undefined);
+    if (!response?.ok) return;
+    const body = (await response.json().catch(() => ({}))) as { pictures?: Record<string, string> };
+    if (body.pictures) fs.writeFileSync(path.join(dir, PICTURES_FILE), `${JSON.stringify(body.pictures)}\n`);
+  };
+  return { done, offered, filesOf, sendCase, sendPart, sendWhole, finish, pictures };
 };
 
 const createRun = async (o: Target & { project: string }, run: unknown, live?: { planned: number }) =>
@@ -413,6 +449,7 @@ const sendRun = async (
   );
   const changes = finished.changes as Pushed['changes'] | undefined;
   closeUpload(dir, up.done);
+  await up.pictures();
   const { files, refused, skipped } = up.done;
   return { url: String(finished.url), files, refused, skipped, ...(changes ? { changes } : {}) };
 };
@@ -473,6 +510,7 @@ export const startLiveRun = async (dir: string, o: Target & { project: string; p
     const finished = await up.finish(manifest);
     const changes = finished.changes as Pushed['changes'] | undefined;
     closeUpload(dir, up.done);
+    await up.pictures();
     const { files, refused, skipped } = up.done;
     return { url: String(finished.url ?? created.url), files, refused, skipped, ...(changes ? { changes } : {}) };
   };
