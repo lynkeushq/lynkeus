@@ -46,7 +46,7 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
       report.steps.forEach((step, i) => {
         const now = step.screenshot ? hash(step.screenshot) : undefined;
         // A navigation that lands after the frame was taken did change the screen: the step's route moved, or the
-        // next step (a wait or a look, no action of its own) shows another frame (trial run 34).
+        // next step (a wait or a look, no action of its own) shows another frame.
         const next = report.steps[i + 1];
         const landedLater =
           (step.route !== undefined && beforeRoute !== undefined && step.route !== beforeRoute) ||
@@ -115,8 +115,8 @@ const platformOf = (label: string) => (/android|emulator/.test(label) ? 'android
 const CROSS_PLATFORM_SHIFT = 13;
 
 /**
- * The cases whose frames on two targets differ by a band one draws and the other does not (trial run
- * 33: FastSim left out the native-stack header the emulator drew, and evidence said none looked wrong). Once a case.
+ * The cases whose frames on two targets differ by a band one draws and the other does not (a header one target
+ * leaves out, which evidence would otherwise miss). Once a case.
  */
 export const bandSuspects = async (runs: TargetRun[], profile: (file: string) => Promise<number[] | undefined> = rowProfile): Promise<string[]> => {
   const out: string[] = [];

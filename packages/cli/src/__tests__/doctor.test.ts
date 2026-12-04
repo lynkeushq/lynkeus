@@ -26,7 +26,7 @@ test('doctor reads what the code does, not what its comments say', () => {
   assert.doesNotMatch(out, /OldBridge|Commented/);
 });
 
-// Trial run 35: an app's react-native-nitro-bg-timer-plus threw "Failed to install Nitro: [object Object]" as it
+// A Nitro-based package threw "Failed to install Nitro: [object Object]" as it
 // was imported, doctor called it "answered empty", `--explain` knew nothing, and `--fix` wrote 0 stubs.
 test('doctor tells a package built on Nitro, --fix mocks Nitro so its objects answer empty, and --explain knows the error', async () => {
   const { explainError } = await import('../knowledge/errors.js');
@@ -46,12 +46,12 @@ test('doctor tells a package built on Nitro, --fix mocks Nitro so its objects an
     "import { installDefaultMocks } from 'lynkeus-headless/mocks'\ninstallDefaultMocks({})\nconst App = () => null\nexport { App }\n",
   );
   // A unit test's own native module is not the app's.
-  write('app/utils/helpers.test.ts', "import { NativeModules } from 'react-native'\nNativeModules.AppUtils.getConstants()\n");
+  write('app/utils/helpers.test.ts', "import { NativeModules } from 'react-native'\nNativeModules.DeviceKit.getConstants()\n");
 
   const report = doctor(root, 'cases/headless.tsx').join('\n');
   assert.match(report, /⚠ nitro-timer\s+built on Nitro: throws "Failed to install Nitro" as it is imported/);
   assert.match(report, /nitro-timer is built on Nitro and stop/);
-  assert.doesNotMatch(report, /AppUtils/);
+  assert.doesNotMatch(report, /DeviceKit/);
 
   const fixed = doctor(root, 'cases/headless.tsx', { fix: true }).join('\n');
   assert.match(fixed, /--fix: wrote 1 stub\(s\) \(react-native-nitro-modules, for nitro-timer\) and 0 TODO\(s\)/);

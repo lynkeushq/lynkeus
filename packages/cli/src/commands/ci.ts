@@ -257,7 +257,7 @@ export const ciCommands = [
     group: 'runs',
     summary: 'Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down',
     details:
-      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.',
+      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed or no bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.',
     flags: {
       affected: { type: 'boolean', help: 'only the cases the changes against --base reach' },
       base: { type: 'string', help: 'git ref --affected diffs against', default: 'origin/main', value: 'ref' },
@@ -419,7 +419,7 @@ export const ciCommands = [
           : []),
         ...(declared?.missing.length ? [`check incomplete: declared but not startable here: ${declared.missing.join('; ')}`] : []),
       ];
-      // Cases to run and nowhere to run them is no pass: exiting 0 turned a pull request green untested (trial run 34).
+      // Cases to run and nowhere to run them is no pass: exiting 0 would turn a pull request green untested.
       if (declared && lanes.length === 0) {
         const why =
           'no declared target CI can run (headless, fastsim:ios, fastsim:android): cases.targets names only devices, or a target this runner cannot start. Add headless or FastSim to cases.targets, or remove the Lynkeus job if the cases are checked elsewhere';

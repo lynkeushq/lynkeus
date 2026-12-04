@@ -10,7 +10,7 @@ El primer paso para arreglarlo es dejar de tratarlo como una impresión ("ese fa
 ## Antes de empezar
 
 - Tienes casos que corren ([guía](/es/guides/writing-cases/)).
-- Para la última sección, ejecuciones subidas al servicio de reportes con el plan Team ([reportes](/es/guides/reports/)).
+- Para la última sección, ejecuciones subidas al servicio de reportes ([reportes](/es/guides/reports/)); esta parte depende del plan de tu organización.
 
 ## 1. El reintento: la primera señal
 
@@ -68,7 +68,7 @@ Para medir un recorrido concreto, `flake` lo repite varias veces y resume dónde
 ```
 
 ```bash
-npx lynkeus flake flows/login.json --times 10 --var phone=1124888418
+npx lynkeus flake flows/login.json --times 10 --var phone=1155550123
 ```
 
 Deberías ver cuántas veces pasó, la duración mediana y un renglón por cada forma de fallo:
@@ -97,7 +97,7 @@ npx lynkeus why Settings.Main
 
 ## 5. El historial del equipo: reportes alojados
 
-Si subes las ejecuciones con `--push`, el servicio conserva el historial de todos los runners. Dos comandos lo consultan (plan Team):
+Si subes las ejecuciones con `--push`, el servicio conserva el historial de todos los runners. Dos comandos lo consultan, si el plan de tu organización incluye el historial de intermitencia:
 
 ```bash
 npx lynkeus report flakes --project mi-app
@@ -135,7 +135,7 @@ Un caso roto tiene un commit culpable: `report history` te lo señala y se arreg
 
 **Estado que sobrevive entre casos.** Una caché de consultas que quedó del caso anterior es la causa más común de errores entre tests. Registra en la app un comando `reset` que cierre la sesión y limpie el almacenamiento y las cachés; `npx lynkeus launch --clean` lo ejecuta, y tus casos pueden llamarlo con `app.call: { command: reset }`.
 
-**Esperar un tiempo en lugar de un hecho.** `app.wait: 2000` pasa en tu máquina y falla en un runner más lento. Espera la ruta, el elemento o la petición: `app.wait: { request: "POST /v3/session" }`.
+**Esperar un tiempo en lugar de un hecho.** `app.wait: 2000` pasa en tu máquina y falla en un runner más lento. Espera la ruta, el elemento o la petición: `app.wait: { request: "POST /api/session" }`.
 
 **Actuar mientras los datos siguen llegando.** Si la app registra un comando `busy`, que responde `true` mientras está cargando, quien la maneja puede esperar a los datos y no a un reloj. `npx lynkeus idle` espera a que la app deje de renderizar.
 

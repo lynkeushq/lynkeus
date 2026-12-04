@@ -14,7 +14,7 @@ const runDir = () => {
     id: 'home',
     result: 'passed',
     video: 'home/video.mp4',
-    steps: [{ step: 'app.login', screenshot: 'home/01-app-login.png' }, { step: 'deposit' }],
+    steps: [{ step: 'app.login', screenshot: 'home/01-app-login.png' }, { step: 'checkout' }],
   };
   fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${JSON.stringify(line)}\n`);
   fs.mkdirSync(path.join(dir, 'home'));
@@ -35,15 +35,15 @@ const closeService = async (server: Server) => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 };
 
-// A service on the Free plan: it keeps frames and refuses films.
-const freeService = () => {
+// A service on a plan that keeps frames and refuses films.
+const filmlessService = () => {
   const asked: { method: string; path: string; auth: string | null }[] = [];
   const fake = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     asked.push({ method: init?.method ?? 'GET', path: url.pathname, auth: new Headers(init?.headers).get('authorization') });
     const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
     if (url.pathname === '/v1/runs') return reply(201, { id: 'r1', url: 'https://reports.test/r/abc' });
-    if (url.pathname.endsWith('.mp4')) return reply(402, { error: 'films are kept on the Team plan' });
+    if (url.pathname.endsWith('.mp4')) return reply(402, { error: 'films are not kept on this plan' });
     if (url.pathname.endsWith('/finish')) return reply(200, { url: 'https://reports.test/r/abc' });
     if (url.searchParams.has('part')) return reply(200, { cases: 1, part: Number(url.searchParams.get('part')) });
     return reply(200, {});
@@ -52,8 +52,8 @@ const freeService = () => {
 };
 
 test('a run goes up as its run file, its cases and the files they name, and a film the plan refuses is said so', async () => {
-  const { fake, asked } = freeService();
-  const pushed = await pushRun(runDir(), { url: 'https://reports.test/', key: 'lk_1', project: 'hermes', fetch: fake });
+  const { fake, asked } = filmlessService();
+  const pushed = await pushRun(runDir(), { url: 'https://reports.test/', key: 'lk_1', project: 'example-app', fetch: fake });
   assert.equal(pushed.url, 'https://reports.test/r/abc');
   assert.equal(pushed.files, 1);
   assert.deepEqual(pushed.refused, ['home/video.mp4']);
@@ -66,7 +66,10 @@ test('a run goes up as its run file, its cases and the files they name, and a fi
 
 test('a failed case’s frame gets a link a pull request comment can show, kept beside the run', async () => {
   const dir = runDir();
-  fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${JSON.stringify({ id: 'home', result: 'failed', steps: [{ step: 'app.login', status: 'failed', screenshot: 'home/01-app-login.png' }] })}\n`);
+  fs.writeFileSync(
+    path.join(dir, 'cases.jsonl'),
+    `${JSON.stringify({ id: 'home', result: 'failed', steps: [{ step: 'app.login', status: 'failed', screenshot: 'home/01-app-login.png' }] })}\n`,
+  );
   const asked: string[] = [];
   const service = (links: boolean) =>
     (async (input: string | URL | Request, init?: RequestInit) => {
@@ -75,7 +78,8 @@ test('a failed case’s frame gets a link a pull request comment can show, kept 
       const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
       if (url.pathname === '/v1/runs') return reply(201, { id: 'r1', url: 'https://reports.test/r/abc' });
       if (url.pathname.endsWith('/finish')) return reply(200, { url: 'https://reports.test/r/abc' });
-      if (url.pathname.endsWith('/pictures')) return links ? reply(200, { pictures: { 'home/01-app-login.png': 'https://reports.test/p/ab.png' } }) : reply(404, { error: 'not found' });
+      if (url.pathname.endsWith('/pictures'))
+        return links ? reply(200, { pictures: { 'home/01-app-login.png': 'https://reports.test/p/ab.png' } }) : reply(404, { error: 'not found' });
       return reply(200, {});
     }) as typeof fetch;
   await pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: service(true) });
@@ -94,7 +98,7 @@ test('a case cannot read a file outside its run directory', async () => {
   const escaped = path.relative(dir, secret);
   const line = { id: 'home', result: 'passed', steps: [{ step: 'app.login', screenshot: escaped }] };
   fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${JSON.stringify(line)}\n`);
-  const { fake } = freeService();
+  const { fake } = filmlessService();
   await assert.rejects(pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: fake }), /escapes the run directory/);
   fs.unlinkSync(secret);
 });
@@ -134,7 +138,7 @@ test('a symlink swapped after realpath validation cannot leak a file', async () 
     return originalOpen(target, flags, mode);
   }) as typeof fs.openSync;
   try {
-    await assert.rejects(pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: freeService().fake }), /escapes the run directory/);
+    await assert.rejects(pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: filmlessService().fake }), /escapes the run directory/);
   } finally {
     fs.openSync = originalOpen;
     fs.unlinkSync(secret);
@@ -148,14 +152,14 @@ test('a hardlink to a file outside the run is refused', async () => {
   fs.unlinkSync(path.join(dir, 'home/01-app-login.png'));
   fs.linkSync(secret, path.join(dir, 'home/01-app-login.png'));
   try {
-    await assert.rejects(pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: freeService().fake }), /escapes the run directory/);
+    await assert.rejects(pushRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'x', fetch: filmlessService().fake }), /escapes the run directory/);
   } finally {
     fs.unlinkSync(secret);
   }
 });
 
 test('report uploads require HTTPS outside loopback', async () => {
-  await assert.rejects(pushRun(runDir(), { url: 'http://reports.test', key: 'lk_1', project: 'x', fetch: freeService().fake }), /HTTPS/);
+  await assert.rejects(pushRun(runDir(), { url: 'http://reports.test', key: 'lk_1', project: 'x', fetch: filmlessService().fake }), /HTTPS/);
 });
 
 test('a report service redirect is not followed to another host', async () => {
@@ -259,7 +263,7 @@ test('frame bundles stay below the service byte limit', async () => {
     return { step: `step-${n}`, screenshot: file };
   });
   fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${JSON.stringify({ id: 'home', result: 'passed', steps: screenshots })}\n`);
-  const { fake: service } = freeService();
+  const { fake: service } = filmlessService();
   const sizes: number[] = [];
   const fake = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -284,10 +288,12 @@ const billingService = () => {
     const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (url.pathname === '/v1/runs')
       return reply({
-        runs: [{ project: 'hermes', platform: 'ios', totals: { cases: 6, passed: 5 }, createdAt: '2026-10-11T01:00:00Z', url: 'https://reports.test/r/abc' }],
+        runs: [
+          { project: 'example-app', platform: 'ios', totals: { cases: 6, passed: 5 }, createdAt: '2026-10-11T01:00:00Z', url: 'https://reports.test/r/abc' },
+        ],
       });
-    if (url.pathname === '/v1/billing') return reply({ name: 'Acme', plan: 'free', days: 7, projects: 1, film: false });
-    if (url.pathname === '/v1/billing/checkout') return reply({ url: 'https://checkout.stripe.test/c' });
+    if (url.pathname === '/v1/billing') return reply({ name: 'Acme', plan: 'basic', days: 7, projects: 1, film: false });
+    if (url.pathname === '/v1/billing/checkout') return reply({ url: 'https://billing.test/c' });
     return new Response(JSON.stringify({ error: 'this organization has not paid yet' }), { status: 409 });
   }) as typeof fetch;
   return { fake, asked };
@@ -300,11 +306,11 @@ test('the reports are listed newest first, as the service sends them', async () 
   assert.deepEqual(asked, ['GET /v1/runs?limit=5']);
 });
 
-test('the plan is read, and upgrading prints the Stripe checkout', async () => {
+test('the plan is read, and upgrading prints the page that changes it', async () => {
   const { fake, asked } = billingService();
   const service = { url: 'https://reports.test', key: 'lk_1', fetch: fake };
   assert.equal((await plan(service)).url, null);
-  assert.equal((await plan({ ...service, go: 'upgrade' })).url, 'https://checkout.stripe.test/c');
+  assert.equal((await plan({ ...service, go: 'upgrade' })).url, 'https://billing.test/c');
   await assert.rejects(plan({ ...service, go: 'manage' }), /opening the billing portal: this organization has not paid yet/);
   assert.deepEqual(asked, ['GET /v1/billing', 'GET /v1/billing', 'POST /v1/billing/checkout', 'GET /v1/billing', 'POST /v1/billing/portal']);
 });
@@ -322,9 +328,9 @@ test('flake trends are read for the project asked', async () => {
 });
 
 test('says what a pushed run broke and fixed, and nothing for a first run', () => {
-  assert.deepEqual(describeChanges({ newFailures: ['login'], fixed: ['deposit', 'withdraw'] }), [
+  assert.deepEqual(describeChanges({ newFailures: ['login'], fixed: ['checkout', 'refund'] }), [
     'newly failing (1): login',
-    'fixed since the run before (2): deposit, withdraw',
+    'fixed since the run before (2): checkout, refund',
   ]);
   assert.deepEqual(describeChanges({ newFailures: [], fixed: [] }), []);
   assert.deepEqual(describeChanges(undefined), []);
@@ -342,10 +348,10 @@ test('a live report is made when the run starts, gets each attempt as it ends, a
     return new Response('{}');
   }) as typeof fetch;
   const dir = runDir();
-  const live = await startLiveRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'hermes', planned: 2, fetch: fake });
+  const live = await startLiveRun(dir, { url: 'https://reports.test', key: 'lk_1', project: 'example-app', planned: 2, fetch: fake });
   assert.equal(live.url, 'https://reports.test/r/abc');
   const created = JSON.parse(asked[0]!.body!) as { project: string; live: boolean; planned: number; run: { schema: number } };
-  assert.deepEqual([created.project, created.live, created.planned, created.run.schema], ['hermes', true, 2, 1]);
+  assert.deepEqual([created.project, created.live, created.planned, created.run.schema], ['example-app', true, 2, 1]);
   live.add({ steps: [{ screenshot: 'home/01-app-login.png' }], video: 'home/video.mp4' });
   live.add({ steps: [] });
   const pushed = await live.finish({ schema: 1, startedAt: '2026-10-10T00:00:00Z', finishedAt: '2026-10-10T00:05:00Z' });

@@ -1,6 +1,6 @@
 /**
  * Where a route sits among nested navigators. React Navigation reaches a screen of a navigator that is not mounted yet
- * only through its parent (`navigate('Demo', { screen: 'DemoPodcastList' })`), so `nav` finds the parents itself: from
+ * only through its parent (`navigate('Settings', { screen: 'Profile' })`), so `nav` finds the parents itself: from
  * the paths runs have seen on the device, else from the route graph (a navigator is the screen whose component file
  * declares the nested screens).
  */
@@ -14,8 +14,8 @@ const fromGraph = (route: string, graph: ScreenGraph): string[] | undefined => {
   const chain = [route];
   for (let current = graph.screens[route]; current; ) {
     const { declaredIn, declaredBy } = current;
-    // Bound to the component that declares it: one file may hold the root navigator and a nested one (trial run 31:
-    // RootNavigator.tsx declared Library and, in LibraryTabs, Books; every route there read as Library's).
+    // Bound to the component that declares it: one file may hold the root navigator and a nested one (a root
+    // navigator that declares Settings and, in SettingsTabs, Profile: not every route in that file is Settings').
     const parents = Object.values(graph.screens).filter((s) => s.file === declaredIn && (!declaredBy || s.component === declaredBy));
     if (parents.length === 0) return chain;
     // The same navigator bound under two routes: which one the screen is meant under cannot be told.

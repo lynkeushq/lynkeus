@@ -1,7 +1,7 @@
 /**
  * An app's own HTTP client, as apps write it (axios, which apisauce wraps), answered by a case's mock on the headless
- * host: through the XMLHttpRequest the host installs and the fetch it fences, never Node's http module. Trial run 12:
- * a case set its mock, then signed in through the app's `reset`, and headless dropped the rule; the request went out.
+ * host: through the XMLHttpRequest the host installs and the fetch it fences, never Node's http module. A
+ * case may set its mock, then sign in through the app's `reset`: the rule must outlive that, or the request goes out.
  */
 import { afterEach, beforeAll, describe, expect, it } from '@jest/globals';
 import { host } from 'lynkeus-agent';

@@ -105,8 +105,8 @@ const SEGMENT_S = 180;
 /**
  * Films an Android emulator or phone with screenrecord, which writes the film on the device. It writes the index a
  * player needs (moov) only as it ends, so it is stopped there with SIGINT and waited for (its pid gone from `pidof`)
- * before the file is pulled; stopping adb first hung up the shell and cut screenrecord off before its index (trial
- * run 9: 12 of 12 films without one). A segment that reaches the 3-minute limit is followed by the next, and the
+ * before the file is pulled; stopping adb first hung up the shell and cut screenrecord off before its index.
+ * A segment that reaches the 3-minute limit is followed by the next, and the
  * segments are joined once pulled.
  */
 export const recordAndroid = async (deviceId: string, destination: string, deps: AndroidFilmDeps): Promise<Recording> => {

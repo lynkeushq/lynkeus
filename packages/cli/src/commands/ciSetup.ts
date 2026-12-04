@@ -98,8 +98,8 @@ export const caseSeconds = (
     const ledger = new Flakes(path.join(root, '.lynkeus', `flakes.${targetSlug(target)}.json`));
     const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
     for (const id of ids) {
-      // The last passing run that kept no frames or film: an evidence run takes many times longer (trial run 33: the
-      // estimate went from 2 s to 18 s after one).
+      // The last passing run that kept no frames or film: an evidence run takes many times longer and would
+      // skew the estimate.
       const took = ledger.lastPass(id) ?? plain.lastPass(id);
       if (!took) continue;
       timed.add(id);
@@ -392,7 +392,7 @@ export const ciCheck = (
       fix: '`lynkeus ci setup` proposes a workflow; it writes nothing without --write',
     };
   const wired = `CI runs the cases (${found.wired.join(', ')})`;
-  // A workflow written before reports or FastSim were set up still runs, without what they need (trial run 22).
+  // A workflow written before reports or FastSim were set up still runs, without what they need.
   const missing = missingSecrets(root, found.wired, o.config);
   if (missing.length)
     return {

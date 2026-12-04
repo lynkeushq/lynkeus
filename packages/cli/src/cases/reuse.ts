@@ -70,8 +70,8 @@ const MOVES = /^app\.(press|type|swipe|back|call|relaunch|deeplink|longPress)$/;
 
 /**
  * The route a macro leaves the app on, and whether it can start from anywhere; nothing for one that takes parameters,
- * and no landing when a step after the last route it names can move on (trial run 31: app.emptyLibrary waited for
- * Welcome, then pressed #open-library, and a draft began "app.emptyLibrary gets to Welcome").
+ * and no landing when a step after the last route it names can move on (a macro that waits for Welcome and then
+ * presses #open-settings does not get to Welcome).
  */
 export const macroLanding = (
   name: string,
@@ -108,7 +108,7 @@ export const macroLanding = (
 /**
  * The macro that gets closest to `to` when it can start from anywhere: the one whose landing route needs the fewest
  * presses from there, if that is no longer than the way without it. One that lands where the way begins (`from`) is
- * how a case gets there, so it is taken: a draft from a screen behind sign-in signs in (trial run 20).
+ * how a case gets there, so it is taken: a draft from a screen behind sign-in signs in.
  */
 export const macroWay = (
   macros: Record<string, unknown[]>,

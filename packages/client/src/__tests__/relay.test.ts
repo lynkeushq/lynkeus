@@ -14,13 +14,13 @@ const listenHttp = async (server: http.Server) => {
 type Wire = { id: string; status: number; headers: Record<string, string>; body: string };
 const next = (socket: WebSocket) => new Promise<Wire>((resolve) => socket.once('message', (data) => resolve(JSON.parse(String(data)) as Wire)));
 
-test('a relay forwards only allowed requests to the loopback backend', async () => {
+test('a relay forwards only requests under its prefix to the loopback backend', async () => {
   let backendHits = 0;
-  let seenApiKey: string | undefined;
+  let seenAppHeader: string | undefined;
   const backend = http.createServer((req, res) => {
     backendHits++;
-    seenApiKey = req.headers['x-api-key'] as string | undefined;
-    if (req.url === '/api/mobile/v3/large') {
+    seenAppHeader = req.headers['x-app-header'] as string | undefined;
+    if (req.url === '/api/large') {
       res.writeHead(200, { 'content-type': 'application/octet-stream' });
       res.end(Buffer.alloc(8 * 1024 * 1024 + 1));
       return;
@@ -40,7 +40,7 @@ test('a relay forwards only allowed requests to the loopback backend', async () 
   });
   const token = `relay_${'a'.repeat(64)}`;
   const socketSecret = `relaysock_${'b'.repeat(64)}`;
-  const client = new RelayClient({ cloud: `ws://127.0.0.1:${cloudPort}`, token, socketSecret, backend: `http://127.0.0.1:${backendPort}` });
+  const client = new RelayClient({ cloud: `ws://127.0.0.1:${cloudPort}`, token, socketSecret, backend: `http://127.0.0.1:${backendPort}`, prefix: '/api/' });
   await client.listen();
   try {
     if (!app) throw new Error('relay did not attach');
@@ -48,11 +48,11 @@ test('a relay forwards only allowed requests to the loopback backend', async () 
     assert.equal(authorization, `Bearer ${socketSecret}`);
 
     const requested = next(app);
-    app.send(JSON.stringify({ id: 'one', method: 'GET', path: '/api/mobile/v3/ping?x=1', headers: { 'x-api-key': 'app-secret' } }));
+    app.send(JSON.stringify({ id: 'one', method: 'GET', path: '/api/ping?x=1', headers: { 'x-app-header': 'app-secret' } }));
     const answer = await requested;
     assert.equal(answer.status, 200);
-    assert.deepEqual(JSON.parse(Buffer.from(answer.body, 'base64').toString()), { ok: true, path: '/api/mobile/v3/ping?x=1' });
-    assert.equal(seenApiKey, 'app-secret');
+    assert.deepEqual(JSON.parse(Buffer.from(answer.body, 'base64').toString()), { ok: true, path: '/api/ping?x=1' });
+    assert.equal(seenAppHeader, 'app-secret');
 
     const refused = next(app);
     app.send(JSON.stringify({ id: 'two', method: 'GET', path: '/admin', headers: {} }));
@@ -60,7 +60,7 @@ test('a relay forwards only allowed requests to the loopback backend', async () 
     const escaped = next(app);
     app.send(JSON.stringify({ id: 'three', method: 'GET', path: '//example.test/admin', headers: {} }));
     assert.equal((await escaped).status, 403);
-    for (const [n, path] of ['/api/mobile/..%2fadmin', '/api/mobile/%5cadmin', '/api/mobile/%2e%2e/admin', '/api/mobile/a%00'].entries()) {
+    for (const [n, path] of ['/api/..%2fadmin', '/api/%5cadmin', '/api/%2e%2e/admin', '/api/a%00'].entries()) {
       const encoded = next(app);
       app.send(JSON.stringify({ id: `enc-${n}`, method: 'GET', path, headers: {} }));
       assert.equal((await encoded).status, 403, path);
@@ -68,19 +68,17 @@ test('a relay forwards only allowed requests to the loopback backend', async () 
     assert.equal(backendHits, 1);
 
     const oversized = next(app);
-    app.send(
-      JSON.stringify({ id: 'four', method: 'POST', path: '/api/mobile/v3/upload', headers: {}, body: Buffer.alloc(1024 * 1024 + 1).toString('base64') }),
-    );
+    app.send(JSON.stringify({ id: 'four', method: 'POST', path: '/api/upload', headers: {}, body: Buffer.alloc(1024 * 1024 + 1).toString('base64') }));
     assert.equal((await oversized).status, 413);
     assert.equal(backendHits, 1);
 
     const large = next(app);
-    app.send(JSON.stringify({ id: 'five', method: 'GET', path: '/api/mobile/v3/large', headers: {} }));
+    app.send(JSON.stringify({ id: 'five', method: 'GET', path: '/api/large', headers: {} }));
     assert.equal((await large).status, 413);
     assert.equal(backendHits, 2);
 
     const valid = next(app);
-    app.send(JSON.stringify({ id: 'six', method: 'POST', path: '/api/mobile/v3/upload', headers: {}, body: Buffer.alloc(900 * 1024).toString('base64') }));
+    app.send(JSON.stringify({ id: 'six', method: 'POST', path: '/api/upload', headers: {}, body: Buffer.alloc(900 * 1024).toString('base64') }));
     assert.equal((await valid).status, 200);
     assert.equal(backendHits, 3);
   } finally {
@@ -109,7 +107,8 @@ test('the relay refuses non-loopback backends and malformed tokens', () => {
     /socket secret/,
   );
   assert.throws(
-    () => new RelayClient({ cloud: 'https://example.test', token: `relay_${'a'.repeat(64)}`, socketSecret, backend: 'http://127.0.0.1', prefix: '/admin' }),
+    () =>
+      new RelayClient({ cloud: 'https://example.test', token: `relay_${'a'.repeat(64)}`, socketSecret, backend: 'http://127.0.0.1', prefix: '/api/../admin' }),
     /prefix/,
   );
 });
@@ -119,4 +118,48 @@ test('an IPv6 loopback address is a loopback address', () => {
   assert.equal(relayService('ws://[::1]:8787').hostname, '[::1]');
   assert.throws(() => relayBackend('http://[2001:db8::1]:3000'), /loopback/);
   assert.throws(() => relayService('ws://[2001:db8::1]:8787'), /TLS/);
+});
+
+test('by default a relay forwards every path and every header but hop-by-hop ones; headers narrows them', async () => {
+  const seen: { url?: string; headers: http.IncomingHttpHeaders }[] = [];
+  const backend = http.createServer((req, res) => {
+    seen.push({ url: req.url, headers: req.headers });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{}');
+  });
+  const backendPort = await listenHttp(backend);
+  const cloud = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await new Promise<void>((resolve) => cloud.once('listening', resolve));
+  const cloudPort = (cloud.address() as { port: number }).port;
+  const sockets: WebSocket[] = [];
+  cloud.on('connection', (socket) => sockets.push(socket));
+  const token = `relay_${'a'.repeat(64)}`;
+  const socketSecret = `relaysock_${'b'.repeat(64)}`;
+  const options = { cloud: `ws://127.0.0.1:${cloudPort}`, token, socketSecret, backend: `http://127.0.0.1:${backendPort}` };
+  const open = new RelayClient(options);
+  const narrow = new RelayClient({ ...options, headers: ['X-Trace'] });
+  await open.listen();
+  await narrow.listen();
+  try {
+    const [first, second] = sockets;
+    if (!first || !second) throw new Error('relay did not attach');
+    const headers = { 'x-trace': 't1', 'x-custom': 'c1', connection: 'keep-alive, x-custom', 'transfer-encoding': 'chunked' };
+    const all = next(first);
+    first.send(JSON.stringify({ id: 'a', method: 'GET', path: '/orders/1', headers }));
+    assert.equal((await all).status, 200);
+    const some = next(second);
+    second.send(JSON.stringify({ id: 'b', method: 'GET', path: '/orders/2', headers }));
+    assert.equal((await some).status, 200);
+    assert.equal(seen[0]?.url, '/orders/1');
+    assert.equal(seen[0]?.headers['x-trace'], 't1');
+    assert.equal(seen[0]?.headers['x-custom'], 'c1');
+    assert.equal(seen[0]?.headers['transfer-encoding'], undefined);
+    assert.equal(seen[1]?.headers['x-trace'], 't1');
+    assert.equal(seen[1]?.headers['x-custom'], undefined);
+  } finally {
+    open.close();
+    narrow.close();
+    backend.close();
+    cloud.close();
+  }
 });

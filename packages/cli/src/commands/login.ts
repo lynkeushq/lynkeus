@@ -60,7 +60,7 @@ export const savedLogin = (cloud: string): Credential | undefined => readAll()[s
 /**
  * Where Lynkeus FastSim is downloaded and granted from: `--cloud`, else the service signed in to (lynkeus.io, or the
  * one other sign-in there is). Never the reports service as such: a team that sends its reports elsewhere keeps
- * FastSim (trial runs 17 to 22 lost it so).
+ * FastSim.
  */
 export const fastsimCloud = (flag: unknown): string => {
   if (typeof flag === 'string') return serviceBase(flag);
@@ -384,7 +384,7 @@ export const loginCommands = [
   define({
     name: 'login',
     group: 'runs',
-    summary: 'Sign in to lynkeus.io in a browser, so a member with a Lynkeus FastSim seat can download it without a key',
+    summary: 'Sign in to lynkeus.io in a browser, so this machine can use Lynkeus services without a key',
     details:
       'Opens the sign-in page of lynkeus.io (--cloud names another; LYNKEUS_REPORTS_URL, which says where reports go, does not) in your browser, where you sign in and pick the organization. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.',
     flags: {

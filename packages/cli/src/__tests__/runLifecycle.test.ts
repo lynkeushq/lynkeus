@@ -414,7 +414,7 @@ test('why with no target explains the last failed case of the last run on its ow
   } as unknown as Device;
   const onHost: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => fastsim };
   const ended = noteRunStart();
-  const report = await runCase(parseCase('---\nid: podcast\n---\nsteps:\n  - app.see: { target: "#episodes", timeoutMs: 50 }\n', 'podcast.md'), {
+  const report = await runCase(parseCase('---\nid: article-list\n---\nsteps:\n  - app.see: { target: "#articles", timeoutMs: 50 }\n', 'article-list.md'), {
     base: onHost,
     config: {},
   });
@@ -433,14 +433,14 @@ test('why with no target explains the last failed case of the last run on its ow
   const attached: Base = { ...onHost, device: async () => simulator };
   const why = await execute(['why'], attached);
   assert.equal(why.lane, 'FastSim iOS');
-  assert.match(why.text ?? '', /^the last failed case of the last run \(podcast, on FastSim iOS\) failed at app\.see/);
+  assert.match(why.text ?? '', /^the last failed case of the last run \(article-list, on FastSim iOS\) failed at app\.see/);
   assert.match(why.text ?? '', /as the run read it at the failure/);
   assert.equal(read, 0);
-  assert.match((await execute(['why', '--on', 'fastsim:ios'], attached)).text ?? '', /\(podcast, on FastSim iOS\)/);
+  assert.match((await execute(['why', '--on', 'fastsim:ios'], attached)).text ?? '', /\(article-list, on FastSim iOS\)/);
   // Asked for something on a host that is gone: the kept failure, under that host's name and not the attached app's.
-  const looked = await execute(['why', '#episodes', '--on', 'fastsim:ios'], attached);
+  const looked = await execute(['why', '#articles', '--on', 'fastsim:ios'], attached);
   assert.equal(looked.lane, 'FastSim iOS');
-  assert.match(looked.text ?? '', /only a host still running can be read for #episodes[\s\S]*\(podcast, on FastSim iOS\) failed at/);
+  assert.match(looked.text ?? '', /only a host still running can be read for #articles[\s\S]*\(article-list, on FastSim iOS\) failed at/);
   assert.equal((await execute(['why', '#x', '--on', 'headless'], attached)).lane, 'headless');
   assert.equal(read, 0);
   assert.match((await execute(['why', '--on', 'headless'], attached)).text ?? '', /^the last run failed nothing on headless \(1 case\(s\) on FastSim iOS\)/);
@@ -449,7 +449,7 @@ test('why with no target explains the last failed case of the last run on its ow
   await execute(['see', '#nothing'], attached);
   const after = await execute(['why'], attached);
   assert.equal(after.lane, undefined);
-  assert.doesNotMatch(after.text ?? '', /podcast/);
+  assert.doesNotMatch(after.text ?? '', /article-list/);
 });
 
 test('a call to a command the app never registered fails and lists what it has; a host command it lacks is unsupported', async () => {
@@ -618,10 +618,10 @@ test('a device run that ran before, or spent much of it on frames, says how to g
 });
 
 test('status lists every app on the port with its device, says which one the session drives and how to drive the other', () => {
-  const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'ShopTrial' } });
+  const hello = (platform: string) => ({ event: 'hello' as const, protocolVersion: 2, platform, native: true, commands: [], app: { name: 'Shop' } });
   const devices = [
     { id: 'A1', name: 'iPhone 17 Pro', platform: 'ios' as const, type: 'simulator' as const, connected: true },
-    { id: 'emulator-5554', name: 'lynkeus-trial', platform: 'android' as const, type: 'emulator' as const, connected: true },
+    { id: 'emulator-5554', name: 'pixel-api-35', platform: 'android' as const, type: 'emulator' as const, connected: true },
   ];
   assert.equal(portAppsCheck([{ hello: hello('ios'), at: 1, driven: 'this' }], 8123, devices), undefined);
   const check = portAppsCheck(
@@ -635,14 +635,14 @@ test('status lists every app on the port with its device, says which one the ses
   assert.equal(check?.ok, true);
   assert.equal(
     check?.what,
-    '2 apps dial port 8123: ShopTrial on iOS Simulator (iPhone 17 Pro): driven by this session; ShopTrial on Android emulator (lynkeus-trial): turned away while the other is attached. To drive another: case run and why take --on android (on, over MCP); screen, press and the other tools drive the ios app until it closes: close it (xcrun simctl terminate booted <app id>, adb shell am force-stop <app id>) and the other attaches within 2 s',
+    '2 apps dial port 8123: Shop on iOS Simulator (iPhone 17 Pro): driven by this session; Shop on Android emulator (pixel-api-35): turned away while the other is attached. To drive another: case run and why take --on android (on, over MCP); screen, press and the other tools drive the ios app until it closes: close it (xcrun simctl terminate booted <app id>, adb shell am force-stop <app id>) and the other attaches within 2 s',
   );
 });
 
 test('an answer about the app says once when the app it drives changed, and when another app on the port is turned away', async () => {
   const { drivenNote } = await import('../runtime.js');
-  const ios = { key: 'ios|native||ShopTrial', lane: 'iOS Simulator' };
-  const android = { key: 'android|native||ShopTrial', lane: 'Android emulator', name: 'ShopTrial' };
+  const ios = { key: 'ios|native||Shop', lane: 'iOS Simulator' };
+  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop' };
   let told = {};
   const say = (now: Parameters<typeof drivenNote>[0]) => {
     const r = drivenNote(now, told);
@@ -652,7 +652,7 @@ test('an answer about the app says once when the app it drives changed, and when
   assert.equal(say({ ...ios, away: [], port: 8123 }), undefined);
   assert.equal(
     say({ ...ios, away: [android], port: 8123 }),
-    'ShopTrial on Android emulator also dials port 8123 and is turned away while the iOS Simulator app is attached: case run and why take --on to reach it; close the iOS Simulator app to drive it here (status lists both)',
+    'Shop on Android emulator also dials port 8123 and is turned away while the iOS Simulator app is attached: case run and why take --on to reach it; close the iOS Simulator app to drive it here (status lists both)',
   );
   // Said once, until it changes.
   assert.equal(say({ ...ios, away: [android], port: 8123 }), undefined);
@@ -689,7 +689,7 @@ const staleRun = async (reloads: boolean) => {
       // A load older than the file until a relaunch that loads anew.
       call: async (method: string) => (method === 'ping' ? { js: { loadedMs } } : null),
     },
-    info: { type: 'emulator', name: 'trial' },
+    info: { type: 'emulator', name: 'test' },
     relaunch: async () => {
       did.push('relaunch');
       if (reloads) loadedMs = 0;
@@ -878,28 +878,28 @@ test('a FastSim app that died on a native module’s constants names the package
   };
   // A local workspace package, its spec under codegenConfig.jsSrcsDir.
   write('package.json', JSON.stringify({ name: 'chat-app', workspaces: ['libraries/@acme/*'] }));
-  write('libraries/@acme/app-utils/package.json', JSON.stringify({ name: '@acme/app-utils', codegenConfig: { name: 'AppUtilsSpec', jsSrcsDir: 'src' } }));
+  write('libraries/@acme/device-kit/package.json', JSON.stringify({ name: '@acme/device-kit', codegenConfig: { name: 'DeviceKitSpec', jsSrcsDir: 'src' } }));
   write(
-    'libraries/@acme/app-utils/src/NativeAppUtils.ts',
-    "import type {TurboModule} from 'react-native';\nimport {TurboModuleRegistry} from 'react-native';\ntype Constants = Readonly<{\n  appGroupIdentifier: string;\n  appGroupSharedDirectory: Readonly<{sharedDirectory: string; databasePath: string}>;\n}>;\nexport interface Spec extends TurboModule {\n  readonly getConstants: () => Constants;\n  isRunningInSplitView(): {isSplit: boolean};\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('AppUtils');\n",
+    'libraries/@acme/device-kit/src/NativeDeviceKit.ts',
+    "import type {TurboModule} from 'react-native';\nimport {TurboModuleRegistry} from 'react-native';\ntype Constants = Readonly<{\n  sharedFolderId: string;\n  sharedFolder: Readonly<{sharedDirectory: string; databasePath: string}>;\n}>;\nexport interface Spec extends TurboModule {\n  readonly getConstants: () => Constants;\n  isSplitScreen(): {isSplit: boolean};\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('DeviceKit');\n",
   );
   // The workspace is linked into node_modules, as yarn and npm workspaces do; the hint names where the source lives.
   fs.mkdirSync(path.join(root, 'node_modules/@acme'), { recursive: true });
-  fs.symlinkSync('../../libraries/@acme/app-utils', path.join(root, 'node_modules/@acme/app-utils'));
+  fs.symlinkSync('../../libraries/@acme/device-kit', path.join(root, 'node_modules/@acme/device-kit'));
   write('node_modules/other-lib/package.json', JSON.stringify({ name: 'other-lib', codegenConfig: { jsSrcsDir: 'js' } }));
   write('node_modules/other-lib/js/NativeOther.ts', "export default TurboModuleRegistry.get<Spec>('Other');\n");
   write(
     'hosts/8128.err',
-    'Error: [FastSim: AppUtils.getConstants() answered nothing; the app read appGroupIdentifier]\nInvariant Violation: "main" has not been registered.\n',
+    'Error: [FastSim: DeviceKit.getConstants() answered nothing; the app read sharedFolderId]\nInvariant Violation: "main" has not been registered.\n',
   );
   const said = appNeverStarted(path.join(root, 'hosts/8128.err'), root) ?? '';
   assert.match(
     said,
-    /AppUtils is @acme\/app-utils's native module \(spec libraries\/@acme\/app-utils\/src\/NativeAppUtils\.ts; its constants: appGroupIdentifier, appGroupSharedDirectory\): give FastSim their values in cases\.nativeMocks/,
+    /DeviceKit is @acme\/device-kit's native module \(spec libraries\/@acme\/device-kit\/src\/NativeDeviceKit\.ts; its constants: sharedFolderId, sharedFolder\): give FastSim their values in cases\.nativeMocks/,
   );
 });
 
-// Trial run 35's iOS host log, cut: React Native's handler logged the fatal error, and nothing said "not registered".
+// An iOS host log, cut: React Native's handler logged the fatal error, and nothing said "not registered".
 const FATAL_AT_INIT = `W1130 05:17:23.323131 4017217920 ReactInstance.cpp:267] ReactInstance: evaluateJavaScript() with JS bundle
 [stub] RNTurboLog
 E1130 05:17:23.413407 4017217920 DefaultOnJsErrorHandler.h:18] [onJsError called]: ProcessedError {
@@ -918,7 +918,7 @@ E1130 05:17:23.413407 4017217920 DefaultOnJsErrorHandler.h:18] [onJsError called
   .id = 1
   .isFatal 1
 }
-[stub] AppUtils
+[stub] DeviceKit
 `;
 
 const fatalHost = (logNow: boolean) => {
@@ -965,7 +965,7 @@ test('a fatal error an earlier host left in the port’s log is not blamed on th
 });
 
 test('a frame with a sheet another process draws over an active app is flagged as not of the app', async (t) => {
-  // Trial run 35: iOS's Save Password sheet covered sign-in's frames 11 to 13, the app stayed active, and evidence
+  // iOS's Save Password sheet covered some of sign-in's frames, the app stayed active, and evidence
   // said none showed a system view.
   const sharp = await import('sharp').then((m) => m.default).catch(() => undefined);
   if (!sharp) return t.skip('sharp is not installed');
@@ -1003,9 +1003,9 @@ test('a frame with a sheet another process draws over an active app is flagged a
 
 test('a FastSim host that printed a fatal error before its runtime was ready, then exited, says that error', async () => {
   const { fatalJsError } = await import('../commands/cases.js');
-  // Trial run 35's Android host, as a kit that prints only the line and not React Native's report would leave it.
-  assert.equal(fatalJsError('[stub] AppUtils\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
-  assert.equal(fatalJsError('[stub] AppUtils\n'), undefined);
+  // An Android host, as a kit that prints only the line and not React Native's report would leave it.
+  assert.equal(fatalJsError('[stub] DeviceKit\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
+  assert.equal(fatalJsError('[stub] DeviceKit\n'), undefined);
   const p = project();
   const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
   const bundle = path.join(p.root, '.lynkeus', 'fastsim-android');
@@ -1032,7 +1032,7 @@ test('case run fetches the host line its bundle asks for before any host starts,
   const crypto = await import('node:crypto');
   const { spawnSync } = await import('node:child_process');
   const p = project();
-  // A kit as `fastsim install` leaves it, without the w08 host; its fastsim-run marks that it ran.
+  // A kit as `fastsim install` leaves it, without the x1 host; its fastsim-run marks that it ran.
   const kit = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kits-')), '2026.11.29.5', 'darwin-arm64-ios');
   fs.mkdirSync(path.join(kit, 'bin'), { recursive: true });
   fs.mkdirSync(path.join(kit, 'share'));
@@ -1043,18 +1043,18 @@ test('case run fetches the host line its bundle asks for before any host starts,
   fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
   fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
   fs.utimesSync(path.join(bundle, 'app.hbc'), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
-  fs.writeFileSync(path.join(bundle, 'host'), 'fastsim-host-w08\n');
+  fs.writeFileSync(path.join(bundle, 'host'), 'fastsim-host-x1\n');
   // The line on a stand-in service, signed with a key that is not Lynkeus's.
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-line-src-'));
   fs.mkdirSync(path.join(src, 'bin'));
-  fs.writeFileSync(path.join(src, 'bin', 'fastsim-host-w08'), 'w08 host');
+  fs.writeFileSync(path.join(src, 'bin', 'fastsim-host-x1'), 'x1 host');
   const tgz = path.join(src, '..', `${path.basename(src)}.tar.gz`);
   assert.equal(spawnSync('tar', ['-czf', tgz, '-C', src, '.']).status, 0);
   const archive = fs.readFileSync(tgz);
   const stranger = crypto.generateKeyPairSync('ed25519');
   const release = {
     version: '2026.11.29.5',
-    variant: 'darwin-arm64-ios-w08',
+    variant: 'darwin-arm64-ios-x1',
     sha256: crypto.createHash('sha256').update(archive).digest('hex'),
     bytes: archive.length,
     signature: crypto.sign(null, archive, stranger.privateKey).toString('base64'),
@@ -1063,7 +1063,7 @@ test('case run fetches the host line its bundle asks for before any host starts,
   const server = http.createServer((req, res) => {
     asked.push(`${req.method} ${req.url} ${req.headers.authorization}`);
     if (req.url === '/v1/fastsim/releases') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ releases: [release] }));
-    if (req.url === '/v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-w08') return res.writeHead(200).end(archive);
+    if (req.url === '/v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-x1') return res.writeHead(200).end(archive);
     res.writeHead(404).end('{}');
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -1084,13 +1084,13 @@ test('case run fetches the host line its bundle asks for before any host starts,
       ...p.base,
       forPort: forPort as never,
     });
-    assert.ok(asked.includes('GET /v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-w08 Bearer lk_line'), asked.join('\n'));
+    assert.ok(asked.includes('GET /v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-x1 Bearer lk_line'), asked.join('\n'));
     assert.match(
       outcome.text ?? '',
-      /the bundle runs on fastsim-host-w08, which the Lynkeus FastSim in .* lacks, and fetching it failed: fastsim-host-w08 of Lynkeus FastSim 2026\.11\.29\.5 is not signed by Lynkeus: not installed\. It comes as fastsim-2026\.11\.29\.5-darwin-arm64-ios-w08\.tar\.gz/,
+      /the bundle runs on fastsim-host-x1, which the Lynkeus FastSim in .* lacks, and fetching it failed: fastsim-host-x1 of Lynkeus FastSim 2026\.11\.29\.5 is not signed by Lynkeus: not installed\. It comes as fastsim-2026\.11\.29\.5-darwin-arm64-ios-x1\.tar\.gz/,
     );
     assert.equal(outcome.code, 1);
-    assert.ok(!fs.existsSync(path.join(kit, 'bin', 'fastsim-host-w08')));
+    assert.ok(!fs.existsSync(path.join(kit, 'bin', 'fastsim-host-x1')));
     assert.ok(!fs.existsSync(ran), 'no host started');
   } finally {
     for (const [k, v] of Object.entries(env)) {
@@ -1162,7 +1162,7 @@ test('cases.nativeViews reaches each FastSim host as LYNKEUS_NATIVE_VIEWS, is re
   // The host keeps what it was given, and says it met a view it does not have.
   fs.writeFileSync(
     path.join(kit, 'bin', 'fastsim-run'),
-    `#!/bin/sh\nprintf '%s' "$LYNKEUS_NATIVE_VIEWS" > "${got}"\nprintf '%s\\n' "[fastsim] PasteTextInput is a native view with a TextInput's props that FastSim does not have: it draws as an empty box and typing does not reach it. If it is a TextInput with a feature added, \\"nativeViews\\": { \\"PasteTextInput\\": \\"TextInput\\" } in lynkeus.config.json's cases makes FastSim draw and type it as one." > "${bundle}/hosts/$2.err"\nsleep 30\n`,
+    `#!/bin/sh\nprintf '%s' "$LYNKEUS_NATIVE_VIEWS" > "${got}"\nprintf '%s\\n' "[fastsim] RichTextInput is a native view with a TextInput's props that FastSim does not have: it draws as an empty box and typing does not reach it. If it is a TextInput with a feature added, \\"nativeViews\\": { \\"RichTextInput\\": \\"TextInput\\" } in lynkeus.config.json's cases makes FastSim draw and type it as one." > "${bundle}/hosts/$2.err"\nsleep 30\n`,
     { mode: 0o755 },
   );
   const app = {
@@ -1177,14 +1177,14 @@ test('cases.nativeViews reaches each FastSim host as LYNKEUS_NATIVE_VIEWS, is re
   } as unknown as Device;
   const forPort = () => ({ base: { ...p.base, device: async () => app }, stop: async () => undefined });
   const argv = ['case', 'run', '--once', '--host-command', `${kit}/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)];
-  const refused = await execute(argv, { ...p.base, config: { cases: { nativeViews: { PasteTextInput: 'Text' } } }, forPort: forPort as never });
+  const refused = await execute(argv, { ...p.base, config: { cases: { nativeViews: { RichTextInput: 'Text' } } }, forPort: forPort as never });
   assert.equal(refused.code, 2);
   assert.match(
     refused.text ?? '',
-    /cases\.nativeViews\.PasteTextInput is "Text": Lynkeus FastSim draws a native view only as "TextInput" \(lynkeus\.config\.json\)/,
+    /cases\.nativeViews\.RichTextInput is "Text": Lynkeus FastSim draws a native view only as "TextInput" \(lynkeus\.config\.json\)/,
   );
   assert.ok(!fs.existsSync(got), 'no host started');
-  const run = await execute(argv, { ...p.base, config: { cases: { nativeViews: { PasteTextInput: 'TextInput' } } }, forPort: forPort as never });
-  assert.equal(fs.readFileSync(got, 'utf8'), '{"PasteTextInput":"TextInput"}');
-  assert.match(run.text ?? '', /⚠ PasteTextInput is a native view with a TextInput's props that FastSim does not have/);
+  const run = await execute(argv, { ...p.base, config: { cases: { nativeViews: { RichTextInput: 'TextInput' } } }, forPort: forPort as never });
+  assert.equal(fs.readFileSync(got, 'utf8'), '{"RichTextInput":"TextInput"}');
+  assert.match(run.text ?? '', /⚠ RichTextInput is a native view with a TextInput's props that FastSim does not have/);
 });

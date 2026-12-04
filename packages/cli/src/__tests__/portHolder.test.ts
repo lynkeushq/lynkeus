@@ -20,15 +20,12 @@ test('names a stale lynkeus mcp of another project, with its release and folder'
     answers({
       'lsof -nP -iTCP:8123 -sTCP:LISTEN -t': '13646\n',
       'ps -o args= -p 13646': 'npm exec lynkeus@0.7.6 mcp\n',
-      'lsof -a -p 13646 -d cwd -Fn': 'p13646\nfcwd\nn/Users/me/trials/run2/ShopTrial\n',
+      'lsof -a -p 13646 -d cwd -Fn': 'p13646\nfcwd\nn/Users/me/code/shop-a\n',
     }),
   );
-  assert.deepEqual(holder, { pid: 13646, command: 'npm exec lynkeus@0.7.6 mcp', lynkeus: { project: '/Users/me/trials/run2/ShopTrial', version: '0.7.6' } });
-  const line = describeHolder(8123, holder, '/Users/me/trials/run3/ShopTrial');
-  assert.match(
-    line,
-    /^port 8123 is taken by pid 13646 \(npm exec lynkeus@0\.7\.6 mcp\): Lynkeus 0\.7\.6 for another project, \/Users\/me\/trials\/run2\/ShopTrial\./,
-  );
+  assert.deepEqual(holder, { pid: 13646, command: 'npm exec lynkeus@0.7.6 mcp', lynkeus: { project: '/Users/me/code/shop-a', version: '0.7.6' } });
+  const line = describeHolder(8123, holder, '/Users/me/code/shop-b');
+  assert.match(line, /^port 8123 is taken by pid 13646 \(npm exec lynkeus@0\.7\.6 mcp\): Lynkeus 0\.7\.6 for another project, \/Users\/me\/code\/shop-a\./);
   assert.match(line, /each project has its own token/);
   assert.match(line, /`kill 13646`/);
 });

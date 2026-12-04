@@ -118,7 +118,7 @@ export class Recorder {
   async #read(): Promise<void> {
     if (this.switched) return;
     // Two device apps share a port: when the recorded one went (relaunched), the other answered in its place, and its
-    // touches and screens were stitched into the draft (trial run 31). A reconnect of the same app goes on.
+    // touches and screens were stitched into the draft. A reconnect of the same app goes on.
     const now = appOf(this.device.server?.hello);
     if (now === undefined) return;
     if (this.#app !== undefined && now !== this.#app) {
@@ -135,7 +135,7 @@ export class Recorder {
     if (before) this.#watchFields(before, after);
     for (const event of fresh.events) this.#event(event, before, after);
     // iOS raises its Save Password prompt over the app after a typed sign-in; no touch from Lynkeus reaches it, and the
-    // recording stopped there (trial run 33). Past it the way a case run gets past it, and the draft says so.
+    // recording stopped there. Past it the way a case run gets past it, and the draft says so.
     if (after?.system && this.pastSystemView) {
       const how = await this.pastSystemView(after).catch(() => undefined);
       if (how) {

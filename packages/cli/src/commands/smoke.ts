@@ -44,12 +44,12 @@ export type SmokeOptions = {
 
 const TRANSITION_MS = 400;
 // The agent's answer when the app has no navigation left: a render error unmounted its screens under a red box, and
-// every route after it failed the same way after 10 s (trial run 35: 129 of 130, 1298 s).
+// every route after it failed the same way after 10 s.
 const NO_NAVIGATION = /Navigation container not found/;
 const MAX_RELAUNCHES = 5;
 
-// A native transition runs on after the JavaScript is quiet (trial run 20: About.png showed the screen before, then
-// half of the push): wait out a push, then take pictures until two in a row match.
+// A native transition runs on after the JavaScript is quiet (a picture shows the screen before, then half of the
+// push): wait out a push, then take pictures until two in a row match.
 const stillShot = async (device: Device, file: string): Promise<void> => {
   await sleep(TRANSITION_MS);
   await device.screenshot(file);
@@ -135,12 +135,12 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeResult[]> => {
       if (!device.server.connected) await recover();
       const before = await device.requests();
       const from = (await device.screen()).route;
-      // A screen inside a nested navigator (a tab of Library) is reached through its parents, as `nav` reaches it
-      // (trial run 30: smoke asked for Books by name and the root navigator has no such screen).
+      // A screen inside a nested navigator (a tab of Settings) is reached through its parents, as `nav` reaches it:
+      // the root navigator has no such screen.
       const chain = routeChain(route, { graph, observed });
       const call = chain && chain.length > 1 ? nestedNavigate(chain) : { name: route };
       await device.navigate(call.name, call.params);
-      // A screen still sliding in reads its controls as covered (trial run 25: About's back arrow).
+      // A screen still sliding in reads its controls as covered.
       const screen = await settledScreen(device, 1500);
       const { requests } = await device.requests(before.requests.at(-1)?.id);
       result.reached = screen.route;

@@ -162,7 +162,7 @@ Con qué arranca `lynkeus case run` los hosts cuando las opciones no lo dicen. V
 | Clave | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `launch.seed` | texto o número | ninguno | Vuelve repetibles los valores al azar. Igual que `--seed`. |
-| `launch.locale` | texto | ninguno | Una etiqueta de idioma, por ejemplo `es-AR`. Igual que `--locale`. |
+| `launch.locale` | texto | ninguno | Una etiqueta de idioma, por ejemplo `es-ES`. Igual que `--locale`. |
 | `launch.timeZone` | texto | ninguno | Una zona horaria IANA, por ejemplo `Europe/Madrid`. Igual que `--time-zone`. |
 | `launch.epoch` | texto | ninguno | El instante en que empieza el reloj de la app, en ISO 8601. Igual que `--epoch`. |
 
@@ -263,7 +263,7 @@ El fixture responde `{ "events": [{ "name": "…", "props": { … }, "provider":
 como `name` y `props`.
 
 ```json
-"serverEvents": { "fixture": "olympus_events", "provider": "mixpanel" }
+"serverEvents": { "fixture": "backend_events", "provider": "mixpanel" }
 ```
 
 | Clave | Tipo | Qué es |
@@ -309,7 +309,7 @@ Una app que manda sus requests con un cliente HTTP nativo (un paquete como `reac
 
 ```json
 "nativeHttp": {
-  "NetworkClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
+  "HttpClient": { "status": "code", "ok": "ok", "headers": "headers", "body": "data" },
   "AppTransport": { "status": "statusCode", "body": "body" }
 }
 ```
@@ -358,11 +358,11 @@ La configuración se envía a la app al comienzo de cada caso, así que un caso 
 
 #### Constantes nativas
 
-Una clave también puede nombrar una constante en lugar de un método: `Módulo.nombre`, que la app lee como `NativeModules.Módulo.nombre`. Ni Lynkeus FastSim ni el host sin pantalla conocen todos los valores que un teléfono real entrega a sus apps. Una propiedad que nadie responde se lee como `true` en Lynkeus FastSim (devuelve una función, y una función es verdadera) y como `undefined` en el host sin pantalla. Cualquiera de las dos lecturas puede llevar a la app por el camino equivocado: un diseño de tableta, una animación omitida.
+Una clave también puede nombrar una constante en lugar de un método: `Módulo.nombre`, que la app lee como `NativeModules.Módulo.nombre`. Ni Lynkeus FastSim ni el host sin pantalla conocen todos los valores que un teléfono real entrega a sus apps. Una propiedad que nadie responde puede leerse como `true` en Lynkeus FastSim y como `undefined` en el host sin pantalla, y cualquiera de las dos lecturas puede llevar a la app por el camino equivocado: un diseño de tableta, una animación omitida.
 
-Al terminar una corrida, los dos hosts informan qué propiedades leyó la app sin que ellos pudieran responderlas. El resumen las nombra en una sola línea, una vez aunque varios destinos lean lo mismo; con `--verbose` enumera cada una con lo que leyó la app y un fragmento de `nativeMocks` listo para pegar, y `run.json` guarda la lista en `nativeValues`. Si FastSim respondió con una función y la app la llamó, era una llamada a código nativo y no aparece. Si la app la leyó y nunca la llamó, hay dos posibilidades: es una constante que quedó en `true`, o es un método del que la app solo guardó la referencia (`setFocusTo: Native.setFocusTo`), y eso no es un problema. Para distinguirlas, Lynkeus lee la especificación TurboModule del módulo en el mismo lugar donde la busca codegen, la carpeta que indica `codegenConfig.jsSrcsDir` en el `package.json` de la librería. Lo que la especificación declara como método no se informa; lo que declara como constante se informa como tal. Si no hay especificación, la propiedad aparece como dudosa y el fragmento aclara que sirve solo para una constante: un método al que se le fija un valor deja de poder llamarse.
+Al terminar una corrida, los dos hosts informan qué propiedades leyó la app sin que ellos pudieran responderlas. El resumen las nombra en una sola línea, una vez aunque varios destinos lean lo mismo; con `--verbose` enumera cada una con lo que leyó la app y un fragmento de `nativeMocks` listo para pegar, y `run.json` guarda la lista en `nativeValues`. Si la app la llamó, era un método y no aparece. Si la leyó y nunca la llamó, hay dos posibilidades: es una constante que quedó en `true`, o es un método del que la app solo guardó la referencia (`setFocusTo: Native.setFocusTo`), y eso no es un problema. Para distinguirlas, Lynkeus lee la especificación TurboModule del módulo en el mismo lugar donde la busca codegen, la carpeta que indica `codegenConfig.jsSrcsDir` en el `package.json` de la librería. Lo que la especificación declara como método no se informa; lo que declara como constante se informa como tal. Si no hay especificación, la propiedad aparece como dudosa y el fragmento aclara que sirve solo para una constante: un método al que se le fija un valor deja de poder llamarse.
 
-Además, FastSim responde algunas constantes con un valor inventado en lugar de dejarlas vacías: en expo-application, `applicationId` (`com.example.app`), `applicationName` (`App`), `nativeApplicationVersion` (`1.0.0`) y `nativeBuildVersion` (`1`). Ningún host informa lo que inventó, así que después de una corrida en FastSim de una app que depende de `expo-application`, el resumen las enumera junto a lo que dice la configuración de la app (el nombre, la versión y los números de build de `app.json`, el bundle id y el paquete). Las versiones de FastSim publicadas hasta ahora responden los módulos de Expo con reemplazos fijos y no les aplican `nativeMocks` (`LYNKEUS_NATIVE_VALUES` llega solo a los módulos nativos que el host simula por su cuenta). Por eso el resumen sigue mostrando las cuatro, indica cuáles fija `nativeMocks` sin ningún efecto y aclara que una comprobación de esos valores pasa en un dispositivo o en headless, pero no en ese FastSim. Un FastSim cuyo `share/capabilities` incluye `expo-native-mocks` los toma de la configuración de la app y de `nativeMocks`; con uno así, el resumen muestra solo las claves sin simular y un fragmento ya completado.
+Además, FastSim responde algunas constantes de expo-application con un valor de ejemplo en lugar de dejarlas vacías: `applicationId` (`com.example.app`), `applicationName` (`App`), `nativeApplicationVersion` (`1.0.0`) y `nativeBuildVersion` (`1`). Después de una corrida en FastSim de una app que usa `expo-application`, el resumen las enumera junto a lo que dice la configuración de la app (el nombre, la versión y el build de `app.json`, el bundle id y el paquete), con un fragmento de `nativeMocks` para fijarlas.
 
 | Campo | Tipo | Qué hace |
 |---|---|---|
@@ -403,11 +403,11 @@ Lynkeus FastSim no tiene todas las vistas nativas que puede traer una app. Una q
 
 ```json
 "cases": {
-  "nativeViews": { "PasteTextInput": "TextInput" }
+  "nativeViews": { "MyNativeInput": "TextInput" }
 }
 ```
 
-La clave es el nombre con el que el código nativo de la app registra la vista; el valor, el componente con el que FastSim la dibuja. Hoy el único valor posible es `"TextInput"`: con cualquier otro, `case run` no arranca y dice cuáles acepta. Cada host de FastSim recibe este mapa al arrancar (`LYNKEUS_NATIVE_VIEWS`, en JSON). Cuando la app monta una vista que FastSim no tiene y que lleva las props de un `TextInput`, el host lo dice y la respuesta de `case run` repite esa línea, con el `nativeViews` que la resuelve. En un dispositivo la vista es la real y esta configuración no se usa.
+La clave es el nombre con el que el código nativo de la app registra la vista; el valor, el componente con el que FastSim la dibuja. El único valor admitido es `"TextInput"`: con cualquier otro, `case run` no arranca y dice cuáles acepta. Cuando la app monta una vista que FastSim no tiene y que lleva las props de un `TextInput`, el host lo dice y la respuesta de `case run` repite esa línea, con el `nativeViews` que la resuelve. En un dispositivo la vista es la real y esta configuración no se usa.
 
 ## Lo que no va en este archivo
 

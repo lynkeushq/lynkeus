@@ -64,7 +64,7 @@ const leaf = (ts: Ts, node: Node, table: string, key: string[], out: StringEntry
     return undefined;
   }
   if (ts.isObjectLiteralExpression(value)) return flatten(ts, value, table, key, out);
-  // A list of tips or steps reads as its strings by position (trial run 32: one array made the whole file code).
+  // A list of tips or steps reads as its strings by position; one array must not make the whole file code.
   if (ts.isArrayLiteralExpression(value)) {
     for (const [i, item] of value.elements.entries()) {
       if (ts.isSpreadElement(item) || ts.isOmittedExpression(item)) return `${[table, ...key].join('.')} spreads or skips an item`;

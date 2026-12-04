@@ -157,8 +157,8 @@ const TELLING = [UNMATCHED_MOCK, /^app\.press .* matched only part of /];
 
 /**
  * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
- * a retry that passes must not hide state that leaked into the first (trial run 28: a case began signed in with
- * another platform's session, and its retry passed).
+ * a retry that passes must not hide state that leaked into the first (a case that began signed in with
+ * another platform's session, and passed on its retry).
  */
 export const retryNote = (first: CaseReport, again: CaseReport): string | undefined => {
   const at = first.steps.findIndex((s) => s.status === 'failed');
@@ -305,8 +305,8 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
 
   const width = Math.max(...lanes.map((l) => l.label.length));
   const lines: string[] = [];
-  // Cases that failed alike on a target (the same step, the same error) are one line: trial run 34's 74 cases that
-  // each failed at their sign-in made an 11 KB answer of one fact.
+  // Cases that failed alike on a target (the same step, the same error) are one line: dozens of cases that
+  // each failed at their sign-in would make a long answer of one fact.
   const failedAlike = new Map<string, string[]>();
   for (const c of o.cases)
     for (const { lane, result } of results) {

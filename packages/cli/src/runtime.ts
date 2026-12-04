@@ -210,7 +210,7 @@ const logMarks = new Map<string, number>();
 
 /**
  * A case begins on this app: what the app logged before (an earlier case, an earlier run on a port a new host took
- * again) is not this case's. Trial run 13: `why` quoted podcast-error's "Error fetching episodes" for another case.
+ * again) is not this case's, so `why` never quotes another case's error.
  */
 export const markLogs = async (device: Awaited<ReturnType<Base['device']>>): Promise<void> => {
   const key = lane(device.server.port, platformOf(device));

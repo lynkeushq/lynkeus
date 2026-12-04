@@ -3,7 +3,7 @@
  * own inputs changed in content, not when any file in the app's folder is newer (lynkeus.config.json, a file nothing
  * imports). The list comes from the bundle's source map when it has one (Metro's own), else from the app's imports
  * walked from its entry. Kept with each input's hash in `<bundle>/inputs.json`, and every input is hashed at a check:
- * a date says nothing, as `cp -p`, `rsync -a`, an archive or a restored cache keep an older one (trial run 26).
+ * a date says nothing, as `cp -p`, `rsync -a`, an archive or a restored cache keep an older one.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';

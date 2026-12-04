@@ -260,7 +260,7 @@ A press matches its target exactly as `wait` and `find` do, so when a press refu
 
 A text that looks like something else is read as that. `12` is an index, and to `wait` and `see` a capitalized word is a route.
 
-**Fix.** `lynkeus why 'Log in'` says whether a text close to yours is on screen. After a case fails at an `app.see` of a text, the run's `why` does it for you: `"Community" is not on screen; "Meet the community" is (the text may have changed)`. When the app folder has uncommitted changes, a second line names the file and line that took the old text out and the line that replaced it, which is usually the translation or the copy someone just edited. Put a text that could be mistaken in quotes of its own, inside the shell's: `lynkeus press '"12"'`. Since 0.3.0 the quotes mean "this is a text"; before, they stayed in the text and matched nothing. Prefer a `testID` for anything a test presses.
+**Fix.** `lynkeus why 'Log in'` says whether a text close to yours is on screen. After a case fails at an `app.see` of a text, the run's `why` does it for you: `"Checkout" is not on screen; "Go to checkout" is (the text may have changed)`. When the app folder has uncommitted changes, a second line names the file and line that took the old text out and the line that replaced it, which is usually the translation or the copy someone just edited. Put a text that could be mistaken in quotes of its own, inside the shell's: `lynkeus press '"12"'`. Since 0.3.0 the quotes mean "this is a text"; before, they stayed in the text and matched nothing. Prefer a `testID` for anything a test presses.
 
 ### A wait times out on a screen that is clearly there
 
@@ -321,7 +321,7 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 
 ### A changed text still passes, or the old one still shows
 
-**What you see.** You changed a string (a translation, a config value), and the case that checks the old text still passes. `case run` starts with `⚠ dist/assets/i18n/en.json is older than assets/base/i18n/en.json, and differs from it`.
+**What you see.** You changed a string (a translation, a config value), and the case that checks the old text still passes. `case run` starts with `⚠ build/i18n/en.json is older than src/i18n/en.json, and differs from it`.
 
 **Why.** The app reads a copy of that file that a script generates, often at `postinstall`, into a folder git ignores. Until the script runs again, the app shows what the copy says. Lynkeus compares each such copy the app's JavaScript can read with the one tracked file whose path ends like it, and names the ones older than their source and different from it.
 
@@ -553,7 +553,7 @@ The errors it recognizes:
 
 ### `not kept on this plan: …`
 
-**Why.** The run was uploaded, but some files were left out: the Free plan does not keep films.
+**Why.** The run was uploaded, but some files were left out: the organization's plan does not keep films.
 
 **Fix.** Nothing failed. The report has frames and no film. `lynkeus report plan` shows what your plan keeps.
 
@@ -593,7 +593,7 @@ The errors it recognizes:
 | `… is on the screen but covered` | A sheet or an overlay is over it. | Close it, or press what covers it. |
 | `… is on the screen but disabled` | A form is not valid yet, or a request it depends on is in flight. | Wait for what it depends on. |
 | `"…" is not on screen; "…" is (the text may have changed)` | A wording, accent or case difference, or the copy changed. A second line names the uncommitted change that took the text out, when there is one. | Correct the text, or use a `testID`. |
-| `"…" is not on screen, but others of its kind are (…)` | Items like the one sought are on screen (episode cards, list rows): the data came and is shown, and the case points at another item than the one there. Said before anything the app logged, and instead of blaming the body. | Check which item the case picks: `nth`, `within`, a filter, the order. |
+| `"…" is not on screen, but others of its kind are (…)` | Items like the one sought are on screen (product cards, list rows): the data came and is shown, and the case points at another item than the one there. Said before anything the app logged, and instead of blaming the body. | Check which item the case picks: `nth`, `within`, a filter, the order. |
 | `… is not on screen; nearest there: …` | Nothing closer explains a missing target of a press, wait, type or see, so the controls sharing words or letters with it are named; with none like it, the screen's first controls (`its controls are: …`). | Update the step to the control it means. |
 | `"…" is not on screen; file:line changed it in the working tree` | An uncommitted change took the text out, and nothing close to it is on screen. | Check the change, then update the case or the app. |
 | `the list shows N near matches and yours is not among them` | The data has accumulated look-alikes and the list is capped. | Search by something unique, or reset the data. |

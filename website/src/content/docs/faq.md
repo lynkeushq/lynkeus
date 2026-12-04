@@ -27,7 +27,7 @@ No. The agent runs only in debug builds, by design. Lynkeus tests your app's beh
 
 ### Can it run on a physical phone?
 
-An Android phone connected over USB works like an emulator: the CLI runs `adb reverse` for it, so the app reaches the driver with no setup. An iPhone does not work yet: the CLI drives iOS through `simctl`, which only controls simulators. The third place an app can run is the headless host, in Node.
+An Android phone connected over USB works like an emulator: the CLI runs `adb reverse` for it, so the app reaches the driver with no setup. An iPhone is not supported: the CLI drives iOS through `simctl`, which only controls simulators. The third place an app can run is the headless host, in Node.
 
 ### Which versions of React Native does it support?
 
@@ -41,7 +41,7 @@ Yes, in a development build. It does not work in Expo Go, because the agent has 
 
 The tool is open source under the MIT license: the agent, the CLI, the headless host and the protocol. Running tests and keeping their results as files on your own machine or CI costs nothing.
 
-The hosted reports service at [lynkeus.io](https://lynkeus.io) is a separate, paid product with a free plan. The Free plan keeps screenshots for 7 days and covers one project. The Team plan also keeps video, where a run has one, for 90 days, across any number of projects. Using it is optional. See [Reports](/guides/reports/).
+The hosted reports service at [lynkeus.io](https://lynkeus.io) is a separate service, and using it is optional. See the plans at https://lynkeus.io/pricing. See [Reports](/guides/reports/).
 
 ### Does it know anything about my app?
 
@@ -121,11 +121,11 @@ The case stops at the failed step and prints the evidence: the screen as it was,
 
 ### How do I tell a flaky test from a broken one?
 
-Every run records how each case did in a ledger (`.lynkeus/flakes.json` by default). When some of a case's recent runs failed or needed the second attempt, and others did not, the run's summary says the case is flaky and gives the count. `lynkeus flake <flow> --times 10` repeats one flow and reports how often it passed and at which step it died. With hosted reports on the Team plan, `lynkeus report flakes` ranks cases by how often they pass at the first try across recent runs; a case that failed its last three runs is treated as broken, not flaky. See [Flaky tests](/guides/flaky-tests/).
+Every run records how each case did in a ledger (`.lynkeus/flakes.json` by default). When some of a case's recent runs failed or needed the second attempt, and others did not, the run's summary says the case is flaky and gives the count. `lynkeus flake <flow> --times 10` repeats one flow and reports how often it passed and at which step it died. With hosted reports, `lynkeus report flakes` ranks cases by how often they pass at the first try across recent runs; a case that failed its last three runs is treated as broken, not flaky. See [Flaky tests](/guides/flaky-tests/).
 
 ### Can I test error states, such as a 500 from the backend?
 
-Yes, in one line: `lynkeus mock 'GET /v3/accounts' --status 500` answers the request before it reaches the network, or `app.mock` in a case. On the headless host the host stands in for the network; on a simulator or an emulator the agent answers inside the app. `--lost` lets the request reach the server and loses only its answer, so the server still acts on it. A request a mock answered is marked mocked, and a failed case's reasons do not blame the backend for it. The headless host can also move the clock and turn the network off; on a device those are the real thing. See [Driving the app](/guides/driving-the-app/) and [Headless](/platforms/headless/).
+Yes, in one line: `lynkeus mock 'GET /api/orders' --status 500` answers the request before it reaches the network, or `app.mock` in a case. On the headless host the host stands in for the network; on a simulator or an emulator the agent answers inside the app. `--lost` lets the request reach the server and loses only its answer, so the server still acts on it. A request a mock answered is marked mocked, and a failed case's reasons do not blame the backend for it. The headless host can also move the clock and turn the network off; on a device those are the real thing. See [Driving the app](/guides/driving-the-app/) and [Headless](/platforms/headless/).
 
 ### Does it run on CI?
 

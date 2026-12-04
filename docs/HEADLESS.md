@@ -153,8 +153,7 @@ existing entry.
 Long runs: every `jest.fn()` the app's mocks are made of keeps what it was
 called with, for a test to read. Nothing reads it under the host, so the host
 clears those records every 10 s (the mocks keep what they do); left alone they
-grew some 20 MB per sign-in and screen and ran a 4 GB heap out in about 30
-cases. What is left grows slowly. `lynkeus call memory` reads the heap after a
+would grow with every screen until the heap runs out. What is left grows slowly. `lynkeus call memory` reads the heap after a
 collection (no `--expose-gc`, which `NODE_OPTIONS` refuses) and answers
 `heapUsedMb`, `heapTotalMb`, `heapLimitMb` (where V8 gives up, about 4096 by
 default), `rssMb`, `resets`, `roots`, `listeners` and `commands`, so a runner
@@ -184,9 +183,9 @@ npx lynkeus os gallery ./fixtures/id.jpg --name id.jpg --mime image/jpeg   # wha
 The network is a rule table in front of `fetch`:
 
 ```sh
-npx lynkeus mock 'GET /v3/accounts' --status 500 --delay 3000   # answer before the backend
-npx lynkeus mock '/v3/accounts' --body '[]' --times 1           # a bare path matches any method; only once
-npx lynkeus mock 'GET /v3/session' --status 401 --sticky        # survives an app reset
+npx lynkeus mock 'GET /api/orders' --status 500 --delay 3000   # answer before the backend
+npx lynkeus mock '/api/orders' --body '[]' --times 1           # a bare path matches any method; only once
+npx lynkeus mock 'GET /api/session' --status 401 --sticky      # survives an app reset
 npx lynkeus mock --list
 npx lynkeus mock --clear
 ```
@@ -212,7 +211,7 @@ resolve the call with a result, so a case presses Submit or Close as a person wo
 the app lists its SDKs in `lynkeus.config.json`, for example
 
 ```json
-{ "cases": { "nativeMocks": { "SNSMobileSDKModule.launch": { "screen": { "title": "Sumsub", "buttons": {
+{ "cases": { "nativeMocks": { "AcmeIdentity.launch": { "screen": { "title": "Identity check", "buttons": {
   "Submit": { "success": true, "status": "Pending" }, "Close": { "success": false, "status": "Incomplete" } } } } } } }
 ```
 
@@ -222,7 +221,7 @@ setup stubs the package whole for its unit tests can leave it real for a host: `
 
 ```js
 // jest.setup.js
-if (!process.env.LYNKEUS_HEADLESS) jest.mock('@sumsub/react-native-mobilesdk-module', () => ({}));
+if (!process.env.LYNKEUS_HEADLESS) jest.mock('@acme/react-native-identity', () => ({}));
 ```
 
 If the package ships untranspiled ES modules, list it in the app's `transformIgnorePatterns` as react-native is.
@@ -237,10 +236,9 @@ resolves `undefined`. Each run and `lynkeus headless doctor` list those modules 
 
 Under jest a native property nothing answers reads as `undefined`: `NativeModules.RNFoo.isTablet` is undefined, a
 module that is not there is undefined, `TurboModuleRegistry.get` answers null and `getEnforcing` throws. On a device
-the property has a value, and Lynkeus FastSim answers it with a function, which reads as true: the two hosts guess in
-opposite ways, so the app can take another path than on a phone. FastSim records whether the app called each such
-function: one it called was a method. One read and never called is a constant or a method the app only took a
-reference to, and `case run` reads the module's TurboModule spec (under `codegenConfig.jsSrcsDir`) to tell which: a
+the property has a value, and Lynkeus FastSim may guess a different one: the hosts can disagree with a phone, so the
+app can take another path than on it. A property the app read and never called is a constant or a method the app
+only took a reference to, and `case run` reads the module's TurboModule spec (under `codegenConfig.jsSrcsDir`) to tell which: a
 method is not listed.
 
 `installDefaultMocks` therefore wraps `NativeModules` and records each property or module the app reads that is not

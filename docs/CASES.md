@@ -29,7 +29,7 @@ and is named in it.
 | `app.swipe` | `{ direction, target?, distance? }` or `{ from, to }` | |
 | `app.wait` | route, target, ms, `{ target, scroll?, enabled? }`, `{ anyOf: [target, ...] }` or `{ request, status? }` | `scroll` swipes until the target is in the window. `enabled` waits until the target is there, enabled and taking touches (not inert). `anyOf` accepts the first target present; an item is a string, `{ testId }` or `{ text, nth? }`, and `gone` cannot go with it. A `request` is `METHOD /path`, and a trailing slash on either side does not matter; it is waited for until it answers 2xx unless `status` names another. |
 | `app.see` | target, or `{ testId?, text?, contains?, route?, request?, event?, layer?, browser?, absent?, timeoutMs? }` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (`textTransform`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it: as whole words first, then inside a word, and a press that matched by part names the element it pressed, as a warning); `contains: true` finds it inside a longer text, a paragraph say. `{ text }` on its own finds it inside any text. |
-| `app.nav` | route, or `{ route, params }` | A teleport, for getting to where the case starts. A screen inside a nested navigator can be named alone (`app.nav: DemoPodcastList`): Lynkeus finds its parents from the path a run last saw it at, else from the route graph. `params: { screen: Inner }` names the nested screen of a navigator route. The step then waits for the screen it lands on; a navigator's own name counts as reached once the focused screen is inside it. |
+| `app.nav` | route, or `{ route, params }` | A teleport, for getting to where the case starts. A screen inside a nested navigator can be named alone (`app.nav: OrderList`): Lynkeus finds its parents from the path a run last saw it at, else from the route graph. `params: { screen: Inner }` names the nested screen of a navigator route. The step then waits for the screen it lands on; a navigator's own name counts as reached once the focused screen is inside it. |
 | `app.back` | | |
 | `app.requests` | `mark` | A `request` counts only what the app asked for after the step before it began; this marks further back, until a step has looked for a request. |
 | `app.call` | `{ command, params?, expect?, as? }` | A command the app registered: `qa.register('reset', async (params) => { … })`, with `qa` from `lynkeus-agent`. What the function returns is what `expect` and `as` read. Right after the app attached (a launch, a relaunch) a command it has not registered yet is asked for again for up to 5 s; then it fails, naming those it did. |
@@ -39,8 +39,8 @@ and is named in it.
 | `app.<command>` | its arguments by name | Any other Lynkeus command: `app.mock`, `app.network`, `app.appstate`, `app.deeplink`… |
 
 ```yaml
-  - app.mock: { route: "POST /v3/transfers", lost: true, times: 1 }   # the server gets it and acts; the app never hears back
-  - app.mock: { route: "GET /v3/accounts", status: 500 }
+  - app.mock: { route: "POST /api/orders", lost: true, times: 1 }      # the server gets it and acts; the app never hears back
+  - app.mock: { route: "GET /api/profile", status: 500 }
 ```
 
 A request a mock answered (or whose answer it lost) is marked `mocked`: a failed
@@ -228,8 +228,8 @@ npx lynkeus case run cases/login.md --on all
 ✅ ios        login
 ✅ android    login
 ❌ headless   login — step 4/7 app.see #welcome: not on screen: {"testId":"welcome"}
-○ fastsim:ios not available: not installed: `lynkeus fastsim install --platform ios` (Team plan)
-○ fastsim:android not available: not installed: `lynkeus fastsim install --platform android` (Team plan)
+○ fastsim:ios not available: not installed: `lynkeus fastsim install --platform ios`
+○ fastsim:android not available: not installed: `lynkeus fastsim install --platform android`
 ios 1/1 passed · android 1/1 passed · headless 0/1 passed · fastsim:ios not available · fastsim:android not available
 a failure's screen and requests: run that target again alone, or with verbose
 ```
@@ -245,9 +245,9 @@ it alone: the device apps on the driver port, headless and FastSim on hosts kept
 that many). Outside `--on targets`, a target this machine lacks is named once with why and fails nothing: no app on a Simulator or emulator is
 attached (or the one attached runs on a host; for `ios` and `android`, no Simulator, emulator or phone of that
 platform is up, or its app does not attach within 3 s), headless is not set up (`lynkeus headless init`), or FastSim is not
-installed, has no bundle or gets no grant. A FastSim target runs `ci.hosts.command` when that starts `fastsim-run` on a bundle
-of its platform, else the installed kit's `fastsim-run` on `--bundle` (when it draws that platform), else on that platform's bundle made last under `.lynkeus`
-(`<kit>/bin/fastsim-bundle . .lynkeus/fastsim-ios ios`); a bundle older than the app's code is bundled again first.
+installed, has no bundle or is not enabled for the organization. A FastSim target runs `ci.hosts.command` when that
+starts FastSim on a bundle of its platform, else FastSim on `--bundle` (when it is of that platform), else on that
+platform's bundle made last under `.lynkeus`; a bundle older than the app's code is bundled again first.
 
 The answer is one line per case per target, with the failing step and the first line of its error; `--verbose` adds
 each failure in full, as a run on one target shows it, and notices a target gave (native values a host did not answer,
@@ -326,7 +326,7 @@ not every screen that imports it. When a changed key is named nowhere by its who
 key built at runtime), every importer counts as before and a line names the key. A JSON file of strings
 (`assets/i18n/en.json`) is a string table as well, imported or not: any file that names a changed key counts, and the
 cases naming its old or new text. An ICU message is named by each arm of its plurals and selects (a step checking
-`1 reply` names `{count} {count, plural, one {reply} other {replies}}`).
+`1 item` names `{count} {count, plural, one {item} other {items}}`).
 
 A file whose change is only the values of `testID`, `nativeID`, `accessibilityLabel` or `aria-label`, or of a
 navigator option ending in `TestID` or `AccessibilityLabel` (`tabBarButtonTestID`) (string literals or templates, as
@@ -349,7 +349,7 @@ everything torn down, failure or not. Lynkeus knows no backend; the config says 
 
 ```json
 "ci": {
-  "backend": { "up": "../qa-tools/ci/env.sh up", "down": "../qa-tools/ci/env.sh down", "ready": "http://127.0.0.1:3100/up" },
+  "backend": { "up": "../backend/ci/env.sh up", "down": "../backend/ci/env.sh down", "ready": "http://127.0.0.1:3000/health" },
   "hosts": { "count": 4 },
   "push": true
 }
@@ -361,10 +361,10 @@ command line, and `ci.backend.timeoutMs` and `ci.hosts.timeoutMs` bound how long
 With `cases.targets` declared, the job runs each case on its declared targets a CI job can start: `headless` and
 `fastsim:ios` / `fastsim:android`, one target after another (each brings up its `hosts.count` hosts, so two targets
 never double a runner's memory), each in `<out>/<target>` when there are several, and the summary links each target's
-report. A FastSim target runs `ci.hosts.command` when that is `fastsim-run` on a bundle of its platform, else the
-installed kit on that platform's last bundle; a `ci.hosts.command` that starts no FastSim is the project's own
-headless host. `ios` and `android` need a device and are listed as not run. A declared FastSim target the job cannot
-start (no kit, no bundle) fails it as an incomplete check. Without `cases.targets`, the job runs every case on
+report. A FastSim target runs `ci.hosts.command` when that starts FastSim on a bundle of its platform, else FastSim
+on that platform's last bundle; a `ci.hosts.command` that starts no FastSim is the project's own headless host. `ios`
+and `android` need a device and are listed as not run. A declared FastSim target the job cannot start (FastSim not
+installed, or no bundle) fails it as an incomplete check. Without `cases.targets`, the job runs every case on
 `ci.hosts.command`, or headless, as before.
 
 ```yaml
@@ -465,7 +465,7 @@ waited on (`marks`, `target`, `action`, `settle`, `wait`, `look`, `events`; see
 console writes them after such a step. A failed attempt keeps its evidence.
 
 A long case can number its parts with a comment over the step that opens each one
-(`# 3 A wrong PIN`, or `# 3b …`); every step after it, up to the next one, carries
+(`# 3 An empty cart`, or `# 3b …`); every step after it, up to the next one, carries
 that `heading`, and a report groups the steps by it. Any other comment is a note.
 
 ### What the backend did
@@ -501,13 +501,13 @@ directory; without one, in `.lynkeus/last-run.progress.ndjson`; a `--dry-run`
 writes none). Every event has `type` and `at`, an ISO time:
 
 ```
-{"type":"run-start","pid":4121,"total":52,"jobs":4,"cases":[{"id":"login-sign-in-pin","title":"Sign in with a PIN","expectedMs":81993}, …]}
+{"type":"run-start","pid":4121,"total":12,"jobs":4,"cases":[{"id":"checkout-guest","title":"Check out as a guest","expectedMs":30000}, …]}
 {"type":"report","url":"https://…"}
-{"type":"case-start","id":"login-sign-in-pin","job":0,"attempt":1,"steps":176,"host":"port 8201"}
-{"type":"step","id":"login-sign-in-pin","job":0,"index":87,"steps":176,"section":"steps","heading":"4 A forgotten PIN","step":"app.press #security-forgot-passcode-button"}
-{"type":"step","id":"login-sign-in-pin","job":0,"index":87,"steps":176,"section":"steps","heading":"4 A forgotten PIN","step":"app.press #security-forgot-passcode-button","status":"passed","ms":412}
-{"type":"case-end","id":"login-sign-in-pin","job":0,"attempt":1,"result":"passed","ms":81122}
-{"type":"run-end","passed":50,"failed":2,"unsupported":0,"ms":1520400}
+{"type":"case-start","id":"checkout-guest","job":0,"attempt":1,"steps":24,"host":"port 8201"}
+{"type":"step","id":"checkout-guest","job":0,"index":12,"steps":24,"section":"steps","heading":"3 Pay as a guest","step":"app.press #place-order-button"}
+{"type":"step","id":"checkout-guest","job":0,"index":12,"steps":24,"section":"steps","heading":"3 Pay as a guest","step":"app.press #place-order-button","status":"passed","ms":400}
+{"type":"case-end","id":"checkout-guest","job":0,"attempt":1,"result":"passed","ms":29500}
+{"type":"run-end","passed":11,"failed":1,"unsupported":0,"ms":240000}
 ```
 
 - `run-start` comes first and names every case in the order the jobs take
@@ -521,7 +521,7 @@ writes none). Every event has `type` and `at`, an ISO time:
 - A `step` event comes when the step starts and again, with its `status` and
   `ms`, when it ends. `index` counts from 0 over the steps the case runs
   (`steps` of them), `section` says whether it is in `setup` or `steps`, and
-  `heading` is the numbered comment above it (`# 4 A forgotten PIN`); a step
+  `heading` is the numbered comment above it (`# 3 Pay as a guest`); a step
   before the first one has none.
 
 `--progress json` also writes the events to stdout, one per line, and the run's
@@ -568,7 +568,7 @@ did. What turns each on:
 | A page to open offline | `report.html`, written beside every `--out` run; `lynkeus report html <dir> [--embed]` writes it again, frames inlined |
 | Film | `--video`: FastSim films itself; an iOS Simulator films through `simctl io recordVideo` and an Android emulator or phone through `screenrecord` (3 minutes at most). Headless keeps frames only. |
 | Requests and responses | `--out`: the agent keeps them while a run keeps evidence |
-| The app's analytics and SDK calls | `--out`. A step that sent errors (logged, reported by an SDK, a failed request, a failed span) says how many beside it. What is seen depends on the host: Mixpanel, AppsFlyer, Firebase Analytics and Crashlytics, Sentry (its errors, messages and transactions), Datadog and Intercom everywhere (the agent wraps their modules, in development builds only); the other SDKs in [HEADLESS.md](HEADLESS.md) on FastSim and headless, which stand in for their modules; an SDK written in JavaScript (Segment, Amplitude, PostHog, RudderStack…) everywhere, by the requests it sends, also to a self-hosted or proxied endpoint when its body says which SDK wrote it. A native SDK not wrapped on a simulator or an emulator sends from native code and is not seen there. |
+| The app's analytics and SDK calls | `--out`. A step that sent errors (logged, reported by an SDK, a failed request, a failed span) says how many beside it. What is seen depends on the host: Mixpanel, AppsFlyer, Firebase Analytics and Crashlytics, Sentry (its errors, messages and transactions), Datadog and Intercom everywhere (the agent wraps their modules, in development builds only); the other SDKs in [HEADLESS.md](HEADLESS.md) on FastSim and headless; an SDK written in JavaScript (Segment, Amplitude, PostHog, RudderStack…) everywhere, by the requests it sends, also to a self-hosted or proxied endpoint when its body says which SDK wrote it. A native SDK not wrapped on a simulator or an emulator sends from native code and is not seen there. |
 | What the app printed | `--out`: the agent keeps its console and uncaught errors, with their stacks, under the step that printed them |
 | The backend's analytics | `cases.serverEvents` in the config |
 | What the backend did | `--traces` (above) |

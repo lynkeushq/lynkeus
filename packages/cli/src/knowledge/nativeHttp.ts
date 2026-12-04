@@ -1,7 +1,7 @@
 /**
  * Native HTTP clients: packages whose requests leave from native code, past the fetch and XMLHttpRequest the agent
  * watches. A case's mocks and request checks never see them unless the agent does, so a run says so instead of
- * reporting "not requested" (trial run 34: an app sent every API call through its own network client package).
+ * reporting "not requested" (an app may send every API call through its own network client package).
  */
 import fs from 'node:fs';
 import path from 'node:path';

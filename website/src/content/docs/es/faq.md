@@ -27,16 +27,7 @@ No, y es consecuencia directa de la respuesta anterior. Lynkeus prueba el build 
 
 Lynkeus es de código abierto, con licencia MIT. El agente, el CLI y el host sin pantalla no tienen costo.
 
-El servicio de reportes alojados en [lynkeus.io](https://lynkeus.io) es aparte y opcional. Tiene dos planes:
-
-| | Free | Team |
-|---|---|---|
-| Capturas de pantalla | sí | sí |
-| Video de cada caso | no | sí |
-| Historial | 7 días | 90 días |
-| Proyectos | uno | sin límite |
-
-El plan Team es una suscripción por organización. Más en [Reportes](/es/guides/reports/).
+El servicio de reportes alojados en [lynkeus.io](https://lynkeus.io) es aparte y opcional. Los planes y sus precios están en [lynkeus.io/pricing](https://lynkeus.io/pricing). Más en [Reportes](/es/guides/reports/).
 
 ### ¿Necesito el servicio de reportes para usarlo?
 

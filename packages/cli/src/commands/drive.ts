@@ -63,7 +63,7 @@ const pressOsPrompt = async (device: Device, target: Target, error: unknown): Pr
 
 /** A press that failed while a native view covers the app says so: the agent alone only reads every control as covered. */
 const withCover = async (device: Device, error: unknown): Promise<unknown> => {
-  // A button of a prompt the OS draws in front of the app ("No permitir") is in no tree the agent reads (trial run 34).
+  // A button of a prompt the OS draws in front of the app ("Don't Allow") is in no tree the agent reads.
   if (underOsPrompt(device, error) && error instanceof Error) {
     const simulator = await iosSimulator(device);
     const axe =
@@ -129,7 +129,7 @@ const STEADY_MOVE_MS = 300;
 /**
  * The screen once the app is quiet and done moving. A native transition or an animation on the UI thread changes no
  * React state, so a quiet app can still be sliding the next screen or a drawer in: the screen is read again until
- * nothing has moved for a while (trial runs 15, 24).
+ * nothing has moved for a while.
  */
 export const settledScreen = async (device: Device, timeoutMs = 3000): Promise<Screen> => {
   await device.idle({ quietMs: 200, timeoutMs }).catch(() => undefined);
@@ -150,7 +150,7 @@ export const settledScreen = async (device: Device, timeoutMs = 3000): Promise<S
   return screen;
 };
 
-// A screen still landing reads every control as covered for a second or so (trial run 21: after `call reset`), which
+// A screen still landing reads every control as covered for a second or so (after `call reset`), which
 // is no native view over the app: said only of a cover that is still there after this.
 const COVER_CONFIRM_MS = 2000;
 
@@ -434,7 +434,7 @@ export const driveCommands = [
         return { json: { waitedMs: Number(raw) } };
       }
       const given = (ctx.flags.anyOf as string[] | undefined) ?? [];
-      // A route among them is a route, as anywhere else (trial run 30: `anyOf: [SignIn, Welcome]` was two texts).
+      // A route among them is a route, as anywhere else (`anyOf: [SignIn, Welcome]` is two routes, not two texts).
       const routes = given.filter(isRoute).map(routeOf);
       const anyOf = given.filter((t) => !isRoute(t)).map((target) => scopedTarget(target, ctx.flags));
       if (!raw && !given.length) throw new Error('wait needs a route, target, milliseconds, or --anyOf');
@@ -653,7 +653,7 @@ export const driveCommands = [
       let base: Ctx = ctx;
       let device = await ctx.device();
       const attachedOn = platformOf(device);
-      // `--on` the other platform reads that app, not the one attached here (trial run 26: the wrong app was analysed).
+      // `--on` the other platform reads that app, not the one attached here.
       const other = on && attachedOn && on !== attachedOn ? ctx.forApp?.((hello) => hello.platform === on && onPhone({ hello }), on) : undefined;
       try {
         if (on && attachedOn && on !== attachedOn) {

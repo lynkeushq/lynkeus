@@ -1,6 +1,6 @@
 /**
  * Whether a testID a run saw once is still in the app's source: an edge kept from before a rename would draft a press
- * on a control that is gone (trial run 14: case new drafted `#login-button` after it became `#login-submit-button`).
+ * on a control that is gone (`#login-button` after it became `#login-submit-button`).
  */
 import fs from 'node:fs';
 import path from 'node:path';

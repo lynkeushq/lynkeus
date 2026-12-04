@@ -147,8 +147,8 @@ const mountLines = (expo: boolean, style: Style = { quote: "'", semi: false }): 
 };
 
 /**
- * The files init changed, put through the project's own formatter, so what it added passes the project's lint
- * (trial run 34: 11 ESLint errors in index.tsx and metro.config.js): ESLint's --fix when the project has ESLint, else
+ * The files init changed, put through the project's own formatter, so what it added passes the project's lint:
+ * ESLint's --fix when the project has ESLint, else
  * Prettier. The note, or nothing when the project has neither or it failed.
  */
 export const formatTouched = (root: string, files: string[]): string | undefined => {

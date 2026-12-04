@@ -18,13 +18,13 @@ export const SEEN_DIR = '.lynkeus/seen';
  */
 export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undefined => {
   const v = step.value;
-  // `route:Welcome` names a route as much as `Welcome` (trial run 32: app.signedIn waited for route:Welcome and its
-  // landing went unknown, so case new drafted a press of Sign in with empty fields instead of calling it).
+  // `route:Welcome` names a route as much as `Welcome` (a macro that waits for route:Welcome must have
+  // a known landing, or case new drafts a press of Sign in with empty fields instead of calling it).
   const named = (x: unknown) => (typeof x === 'string' ? (x.startsWith('route:') && x.length > 6 ? x.slice(6) : ROUTE.test(x) ? x : undefined) : undefined);
   if (step.verb === 'app.nav' || step.verb === 'app.wait') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return named(v);
     const params = v as Record<string, unknown>;
-    // A `route` key names a route whatever its case: Expo Router's are lowercase (`channel_list`).
+    // A `route` key names a route whatever its case: Expo Router's are lowercase (`order_list`).
     if (typeof params.route === 'string' && params.route) return params.route;
     if (params.what !== undefined) return named(params.what);
     const target = named(params.target);
@@ -115,7 +115,7 @@ export const coverageOf = (
     for (const r of seen[c.id] ?? []) add(r, c.id);
   }
   // Unknown is what a step names that neither the source nor a run has: a route a passing run went through exists,
-  // whatever the source says (trial run 35: Expo Router's `__root`, which no case names, was listed for every case).
+  // whatever the source says (Expo Router's `__root`, which no case names, must not be listed for every case).
   const known = new Set([...graphRoutes, ...walked]);
   return {
     routes: screens.length,
@@ -200,8 +200,8 @@ export const unrecordedNote = (count: number): string =>
 
 /**
  * Screens reached only by a changed string that no case among those to run is on: untested when no case touches them,
- * else unchecked, as cases touch them without checking that string (trial run 30 called these "touched by no case",
- * where case coverage counted them).
+ * else unchecked, as cases touch them without checking that string (not "touched by no case", which
+ * case coverage would contradict).
  */
 export const withTextScreens = (impact: Impact, affected: Affected[], code: Affected[], coverage: Coverage): Impact => {
   if (impact.reason) return impact;

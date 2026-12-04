@@ -28,7 +28,7 @@ const manifestOf = (root: string): Manifest | undefined => {
 /**
  * Whether the app builds and bundles with Expo's CLI. An app that only uses Expo modules (expo installed, its own
  * scripts on `react-native start` and `run-ios`) builds with React Native's: Expo's run:ios and start broke its pods
- * and its bundle (trial run 34, an RN CLI app with Expo modules: "Property 'require' doesn't exist"). The project's scripts say which.
+ * and its bundle ("Property 'require' doesn't exist"). The project's scripts say which.
  */
 export const isExpo = (root: string): boolean => {
   const manifest = manifestOf(root);

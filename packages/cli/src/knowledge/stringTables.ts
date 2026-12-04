@@ -120,7 +120,7 @@ export const mayBeStringTableJson = (file: SourcePath): boolean =>
 
 /**
  * The texts an ICU message can show: each arm of a plural, select or selectordinal, `#` as the number, nested ones
- * expanded too (`{count} {count, plural, one {reply} other {replies}}` shows "{count} reply" and "{count} replies").
+ * expanded too (`{count} {count, plural, one {item} other {items}}` shows "{count} item" and "{count} items").
  * The message itself when it has none; at most 32.
  */
 export const icuVariants = (message: string): string[] => {
@@ -299,8 +299,8 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
   routes: ReadonlySet<string> = new Set(),
 ): { case: C; text: string; file: SourcePath }[] => {
   const out: { case: C; text: string; file: SourcePath }[] = [];
-  // A route the app has (`app.wait: Books`) or a testID is not a text on screen: "Books" is no check of "Books are
-  // unavailable" (trial run 31: a changed title reached every case that waited for the Books route).
+  // A route the app has (`app.wait: Orders`) or a testID is not a text on screen: "Orders" is no check of "Orders are
+  // unavailable", or a changed title would reach every case that waits for the Orders route.
   const shown = (s: string) => !routes.has(s) && !s.startsWith('route:') && !s.startsWith('#');
   for (const c of cases) {
     // The text a macro names counts for the case that calls it.

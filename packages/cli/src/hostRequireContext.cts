@@ -2,7 +2,7 @@
  * Preloaded into the jest process of a headless host (NODE_OPTIONS=--require): gives the `require` jest hands each
  * module a `context`, as Metro's does. An app on the React Native CLI that mounts Expo Router itself
  * (`<ExpoRoot context={require.context('./app/routes')} />`) otherwise dies under jest with
- * "require.context is not a function" (trial run 35). Nothing in the app's transform changes: jest-runtime's require
+ * "require.context is not a function". Nothing in the app's transform changes: jest-runtime's require
  * factory is wrapped when jest loads it, and the context it returns requires each file through jest, so its
  * transform and mocks apply as to any other module.
  */

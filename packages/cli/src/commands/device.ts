@@ -144,7 +144,7 @@ export const simulatorArgv = (platform: Platform, deviceId: string, sub: string,
       const [tag] = args;
       if (!tag) throw new Error('lynkeus os language <bcp47, e.g. de-DE> --app <applicationId>');
       // The app's own locale (API 33+), the system language stays. Android restarts nothing when the locale is already
-      // that one, so the app is stopped and launched, as on iOS (trial run 20: the same PID after `os language`).
+      // that one, so the app is stopped and launched, as on iOS (the same PID after `os language` means it never restarted).
       const app = needApp();
       return [
         adb(['shell', 'am', 'force-stop', app]),

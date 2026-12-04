@@ -96,7 +96,7 @@ A flow replays with `lynkeus run`. A case can call it as one step, from the fold
 
 ```yaml
 steps:
-  - app.run: { flow: login.json, vars: { phone: "1124888418" } }
+  - app.run: { flow: login.json, vars: { phone: "1155550123" } }
   - app.see: { route: Settings.Main }
 ```
 

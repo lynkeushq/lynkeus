@@ -100,8 +100,8 @@ Las herramientas básicas son:
 | `init` | Instala el agente de Lynkeus, lo monta y crea el token del proyecto. |
 | `headless_init` | Prepara la app para correr en Node, sin simulador. También una app con Expo Router. |
 | `headless_doctor` | Lista los módulos nativos que la app usa y que nada simula todavía, y puede escribir stubs para ellos. |
-| `fastsim_install` | Baja Lynkeus FastSim para esta máquina y una plataforma (`ios` o `android`), para las organizaciones cuyo plan lo incluye. Su README explica cómo correr casos con `case_run` y `host_command`. Ver [Correr casos en Lynkeus FastSim](/es/guides/fastsim/). |
-| `fastsim_start`, `fastsim_stop` | Arrancan un host de Lynkeus FastSim sobre un bundle y le conectan el servidor, para que `screen`, `press` y `type` recorran la app en FastSim antes de escribir un caso; y lo detienen. |
+| `fastsim_install` | Instala Lynkeus FastSim para esta máquina y una plataforma (`ios` o `android`), en una organización que lo tiene habilitado. Ver [Correr casos en Lynkeus FastSim](/es/guides/fastsim/). |
+| `fastsim_start`, `fastsim_stop` | Arrancan Lynkeus FastSim con un bundle de la app y le conectan el servidor, para que `screen`, `press` y `type` recorran la app en FastSim antes de escribir un caso; y lo detienen. |
 | `case_init` | Escribe un caso de ejemplo y la referencia del formato. |
 | `case_run` | Corre casos, de a uno o en paralelo. Uno que pasa ocupa una línea; uno que falla vuelve con su paso, su pantalla y su motivo (con `verbose`, completo). Con `on: targets` y `brief`, una suite en varios destinos devuelve solo lo que no pasó y el conteo de cada destino. |
 | `evidence` | Corre casos con una captura por paso, un video por caso y `report.html`, y responde solo con la ruta del reporte, el resultado de cada caso en cada destino y las capturas sospechosas (una acción que no cambió la pantalla, una vista del sistema delante de la app). |
@@ -193,7 +193,7 @@ Lo que el servidor le dice al modelo al conectarse es corto a propósito. El cli
 
 `lynkeus init` lo instala en `.claude/skills/lynkeus` y lo menciona en lo que imprime. Súmalo al repositorio: así lo tiene cualquiera que trabaje en la app. Claude Code y los demás clientes compatibles con Agent Skills guardan en contexto solo la descripción del skill, que es una línea, hasta que una tarea lo necesita.
 
-Cada tema está partido en secciones cortas, un archivo por sección, de unos cientos de bytes hasta 1,4 KB como mucho: `cases/mocks.md`, `targets/fastsim.md`, `troubleshooting/press.md`. `SKILL.md` las ordena por tema. Tanto el skill como las instrucciones del servidor le piden al modelo que abra una sección cuando la tarea llega a ella y no antes. El motivo es el costo: todo lo que entra a la conversación se vuelve a pagar en cada llamada siguiente. En una prueba con Claude Code, el agente leyó cuatro temas enteros al empezar (26 KB, unos 7.000 tokens) y los arrastró durante unas 215 llamadas.
+Cada tema está partido en secciones cortas, un archivo por sección, de unos cientos de bytes hasta 1,4 KB como mucho: `cases/mocks.md`, `targets/fastsim.md`, `troubleshooting/press.md`. `SKILL.md` las ordena por tema. Tanto el skill como las instrucciones del servidor le piden al modelo que abra una sección cuando la tarea llega a ella y no antes. El motivo es el costo: todo lo que entra a la conversación se vuelve a pagar en cada llamada siguiente. Un tema leído entero al empezar sigue ocupando lugar en cada llamada de la sesión, aunque el agente no vuelva a usarlo.
 
 Si no lo quieres, usa `lynkeus init --no-skill`, que deja fuera también los subagentes; `LYNKEUS_NO_SKILL=1` hace lo mismo para cualquier `init`. Para pasar el skill y los subagentes a la versión de la CLI que tienes, `lynkeus skill install`. Lynkeus anota en `.lynkeus-skill.json` y en `.claude/agents/.lynkeus-agents.json` qué archivos escribió; si cambiaste alguno, no pisa esa parte y te dice cuál. Con `--force` la reemplaza igual.
 

@@ -39,35 +39,35 @@ test('the host gets the constants and call results of nativeMocks, and none of t
 });
 
 test('a call result is answered at once where the module’s spec declares no Promise, unless the entry says otherwise', () => {
-  // An app module of a workspace package: isRunningInSplitView and getWindowDimensions return their value, deleteDatabase a Promise.
+  // An app module of a workspace package: isSplitScreen and getWindowDimensions return their value, clearCache a Promise.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-sync-'));
   const write = (rel: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     fs.writeFileSync(path.join(root, rel), text);
   };
   write('package.json', JSON.stringify({ name: 'chat', workspaces: ['libraries/@acme/*'] }));
-  write('libraries/@acme/app-utils/package.json', JSON.stringify({ name: '@acme/app-utils', codegenConfig: { jsSrcsDir: 'src' } }));
+  write('libraries/@acme/device-kit/package.json', JSON.stringify({ name: '@acme/device-kit', codegenConfig: { jsSrcsDir: 'src' } }));
   write(
-    'libraries/@acme/app-utils/src/NativeAppUtils.ts',
-    "type WindowDimensions = Readonly<{width: Double; height: Double}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isRunningInSplitView(): Readonly<{isSplit: boolean; isTablet: boolean}>;\n    getWindowDimensions: () => WindowDimensions;\n    deleteDatabase(name: string): Promise<boolean>;\n    lockOrientation: (orientation?: string) => void;\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('AppUtils');\n",
+    'libraries/@acme/device-kit/src/NativeDeviceKit.ts',
+    "type WindowDimensions = Readonly<{width: Double; height: Double}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isSplitScreen(): Readonly<{isSplit: boolean; isTablet: boolean}>;\n    getWindowDimensions: () => WindowDimensions;\n    clearCache(name: string): Promise<boolean>;\n    lockOrientation: (orientation?: string) => void;\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('DeviceKit');\n",
   );
   const env = JSON.parse(
     nativeValuesEnv(
       {
-        'AppUtils.isRunningInSplitView': { result: { isSplit: false, isTablet: false } },
-        'AppUtils.getWindowDimensions': { result: { width: 402, height: 874 } },
-        'AppUtils.deleteDatabase': { result: true },
-        'AppUtils.lockOrientation': { result: null, sync: false },
+        'DeviceKit.isSplitScreen': { result: { isSplit: false, isTablet: false } },
+        'DeviceKit.getWindowDimensions': { result: { width: 402, height: 874 } },
+        'DeviceKit.clearCache': { result: true },
+        'DeviceKit.lockOrientation': { result: null, sync: false },
         'Unknown.thing': { result: 1 },
       },
       root,
     ) ?? '',
   );
   assert.deepEqual(env, {
-    'AppUtils.isRunningInSplitView': { result: { isSplit: false, isTablet: false }, sync: true },
-    'AppUtils.getWindowDimensions': { result: { width: 402, height: 874 }, sync: true },
-    'AppUtils.deleteDatabase': { result: true },
-    'AppUtils.lockOrientation': { result: null },
+    'DeviceKit.isSplitScreen': { result: { isSplit: false, isTablet: false }, sync: true },
+    'DeviceKit.getWindowDimensions': { result: { width: 402, height: 874 }, sync: true },
+    'DeviceKit.clearCache': { result: true },
+    'DeviceKit.lockOrientation': { result: null },
     'Unknown.thing': { result: 1 },
   });
 });
@@ -205,14 +205,14 @@ test('the constants FastSim guesses are named beside what the app config says, w
   fs.writeFileSync(
     path.join(root, 'app.json'),
     JSON.stringify({
-      expo: { name: 'ShopTrial', version: '0.0.1', ios: { bundleIdentifier: 'com.shoptrial' }, android: { package: 'com.shoptrial', versionCode: 3 } },
+      expo: { name: 'Shop', version: '0.0.1', ios: { bundleIdentifier: 'com.example.shop' }, android: { package: 'com.example.shop', versionCode: 3 } },
     }),
   );
   // A FastSim whose kit applies nativeMocks reads the identity from the app's config: nothing left to say here.
   const applies = { hostApplies: true };
   assert.deepEqual(describeGuessed(appFacts(root), {}, applies), []);
   // What the config does not give is still a placeholder there, until nativeMocks sets it.
-  const bare = { dependencies: ['expo-application'], ids: { ios: 'com.shoptrial', android: 'com.shoptrial' } };
+  const bare = { dependencies: ['expo-application'], ids: { ios: 'com.example.shop', android: 'com.example.shop' } };
   const lines = describeGuessed(bare, {}, applies);
   assert.match(lines[0] ?? '', /^native values Lynkeus FastSim guessed \(3\): .*its config gives none of these/);
   assert.equal(lines[1], '  • ExpoApplication.applicationName reads "App"');
@@ -220,13 +220,13 @@ test('the constants FastSim guesses are named beside what the app config says, w
   assert.match(describeGuessed(bare, { 'ExpoApplication.applicationName': { value: 'Shop' } }, applies)[0] ?? '', /\(2\)/);
   assert.deepEqual(describeGuessed({ dependencies: [], ids: {} }), []);
   // FastSim as it is (no expo-native-mocks): every guessed value stays listed, a mock set for one said to have done nothing.
-  const ignored = describeGuessed(appFacts(root), { 'ExpoApplication.applicationId': { value: 'com.shoptrial' } });
+  const ignored = describeGuessed(appFacts(root), { 'ExpoApplication.applicationId': { value: 'com.example.shop' } });
   assert.equal(
     ignored[0],
     'native values Lynkeus FastSim guessed (4): the app reads expo-application, which this FastSim answers with placeholders, and it does not apply nativeMocks to Expo modules: the 1 set there had no effect',
   );
   assert.equal(ignored[1], '  • ExpoApplication.applicationId reads "com.example.app", though nativeMocks sets it');
-  assert.match(ignored.at(-1) ?? '', /passes on a device or headless, not on this FastSim; .*expo-native-mocks/);
+  assert.match(ignored.at(-1) ?? '', /passes on a device or headless, not on this FastSim; .*applies nativeMocks to Expo modules/);
   assert.doesNotMatch(ignored.join('\n'), /"nativeMocks":/);
 });
 

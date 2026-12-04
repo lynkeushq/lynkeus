@@ -126,7 +126,7 @@ What `lynkeus case run` launches hosts with when its flags do not say. See [Laun
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `launch.seed` | string or number | none | Makes random values repeat. Same as `--seed`. |
-| `launch.locale` | string | none | A language tag such as `es-AR`. Same as `--locale`. |
+| `launch.locale` | string | none | A language tag such as `fr-FR`. Same as `--locale`. |
 | `launch.timeZone` | string | none | An IANA time zone such as `Europe/Madrid`. Same as `--time-zone`. |
 | `launch.epoch` | string | none | The instant the app's clock starts at, ISO 8601. Same as `--epoch`. |
 
@@ -244,7 +244,7 @@ The fixture answers `{ "events": [{ "name": "…", "props": { … }, "provider":
 read as `name` and `props`.
 
 ```json
-"serverEvents": { "fixture": "olympus_events", "provider": "mixpanel" }
+"serverEvents": { "fixture": "backend_events", "provider": "mixpanel" }
 ```
 
 | Key | Type | Meaning |
@@ -301,7 +301,7 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 |---|---|---|
 | `result` | any | What the call resolves with. |
 | `sync` | boolean | Optional, with `result`. The call returns `result` at once instead of resolving a Promise with it. When it is left out, it comes from the module's TurboModule spec: a method declared to return no Promise (`getWindowDimensions: () => WindowDimensions`) returns at once. On Lynkeus FastSim, `result` entries reach the host as it starts, so a call the app makes while it loads is answered too. |
-| `screen` | object | A stand-in page shown in place of the SDK's own screen. |
+| `screen` | object | A placeholder page shown in place of the SDK's own screen. |
 | `screen.title` | string | The page's title. |
 | `screen.subtitle` | string | Optional. A second line. |
 | `screen.image` | string | Optional. An image URI. |
@@ -313,11 +313,11 @@ Native mocks need a host whose app answers the `nativeMocks` command. Where it d
 
 #### Native constants
 
-A key can also name a constant instead of a method: `Module.name`, read as `NativeModules.Module.name`. Lynkeus FastSim and the headless host do not know every value a device gives its apps. A property nothing answers reads as `true` on Lynkeus FastSim (it answers with a function, which is truthy) and as `undefined` on headless, and either can send the app down the wrong path: a tablet layout, a skipped animation.
+A key can also name a constant instead of a method: `Module.name`, read as `NativeModules.Module.name`. Lynkeus FastSim and the headless host do not know every value a device gives its apps. A property nothing answers may read as `true` on Lynkeus FastSim and reads as `undefined` on headless, and either can send the app down the wrong path: a tablet layout, a skipped animation.
 
 After a run, both hosts say which properties the app read that they could not answer. The summary names them in one line, once even when several targets read the same; `--verbose` lists each one with what it read as and a `nativeMocks` snippet to paste, and `run.json` keeps the list as `nativeValues`. A property that FastSim answered with a function the app then called is a call to native code and is not listed. One the app read and never called is either a constant that read as `true` or a method the app only took a reference to (`setFocusTo: Native.setFocusTo`), which is fine. Lynkeus tells them apart by the module's TurboModule spec, found where codegen finds it (`codegenConfig.jsSrcsDir` in the library's `package.json`): a method there is not listed, and a constant there is listed as one. A property no spec covers is listed as possibly either, and its snippet is meant for a constant only, since a method given a value can no longer be called.
 
-FastSim also answers some constants with a placeholder instead of nothing: expo-application's `applicationId` (`com.example.app`), `applicationName` (`App`), `nativeApplicationVersion` (`1.0.0`) and `nativeBuildVersion` (`1`). No host reports what it guessed, so after a FastSim run of an app that depends on `expo-application`, the summary lists them beside what the app's config says (`app.json`'s name, version and build numbers, the bundle id and package). FastSim releases so far answer Expo modules from fixed stand-ins and do not apply `nativeMocks` to them (`LYNKEUS_NATIVE_VALUES` reaches only the native modules the host shims itself), so the summary keeps listing all four, says which ones `nativeMocks` sets to no effect, and says that a check of these values passes on a device or headless, not on that FastSim. A FastSim whose `share/capabilities` lists `expo-native-mocks` reads them from the app's config and `nativeMocks`; with one, the summary lists only the keys not mocked, with a snippet filled from the config.
+FastSim also answers some constants with a placeholder instead of nothing: expo-application's `applicationId` (`com.example.app`), `applicationName` (`App`), `nativeApplicationVersion` (`1.0.0`) and `nativeBuildVersion` (`1`). No host reports what it guessed, so after a FastSim run of an app that depends on `expo-application`, the summary lists them beside what the app's config says (`app.json`'s name, version and build numbers, the bundle id and package). When the FastSim you run does not apply `nativeMocks` to these values, the summary says which entries had no effect, and that a check of these values passes on a device or headless, not on FastSim.
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -357,8 +357,8 @@ Lynkeus FastSim does not have every native view an app may ship. One it lacks dr
 
 ```json
 "cases": {
-  "nativeViews": { "PasteTextInput": "TextInput" }
+  "nativeViews": { "RichTextInput": "TextInput" }
 }
 ```
 
-Each key is the view's name as the app's native code registers it; each value is the host component it is drawn as, and today that can only be `"TextInput"`. Any other value stops `case run` before it starts a host, naming the ones accepted. Every FastSim host gets the map as it starts (`LYNKEUS_NATIVE_VIEWS`, JSON). When the app mounts a view FastSim lacks that carries a `TextInput`'s props, the host says so, and the run's answer repeats that line with the `nativeViews` entry that fixes it. On a device the view is the real one and this setting is not used.
+Each key is the view's name as the app's native code registers it; each value is the host component it is drawn as, and the only accepted value is `"TextInput"`. Any other value stops `case run` before it starts a host, naming the ones accepted. When the app mounts a view FastSim lacks that carries a `TextInput`'s props, the host says so, and the run's answer repeats that line with the `nativeViews` entry that fixes it. On a device the view is the real one and this setting is not used.

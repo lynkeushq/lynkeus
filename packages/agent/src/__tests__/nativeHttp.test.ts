@@ -17,13 +17,13 @@ describe('native HTTP clients', () => {
     // Not a widely used library's module: wrapped when the app looks it up, by its name.
     expect(observeNativeHttp(registry)).toEqual([]);
     expect(registry.get('ApiClient')).toBe(client);
-    const answer = await client.get('https://api.test', '/v4/system/ping');
+    const answer = await client.get('https://api.test', '/api/ping');
     expect(answer).toMatchObject({ code: 200 });
-    await expect(client.post('https://api.test', '/v4/users/login')).rejects.toThrow('offline');
+    await expect(client.post('https://api.test', '/api/login')).rejects.toThrow('offline');
     const seen = recentRequests().filter((r) => r.via?.startsWith('ApiClient'));
     expect(seen.map((r) => [r.method, r.url, r.status, r.via])).toEqual([
-      ['GET', 'https://api.test/v4/system/ping', 200, 'ApiClient.get'],
-      ['POST', 'https://api.test/v4/users/login', 0, 'ApiClient.post'],
+      ['GET', 'https://api.test/api/ping', 200, 'ApiClient.get'],
+      ['POST', 'https://api.test/api/login', 0, 'ApiClient.post'],
     ]);
   });
 
@@ -70,9 +70,9 @@ describe('native HTTP clients', () => {
     expect(webSocketClient.connectFor).toBe(connect);
     const from = recentRequests().length;
     await networkClient.createClientFor('https://api.test');
-    await networkClient.get('https://api.test', '/v4/system/ping', { headers: {} });
-    await networkClient.delete('https://api.test', '/v4/posts/x');
-    await expect(networkClient.post('https://api.test', '/v4/users/login')).rejects.toMatchObject({ code: -1009 });
+    await networkClient.get('https://api.test', '/api/ping', { headers: {} });
+    await networkClient.delete('https://api.test', '/api/orders/x');
+    await expect(networkClient.post('https://api.test', '/api/login')).rejects.toMatchObject({ code: -1009 });
     await transport.get('https://releases.test/latest.json');
     // Named in the project's config, the app's own transport is a client too, though the app already holds it.
     await dispatch(createHandlers(noNavigation, fabricBackend()), 'nativeHttp', { shapes: { AppTransport: { status: 'code', body: 'data' } } });
@@ -82,16 +82,16 @@ describe('native HTTP clients', () => {
         .slice(from)
         .map((r) => [r.method, r.url, r.status, r.via, r.error]),
     ).toEqual([
-      ['GET', 'https://api.test/v4/system/ping', 200, 'NetworkClient.get', undefined],
-      ['DELETE', 'https://api.test/v4/posts/x', 404, 'NetworkClient.delete', undefined],
-      ['POST', 'https://api.test/v4/users/login', 0, 'NetworkClient.post', 'The Internet connection appears to be offline. (NSURLErrorDomain -1009)'],
+      ['GET', 'https://api.test/api/ping', 200, 'NetworkClient.get', undefined],
+      ['DELETE', 'https://api.test/api/orders/x', 404, 'NetworkClient.delete', undefined],
+      ['POST', 'https://api.test/api/login', 0, 'NetworkClient.post', 'The Internet connection appears to be offline. (NSURLErrorDomain -1009)'],
       ['GET', 'https://releases.test/latest.json', 200, 'AppTransport.get', undefined],
     ]);
     await dispatch(createHandlers(noNavigation, fabricBackend()), 'nativeHttp', { shapes: {} });
   });
 
   it('reads a URL from a base and a path, a whole URL, or an object’s url', () => {
-    expect(urlOf(['https://api.test/', '/v4/me', {}])).toBe('https://api.test/v4/me');
+    expect(urlOf(['https://api.test/', '/api/me', {}])).toBe('https://api.test/api/me');
     expect(urlOf([{ url: 'https://x.test/a', method: 'POST' }])).toBe('https://x.test/a');
     expect(urlOf(['key', 'value'])).toBeUndefined();
   });
@@ -107,9 +107,9 @@ describe('a case’s mock on a native HTTP client', () => {
     const apiClient = { get: native };
     observeModule('ApiClient', apiClient);
     await command('nativeHttp', { shapes: { ApiClient: { status: 'code', ok: 'ok', headers: 'headers', body: 'data' } } });
-    await command('netmock', { action: 'add', method: 'GET', path: '/v4/posts/flagged', status: 200, body: { order: [], posts: {} } });
-    const answer = await (apiClient.get as (b: string, e: string) => Promise<unknown>)('https://api.test', '/v4/posts/flagged');
-    expect(answer).toEqual({ code: 200, ok: true, headers: {}, data: { order: [], posts: {} } });
+    await command('netmock', { action: 'add', method: 'GET', path: '/api/saved', status: 200, body: { items: [] } });
+    const answer = await (apiClient.get as (b: string, e: string) => Promise<unknown>)('https://api.test', '/api/saved');
+    expect(answer).toEqual({ code: 200, ok: true, headers: {}, data: { items: [] } });
     expect(native).not.toHaveBeenCalled();
     const kept = recentRequests().at(-1)!;
     expect([kept.via, kept.mocked, kept.status]).toEqual(['ApiClient.get', true, 200]);

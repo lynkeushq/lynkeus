@@ -57,9 +57,8 @@ const insideOf = (elements: Element[], e: Element, ancestor: number): boolean =>
 };
 
 // `nth` counts the elements that say the whole text first, then those that only contain it: the second "Favorite"
-// button is not a card whose label holds the word (trial run 17). Exact scores are 3 and 4.
-// A control's own text is the control, not a second match: a device lists only the control, headless both
-// (trial run 18).
+// button is not a card whose label holds the word. Exact scores are 3 and 4.
+// A control's own text is the control, not a second match: a device lists only the control, headless both.
 const nthOf = (elements: Element[], matches: Element[], target: Target, nth: number): Element | undefined => {
   const controls = matches.filter((e) => e.kind === 'button' || e.kind === 'input');
   const own = matches.filter((e) => e.kind === 'button' || e.kind === 'input' || !controls.some((c) => insideOf(elements, e, c.i)));
@@ -411,7 +410,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     let scroller: Element | undefined;
     for (let p = target?.parent; p !== undefined && !scroller; p = all[p]?.parent) if (all[p]?.kind === 'scroll') scroller = all[p];
     // A found target whose own scroller is not listed is not in another one: the biggest may sit behind a drawer,
-    // where a drag lands on what closes it (trial run 24). Not found yet, the biggest one nothing covers.
+    // where a drag lands on what closes it. Not found yet, the biggest one nothing covers.
     if (!target)
       scroller ??= all.filter((e) => e.kind === 'scroll' && !e.hidden && !e.covered).sort((a, b) => b.frame.w * b.frame.h - a.frame.w * a.frame.h)[0];
     const box = scroller?.frame ?? { x: 0, y: 0, w: win.w, h: win.h };
@@ -432,7 +431,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       return;
     }
     // In the window but covered (a tab bar or a header over it): a short move takes it out from under, where a
-    // long one would carry it out of the window the other side (trial runs 8 and 10, Android FastSim).
+    // long one would carry it out of the window the other side.
     const under = at !== undefined && at.y >= 0 && at.y <= win.h;
     const up = at === undefined ? back : under ? at.y < cy : at.y < 0;
     const step = under ? Math.min(dy, Math.max(target!.frame.h * 1.5, (bottom - top) * 0.1)) : dy;
@@ -440,7 +439,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     await backend.swipe({ x, y: cy + (up ? -step : step) }, { x, y: cy + (up ? step : -step) }, 250);
   };
 
-  // The focused screen, and the navigators it sits in when it is nested: `Demo > DemoPodcastList`.
+  // The focused screen, and the navigators it sits in when it is nested: `Demo > DemoList`.
   const onRoute = (route: string | undefined) => {
     const path = navigation.path();
     return path.length > 1 ? path.join(' > ') : route;
@@ -560,11 +559,11 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       navigation.navigate(params.name, params.params);
       return { route: params.name };
     },
-    // As a person's back does: an open drawer or menu closes first, and only then the route pops (trial run 10:
-    // back on the showroom with its drawer open popped to Welcome).
+    // As a person's back does: an open drawer or menu closes first, and only then the route pops: a
+    // back on a screen with its drawer open must not pop that screen.
     back: async () => {
       if (navigation.closeDrawer?.()) return { route: navigation.currentRoute()?.name, closed: 'drawer' };
-      // A react-native-drawer-layout drawer no navigator holds (trial run 11: the showroom's): closed by its own onClose.
+      // A react-native-drawer-layout drawer no navigator holds: closed by its own onClose.
       if (await backend.closeDrawer?.()) {
         await sleep(50);
         return { route: navigation.currentRoute()?.name, closed: 'drawer' };

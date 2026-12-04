@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { cacheFor } from '../commands/headless.js';
 
 test('a host started against another API base gets a jest cache of its own', () => {
-  const local = cacheFor('/app', { API_URL: 'http://localhost:3020/api/mobile' }, 'API_URL');
-  assert.equal(local, cacheFor('/app', { API_URL: 'http://localhost:3020/api/mobile', OTHER: 'x' }, 'API_URL'));
-  assert.notEqual(local, cacheFor('/app', { API_URL: 'http://localhost:3000/api/mobile' }, 'API_URL'));
+  const local = cacheFor('/app', { API_URL: 'http://localhost:3020/api' }, 'API_URL');
+  assert.equal(local, cacheFor('/app', { API_URL: 'http://localhost:3020/api', OTHER: 'x' }, 'API_URL'));
+  assert.notEqual(local, cacheFor('/app', { API_URL: 'http://localhost:3000/api' }, 'API_URL'));
   assert.notEqual(local, cacheFor('/app', {}, 'API_URL'));
   // An app that reads no address from the environment has one cache, whatever the environment holds.
   assert.equal(cacheFor('/app', { API_URL: 'a' }), cacheFor('/app', { API_URL: 'b' }));

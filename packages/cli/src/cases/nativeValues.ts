@@ -16,7 +16,7 @@ import { type NativeSpecs, readSyncMethods } from './nativeSpecs.js';
 const isConstant = (entry: unknown): boolean =>
   typeof entry === 'object' && entry !== null && ['value', 'ios', 'android', 'absent'].some((key) => Object.hasOwn(entry, key));
 
-/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"AppUtils.isRunningInSplitView": { "result": … }`). */
+/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"DeviceKit.isSplitScreen": { "result": … }`). */
 const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
   typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'result') && !Object.hasOwn(entry, 'screen');
 
@@ -25,7 +25,7 @@ const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
  * (`LYNKEUS_NATIVE_VALUES`): a host reads them when it starts, before the app's first read of a native module. A call
  * result goes as `{ "result": r }`, which a FastSim host answers as a Promise, or with `"sync": true` as the value
  * itself: what the module's TurboModule spec declares under `root` (a method that returns no Promise, such as
- * an app module's isRunningInSplitView), unless the entry sets `sync`. Undefined when there are none.
+ * an app module's isSplitScreen), unless the entry sets `sync`. Undefined when there are none.
  */
 export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root?: string): string | undefined => {
   const entries = Object.entries(mocks ?? {});
@@ -184,7 +184,7 @@ export const describeFallbacks = (reads: RunNativeValue[], entry = 'the headless
 export const describeGuessed = (
   app: { dependencies: string[]; ids: { ios?: string; android?: string }; name?: string; version?: string; build?: { ios?: string; android?: string } },
   nativeMocks: Record<string, unknown> = {},
-  /** The host applies `nativeMocks` to Expo modules (its kit lists `expo-native-mocks`); FastSim's did not (trial run 12). */
+  /** The host applies `nativeMocks` to Expo modules (`expo-native-mocks`); an older FastSim does not. */
   o: { hostApplies?: boolean } = {},
 ): string[] => {
   if (!app.dependencies.includes('expo-application')) return [];
@@ -200,15 +200,15 @@ export const describeGuessed = (
   const line = ([key, placeholder, v]: (typeof guessed)[number], mocked: boolean) =>
     `  • ${key} reads ${JSON.stringify(placeholder)}${mocked ? ', though nativeMocks sets it' : real(v) ? `; the app's config says ${JSON.stringify(real(v))}` : ''}`;
   if (!o.hostApplies) {
-    // A mock that changed nothing must not read as a fix (trial run 12: the list went quiet, the app still showed the placeholder).
+    // A mock that changed nothing must not read as a fix: the app still shows the placeholder.
     const mocked = guessed.filter(([key]) => nativeMocks[key] !== undefined);
     return [
       `native values Lynkeus FastSim guessed (${guessed.length}): the app reads expo-application, which this FastSim answers with placeholders, and it does not apply nativeMocks to Expo modules${mocked.length ? `: the ${mocked.length} set there had no effect` : ''}`,
       ...guessed.map((g) => line(g, nativeMocks[g[0]] !== undefined)),
-      "  A check of these values passes on a device or headless, not on this FastSim; a FastSim whose share/capabilities lists expo-native-mocks reads them from the app's config and nativeMocks.",
+      "  A check of these values passes on a device or headless, not on this FastSim; a FastSim that applies nativeMocks to Expo modules reads them from the app's config and nativeMocks.",
     ];
   }
-  // Such a kit reads the identity from the app's config: only what neither it nor nativeMocks gives is a placeholder.
+  // Such a host reads the identity from the app's config: only what neither it nor nativeMocks gives is a placeholder.
   const open = guessed.filter(([key, , v]) => v === undefined && nativeMocks[key] === undefined);
   if (open.length === 0) return [];
   return [

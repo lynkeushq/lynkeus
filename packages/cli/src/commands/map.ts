@@ -102,7 +102,7 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
     }
   })();
   // A translation file is JSON (assets/i18n/en.json): read as a string table, its changed texts reach the cases that
-  // check them (trial run 35: "1 reply" became "1 response" and no case was listed).
+  // check them.
   const table = (file: string) => {
     if (!mayBeStringTableJson(file)) return false;
     try {
@@ -362,7 +362,7 @@ export const mapCommands = [
     group: 'map',
     summary: 'Write a GitHub workflow that comments on each pull request which screens its diff reaches',
     details:
-      "Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs the kit and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push or report.push.ci in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.",
+      "Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs FastSim and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push or report.push.ci in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.",
     flags: {
       force: { type: 'boolean', help: 'overwrite the workflow if it exists' },
       depth: { type: 'number', help: 'how many imports away the check looks (as `case impact`)', default: IMPACT_DEPTH, value: 'n' },
@@ -470,7 +470,7 @@ const released = (version: string): string => `^${version.replace(/^[\^~=v]+/, '
 export const ciVersion = (root: string, cli = CLI_VERSION, published: Published = registry.published): { range: string; note?: string } => {
   const { pinned, ...wanted } = wantedVersion(root, cli);
   // A range nothing published satisfies yet (a release still in development) would fail every CI run: the last
-  // release is run instead, and the note says to move it on once that release is out (trial run 10: ^0.7.7).
+  // release is run instead, and the note says to move it on once that release is out.
   const answer = published(wanted.range, { registry: ciRegistry(root) });
   if (answer === undefined)
     return {
@@ -570,7 +570,7 @@ const wantedVersion = (root: string, cli: string): { range: string; note?: strin
     const spec = DEPENDENCIES.map((d) => pkg[d]?.[name]).find((v) => typeof v === 'string');
     if (!spec) continue;
     // A pre-release the app pins is run as it is: lynkeus is released with the agent and headless, and the CLI must be
-    // the same build as the agent it drives (trial run 29: the workflow ran lynkeus@^0.7.6 against agent 0.7.7-dev).
+    // the same build as the agent it drives.
     if (!/[:/]/.test(spec) && /\d+\.\d+\.\d+-/.test(spec)) {
       const exact = spec.replace(/^[\^~=v]+/, '');
       return { range: exact, pinned: true, note: `${name} is the pre-release ${exact} in package.json: the workflow runs lynkeus@${exact}, the same build` };
@@ -621,7 +621,7 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
 };
 
 /**
- * The steps that put FastSim's kit and the app's bundle in place, per declared FastSim platform: the bundles live in the
+ * The steps that put FastSim and the app's bundle in place, per declared FastSim platform: the bundles live in the
  * git-ignored .lynkeus, so a job makes them before `lynkeus ci` looks for them.
  */
 export const bundleSteps = (npx: string, targets: TargetName[]): string => {
@@ -660,7 +660,7 @@ export const seenCache = (
 const casesJob = (version: string, o: CasesJobPlan & { install: string }): string => {
   const npx = `npx --yes 'lynkeus@${version}'`;
   const bundles = bundleSteps(npx, o.targets);
-  // FastSim draws iOS as the Simulator does only on a Mac (Apple Silicon); Android and headless run anywhere.
+  // FastSim iOS runs on a Mac runner (Apple Silicon); Android and headless run anywhere.
   const runner = o.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest';
   return `
   cases:

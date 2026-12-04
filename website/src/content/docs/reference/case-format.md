@@ -183,7 +183,7 @@ A step that names nothing to press fails with `app.press needs a target`.
 Types text. With a `target`, the step waits for the field to be there and taps it first.
 
 ```yaml
-- app.type: { text: "1124888418", target: "#phone-input", submit: true }
+- app.type: { text: "1155550123", target: "#phone-input", submit: true }
 - app.type: { text: "482913", testId: code-input, timeoutMs: 15000 }
 ```
 
@@ -232,7 +232,7 @@ Waits for something. The value decides for what.
 - app.wait: { target: "#spinner", gone: true }         # until it leaves
 - app.wait: { target: "#submit", enabled: true }       # until it is there and enabled
 - app.wait: { anyOf: ["#welcome", { text: "Try again" }] }  # whichever shows up first
-- app.wait: { request: "POST /v3/payments", status: 201 }
+- app.wait: { request: "POST /api/checkout", status: 201 }
 ```
 
 | Value | Waits for |
@@ -272,7 +272,7 @@ Asserts what the app shows or did. Everything the step names must hold at once.
 - app.see: { text: "25 points", timeoutMs: 10000 }
 - app.see: { route: Checkout.Confirm, testId: total, text: "€ 12.00" }
 - app.see: { target: "#error-banner", absent: true }
-- app.see: { request: "GET /v3/accounts", status: 200 }
+- app.see: { request: "GET /api/orders", status: 200 }
 - app.see: { event: signup_completed, props: { method: email } }
 - app.see: { layer: true }
 - app.see: { target: "Renders a boolean input.", contains: true }
@@ -297,7 +297,7 @@ Letter case never matters, and spaces around a text do not count. A target that 
 | `event` | string | | The app must have reported this analytics event. |
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. |
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
-| `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser and writes `fastsim: browser opened <url>` to its host's log, which this step reads. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
+| `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser, so this step checks the URL the app asked to open. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. While the app reports that it is busy, the step keeps waiting a little longer, up to 12 seconds in total. |
 
@@ -319,9 +319,9 @@ Jumps straight to a route, then waits for the route and for the app to settle. T
 | `route` | string | The route name. A plain string value is the route. |
 | `params` | object | Optional. The route's params. `{ screen: Inner }` opens a nested screen of a navigator route, as React Navigation takes it. |
 
-A screen that lives inside a nested navigator (a tab of a tab navigator, say) can be named on its own: `app.nav: DemoPodcastList`. React Navigation cannot reach a screen of a navigator that is not mounted yet, so Lynkeus goes through its parents, `Demo` here. It knows them from the path a run last saw the screen at, and otherwise from the route graph (`lynkeus map build`). When it knows neither, the agent says which navigator is missing instead of timing out.
+A screen that lives inside a nested navigator (a tab of a tab navigator, say) can be named on its own: `app.nav: ProfileSettings`. React Navigation cannot reach a screen of a navigator that is not mounted yet, so Lynkeus goes through its parents, `Settings` here. It knows them from the path a run last saw the screen at, and otherwise from the route graph (`lynkeus map build`). When it knows neither, the agent says which navigator is missing instead of timing out.
 
-The step waits for the screen it lands on: the innermost `screen` in the params, or the route itself. A navigator's own name, such as `app.nav: Demo`, counts as reached as soon as the focused screen is inside it.
+The step waits for the screen it lands on: the innermost `screen` in the params, or the route itself. A navigator's own name, such as `app.nav: Settings`, counts as reached as soon as the focused screen is inside it.
 
 ### `app.back`
 
@@ -339,7 +339,7 @@ Marks a point in the app's requests by hand.
 - app.requests: mark
 - app.press: "#refresh"
 - app.press: "#confirm"
-- app.see: { request: "POST /v3/refresh" }
+- app.see: { request: "POST /api/refresh" }
 ```
 
 A `request` condition normally counts only what the app asked for after the previous acting step began. `app.requests` marks further back: the mark holds until a step has looked for a request, so a request made several steps earlier still counts.
@@ -368,7 +368,7 @@ The exception is a command of Lynkeus's own called through `app.call` (`clock`, 
 
 ### `app.relaunch`
 
-Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage, the keychain) survives it, as on a device; only a host started again starts with none: a headless one (`--host-command` without `--keep-hosts`), or Lynkeus FastSim before it keeps storage (the case then warns that checks about saved state after the relaunch prove nothing).
+Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage, the keychain) survives it, as on a device; only a host started again starts with none: a headless one (`--host-command` without `--keep-hosts`), or a Lynkeus FastSim host that does not keep storage across the relaunch (the case then warns that checks about saved state after the relaunch prove nothing).
 
 ```yaml
 - app.relaunch
@@ -393,7 +393,7 @@ Runs a flow: a JSON file of steps, as `lynkeus run` replays it.
 
 ```yaml
 - app.run: login.json
-- app.run: { flow: login.json, vars: { phone: "1124888418" } }
+- app.run: { flow: login.json, vars: { phone: "1155550123" } }
 ```
 
 | Parameter | Type | Meaning |
@@ -433,7 +433,7 @@ Any other `app.<name>` runs the Lynkeus command of that name, with or without it
 - app.network: "off"
 - app.clock: { now: "2027-01-01T00:00:00Z" }
 - app.clock: { advance: 5000, settle: true }
-- app.mock: { route: "GET /v3/accounts", status: 500 }
+- app.mock: { route: "GET /api/orders", status: 500 }
 - app.mock: clear
 - app.idle
 ```
@@ -461,20 +461,20 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 A rule a case sets lasts until the case ends, on every target: an app reset inside the case, such as a sign-in macro that calls the app's `reset`, keeps it. Each case starts and ends with no rules. (A rule set by hand with `lynkeus mock` is still dropped by an app reset on a host unless it is `--sticky`.)
 
 ```yaml
-- app.mock: { route: "GET /v3/accounts", status: 500 }
-- app.mock: { route: "GET /v3/accounts", body: "[]", times: 1 }
-- app.mock: { route: "POST /v3/payments", lost: true }
+- app.mock: { route: "GET /api/orders", status: 500 }
+- app.mock: { route: "GET /api/orders", body: "[]", times: 1 }
+- app.mock: { route: "POST /api/checkout", lost: true }
 - app.mock: clear
 ```
 
 To keep a loading state on screen, hold the request, check the screen, then release it:
 
 ```yaml
-- app.mock: { route: "GET /v3/accounts", hold: true }
+- app.mock: { route: "GET /api/orders", hold: true }
 - app.press: "#refresh"
-- app.see: "#accounts-spinner"
+- app.see: "#orders-spinner"
 - app.mock: { release: true }
-- app.see: "#accounts-list"
+- app.see: "#orders-list"
 ```
 
 With `lost: true` the request is sent and reaches the server, and only its answer is lost: the app sees a failed request, as after a dropped connection, and the server has acted on it. Use it to check what the app does when it cannot know whether a payment went through.

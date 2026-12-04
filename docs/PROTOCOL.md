@@ -40,7 +40,7 @@ App → driver, in answer to an `auth` it accepts:
   has a token closes the socket (code 1008) when the proof does not check out
   (constant-time comparison) and drops both fields before it stores or forwards
   the message. An app with a token sends no `hello` to a driver whose `auth`
-  carries no nonce: that is the old handshake, in which the token travelled.
+  carries no nonce: that is the old handshake, in which the token traveled.
 - A new connection is a candidate until its `hello` checks out: the app it
   would replace keeps the link, so a local process that connects in a loop
   cannot knock the real app off.
@@ -124,7 +124,7 @@ counts the matches (in the scope, when there is one) from 0.
 
 `text` matches a control (button or input) by exact label first, then by
 substring; a paragraph matches only by exact text — a substring inside
-running copy is never a target, because tapping its centre lands on
+running copy is never a target, because tapping its center lands on
 whatever link or word sits there. Covered elements are never matched.
 Ties go to the later element: it draws on top.
 
@@ -203,7 +203,7 @@ A host registers commands beside the app's, called like any method (`lynkeus cal
   focused?: boolean
   parent?: number           // index of the nearest listed ancestor
   tag?: number              // React native tag
-  covered?: boolean         // a touch at its centre would not reach it
+  covered?: boolean         // a touch at its center would not reach it
   hidden?: HiddenReason     // not presented at all, and why
   offscreen?: boolean       // its rect is outside the window: on screen only after scrolling
   texts?: { text, frame }[] // a control's own texts with their frames, when it holds more than one
@@ -211,7 +211,7 @@ A host registers commands beside the app's, called like any method (`lynkeus cal
 }
 ```
 
-`covered` comes from a native hit test at the element's centre (UIKit
+`covered` comes from a native hit test at the element's center (UIKit
 `hitTest:` / Android view tree) when the native module is available. It runs in
 whichever of the app's windows is in front at that point, front to back: on iOS
 an alert or a prompt in a window of its own covers the app (the keyboard's

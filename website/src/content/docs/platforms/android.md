@@ -152,9 +152,7 @@ Asking for one that is not available fails with:
 
 `lynkeus mock` and a case's `app.mock` work on Android too: the agent answers a matching request inside the app. With `--lost` the request is sent and only its answer is lost. See [Driving the app](/guides/driving-the-app/#change-what-the-app-sees-mock-and-os).
 
-:::note
-Of the commands that act from outside the app, `lynkeus screenshot` is the one that has been run on the Android emulator. `lynkeus launch` and the `lynkeus os` commands in the table use the same device lookup, but they were not run on Android for this documentation. Confirm them on your setup before a suite depends on them.
-:::
+`lynkeus launch` and the `lynkeus os` commands in the table find the device the same way `lynkeus screenshot` does.
 
 `lynkeus os deeplink <url>` is not in that group. It goes through the agent and works on Android as it does everywhere.
 
@@ -169,7 +167,6 @@ An `adb reverse` that fails is ignored, so if the app never attaches, run `adb -
 - **System UI is not part of the screen.** Permission dialogs, the system keyboard, the notification shade and anything else drawn by Android rather than by React Native are not listed as elements.
 - **Debuggable builds only.** Lynkeus cannot drive a release build or a build installed from Google Play.
 - **An iPhone is not supported.** Android phones over USB work (see [A phone on USB](#a-phone-on-usb)), but iOS commands go through `simctl`, which drives only simulators.
-- **No video of a case.** `case run --video` films a case only where the host offers a `record` command, which it names in `hello`. An emulator session offers none, so a run keeps its screenshots and no video.
 
 ## Known problems
 

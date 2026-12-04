@@ -153,7 +153,7 @@ const statInsideRun = (dir: string, file: string): fs.Stats => {
   }
 };
 
-/** What the service did not keep (a film or GIF on Free), beside the run, so a comment links nothing missing. */
+/** What the service did not keep (a film or GIF the plan does not keep), beside the run, so a comment links nothing missing. */
 export const REFUSED_FILE = 'not-kept.json';
 /** The failure frames' links a pull request comment can show, beside the run. */
 export const PICTURES_FILE = 'pictures.json';
@@ -168,7 +168,7 @@ const noteRefused = (dir: string, refused: string[]) => {
 /**
  * What a run's upload sends besides its cases, shared by a push at the end and a report filled as the run goes:
  * a case's frames as one tar, its film on its own, each tried again on a dropped connection, a 5xx or a 429. A
- * file the organization's plan does not keep (a film on Free) is left out and listed.
+ * file the organization's plan does not keep is left out and listed.
  */
 const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) => {
   const call = o.fetch ?? fetch;
@@ -291,7 +291,12 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
     const last = new Map<string, { result?: string; gif?: string; steps?: { status?: string; screenshot?: string; baseScreenshot?: string }[] }>();
     try {
       for (const line of fs.readFileSync(path.join(dir, 'cases.jsonl'), 'utf8').split('\n').filter(Boolean)) {
-        const c = JSON.parse(line) as { id?: string; result?: string; gif?: string; steps?: { status?: string; screenshot?: string; baseScreenshot?: string }[] };
+        const c = JSON.parse(line) as {
+          id?: string;
+          result?: string;
+          gif?: string;
+          steps?: { status?: string; screenshot?: string; baseScreenshot?: string }[];
+        };
         last.set(String(c.id), c);
       }
     } catch {
@@ -300,7 +305,8 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
     const refused = new Set([...done.refused, ...done.skipped.map((s) => s.split(': ')[0]!), ...done.notSent]);
     for (const c of last.values()) {
       if (c.result === 'passed') continue;
-      const step = [...(c.steps ?? [])].reverse().find((s) => s.status === 'failed' && s.screenshot) ?? [...(c.steps ?? [])].reverse().find((s) => s.screenshot);
+      const step =
+        [...(c.steps ?? [])].reverse().find((s) => s.status === 'failed' && s.screenshot) ?? [...(c.steps ?? [])].reverse().find((s) => s.screenshot);
       for (const file of [step?.screenshot, step?.baseScreenshot, c.gif]) if (file && !refused.has(file) && existsInsideRun(dir, file)) wanted.add(file);
     }
     fs.rmSync(path.join(dir, PICTURES_FILE), { force: true });
@@ -332,7 +338,7 @@ const createRun = async (o: Target & { project: string }, run: unknown, live?: {
 const acceptsOf = (created: Record<string, unknown>): string[] => (Array.isArray(created.accepts) ? created.accepts.map(String) : []);
 
 // The report a run directory went up to, kept with it: pushing the folder again, after a failure or after `evidence`
-// pushed it, goes on with that report instead of putting the run in the project's history twice (trial runs 21, 23).
+// pushed it, goes on with that report instead of putting the run in the project's history twice.
 const STARTED_FILE = 'push.json';
 type Started = { service: string; project: string; run: string; id: string; url?: string; accepts?: string[] };
 
@@ -373,7 +379,7 @@ const closeUpload = (dir: string, done: { refused: string[]; skipped: string[]; 
 
 /**
  * Uploads a run directory (`case run --out`) to the reports service: the run, its cases, then every frame and
- * film the cases name. A file the organization's plan does not keep (a film on Free) is left out and listed.
+ * film the cases name. A file the organization's plan does not keep is left out and listed.
  */
 export const pushRun = async (
   dir: string,
@@ -602,7 +608,7 @@ export const caseHistory = async (o: Service & { project: string; id: string; ru
 
 export type Plan = { name: string; plan: string; days: number; projects: number | null; film: boolean };
 
-/** The organization's plan, and with `upgrade` or `manage` the Stripe page that changes it. */
+/** The organization's plan, and with `upgrade` or `manage` the billing page that changes it. */
 export const plan = async (o: Service & { go?: 'upgrade' | 'manage' }) => {
   const now = (await ask(o, 'GET', '/v1/billing', 'reading the plan')) as Plan;
   if (!o.go) return { ...now, url: null };
@@ -638,7 +644,7 @@ export const reportsCheck = async (root: string, config: LynkeusConfig, o: { off
         return {
           what: `${said} works, but pushes will be refused: the ${now.plan} plan keeps one project and ${now.name} already has ${JSON.stringify(kept)}, not ${JSON.stringify(project)}`,
           ok: false,
-          fix: `set report.project to ${JSON.stringify(kept)} if it is this app, or the organization's owner moves to Team`,
+          fix: `set report.project to ${JSON.stringify(kept)} if it is this app, or the organization's owner changes the plan (see the plans at https://lynkeus.io/pricing)`,
         };
     }
     const keeps = `${now.film ? 'films and frames' : 'frames, no films,'} ${now.days} days`;
@@ -922,10 +928,10 @@ export const reportCommands = [
     group: 'runs',
     summary: 'Show the organization’s plan, or open the page that changes it',
     details:
-      'Free keeps frames and films for 7 days and one project; Team keeps them for 90 days, with any number of projects. `--upgrade` prints the Stripe checkout for Team; `--manage` prints Stripe’s portal for the card, the invoices and cancelling.',
+      'Shows the organization’s plan and what it keeps (films, frames, for how long, how many projects). `--upgrade` prints the page to change the plan; `--manage` prints the billing page for the card, the invoices and cancelling. See the plans at https://lynkeus.io/pricing.',
     flags: {
-      upgrade: { type: 'boolean', help: 'print the Stripe checkout address for the Team plan' },
-      manage: { type: 'boolean', help: 'print the Stripe portal address for a paying organization' },
+      upgrade: { type: 'boolean', help: 'print the address of the page that changes the plan' },
+      manage: { type: 'boolean', help: 'print the address of the billing page' },
     },
     needs: 'nothing',
     session: false,
@@ -948,7 +954,7 @@ export const reportCommands = [
     group: 'runs',
     summary: 'List the cases that do not always pass at the first try, across the project’s last runs',
     details:
-      'Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.',
+      'Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. Not every plan includes it: see the plans at https://lynkeus.io/pricing.',
     flags: {
       project: { type: 'string', help: 'the project (default: the app’s folder name)', value: 'name' },
       runs: { type: 'string', help: 'how many of the latest runs to read (default 30)', value: 'n' },

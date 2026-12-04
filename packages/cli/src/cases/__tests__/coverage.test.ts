@@ -46,13 +46,13 @@ test('coverage counts named and seen routes, and flags names the app does not kn
 });
 
 test('a route only a passing run went through is not "named by a case, unknown to the app"', () => {
-  // Trial run 35: Expo Router's root navigator, `__root`, is on every run's path and in no graph or step.
+  // Expo Router's root navigator, `__root`, is on every run's path and in no graph or step.
   const cov = coverageOf(
-    [c('sign-in', [{ verb: 'app.see', value: { route: 'channel_list' } }]), c('typo', [{ verb: 'app.see', value: { route: 'chanel_list' } }])],
-    ['channel_list', 'server'],
-    { 'sign-in': ['__root', '(authenticated)', 'channel_list'], typo: ['__root'] },
+    [c('sign-in', [{ verb: 'app.see', value: { route: 'inbox' } }]), c('typo', [{ verb: 'app.see', value: { route: 'inbx' } }])],
+    ['inbox', 'welcome'],
+    { 'sign-in': ['__root', '(authenticated)', 'inbox'], typo: ['__root'] },
   );
-  assert.deepEqual(cov.unknown, ['chanel_list']);
+  assert.deepEqual(cov.unknown, ['inbx']);
   assert.deepEqual(cov.byRoute.__root, ['sign-in', 'typo']);
 });
 
@@ -89,16 +89,16 @@ test('a change to the app entry reaches every case, with the reason', () => {
 });
 
 test('a navigator is neither covered nor uncovered, and a change reaching it lists no untested screen', () => {
-  const cov = coverageOf([c('a', [{ verb: 'app.nav', value: 'Podcasts' }])], ['Demo', 'Podcasts', 'Welcome'], {}, { navigators: ['Demo'] });
+  const cov = coverageOf([c('a', [{ verb: 'app.nav', value: 'Articles' }])], ['Demo', 'Articles', 'Welcome'], {}, { navigators: ['Demo'] });
   assert.equal(cov.routes, 2);
-  assert.deepEqual(cov.covered, ['Podcasts']);
+  assert.deepEqual(cov.covered, ['Articles']);
   assert.deepEqual(cov.uncovered, ['Welcome']);
   assert.deepEqual(cov.navigators, ['Demo']);
   assert.deepEqual(cov.unknown, []);
   const impact = impactOf(
     [
       { route: 'Demo', distance: 1, via: 'x.ts', through: [] },
-      { route: 'Podcasts', distance: 1, via: 'x.ts', through: [] },
+      { route: 'Articles', distance: 1, via: 'x.ts', through: [] },
     ],
     cov,
   );
@@ -111,18 +111,18 @@ test('a navigator is neither covered nor uncovered, and a change reaching it lis
 
 test('a capitalized target: that is no route is a text, not a screen the app lacks', () => {
   const k = parseCase(
-    '---\nid: demos\n---\nsteps:\n  - app.wait: { target: "Button", scroll: true }\n  - app.wait: { target: Welcome }\n  - app.wait: Podcasts\n',
+    '---\nid: demos\n---\nsteps:\n  - app.wait: { target: "Button", scroll: true }\n  - app.wait: { target: Welcome }\n  - app.wait: Articles\n',
     'demos.md',
   );
   const cov = coverageOf([k], ['Welcome'], {});
-  assert.deepEqual(cov.unknown, ['Podcasts']);
+  assert.deepEqual(cov.unknown, ['Articles']);
   assert.deepEqual(cov.covered, ['Welcome']);
 });
 
 test('a case with no record of its screens runs when the change reaches one: a press alone can lead there', () => {
   const cases = [
     c('named', [{ verb: 'app.nav', value: 'List' }]),
-    c('pressed', [{ verb: 'app.press', value: 'Podcast' }]),
+    c('pressed', [{ verb: 'app.press', value: 'Article' }]),
     c('recorded', [{ verb: 'app.press', value: 'x' }]),
   ];
   // A record with no screen counts as none.

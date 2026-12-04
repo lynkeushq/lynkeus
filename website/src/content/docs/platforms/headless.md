@@ -184,9 +184,9 @@ With `--host`, the run also looks after the host. If it dies during a case (out 
 
 Inside, the agent is the same code as on a device with a different backend underneath. It reads the same React tree. Layout is computed with Yoga, so elements have frames, a swipe across a scroller scrolls it, and the frames follow the scroll. The host also respects what a device would refuse: a swipe on an element that is not presented fails.
 
-Jest's stand-ins lose some of the styles a device applies, and the host puts them back where it can tell: a scroll view's `contentContainerStyle` goes on the view that holds its content, and a library's native view with no size of its own (a keyboard or gesture provider) that only wraps a screen meant to fill fills like it. Without that, a whole screen collapsed to no height, each field lay on the next, and a control read as covered made every press and type into it wait for it to clear.
+Jest's stand-ins lose some of the styles a device applies, and the host puts them back where it can tell: a scroll view's `contentContainerStyle` goes on the view that holds its content, and a library's native view with no size of its own (a keyboard or gesture provider) that only wraps a screen meant to fill fills like it.
 
-What Reanimated animates reaches the screen as it does on a device. Under Jest, Reanimated keeps an animation's current style and props beside the ones the view rendered with; the host reads those, follows a `translateX` or `translateY`, and hands frame callbacks the clock Reanimated's animations run on, also when a run sets `--epoch`. A drawer built on react-native-drawer-layout opens and closes: its rows are presented while it is open, the screen behind it is hidden while it is open, and `app.swipe: { direction: left }` closes it, because a swipe where nothing scrolls that way drives the gesture-handler pan under the finger. A case that pressed the drawer's button again to close it headless (a way around this before) now fails as on a device, where that button is hidden while the drawer is open; use the swipe on every target.
+What Reanimated animates reaches the screen as it does on a device. Under Jest, Reanimated keeps an animation's current style and props beside the ones the view rendered with; the host reads those, follows a `translateX` or `translateY`, and hands frame callbacks the clock Reanimated's animations run on, also when a run sets `--epoch`. A drawer built on react-native-drawer-layout opens and closes: its rows are presented while it is open, the screen behind it is hidden while it is open, and `app.swipe: { direction: left }` closes it, because a swipe where nothing scrolls that way drives the gesture-handler pan under the finger. The drawer's button is hidden while the drawer is open, as on a device, so close it with the swipe.
 
 A long FlatList or SectionList scrolls into view as on a device. Jest's scroll view never measures, and a virtualized list renders its first rows until it learns its content length and its rows' sizes from layout events, so a row further down was never in the tree. Before each scroll the host reports what Yoga measured for the list, its content and its rows; `app.wait: { target: …, scroll: true }` then reaches a row thousands of points down. A finger lands on the list drawn on top at that point: a closed drawer's list behind its screen is never the one scrolled. `Image.getSize` answers a square of 100 points, as a device does once the image has loaded, where jest's loader answered nothing and an auto-sizing image scrolled into view took the screen down. What the host still does not do is move a list the app scrolls itself (`scrollToIndex`, `scrollToLocation`): a jump the app makes on a press stays where it was.
 
@@ -227,7 +227,7 @@ Its options:
 | `skip` | none | Modules to leave alone, so that you mock them yourself. |
 | `overrides` | none | Your own mock factories by module name. One wins over the default, and applies even when the module is not installed. |
 
-**Language and time zone.** A run started with `--locale es-AR` (or `launch.locale` in `lynkeus.config.json`) reaches the app wherever it asks: expo-localization, react-native-localize, and `Intl` itself, so `toLocaleString()` and `new Intl.NumberFormat()` with no locale format for es-AR. Separators, currency, 12- or 24-hour clock and first weekday are what Intl says a phone in that locale shows. `--time-zone` moves both what those libraries report and the zone `Date` runs in (the host's `TZ`). The `locale` option in the entry sets the same answers when no run says otherwise, but cannot move `Date`'s zone, which only the host's environment sets.
+**Language and time zone.** A run started with `--locale fr-FR` (or `launch.locale` in `lynkeus.config.json`) reaches the app wherever it asks: expo-localization, react-native-localize, and `Intl` itself, so `toLocaleString()` and `new Intl.NumberFormat()` with no locale format for es-AR. Separators, currency, 12- or 24-hour clock and first weekday are what Intl says a phone in that locale shows. `--time-zone` moves both what those libraries report and the zone `Date` runs in (the host's `TZ`). The `locale` option in the entry sets the same answers when no run says otherwise, but cannot move `Date`'s zone, which only the host's environment sets.
 
 Mocks for your own native modules are ordinary `jest.mock` calls in the entry, placed before the app is required:
 
@@ -265,10 +265,10 @@ Under the host, what a device would receive from the outside world is a command.
 `lynkeus mock` answers a request before it reaches the network: on the headless host the host answers, and on a device the agent does, inside the app. Error states, timeouts and empty states become one line each, with no backend fixture:
 
 ```bash
-npx lynkeus mock 'GET /v3/accounts' --status 500 --delay 3000   # a slow failure
-npx lynkeus mock '/v3/accounts' --body '[]' --times 1           # any method; only once
-npx lynkeus mock 'GET /v3/session' --status 401 --sticky        # survives an app reset
-npx lynkeus mock 'POST /v3/payments' --lost                     # sent; only the answer is lost
+npx lynkeus mock 'GET /api/orders' --status 500 --delay 3000   # a slow failure
+npx lynkeus mock '/api/orders' --body '[]' --times 1           # any method; only once
+npx lynkeus mock 'GET /api/session' --status 401 --sticky        # survives an app reset
+npx lynkeus mock 'POST /api/checkout' --lost                     # sent; only the answer is lost
 npx lynkeus mock --list
 npx lynkeus mock --clear
 ```
@@ -304,7 +304,7 @@ LYNKEUS_PORT=8201 npx lynkeus screen
 
 - `headless start` refuses to run without a token, from `.lynkeus/token` or `LYNKEUS_TOKEN`. A hosted app talks to a real backend, and without a token any local process could drive it.
 - With `network: 'real'`, the host refuses any address outside `networkHosts`, which defaults to loopback.
-- The guard in the generated entry checks that the API URL is local before the app is rendered.
+- The generated entry does not check the API URL itself; the `networkHosts` fence refuses a non-local one.
 
 ## What headless cannot tell you
 
@@ -365,7 +365,7 @@ npx lynkeus headless doctor --explain "<first line of the error>"
 
 **Two hosts fight over the port.** The driver keeps whichever host dialed in last, so two hosts on one port take turns and a step can land on the wrong app (a command one has and the other lacks fails as `this host has no …`). The CLI warns once with `Another app attached on port …`, naming both. Stop the host you left running, or set `LYNKEUS_PORT` on both the host and the driver of each pair.
 
-**Memory over a long run.** Every `jest.fn()` the app's mocks are made of keeps what it was called with, for a test to read. Under the host nothing reads it, so the host clears those records every 10 seconds and the mocks keep what they do. Left alone, they grew by some 20 MB per sign-in and screen in a large app and ran a 4 GB heap out in about 30 cases. What is left grows slowly. `lynkeus call memory` reads the heap after a collection, with no `--expose-gc` (which `NODE_OPTIONS` refuses), and says where the heap stops (`heapLimitMb`), so a runner can compare a reading with the next case's and with the limit. `case run --host` does this itself: it starts the host again past `--host-heap` percent of the limit (60 by default). A runner of your own that drives hundreds of cases on one host can do the same.
+**Memory over a long run.** Every `jest.fn()` the app's mocks are made of keeps what it was called with, for a test to read. Under the host nothing reads it, so the host clears those records every 10 seconds and the mocks keep what they do. Left alone, they would fill the heap over a long run. What is left grows slowly. `lynkeus call memory` reads the heap after a collection, with no `--expose-gc` (which `NODE_OPTIONS` refuses), and says where the heap stops (`heapLimitMb`), so a runner can compare a reading with the next case's and with the limit. `case run --host` does this itself: it starts the host again past `--host-heap` percent of the limit (60 by default). A runner of your own that drives hundreds of cases on one host can do the same.
 
 ## Next steps
 

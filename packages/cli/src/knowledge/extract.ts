@@ -45,8 +45,8 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
     ? project.getSourceFiles(navigatorGlobs.map((g) => path.join(root, g))).filter((f) => !f.getFilePath().includes('/node_modules/'))
     : project.getSourceFiles().filter(declaresScreens);
 
-  // Expo Router's routes are files: read from the router's root, wherever the app keeps it (trial run 34: ExpoRoot
-  // mounted with require.context('./app/routes'), and the map had no screen).
+  // Expo Router's routes are files: read from the router's root, wherever the app keeps it (ExpoRoot
+  // mounted with require.context('./app/routes') would otherwise leave the map with no screen).
   const router = usesExpoRouter(root) ? routerRoot(root) : undefined;
   const fileRoutes = router ? expoRouterScreens(root, router) : undefined;
   if (navigators.length === 0 && !fileRoutes?.screens.length) {
@@ -122,7 +122,7 @@ type ScreenElement = { attr: (name: string) => JsxAttribute | undefined; node: N
 
 export type ScreenDeclaration = { route: string; component: string | null; declaredBy?: string };
 
-/** The name of the top-level function or variable a node sits in (`function LibraryTabs()`, `const Tabs = () =>`). */
+/** The name of the top-level function or variable a node sits in (`function SettingsTabs()`, `const Tabs = () =>`). */
 const topLevelName = (node: Node): string | undefined => {
   const statement = node.getAncestors().find((a) => Node.isSourceFile(a.getParent() ?? a));
   if (!statement) return undefined;
@@ -317,7 +317,7 @@ const triggerFor = (call: Node, handlers: Map<string, NavigationTrigger>): { via
   const direct = owningElementTestId(call);
   if (direct) return { via: direct, linkage: 'element' };
 
-  // `const goAbout = () => …` and `function goAbout() { … }` alike (trial run 27: the draft had no press).
+  // `const goAbout = () => …` and `function goAbout() { … }` alike, or the draft has no press.
   for (const at of call.getAncestors()) {
     const name = Node.isVariableDeclaration(at) || Node.isFunctionDeclaration(at) ? at.getName() : undefined;
     const viaHandler = name ? handlers.get(name) : undefined;

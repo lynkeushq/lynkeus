@@ -60,7 +60,7 @@ A **target** is how you tell a command which element you mean. There are five sp
 | Spelling | Matches |
 |---|---|
 | `#next-button` | The element with that `testID`. |
-| `Continue` | A control (a button or an input) by exact label, then by whole words of its label, then by substring. A paragraph matches only by its exact text. A press that matched by part says which element it pressed (`! pressed "Favorite" matched only part of "Only Show Favorites" (button #fav-toggle)…`), and a case run shows it as a warning. |
+| `Continue` | A control (a button or an input) by exact label, then by whole words of its label, then by substring. A paragraph matches only by its exact text. A press that matched by part says which element it pressed (`! pressed "Save" matched only part of "Save for later" (button #save-later)…`), and a case run shows it as a warning. |
 | `"Continue"` | The same text, and only ever a text. See [Quoted targets](#quoted-targets). |
 | `12` | The element at that index in the last screen listing. |
 | `100,200` | A point, in window points. |
@@ -108,7 +108,7 @@ npx lynkeus press '#next-button' --settle  # then wait for the app to go quiet a
 `type` types into the focused input. Give it a target and it taps that field first, which is how a person focuses it.
 
 ```bash
-npx lynkeus type '1124888418' '#phone-input'
+npx lynkeus type '1155550123' '#phone-input'
 npx lynkeus type 'ana' '#search' --submit   # then the return key
 npx lynkeus type 'new value' '#name' --clear
 npx lynkeus type 'a long text' '#notes' --paste   # insert at once instead of key by key
@@ -177,9 +177,9 @@ A request a mock answered ends in `(mocked)`: see the next section.
 `mock` answers a request before it reaches the network. Use it to see how a screen handles an error, a slow answer or an empty list without changing the backend.
 
 ```bash
-npx lynkeus mock 'GET /v3/accounts' --status 500
-npx lynkeus mock '/v3/accounts' --body '[]' --times 1
-npx lynkeus mock 'POST /v3/links' --lost        # the server gets it; the app sees the connection drop
+npx lynkeus mock 'GET /api/orders' --status 500
+npx lynkeus mock '/api/orders' --body '[]' --times 1
+npx lynkeus mock 'POST /api/invites' --lost        # the server gets it; the app sees the connection drop
 npx lynkeus mock --clear
 ```
 
@@ -227,7 +227,7 @@ npx lynkeus press '#like-message-button' --nth 2   # the third match
 
 `press`, `type` and `wait` all accept both. `--in` takes a `#testId` or a text.
 
-An accessible card reads its children's words run together, so its label contains the text of every button inside it. Inside the scope, an element whose own label is the text wins over one whose label only contains it, and of two that match equally, the inner one wins: `press '"Favorite"' --in '"Offline first"'` presses that episode's Favorite button, not the episode's card.
+An accessible card reads its children's words run together, so its label contains the text of every button inside it. Inside the scope, an element whose own label is the text wins over one whose label only contains it, and of two that match equally, the inner one wins: `press '"Add to cart"' --in '"Blue sneakers"'` presses that product's Add to cart button, not the product's card.
 
 ## Run many commands on one connection
 

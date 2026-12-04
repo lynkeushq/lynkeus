@@ -1,6 +1,6 @@
 // What the app reads off a native module that this host does not know. A real device answers each of those with a
 // value of its own. A module nothing provides (no mock, no library jest mock, not React Native's preset) gets the
-// generic fallback: a module whose every method is a no-op that resolves empty, as Lynkeus FastSim's shim answers
+// generic fallback: a module whose every method is a no-op that resolves empty, as Lynkeus FastSim answers
 // (a function, so a constant reads as true). Both are guesses, so the host says which modules and properties it
 // answered that way, and the CLI tells how to give a better answer: a mock in the headless entry, or the cases
 // config's `nativeMocks` (`"RNFoo.isTablet": { "value": false }`, `"RNFoo.load": { "result": {} }`).

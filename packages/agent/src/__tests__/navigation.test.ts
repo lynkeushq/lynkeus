@@ -33,8 +33,8 @@ const inDemo = {
       name: 'Demo',
       state: {
         index: 2,
-        routeNames: ['DemoShowroom', 'DemoCommunity', 'DemoPodcastList'],
-        routes: [{ name: 'DemoShowroom' }, { name: 'DemoCommunity' }, { name: 'DemoPodcastList' }],
+        routeNames: ['DemoShowroom', 'DemoCommunity', 'DemoList'],
+        routes: [{ name: 'DemoShowroom' }, { name: 'DemoCommunity' }, { name: 'DemoList' }],
       },
     },
   ],
@@ -57,20 +57,20 @@ const container = (state: object) => {
 
 describe('navigating to a nested screen', () => {
   it('lists the screens of every mounted navigator', () => {
-    expect([...(mountedRouteNames(inDemo as never) ?? [])].sort()).toEqual(['Demo', 'DemoCommunity', 'DemoPodcastList', 'DemoShowroom', 'Welcome']);
+    expect([...(mountedRouteNames(inDemo as never) ?? [])].sort()).toEqual(['Demo', 'DemoCommunity', 'DemoList', 'DemoShowroom', 'Welcome']);
     expect(mountedRouteNames({ index: 0, routes: [{ name: 'A' }] } as never)).toBeUndefined();
   });
 
   it('says how to reach a screen of a navigator that is not mounted, instead of dropping the navigate', () => {
     const { adapter, navigate } = container(onWelcome);
-    expect(() => adapter.navigate('DemoPodcastList')).toThrow(/No mounted navigator has a screen named DemoPodcastList.*\{ screen: 'DemoPodcastList' \}/);
+    expect(() => adapter.navigate('DemoList')).toThrow(/No mounted navigator has a screen named DemoList.*\{ screen: 'DemoList' \}/);
     expect(navigate).not.toHaveBeenCalled();
   });
 
   it('navigates to a parent route with its nested screen, and to a screen of a mounted navigator', () => {
     const { adapter, navigate } = container(onWelcome);
-    adapter.navigate('Demo', { screen: 'DemoPodcastList' });
-    expect(navigate).toHaveBeenCalledWith('Demo', { screen: 'DemoPodcastList' });
+    adapter.navigate('Demo', { screen: 'DemoList' });
+    expect(navigate).toHaveBeenCalledWith('Demo', { screen: 'DemoList' });
     const mounted = container(inDemo);
     mounted.adapter.navigate('DemoCommunity');
     expect(mounted.navigate).toHaveBeenCalledWith('DemoCommunity', undefined);
@@ -84,17 +84,17 @@ describe('navigating to a nested screen', () => {
 });
 
 describe('waiting for a navigator route', () => {
-  const nested = { ...noNavigation, currentRoute: () => ({ name: 'DemoPodcastList' }), path: () => ['Demo', 'DemoPodcastList'] };
+  const nested = { ...noNavigation, currentRoute: () => ({ name: 'DemoList' }), path: () => ['Demo', 'DemoList'] };
 
   it('counts a navigator as reached once the focused screen is inside it', async () => {
     const handlers = createHandlers(nested, backend);
-    await expect(dispatch(handlers, 'waitFor', { route: 'Demo', timeoutMs: 100 })).resolves.toMatchObject({ route: 'DemoPodcastList' });
-    await expect(dispatch(handlers, 'waitFor', { route: 'DemoPodcastList', timeoutMs: 100 })).resolves.toMatchObject({ route: 'DemoPodcastList' });
+    await expect(dispatch(handlers, 'waitFor', { route: 'Demo', timeoutMs: 100 })).resolves.toMatchObject({ route: 'DemoList' });
+    await expect(dispatch(handlers, 'waitFor', { route: 'DemoList', timeoutMs: 100 })).resolves.toMatchObject({ route: 'DemoList' });
   });
 
   it('names the navigators of the focused screen when it times out', async () => {
     const handlers = createHandlers(nested, backend);
-    await expect(dispatch(handlers, 'waitFor', { route: 'Welcome', timeoutMs: 50 })).rejects.toThrow('(on Demo > DemoPodcastList)');
+    await expect(dispatch(handlers, 'waitFor', { route: 'Welcome', timeoutMs: 50 })).rejects.toThrow('(on Demo > DemoList)');
   });
 });
 

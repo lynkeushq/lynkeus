@@ -30,7 +30,7 @@ Cada línea de su respuesta corresponde a una regla. Esta tabla dice qué signif
 | `… is on the screen but covered` | Hay una hoja o una capa sobre el elemento. | Ciérrala, o pulsa lo que lo tapa. |
 | `… is on the screen but disabled` | Un formulario todavía no es válido, o hay en curso una petición de la que el control depende. | Completa lo que falta, o espera la petición. |
 | `"…" is not on screen; "…" is (the text may have changed)` | El texto que buscas no está, pero hay uno parecido: difiere en la redacción, en un acento o en las mayúsculas, o alguien cambió el texto de la app. Si hay cambios sin commitear que lo quitaron, una segunda línea dice en qué archivo y línea. | Corrige el texto del objetivo, o usa un `testID`. |
-| `"…" is not on screen, but others of its kind are (…)` | En pantalla hay elementos como el que buscas (tarjetas de episodios, filas de una lista): los datos llegaron y se muestran, pero el caso apunta a otro elemento que el que está. Aparece antes que cualquier cosa que haya registrado la app, y en lugar de culpar al cuerpo de la respuesta. | Revisa cuál elige el caso: `nth`, `within`, un filtro, el orden. |
+| `"…" is not on screen, but others of its kind are (…)` | En pantalla hay elementos como el que buscas (tarjetas de productos, filas de una lista): los datos llegaron y se muestran, pero el caso apunta a otro elemento que el que está. Aparece antes que cualquier cosa que haya registrado la app, y en lugar de culpar al cuerpo de la respuesta. | Revisa cuál elige el caso: `nth`, `within`, un filtro, el orden. |
 | `… is not on screen; nearest there: …` | Nada explica mejor que falte el objetivo de un `press`, `wait`, `type` o `see`, así que se nombran los controles que comparten palabras o letras con él; si ninguno se le parece, los primeros controles de la pantalla (`its controls are: …`). | Actualiza el paso para que apunte al control que quiere. |
 | `"…" is not on screen; file:line changed it in the working tree` | Un cambio sin commitear quitó ese texto y en pantalla no hay nada parecido. | Revisa el cambio y después actualiza el caso o la app. |
 | `the list shows N near matches and yours is not among them` | Los datos acumularon elementos parecidos y la lista está recortada. | Busca por algo único, o limpia los datos. |
@@ -38,7 +38,7 @@ Cada línea de su respuesta corresponde a una regla. Esta tabla dice qué signif
 | `N request(s) still in flight when the command gave up` | La pantalla no había terminado de cargar. | Dale más tiempo con `--timeout`, o espera la petición que necesita. |
 | `no request left the app while this ran` | No se pidió nada. | Comprueba que el usuario tenga sesión y que la app hable con el backend correcto. |
 | `N request(s) were refused by the host` | El host sin pantalla bloqueó peticiones a servidores que no están permitidos. | Si la pantalla necesita alguno, permítelo en `networkHosts` o simúlalo con `lynkeus mock`. |
-| `this host has no network: … never left it` | Un host de FastSim no tiene red: solo llega a esta máquina (`localhost`, `127.0.0.1`, `10.0.2.2`). La petición a cualquier otro servidor no sale nunca; la app recibe `network error or aborted` y el log del host la marca `(offline)`. No es una caída del servidor ni de tu conexión. | Simula la respuesta en el caso con `app.mock: { route: "GET /v1/feed", body: {...} }`. |
+| `this host has no network: … never left it` | Lynkeus FastSim solo deja salir peticiones a esta máquina (`localhost`, `127.0.0.1`, `10.0.2.2`). La petición a cualquier otro servidor no sale nunca; la app recibe `network error or aborted` y el log del host la marca `(offline)`. No es una caída del servidor ni de tu conexión. | Simula la respuesta en el caso con `app.mock: { route: "GET /api/products", body: {...} }`. |
 | `the last command that failed was …` | Ninguna otra regla explicó el fallo; este es el último error registrado. | Parte de ese error. |
 | `nothing in the evidence explains it` | La pantalla, las peticiones y la traza se ven normales. | Lee la pantalla con `lynkeus screen` y compárala con lo que esperabas. |
 
@@ -156,13 +156,13 @@ Con `--host-command`, `case run` revisa los puertos de `--ports` antes de arranc
 - En iOS, ejecuta `cd ios && bundle exec pod install` (o `pod install` si no usas Bundler) y vuelve a compilar.
 - No hay soporte para React Native anterior a la 0.76 ni para apps con la Nueva Arquitectura desactivada.
 
-Si con el agente más nuevo sigue fallando, abre un issue con ese primer error y lo que imprime `npx react-native --version`. Un parche local al agente (con `patch-package`, por ejemplo) sirve para salir del paso, pero quítalo cuando una versión traiga el arreglo.
+Si con el agente más nuevo sigue fallando, escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io) con ese primer error y lo que imprime `npx react-native --version`. Un parche local al agente (con `patch-package`, por ejemplo) sirve para salir del paso, pero quítalo cuando una versión traiga el arreglo.
 
 ### Las comprobaciones de requests y los mocks no ven nada en una app con un cliente HTTP nativo
 
 **Qué ves.** `app.see { request: … }` falla con `not requested since the step before began`, `why` dice que no vio ningún request y `status` nombra un cliente HTTP nativo del que depende la app.
 
-**Por qué pasa.** Algunas apps mandan sus requests desde código nativo, con un paquete de cliente HTTP nativo (`react-native-ssl-pinning`, o el cliente de red propio de la app), en lugar de `fetch` o `XMLHttpRequest`, que es donde mira Lynkeus. En un build de desarrollo, `lynkeus-agent` 0.7.7 o posterior también observa los clientes HTTP nativos: un módulo cuyo nombre indica HTTP (`NetworkClient`, `ApiClient`, `NitroFetch` y similares) o que aparece en `cases.nativeHttp`, y solo las llamadas que mandan un request (un verbo, una subida, una descarga), nombran una URL y devuelven una Promise; las llamadas de configuración del cliente y su módulo de WebSocket no se tocan. Esos requests aparecen como cualquier otro, marcados con el método del módulo que los mandó (`via ApiClient.get`). Ningún otro módulo nativo se toca.
+**Por qué pasa.** Algunas apps mandan sus requests desde código nativo, con un paquete de cliente HTTP nativo (`react-native-ssl-pinning`, o el cliente de red propio de la app), en lugar de `fetch` o `XMLHttpRequest`, que es donde mira Lynkeus. En un build de desarrollo, `lynkeus-agent` 0.7.7 o posterior también observa los clientes HTTP nativos: un módulo cuyo nombre indica HTTP (`HttpClient`, `ApiClient`, `NitroFetch` y similares) o que aparece en `cases.nativeHttp`, y solo las llamadas que mandan un request (un verbo, una subida, una descarga), nombran una URL y devuelven una Promise; las llamadas de configuración del cliente y su módulo de WebSocket no se tocan. Esos requests aparecen como cualquier otro, marcados con el método del módulo que los mandó (`via ApiClient.get`). Ningún otro módulo nativo se toca.
 
 **Cómo se arregla.** Actualiza `lynkeus-agent` y vuelve a compilar la app. Para que `app.mock` responda los requests de un cliente nativo, indica la forma de su respuesta en [`cases.nativeHttp`](/es/reference/configuration/#casesnativehttp). Si un mock coincide con un cliente que no tiene forma configurada, el paso falla y lo dice.
 
@@ -215,7 +215,7 @@ Los errores correspondientes son:
 - Si su texto aparece en el listado, pulsa el botón por su texto, como lo haría una persona: `lynkeus press "Ahora no"`. Para quitarla en cualquier paso de cualquier caso, agrégala a [`cases.interruptions`](/es/reference/configuration/#casesinterruptions): en `see` su texto, en `do` la pulsación.
 - Si la línea dice que la dibuja otro proceso (así lo hace iOS con "¿Guardar contraseña?"), nada desde dentro de la app puede leerla ni tocarla. Vuelve a abrir la app, o respóndela en el dispositivo. Para que una suite no se la cruce, inicia sesión con un comando de la app (`qa.register`) en lugar del formulario.
 - iOS muestra esa hoja un momento después de que el formulario desaparece, así que puede aparecer dentro del caso siguiente, después de su propio `reset` o cierre de sesión. Si el caso todavía no pulsó, escribió ni deslizó nada y un paso cae debajo de una vista que dibuja otro proceso, Lynkeus vuelve a abrir la app, repite los pasos anteriores (comandos de la app, mocks, esperas), reintenta el paso y lo avisa. Si el pedido de guardar la contraseña muestra su texto, lo responde con "Ahora no". Cada cosa pasa como mucho una vez por caso, en un simulador o un dispositivo; si el caso ya tocó la app, el paso falla como antes, porque volver a abrirla perdería dónde estaba.
-- Un pedido de permiso que el sistema muestra al abrir la app, como el de notificaciones de iOS o de Android, deja la app inactiva, y sus botones no están en ningún árbol que Lynkeus lea: `press "No permitir"` responde `No element matches`, ahora con esta explicación. Respóndelo antes del caso: `lynkeus os permissions grant notifications` en Android, y `grant camera`, `photos`, `location` y similares en los dos. El simulador de iOS no puede responder de antemano el pedido de notificaciones: respóndelo una vez, y queda guardado hasta que se borre la app. Si tienes [AXe](https://github.com/cameroncooke/AXe) instalado (`brew install cameroncooke/axe/axe`), `press "Permitir"` lo responde en el simulador. Lynkeus usa tu `axe` solo para eso: cuando un press por texto falla porque hay un aviso del sistema encima. Sin AXe, respóndelo a mano en el simulador. Si la app lo pide al abrirse y cada instalación nueva se lo vuelve a encontrar, haz que en un build de QA no lo pida: con un comando que registre (`qa.register`) o con un flag de depuración que lea, así los casos nunca se lo cruzan.
+- Un pedido de permiso que el sistema muestra al abrir la app, como el de notificaciones de iOS o de Android, deja la app inactiva, y sus botones no están en ningún árbol que Lynkeus lea: `press "Don't Allow"` responde `No element matches`, ahora con esta explicación. Respóndelo antes del caso: `lynkeus os permissions grant notifications` en Android, y `grant camera`, `photos`, `location` y similares en los dos. El simulador de iOS no puede responder de antemano el pedido de notificaciones: respóndelo una vez, y queda guardado hasta que se borre la app. Si tienes [AXe](https://github.com/cameroncooke/AXe) instalado (`brew install cameroncooke/axe/axe`), `press "Allow"` lo responde en el simulador. Lynkeus usa tu `axe` solo para eso: cuando un press por texto falla porque hay un aviso del sistema encima. Sin AXe, respóndelo a mano en el simulador. Si la app lo pide al abrirse y cada instalación nueva se lo vuelve a encontrar, haz que en un build de QA no lo pida: con un comando que registre (`qa.register`) o con un flag de depuración que lea, así los casos nunca se lo cruzan.
 - En un build de desarrollo con expo-dev-client, esa misma línea en el primer arranque suele ser la hoja de bienvenida del menú de desarrollo de Expo ("This is the developer menu… Continue"), que se dibuja de forma nativa, fuera de React. `lynkeus setup` la marca como vista después de un build nuevo y vuelve a abrir la app sin ella. Si no usaste `setup`, `lynkeus status` la marca como vista en cada simulador y emulador encendido, y la app ya no la muestra la próxima vez que arranque.
 
 El aviso de desarrollo de React Native ("Refreshing...", "Loading from Metro..."), que una app de desarrollo o el Expo dev client muestran arriba mientras Metro manda código nuevo, no es una vista del sistema: Lynkeus reconoce su ventana por la clase que atiende sus toques y la deja fuera, e `idle` (y con él cada captura de una ejecución) espera a que desaparezca. Una app compilada con un `lynkeus-agent` anterior la sigue mostrando como `+system` hasta que la vuelvas a compilar.
@@ -258,7 +258,7 @@ En una corrida, el fallo lo carga el caso que dejó la app en segundo plano, y l
 npx lynkeus why '"Continuar"'
 ```
 
-Cuando un caso falla en un `app.see` de un texto, `why` lo hace solo y busca el texto más cercano en esa pantalla: `"Community" is not on screen; "Meet the community" is (the text may have changed)`. Si la carpeta de la app tiene cambios sin commitear, agrega una línea con el archivo y la línea que quitaron el texto viejo, que suele ser la traducción que alguien acaba de tocar.
+Cuando un caso falla en un `app.see` de un texto, `why` lo hace solo y busca el texto más cercano en esa pantalla: `"Order history" is not on screen; "Your orders" is (the text may have changed)`. Si la carpeta de la app tiene cambios sin commitear, agrega una línea con el archivo y la línea que quitaron el texto viejo, que suele ser la traducción que alguien acaba de tocar.
 
 Si el texto cambia con el idioma o con el contenido, un `testID` es un objetivo más estable.
 
@@ -358,7 +358,7 @@ npx lynkeus crawl --overlay-when '#key-1' --overlay-flow flows/keypad.json
 
 ### Un texto cambiado sigue pasando, o se sigue viendo el viejo
 
-**Qué ves.** Cambiaste un texto (una traducción, un valor de configuración) y el caso que comprueba el texto viejo sigue pasando. `case run` empieza con `⚠ dist/assets/i18n/en.json is older than assets/base/i18n/en.json, and differs from it`.
+**Qué ves.** Cambiaste un texto (una traducción, un valor de configuración) y el caso que comprueba el texto viejo sigue pasando. `case run` empieza con `⚠ build/i18n/en.json is older than src/i18n/en.json, and differs from it`.
 
 **Por qué pasa.** La app lee una copia de ese archivo que genera un script, muchas veces en `postinstall`, dentro de una carpeta que git ignora. Hasta que el script vuelva a correr, la app muestra lo que dice la copia. Lynkeus compara cada copia de ese tipo que el JavaScript de la app puede leer con el único archivo versionado cuya ruta termina igual, y nombra las que son más viejas que su original y distintas de él.
 
@@ -484,7 +484,7 @@ Una variante es `press has no foo`: el verbo existe, pero le pasaste un parámet
 
 ### `not kept on this plan: …`
 
-**Por qué pasa.** La ejecución se subió, pero el plan de la organización no conserva algunos archivos. En el plan Free son los videos.
+**Por qué pasa.** La ejecución se subió, pero el plan de la organización no conserva algunos archivos, como los videos.
 
 **Cómo se arregla.** No es un error: el reporte existe, con sus capturas de pantalla. `lynkeus report plan` muestra qué conserva tu plan.
 
@@ -498,7 +498,7 @@ Una variante es `press has no foo`: el verbo existe, pero le pasaste un parámet
 
 ### `your sign-in could not be renewed; run lynkeus login again: invalid_grant: …`
 
-**Por qué pasa.** lynkeus.io entrega un refresh token nuevo cada vez que lynkeus renueva la sesión que guardó `lynkeus login`, y el anterior deja de valer. Si alguien vuelve a usar uno ya gastado, el servicio supone que se lo robaron y cierra la sesión entera. Eso ocurre cuando hay dos copias de `credentials.json` con el mismo token, por ejemplo si copiaste el archivo a otra carpeta o corriste lynkeus con otro `XDG_CONFIG_HOME`: la primera copia que renueva deja inválida a la otra, y cuando la otra intenta renovar se cierra la sesión de las dos. Los procesos que comparten un mismo archivo no tienen este problema, porque lynkeus toma `credentials.json.lock` mientras renueva; así, un servidor MCP y una terminal en la misma máquina renuevan una sola vez.
+**Por qué pasa.** La sesión que guardó `lynkeus login` venció o se cerró, casi siempre porque hay dos copias de `credentials.json` (copiaste el archivo a otra carpeta, o corriste lynkeus con otro `XDG_CONFIG_HOME`) y una dejó inválida a la otra al renovarse.
 
 **Cómo se arregla.** Vuelve a correr `lynkeus login` y deja un único `credentials.json`. No lo copies: usa el mismo `XDG_CONFIG_HOME` (o ninguno) en todos los procesos. En CI, contenedores y otros procesos automáticos, define `LYNKEUS_CLOUD_KEY` con una API key en lugar de llevar una copia de la sesión.
 
@@ -585,7 +585,7 @@ Estas son las causas que reconoce:
 
 ### El host consume cada vez más memoria
 
-**Por qué pasa.** En ejecuciones largas, el heap de Node crece. Hasta 0.5 crecía unos 20 MB por inicio de sesión y pantalla en una app grande, porque cada `jest.fn()` de los mocks de la app guarda con qué se lo llamó; desde 0.6.0 el host borra ese registro cada 10 segundos y el crecimiento que queda es lento.
+**Por qué pasa.** En ejecuciones largas, el heap de Node crece, porque cada `jest.fn()` de los mocks de la app guarda con qué se lo llamó. Desde 0.6.0 el host borra ese registro cada 10 segundos y el crecimiento que queda es lento.
 
 **Cómo se arregla.** `lynkeus case run --host` ya vigila el heap: antes de cada caso le pregunta al host cuánto usa (una línea `host: heap … MB of … MB` en el log) y lo arranca de nuevo si pasó del 60 % de su límite; `--host-heap <percent>` cambia ese porcentaje. Si manejas el host tú mismo, `lynkeus call memory` lee el heap después de una recolección y dice dónde se detiene (`heapLimitMb`). `case run --host-command` arranca un host nuevo para cada caso.
 

@@ -2,7 +2,7 @@
  * Pressing a button of a prompt the OS draws over an app on the iOS Simulator (a permission request), which no tree
  * the agent reads holds. AXe (github.com/cameroncooke/AXe, GPL-3.0) reads the Simulator's whole accessibility tree,
  * SpringBoard's alerts included, and taps through its HID: Lynkeus runs the person's own `axe` when it is on PATH,
- * and ships nothing of it. Trial run 35 answered the notifications prompt with `axe tap --label Permitir`.
+ * and ships nothing of it. An agent can answer the notifications prompt with `axe tap --label Allow`.
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';

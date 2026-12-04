@@ -11,7 +11,7 @@ type Rule = { re: RegExp; cause: (m: RegExpMatchArray) => string; fix: (m: RegEx
 const RULES: Rule[] = [
   {
     // react-native-nitro-modules installs itself through a TurboModule jest does not have; the error object it got
-    // prints as [object Object] (trial run 35).
+    // prints as [object Object].
     re: /Failed to install Nitro(?::[^\n]*)?/,
     cause: () => 'a package built on Nitro (react-native-nitro-modules) created its native object as it was imported, and under jest Nitro has no native side',
     fix: (_m, root) => {

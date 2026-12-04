@@ -16,7 +16,7 @@ const login: Step[] = [
 ];
 const user: Step = { verb: 'create_user', value: { as: 'u' } };
 
-const pay = make('pay-ten', [user], [...login, { verb: 'app.press', value: '#pay' }, { verb: 'app.press', value: '#amount-10' }]);
+const pay = make('checkout', [user], [...login, { verb: 'app.press', value: '#pay' }, { verb: 'app.press', value: '#amount-10' }]);
 // What the last passing run kept: the screen after each step.
 const walked = (c: Case, routes: (string | undefined)[]): Seen => ({
   routes: routes.filter((r): r is string => !!r),
@@ -25,8 +25,8 @@ const walked = (c: Case, routes: (string | undefined)[]): Seen => ({
 const paySeen = walked(pay, [undefined, 'Login.Main', 'Login.Main', 'Home.Main', 'Pay.Main', 'Pay.Amount']);
 
 test('a case whose last passing run reached the screen offers its setup and its steps up to there', () => {
-  const way = wayTo([pay], { 'pay-ten': paySeen }, 'Pay.Main');
-  assert.equal(way?.source, 'pay-ten');
+  const way = wayTo([pay], { checkout: paySeen }, 'Pay.Main');
+  assert.equal(way?.source, 'checkout');
   assert.equal(way?.how, 'ran');
   assert.deepEqual(way?.setup, [user]);
   assert.deepEqual(way?.steps, [...login, { verb: 'app.press', value: '#pay' }]);
@@ -34,21 +34,21 @@ test('a case whose last passing run reached the screen offers its setup and its 
 
 test('a run kept for a case that has changed since is not trusted; a step that names the screen still is', () => {
   const changed = make(
-    'pay-ten',
+    'checkout',
     [user],
     [...login, { verb: 'app.press', value: '#pay-now' }, { verb: 'app.wait', value: { what: 'Pay.Main', timeoutMs: 5000 } }],
   );
-  const way = wayTo([changed], { 'pay-ten': paySeen }, 'Pay.Main');
+  const way = wayTo([changed], { checkout: paySeen }, 'Pay.Main');
   assert.equal(way?.how, 'named');
   assert.equal(way?.steps.length, 5);
-  assert.equal(wayTo([changed], { 'pay-ten': paySeen }, 'Pay.Amount'), undefined);
+  assert.equal(wayTo([changed], { checkout: paySeen }, 'Pay.Amount'), undefined);
 });
 
 test('the shortest way wins, the case being drafted is left out, and --from takes only the steps after that screen', () => {
   const nav = make('settings', [], [{ verb: 'app.nav', value: 'Pay.Main' }]);
-  assert.equal(wayTo([pay, nav], { 'pay-ten': paySeen }, 'Pay.Main')?.source, 'settings');
-  assert.equal(wayTo([pay, nav], { 'pay-ten': paySeen }, 'Pay.Main', { skip: 'settings' })?.source, 'pay-ten');
-  const fromHome = wayTo([pay], { 'pay-ten': paySeen }, 'Pay.Amount', { from: 'Home.Main' });
+  assert.equal(wayTo([pay, nav], { checkout: paySeen }, 'Pay.Main')?.source, 'settings');
+  assert.equal(wayTo([pay, nav], { checkout: paySeen }, 'Pay.Main', { skip: 'settings' })?.source, 'checkout');
+  const fromHome = wayTo([pay], { checkout: paySeen }, 'Pay.Amount', { from: 'Home.Main' });
   assert.deepEqual(fromHome?.setup, []);
   assert.deepEqual(fromHome?.steps, [
     { verb: 'app.press', value: '#pay' },
@@ -69,9 +69,9 @@ test('the macros a way calls are named', () => {
 });
 
 test('a draft with a way from a case is a case that parses, says where the way comes from, and checks the screen once', () => {
-  const way = wayTo([pay], { 'pay-ten': paySeen }, 'Pay.Main')!;
+  const way = wayTo([pay], { checkout: paySeen }, 'Pay.Main')!;
   const text = draftCase({ id: 'pay-other', from: 'Home.Main', to: 'Pay.Main', path: undefined, way });
-  assert.match(text, /# The way to Pay\.Main from case pay-ten \(its last passing run was on Pay\.Main after these steps\):/);
+  assert.match(text, /# The way to Pay\.Main from case checkout \(its last passing run was on Pay\.Main after these steps\):/);
   const c = parseCase(text, 'pay-other.md');
   assert.deepEqual(c.setup, [user]);
   assert.deepEqual(c.steps, [...login, { verb: 'app.press', value: '#pay' }, { verb: 'app.see', value: { route: 'Pay.Main' } }]);
@@ -153,12 +153,12 @@ test('a macro is named after the screen its steps reach, and one already declare
 test('a macro that presses on after the route it waits for does not land there, and the way that does is taken', () => {
   const macros = {
     'app.signedIn': [{ 'app.call': { command: 'reset' } }, { 'app.call': { command: 'signIn' } }, { 'app.wait': 'Welcome' }],
-    'app.emptyLibrary': ['app.signedIn', { 'app.mock': { route: 'GET /subjects/fiction.json', body: { works: [] } } }, { 'app.press': '#open-library' }],
-    'app.inLibrary': ['app.emptyLibrary', { 'app.wait': 'Books' }],
+    'app.emptyCatalog': ['app.signedIn', { 'app.mock': { route: 'GET /subjects/fiction.json', body: { works: [] } } }, { 'app.press': '#open-catalog' }],
+    'app.inCatalog': ['app.emptyCatalog', { 'app.wait': 'Books' }],
   };
-  assert.deepEqual(macroLanding('app.emptyLibrary', macros), { starts: 'app.call', moved: true });
+  assert.deepEqual(macroLanding('app.emptyCatalog', macros), { starts: 'app.call', moved: true });
   assert.equal(macroLanding('app.signedIn', macros).lands, 'Welcome');
-  assert.equal(macroLanding('app.inLibrary', macros).lands, 'Books');
+  assert.equal(macroLanding('app.inCatalog', macros).lands, 'Books');
   const fromWelcome = [{ press: 'reading-goal-button', to: 'ReadingGoal' }] as never;
   const way = macroWay(macros, 'ReadingGoal', (r) => (r === 'Welcome' ? fromWelcome : null), undefined);
   assert.equal(way?.macro, 'app.signedIn');

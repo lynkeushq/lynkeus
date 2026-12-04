@@ -80,8 +80,8 @@ test('smoke opens a screen of a nested navigator through its parent, and says wh
 });
 
 test('a route that throws while rendering is named, and smoke relaunches the app instead of failing every route after it', async () => {
-  // Trial run 35: (add-server)/login threw "Cannot convert undefined value to object", the red box stayed up, and the
-  // 129 routes after it each failed after 10 s with "Navigation container not found yet".
+  // A route that threw "Cannot convert undefined value to object" while rendering left the red box up, and the
+  // routes after it each failed after 10 s with "Navigation container not found yet".
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-crash-'));
   let crashed = false;
   let at = 'About';

@@ -228,30 +228,30 @@ test('a mock no request matched is said under the case on each target; brief cou
   const plans = { simulator: { flags: {}, jobs: 1 }, headless: host() };
   const warning = 'mock rule GET /v1/feed.json never matched; GET /api/v1/api.json went to the network';
   const results = {
-    simulator: { code: 0, reports: [passed('podcast-error', { warnings: [warning, 'no film: the recorder wrote no file'] })] },
-    headless: { code: 0, reports: [passed('podcast-error')] },
+    simulator: { code: 0, reports: [passed('feed-error', { warnings: [warning, 'no film: the recorder wrote no file'] })] },
+    headless: { code: 0, reports: [passed('feed-error')] },
   };
-  const { outcome } = await onTargets({ plans, results, cases: ['podcast-error'] });
-  assert.match(outcome.text ?? '', new RegExp(`✅ simulator {2}podcast-error\n {4}⚠ ${warning.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`));
+  const { outcome } = await onTargets({ plans, results, cases: ['feed-error'] });
+  assert.match(outcome.text ?? '', new RegExp(`✅ simulator {2}feed-error\n {4}⚠ ${warning.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`));
   assert.doesNotMatch(outcome.text ?? '', /no film/);
-  const brief = await onTargets({ plans, results, cases: ['podcast-error'], brief: true });
+  const brief = await onTargets({ plans, results, cases: ['feed-error'], brief: true });
   assert.doesNotMatch(brief.outcome.text ?? '', /✅ simulator/);
   assert.match(
     brief.outcome.text ?? '',
-    /^⚠ 1 passed with a warning that they may have passed on the wrong thing .*: podcast-error \(simulator\); without brief, each says which$/m,
+    /^⚠ 1 passed with a warning that they may have passed on the wrong thing .*: feed-error \(simulator\); without brief, each says which$/m,
   );
 });
 
 test('cases that failed alike on a target are one line, with the first of them named', async () => {
   const plans = { headless: host() };
-  const alike = (id: string) => failed(id, 'Timed out waiting for {"testId":"channel_list.screen"}');
+  const alike = (id: string) => failed(id, 'Timed out waiting for {"testId":"inbox.screen"}');
   const ids = Array.from({ length: 27 }, (_, i) => `nav-${String(i).padStart(2, '0')}`);
   const results = { headless: { code: 1, reports: [...ids.map(alike), failed('other')] } };
   const { outcome } = await onTargets({ plans, results, cases: [...ids, 'other'] });
   const text = outcome.text ?? '';
   assert.match(
     text,
-    /^❌ headless {2}27 cases — step 2\/3 app\.see: "#welcome": Timed out waiting for \{"testId":"channel_list\.screen"\}: nav-00, nav-01, nav-02, nav-03, nav-04 and 22 more$/m,
+    /^❌ headless {2}27 cases — step 2\/3 app\.see: "#welcome": Timed out waiting for \{"testId":"inbox\.screen"\}: nav-00, nav-01, nav-02, nav-03, nav-04 and 22 more$/m,
   );
   assert.match(text, /^❌ headless {2}other — /m);
   assert.equal(text.split('\n').filter((l) => l.startsWith('❌')).length, 2);
@@ -401,8 +401,8 @@ test('an organization that cannot start FastSim is told that, not to make a bund
   const kits = tmp('lynkeus-on-kits-');
   kit(kits, 'ios');
   const { fastsimTarget } = await import('../commands/cases.js');
-  const said = await fastsimTarget(tmp('lynkeus-on-fastsim-'), { kits }, async () => 'this organization has no Lynkeus FastSim entitlement');
-  assert.deepEqual(said, { unavailable: 'installed, but it cannot start: this organization has no Lynkeus FastSim entitlement' });
+  const said = await fastsimTarget(tmp('lynkeus-on-fastsim-'), { kits }, async () => 'this organization does not have Lynkeus FastSim enabled');
+  assert.deepEqual(said, { unavailable: 'installed, but it cannot start: this organization does not have Lynkeus FastSim enabled' });
 });
 
 /** A project with one case, and an app on a Simulator that answers every step at once. */
@@ -546,7 +546,7 @@ test('case run --on targets takes cases.targets, a case may override them, and n
     // The FastSim folder it looked in, and the variable that moved it, are named: a shell and an MCP server may read different ones.
     assert.match(
       lines[2] ?? '',
-      /^✖ fastsim:ios not available: not installed in \S+ \(from LYNKEUS_FASTSIM_DIR\): `lynkeus fastsim install --platform ios` \(Team plan\)$/,
+      /^✖ fastsim:ios not available: not installed in \S+ \(from LYNKEUS_FASTSIM_DIR\): `lynkeus fastsim install --platform ios` \(when your organization has Lynkeus FastSim enabled\)$/,
     );
     assert.equal(lines[3], 'simulator 2/2 passed · fastsim:ios not available');
     assert.match(lines.at(-1) ?? '', /^⚠ check incomplete: fastsim:ios \(1 case\(s\)\) declared but not available here/);
@@ -719,18 +719,18 @@ test('FastSim targets run together keep the app’s storage apart, each case in 
 
 test('a case that passed on its retry says how its first try failed, and that it began in another state when it did', () => {
   const first: SuiteReport = {
-    ...failed('podcast-list'),
+    ...failed('article-list'),
     steps: [
       { step: 'app.see: { route: Login }', status: 'failed', ms: 5, route: 'Welcome', error: 'on Welcome, not Login' },
       { step: 'app.press: "#go"', status: 'skipped', ms: 0 },
     ],
   };
-  const again: SuiteReport = passed('podcast-list', { steps: [{ step: 'app.see: { route: Login }', status: 'passed', ms: 5, route: 'Login' }] });
+  const again: SuiteReport = passed('article-list', { steps: [{ step: 'app.see: { route: Login }', status: 'passed', ms: 5, route: 'Login' }] });
   const note = retryNote(first, again);
   assert.equal(
     note,
     'the first try failed at step 1 app.see: { route: Login }: on Welcome, not Login; it was on Welcome there and the retry on Login: it began in another state, so something carried over into it (app storage, backend data, a host another run shared)',
   );
-  assert.equal(caseLine({ ...again, retried: true, firstTry: note }, 'fastsim:ios'), `✅ fastsim:ios  podcast-list  ⚠ passed on retry (${note})`);
+  assert.equal(caseLine({ ...again, retried: true, firstTry: note }, 'fastsim:ios'), `✅ fastsim:ios  article-list  ⚠ passed on retry (${note})`);
   assert.equal(retryNote(failed('x'), passed('x')), 'the first try failed at step 2 app.see: "#welcome": no element matches #welcome');
 });

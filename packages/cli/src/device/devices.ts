@@ -137,7 +137,7 @@ export const appDevice = async (
     throw new Error(platform === 'android' ? 'No Android device or emulator is up (adb devices lists none).' : 'No booted simulator. Boot one first.');
   const asked = wanted ? devices.filter((d) => nameMatches(d, wanted)) : [];
   if (devices.length === 1) return devices[0]!;
-  // The app that dialed in says where it is, whatever else runs the same app (trial run 18: os language relaunched
+  // The app that dialed in says where it is, whatever else runs the same app (or os language relaunches
   // the other Simulator's).
   const dialed = await probe.peer?.();
   const there = devices.find((d) => d.id === dialed);

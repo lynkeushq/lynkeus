@@ -10,7 +10,7 @@ The two need different work, so the first job is to tell them apart. Lynkeus giv
 ## Before you start
 
 - You have cases that run. See [Writing cases](/guides/writing-cases/).
-- For the hosted history: runs pushed to lynkeus.io. See [Reports](/guides/reports/). Flaky-test trends are on the Team plan.
+- For the hosted history: runs pushed to lynkeus.io. See [Reports](/guides/reports/).
 
 ## What the retry tells you
 
@@ -81,7 +81,7 @@ Once you suspect a sequence, measure it. `flake` replays a flow a number of time
 A **flow** is a JSON file of steps, the format that `lynkeus record` writes and `lynkeus run` replays. See [Recording and snapshots](/guides/recording-and-snapshots/) for how to get one from a session in the app.
 
 ```bash
-npx lynkeus flake flows/login.json --times 10 --var phone=1124888418
+npx lynkeus flake flows/login.json --times 10 --var phone=1155550123
 ```
 
 You should see one line per run as it goes, then the summary:
@@ -169,7 +169,7 @@ Each line has the outcome, when the run was made, how long the case took, the br
 
 This is the view that tells the two apart. Failures scattered across unrelated commits point to a flaky test. Failures that begin at one commit and continue point to a change that broke it, and the line names the commit.
 
-Both commands need `LYNKEUS_REPORTS_KEY`. `report flakes` is on the Team plan.
+Both commands need `LYNKEUS_REPORTS_KEY`.
 
 ## A routine that works
 

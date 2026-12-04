@@ -77,8 +77,8 @@ Pone un dedo sobre un elemento.
 | `--settle` | Espera a que la app deje de hacer commits y a que nada se mueva en pantalla, y luego la imprime. |
 
 ```bash
-# El botón "like" que pertenece al mensaje de Ana, no el primero de la lista
-lynkeus press '#like-message-button' --in '"hi from Ana"'
+# El botón "Agregar" de la tarjeta "Blue shirt", no el primero de la lista
+lynkeus press '#add-to-cart' --in '"Blue shirt"'
 ```
 
 ### `lynkeus type`
@@ -103,7 +103,7 @@ Escribe en el campo que tiene el foco. Si le das un objetivo, lo toca primero.
 | `--clear` | Vacía el campo antes de escribir. |
 
 ```bash
-lynkeus type "1124888418" '#phone-input' --clear --submit
+lynkeus type "1155550123" '#phone-input' --clear --submit
 ```
 
 ### `lynkeus swipe`
@@ -189,7 +189,7 @@ lynkeus wait '#submit' --enabled
 lynkeus screenshot <file>
 ```
 
-Guarda en un archivo PNG cómo se ve la pantalla en este momento. Un simulador o un emulador se captura por el sistema operativo. Un host que dibuja la app por su cuenta (Lynkeus FastSim) captura su propio cuadro, y solo dentro de las carpetas de salida que permite; la CLI se lo pide cuando su `hello` incluye `screenshot`. El host sin pantalla no dibuja nada que capturar, así que ahí falla.
+Guarda en un archivo PNG cómo se ve la pantalla en este momento. Un simulador o un emulador se captura por el sistema operativo. Lynkeus FastSim toma la captura él mismo. El host sin pantalla no dibuja nada que capturar, así que ahí falla.
 
 | Argumento | Qué es |
 |---|---|
@@ -414,7 +414,7 @@ Por último deja el skill de Lynkeus en `.claude/skills/lynkeus` y dos subagente
 lynkeus status [--offline]
 ```
 
-Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué: la rechaza, o el plan Free ya guarda otro proyecto. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla. Con un FastSim con licencia instalado, sin `--offline` pide su permiso a lynkeus.io (ninguna llamada mientras haya uno guardado): si la organización no puede usarlo, o no hay con qué iniciar sesión, lo dice con el motivo y no lo recomienda. Además, solo recomienda FastSim si los destinos declarados del proyecto lo incluyen.
+Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla. Si Lynkeus FastSim está instalado, sin `--offline` le pregunta a lynkeus.io si puede usarse: si la organización no lo tiene habilitado, o no hay con qué iniciar sesión, lo dice con el motivo y no lo recomienda. Además, solo recomienda FastSim si los destinos declarados del proyecto lo incluyen.
 
 | Opción | Qué hace |
 |---|---|
@@ -628,7 +628,7 @@ Responde una petición antes de que llegue a la red. Con esto, un estado de erro
 
 En el host sin pantalla, el host hace de red y responde. En un simulador, un emulador o un teléfono lo responde el agente dentro de la app, antes de que la petición salga. Las reglas son las mismas en los dos lados, con una excepción: en un dispositivo `--sticky` no existe (la regla no sobrevive a un reinicio de la app).
 
-La ruta se compara por contenido: `/v3/accounts` coincide con cualquier ruta que lo contenga. Si empieza con `^`, se lee como una expresión regular.
+La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que lo contenga. Si empieza con `^`, se lee como una expresión regular.
 
 | Argumento | Qué es |
 |---|---|
@@ -648,10 +648,10 @@ La ruta se compara por contenido: `/v3/accounts` coincide con cualquier ruta que
 | `--list` | Muestra las reglas y los filtros vigentes, y qué hay retenido y desde hace cuánto. |
 
 ```bash
-lynkeus mock 'GET /v3/accounts' --status 500 --delay 3000
-lynkeus mock '/v3/accounts' --body '[]' --times 1
-lynkeus mock '/v1/transfers' --lost --times 1   # el servidor ejecuta la transferencia; la app no se entera
-lynkeus mock 'GET /v3/accounts' --hold          # la pantalla muestra su estado de carga y lo conserva
+lynkeus mock 'GET /api/orders' --status 500 --delay 3000
+lynkeus mock '/api/orders' --body '[]' --times 1
+lynkeus mock 'POST /api/orders' --lost --times 1   # el servidor crea el pedido; la app no se entera
+lynkeus mock 'GET /api/orders' --hold              # la pantalla muestra su estado de carga y lo conserva
 lynkeus mock --release                           # la petición sigue y llega la lista
 lynkeus mock --list
 ```
@@ -871,7 +871,7 @@ Reproduce un flow con sus variables. Informa por cada paso la duración, la ruta
 | `--events` | Guarda los eventos de analítica de la app por paso, en `runs/…/events.jsonl`. Vacía el búfer de eventos de la app. |
 
 ```bash
-lynkeus run flows/login.json --var phone=1124888418 --diff --screenshots
+lynkeus run flows/login.json --var phone=1155550123 --diff --screenshots
 ```
 
 ### `lynkeus events`
@@ -1080,7 +1080,7 @@ Opciones que deciden qué se ejecuta y cómo:
 | `--host-heap <percent>` | Con `--host` o `--keep-hosts`: antes de cada caso se le pregunta al host cuánta memoria usa, y si pasó de este porcentaje de su límite se arranca de nuevo. Por defecto `60`. |
 | `--once` | No da una segunda oportunidad al caso que falla. |
 | `--seed <text>` | Hace que `{{random.letters}}` y `{{random.digits}}` se repitan entre ejecuciones y se lo pasa a los hosts que la ejecución arranca. Por defecto `launch.seed`, y luego `LYNKEUS_SEED`. Ver [Datos de arranque](#datos-de-arranque). |
-| `--locale <tag>` | La etiqueta de idioma con la que arranca el host que lanza la ejecución, por ejemplo `es-AR`. Por defecto `launch.locale`, y luego `LYNKEUS_LOCALE`. |
+| `--locale <tag>` | La etiqueta de idioma con la que arranca el host que lanza la ejecución, por ejemplo `es-ES`. Por defecto `launch.locale`, y luego `LYNKEUS_LOCALE`. |
 | `--time-zone <zone>` | La zona horaria IANA del host que lanza la ejecución, por ejemplo `Europe/Madrid`. Por defecto `launch.timeZone`, y luego `LYNKEUS_TIME_ZONE`. |
 | `--epoch <iso>` | El instante en que empieza el reloj de la app en un host que lanza la ejecución, en ISO 8601 o en milisegundos desde 1970. Por defecto `launch.epoch`, y luego `LYNKEUS_EPOCH`. |
 | `--continue` | Sigue ejecutando los pasos de un caso después de que uno falla. Si lo que falla es el `setup`, el caso se detiene igual. |
@@ -1099,11 +1099,10 @@ Opciones que deciden qué queda guardado:
 | `--frames-on-change` | Con `--screenshots`: un paso que solo mira (`app.see`, `app.wait`) sobre una pantalla que no cambió comparte la última captura en lugar de tomar otra. En un simulador o emulador las capturas son lo más lento: una ejecución que les dedica buena parte del tiempo lo avisa, y una que repite casos que ya corrieron ahí sugiere headless o Lynkeus FastSim para iterar y dejar el dispositivo para la comprobación final. |
 | `--keep-frames <dir>` | Con `--screenshots`: guarda ahí las capturas de cada caso aprobado, para compararlas con una falla posterior. |
 | `--base-frames <dir>` | Con `--out`: agrega a la ejecución la captura guardada ahí del paso que falló. |
-| `--frames-on-change` | Con `--screenshots`: un paso que solo mira (`app.see`, `app.wait`) sobre una pantalla que no cambió comparte la última captura en lugar de tomar otra. |
 | `--still <ms>` | Con `--screenshots`, en un simulador o un emulador: repite cada captura hasta que dos seguidas coinciden, con esta separación en milisegundos. Sirve para una transición nativa que el agente no ve. |
 | `--frames <avif\|png>` | Con `--screenshots`: el formato de las capturas. `avif` (por defecto) pesa cerca de un quinto de un PNG cuando lo escribe el host (Lynkeus FastSim), y unos pocos puntos cuando la CLI recodifica el PNG de un simulador o un emulador, con 804 px de ancho como máximo (el doble de los puntos de un iPhone); `png` es exacto, y solo hace falta cuando dos ejecuciones se comparan píxel por píxel. |
 | `--no-app-events` | Con `--out`: no lee la lista de eventos propia de la app. Leerla puede encender el modo de depuración del seguimiento de la app, que a veces dibuja algo en pantalla; las capturas que dos ejecuciones comparan no deberían tenerlo. |
-| `--video` | Con `--out`: filma cada caso. Si el host filma (lo dice en `hello` con su comando `record`), filma él. Un simulador se filma con `xcrun simctl io recordVideo`, y un emulador o un teléfono Android con `adb shell screenrecord` (hasta 3 minutos), y el archivo se trae al terminar el caso. El host sin pantalla incluido no dibuja nada, así que ahí no hay video. Si el host está en otra máquina (FastSim en una VM de Linux o en un servidor), filma allá y el CLI trae la película al directorio de la ejecución, en trozos. Cada paso indica en qué segundo empezó. Si hay ffmpeg instalado, cada película se vuelve a codificar en H.264 con 804 px de ancho como máximo y se guarda solo si queda más liviana (las de un simulador quedan en cerca de un décimo). |
+| `--video` | Con `--out`: filma cada caso. Si el host filma (lo dice en `hello` con su comando `record`), filma él. Un simulador se filma con `xcrun simctl io recordVideo`, y un emulador o un teléfono Android con `adb shell screenrecord` (hasta 3 minutos), y el archivo se trae al terminar el caso. El host sin pantalla incluido no dibuja nada, así que ahí no hay video. Si el host está en otra máquina, filma allá y el CLI trae la película al directorio de la ejecución. Cada paso indica en qué segundo empezó. Si hay ffmpeg instalado, cada película se vuelve a codificar en H.264 con 804 px de ancho como máximo y se guarda solo si queda más liviana (las de un simulador quedan en cerca de un décimo). |
 | `--video-fps <n>` | Cuadros por segundo del video. Por defecto `30`. |
 | `--video-scale <n>` | Píxeles por punto del video, donde el host puede elegirlo. En FastSim, de 1 a 3; si no lo indicas, 2. |
 | `--report <file>` | Agrega al archivo una línea de JSON por caso. |
@@ -1135,7 +1134,7 @@ Opciones para ejecutar en paralelo:
 | `--jobs <n>` | Cuántos casos a la vez, cada uno en su propio host. Requiere `--ports`. Por defecto `1`. Un caso con `exclusive: true` en su encabezado corre solo: [más abajo](#casos-que-corren-solos). |
 | `--ports <list>` | El puerto del driver para cada job, separados por comas: es adonde se conecta su host. |
 | `--host-command <command>` | Un comando que arranca un host nuevo para cada caso y lo detiene después. `{port}` se reemplaza por el puerto al que se conecta el host, `{job}` por el número de job y `{seed}`, `{locale}`, `{time-zone}` y `{epoch}` por los [datos de arranque](#datos-de-arranque) de la ejecución (vacíos si no los fijaste). |
-| `--keep-hosts` | Con `--host-command`: en lugar de un host por caso, arranca el host de cada job una sola vez y lo conserva para todos los casos del job. Antes de cada caso lo revisa y lo arranca de nuevo si terminó, si su app dejó de contestar o si su heap pasó de `--host-heap`. Un caso que falló porque su host murió lo dice. Con FastSim (`fastsim-run`) cada caso tiene su host igual, porque nada reiniciaría la app que guarda un host conservado. |
+| `--keep-hosts` | Con `--host-command`: en lugar de un host por caso, arranca el host de cada job una sola vez y lo conserva para todos los casos del job. Antes de cada caso lo revisa y lo arranca de nuevo si terminó, si su app dejó de contestar o si su heap pasó de `--host-heap`. Un caso que falló porque su host murió lo dice. Con Lynkeus FastSim cada caso sigue teniendo su propio host. |
 | `--host-timeout <ms>` | Cuánto puede tardar en conectarse un host que arranca la ejecución, conservado o de un solo caso (un host headless primero compila la app, y eso es lo lento). Si no se conecta a tiempo, su job termina y los casos que faltaban no corren. Por defecto `600000`. |
 | `--in-order` | Con `--jobs`: toma los casos en el orden dado, en lugar de empezar por los más largos. |
 | `--ahead <n>` | Prepara hasta esa cantidad de `setup` por adelantado mientras otros casos corren. `0` significa ninguno. Por defecto `0`. |
@@ -1160,7 +1159,7 @@ Si mezclas opciones que dependen unas de otras, el comando lo dice y no ejecuta 
 - `--jobs and --host-command need a driver port per job: --ports with <n>`, cuando `--ports` trae menos puertos que `--jobs`. Sin `--ports`, el comando elige puertos libres.
 - `port <n> is already in use by another process …`, cuando otro proceso (un `lynkeus mcp`, por ejemplo) ya escucha en uno de los puertos de `--ports`. Se comprueba antes de arrancar los hosts.
 - `--progress x: json or none`, cuando `--progress` recibe otro valor.
-- `the FastSim bundle at … is older than …`, cuando `--host-command` arranca el `fastsim-run` de [Lynkeus FastSim](/es/guides/fastsim/) sobre un bundle más viejo que el código de la app y no se pudo rehacer. Normalmente el comando lo vuelve a empaquetar solo, con el `fastsim-bundle` que está junto a `fastsim-run`, antes de levantar los hosts; este mensaje aparece cuando no hay `fastsim-bundle` o falla, y trae el comando que hay que ejecutar.
+- `the FastSim bundle at … is older than …`, cuando el código de la app cambió después de empaquetarla para [Lynkeus FastSim](/es/guides/fastsim/) y no se pudo volver a empaquetar. Normalmente el comando lo hace solo antes de empezar; este mensaje trae el comando que hay que ejecutar.
 
 #### Seguir una ejecución larga
 
@@ -1196,7 +1195,7 @@ Con `--jobs`, los casos corren uno al lado del otro y comparten el backend. Un c
 
 #### Datos de arranque
 
-Hay cuatro datos que la app tomaría de la máquina donde corre y que una ejecución puede fijar: una `seed` para los valores al azar, el idioma (`locale`), la zona horaria y el `epoch`, el instante en que empieza el reloj de la app. Cada uno sale de su opción, y si no está, de `launch` en [`lynkeus.config.json`](/es/reference/configuration/#arranque), y si tampoco, de su variable de entorno. Un valor que no sirve (`--time-zone Marte/Olimpo`) detiene la ejecución antes de empezar, con código `2`.
+Hay cuatro datos que la app tomaría de la máquina donde corre y que una ejecución puede fijar: una `seed` para los valores al azar, el idioma (`locale`), la zona horaria y el `epoch`, el instante en que empieza el reloj de la app. Cada uno sale de su opción, y si no está, de `launch` en [`lynkeus.config.json`](/es/reference/configuration/#arranque), y si tampoco, de su variable de entorno. Un valor que no sirve (`--time-zone Marte/Base`) detiene la ejecución antes de empezar, con código `2`.
 
 Qué hace cada host con ellos:
 
@@ -1204,13 +1203,13 @@ Qué hace cada host con ellos:
 |---|---|---|---|---|
 | Sin pantalla (`--host`) | `Math.random` repite desde el mismo punto al arrancar y tras cada caso | lo responde `react-native-localize` | el proceso del host corre en esa zona (`TZ`) | `Date` empieza ahí y sigue corriendo; `lynkeus clock --reset` vuelve a ese instante |
 | `--host-command` | va en el entorno y en `{seed}` | `{locale}` | `{time-zone}` | `{epoch}` |
-| Lynkeus FastSim (`--on fastsim:*`, o un comando de host con `fastsim-run`) | igual que `--host-command` | solo lo aplica un kit cuyo `share/capabilities` incluye `launch-locale`; con un kit anterior la app sigue en el idioma del host, la ejecución lo avisa una vez y anota `locale` en `launch.unsupported` | igual que `--host-command` | igual que `--host-command` |
+| Lynkeus FastSim (`--on fastsim:*`) | igual que `--host-command` | la app arranca en ese idioma | igual que `--host-command` | igual que `--host-command` |
 | Simulador o emulador ya conectado | solo los `{{random.*}}` de los casos: el `Math.random` de la app no cambia, por eso `seed` figura en `launch.unsupported` | no se aplica | no se aplica | no se aplica |
 
 Un host que arranca `--host-command` recibe `LYNKEUS_SEED`, `LYNKEUS_LOCALE`, `LYNKEUS_TIME_ZONE` (y `TZ`) y `LYNKEUS_EPOCH` en su entorno, además de los marcadores del comando. [Lynkeus FastSim](/es/guides/fastsim/) los usa como valores por defecto. Un simulador o emulador que solo está conectado conserva la zona horaria y el reloj del Mac; en ese caso la ejecución avisa por stderr qué datos no pudo pasar y los anota en `launch.unsupported` de `run.json`. Sin opciones y sin `launch`, `run.json` no lleva nada de esto.
 
 ```bash
-lynkeus case run --host --out run --seed 1 --locale es-AR --time-zone America/Argentina/Buenos_Aires --epoch 2026-03-01T09:00:00Z
+lynkeus case run --host --out run --seed 1 --locale es-ES --time-zone Europe/Madrid --epoch 2026-03-01T09:00:00Z
 ```
 
 #### Si el host se cae
@@ -1498,7 +1497,7 @@ Un solo comando para el servicio de reportes, que por MCP es la herramienta `rep
 | `flaky` | Como `report flakes`. |
 | `push <carpeta>` | Como `report push`. |
 
-Ningún argumento recibe la clave y nada la imprime. El plan y los pagos no están acá: ver `report plan`.
+Ningún argumento recibe la clave y nada la imprime.
 
 | Opción | Qué es |
 |---|---|
@@ -1526,7 +1525,7 @@ lynkeus report push <dir> [--project <name>]
 
 Sube una ejecución al servicio de reportes e imprime la dirección del reporte.
 
-Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada captura y video que nombran. La dirección del servicio se lee de `LYNKEUS_REPORTS_URL`, y la clave de la organización, de `LYNKEUS_REPORTS_KEY` o de `.lynkeus/reports.env`. La dirección debe ser HTTPS (loopback se admite), la subida no sigue redirecciones y se rechaza todo enlace simbólico o duro de la carpeta que señale hacia afuera. Un video que el plan de la organización no conserva queda fuera, y el comando lo avisa con `not kept on this plan: …`.
+Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada captura y video que nombran. La dirección del servicio se lee de `LYNKEUS_REPORTS_URL`, y la clave de la organización, de `LYNKEUS_REPORTS_KEY` o de `.lynkeus/reports.env`. La dirección debe ser HTTPS (loopback se admite), la subida no sigue redirecciones y se rechaza todo enlace simbólico o duro de la carpeta que señale hacia afuera. Un video que el servicio no conserva para tu organización queda fuera, y el comando lo avisa con `not kept on this plan: …`.
 
 | Argumento | Qué es |
 |---|---|
@@ -1555,14 +1554,12 @@ Lista los reportes de la organización, del más nuevo al más viejo. Cada líne
 lynkeus report plan [--upgrade] [--manage]
 ```
 
-Muestra el plan de la organización, o imprime la dirección de la página donde se cambia.
-
-El plan Free conserva las capturas durante 7 días y admite un proyecto. El plan Team conserva también los videos, durante 90 días, y admite cualquier cantidad de proyectos.
+Muestra el plan de la organización, o imprime la dirección de la página donde se cambia. Qué incluye cada plan está en <https://lynkeus.io/pricing>.
 
 | Opción | Qué hace |
 |---|---|
-| `--upgrade` | Imprime la dirección del checkout de Stripe para el plan Team. |
-| `--manage` | Imprime la dirección del portal de Stripe de una organización que ya paga: tarjeta, facturas y cancelación. |
+| `--upgrade` | Imprime la dirección donde se cambia el plan. |
+| `--manage` | Imprime la dirección donde se administra la suscripción: medio de pago, facturas y cancelación. |
 
 ### `lynkeus report flakes`
 
@@ -1570,7 +1567,7 @@ El plan Free conserva las capturas durante 7 días y admite un proyecto. El plan
 lynkeus report flakes [--project <name>] [--runs <n>]
 ```
 
-Lista los casos que no siempre pasan al primer intento, según las últimas ejecuciones del proyecto. Disponible en el plan Team.
+Lista los casos que no siempre pasan al primer intento, según las últimas ejecuciones del proyecto. Depende del plan de tu organización.
 
 Los ordena del menos confiable al más confiable. Cada línea muestra las ejecuciones recientes, de la más nueva a la más vieja (`✓` pasó, `↻` pasó al reintentar, `✗` falló), y el último reporte donde salió mal. Un caso que falló en sus últimas tres ejecuciones se marca como roto, no como intermitente.
 
@@ -1599,18 +1596,21 @@ Muestra cómo le fue a un caso en cada una de las últimas ejecuciones del proye
 ### `lynkeus relay`
 
 ```bash
-lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--ttl <seconds>]
+lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--headers <list>] [--ttl <seconds>]
 ```
 
-Permite que una app que corre lejos de tu máquina llegue a un backend que escucha solo en loopback. Crea una sesión corta en el servicio de reportes, abre hacia él una única conexión WebSocket saliente y reenvía al backend los pedidos de la app. Ningún puerto queda abierto a conexiones entrantes. Mira la guía [Relay del backend](/es/guides/backend-relay/).
+Permite que una app que corre lejos de tu máquina llegue a un backend que escucha solo en loopback. Crea una sesión corta en el servicio de reportes, abre hacia él una única conexión WebSocket saliente y reenvía al backend los pedidos de la app. Ningún puerto queda abierto a conexiones entrantes.
 
-Necesita `LYNKEUS_REPORTS_KEY` (o `LYNKEUS_CLOUD_KEY`). Escribe por stderr `relay listening: <API_URL> (expires <hora>)`, donde `API_URL` termina en `/api/mobile/` y es la dirección que usa la app. Después sigue en primer plano hasta que pulses Ctrl-C o venza la sesión, y entonces imprime `relay closed`.
+Necesita `LYNKEUS_REPORTS_KEY` (o `LYNKEUS_CLOUD_KEY`). Escribe por stderr `relay listening: <API_URL> (expires <hora>)`, donde `API_URL` es la dirección que tiene que usar la app. Después sigue en primer plano hasta que pulses Ctrl-C o venza la sesión, y entonces imprime `relay closed`.
+
+Qué rutas llegan al backend y qué cabeceras se reenvían se configura. Sin opciones pasan todas las rutas y todas las cabeceras salvo las hop-by-hop; con `--prefix` limitas las rutas a las que empiezan con ese prefijo y con `--headers` reenvías solo las cabeceras que nombres.
 
 | Opción | Por defecto | Qué hace |
 |---|---|---|
 | `--cloud <url>` | `LYNKEUS_REPORTS_URL`, o `https://lynkeus.io` | El servicio de relay. Fuera de loopback exige TLS. |
 | `--backend <url>` | `http://127.0.0.1:3000` | El backend. Solo HTTP(S) sobre `localhost`, `127.0.0.1` o `::1`. |
-| `--prefix <path>` | `/api/mobile/` | El prefijo de rutas que se reenvía. Debe empezar con `/api/mobile/`. |
+| `--prefix <path>` | todas las rutas | Reenvía solo las rutas que empiezan con este prefijo. |
+| `--headers <list>` | todas salvo las hop-by-hop | Cabeceras a reenviar, separadas por comas; las demás se descartan. |
 | `--ttl <seconds>` | `900` | Vida de la sesión, como máximo `3600`. |
 
 Termina con `2` si falta la clave y con `1` si no se puede crear la sesión, si el servicio no entrega el secreto del socket (es más viejo que la CLI) o si la conexión no se abre.
@@ -1621,7 +1621,7 @@ Termina con `2` si falta la clave y con `1` si no se puede crear la sesión, si 
 lynkeus login [--cloud <url>] [--no-browser]
 ```
 
-Inicia tu sesión en lynkeus.io desde el navegador, para que un miembro de una organización con un asiento de Lynkeus FastSim pueda bajarlo sin una API key. Abre la página de acceso del servicio, donde entras y eliges la organización, y un listener en `127.0.0.1` recibe la respuesta: una sola petición, en un puerto al azar, durante 15 minutos como máximo. El acceso usa PKCE, y la CLI se registra en el servicio en cada inicio de sesión. Con `--no-browser`, o si no se logra abrir un navegador, imprime la dirección para que la abras tú. La página del navegador responde recién cuando el código se canjea por los tokens: muestra con qué cuenta y en qué organización entraste, o explica por qué no se completó (elegiste Deny, la respuesta era de otro inicio de sesión o el servicio la rechazó) y cómo volver a intentarlo.
+Inicia tu sesión en lynkeus.io desde el navegador, para usar Lynkeus FastSim sin una API key en una organización que lo tiene habilitado. Abre la página de acceso del servicio, donde entras y eliges la organización, y un listener en `127.0.0.1` recibe la respuesta: una sola petición, en un puerto al azar, durante 15 minutos como máximo. El acceso usa PKCE, y la CLI se registra en el servicio en cada inicio de sesión. Con `--no-browser`, o si no se logra abrir un navegador, imprime la dirección para que la abras tú. La página del navegador responde recién cuando el código se canjea por los tokens: muestra con qué cuenta y en qué organización entraste, o explica por qué no se completó (elegiste Deny, la respuesta era de otro inicio de sesión o el servicio la rechazó) y cómo volver a intentarlo.
 
 Guarda los tokens en `~/.config/lynkeus/credentials.json` (`XDG_CONFIG_HOME` cambia la carpeta), con permisos solo para ti y una entrada por dirección de servicio, así que pueden convivir varios. Imprime en qué servicio, con qué cuenta y en qué organización entraste, y dónde quedó el archivo; nunca los tokens. `lynkeus fastsim install` usa esa sesión cuando no hay `LYNKEUS_CLOUD_KEY` y la renueva antes de que venza. Sale con `1` si el acceso falla o se rechaza; si pulsas Deny, la terminal lo dice en una línea (`You chose Deny on lynkeus.io: not signed in. To try again: lynkeus login`) y cualquier otro error del servicio se muestra tal como lo envía. No es una herramienta de MCP: iniciar sesión en el navegador es un paso de una persona.
 
@@ -1641,29 +1641,25 @@ Borra de esta máquina la sesión guardada de ese servicio. Los tokens siguen si
 ### `lynkeus fastsim install`
 
 ```bash
-lynkeus fastsim install [--version <versión>] [--platform ios|android] [--variant <nombre>] [--cloud <url>] [--force] [--line <línea>] [--no-browser]
+lynkeus fastsim install [--version <versión>] [--platform ios|android] [--variant <nombre>] [--cloud <url>] [--force] [--no-browser]
 ```
 
-Lynkeus FastSim forma parte del plan Team (planes en <https://lynkeus.io/pricing>); si el servicio lo rechaza por falta de plan o de lugar, el mensaje termina diciendo dónde conseguirlo. Baja Lynkeus FastSim, el simulador que dibuja la app en un Mac o en Linux sin el simulador de Xcode ni un emulador, disponible para las organizaciones cuyo plan lo incluye. El comando le pregunta a lynkeus.io qué versiones puede instalar tu organización, baja el build de esta máquina y de `--platform`, verifica su SHA-256 y su firma Ed25519, y lo descomprime en `~/.cache/lynkeus/fastsim/<versión>/<variante>/` (`LYNKEUS_FASTSIM_DIR` cambia esa carpeta). Lynkeus firma cada paquete y la CLI trae la clave pública: una versión sin firma, o con una que no corresponde a los bytes, se rechaza con `fastsim <versión> is not signed by Lynkeus: not installed` y no se escribe nada. Adentro del paquete hay un README que explica cómo levantar un host para tu app. La [guía de FastSim](/es/guides/fastsim/) cuenta el flujo completo.
+Instala [Lynkeus FastSim](/es/guides/fastsim/) para esta máquina y la plataforma de `--platform`. FastSim local no se activa por tu cuenta: Lynkeus lo habilita para organizaciones puntuales que lo piden a [admin@lynkeus.io](mailto:admin@lynkeus.io). El comando le pregunta a lynkeus.io qué puede instalar tu organización, baja el build, comprueba que esté íntegro y firmado por Lynkeus, y lo descomprime en `~/.cache/lynkeus/fastsim/` (`LYNKEUS_FASTSIM_DIR` cambia esa carpeta). Al terminar dice dónde quedó. Si esa versión ya está instalada, la deja como está; con `--force` la vuelve a bajar. Instala cada plataforma que pruebes por separado. Por MCP es la herramienta `fastsim_install`.
 
-Usa `LYNKEUS_CLOUD_KEY`, una API key que un owner de tu organización creó con **May download Lynkeus FastSim** (con otra key el servicio responde `this key may not download Lynkeus FastSim`). Si esa variable no está, usa la sesión que guardó [`lynkeus login`](#lynkeus-login) para el servicio, que sirve a un miembro con un lugar de FastSim; si no hay ni una cosa ni la otra, una persona en una terminal (stdin y stderr son terminales y `CI` no está definida) inicia sesión primero, como lo hace `lynkeus login`, y la instalación sigue; una sesión que el servicio rechaza (terminada o revocada) se renueva igual, una sola vez. Los scripts, el CI y el servidor MCP nunca abren un navegador: terminan con `2` y necesitan la key, y una sesión rechazada te pide ejecutar `lynkeus login` otra vez. Con `--no-browser` se imprime la dirección de inicio de sesión en vez de abrirla. Al terminar al terminar te dice dónde quedó instalado. Si la versión ya está instalada, la deja como está; con `--force` la vuelve a bajar. Instala cada plataforma que pruebes por separado. Con `--line w08` también baja una línea de host para esa versión, es decir, un host compilado contra otra línea de `react-native-worklets` distinta de la del kit. `fastsim-bundle` la pide en el archivo `host` del bundle cuando la app la necesita. La línea viene en un paquete aparte, `fastsim-<versión>-<variante>-<línea>.tar.gz`, se verifica igual que el kit y solo agrega `bin/fastsim-host-<línea>`, sin cambiar ningún archivo del kit. Se baja una sola vez por versión. `lynkeus case run` la baja por su cuenta cuando el bundle la pide; si no hay conexión, te dice qué archivo hace falta. Las líneas que conoce cada versión están en su `share/host-lines.tsv`. Por MCP, el mismo comando es la herramienta `fastsim_install`.
+Usa `LYNKEUS_CLOUD_KEY` si está definida, con una API key de la organización que tenga permiso para FastSim, y si no la sesión que guardó [`lynkeus login`](#lynkeus-login). Si no hay ninguna de las dos y estás en una terminal, primero te hace iniciar sesión y después sigue. Un script, el CI o el servidor MCP nunca abren un navegador: terminan con `2` y piden la key, o que una persona ejecute `lynkeus login`. Con `--no-browser` se imprime la dirección de inicio de sesión en vez de abrirla.
 
-| Máquina | `--platform ios` | `--platform android` |
-|---|---|---|
-| Mac con Apple Silicon | `darwin-arm64-ios` (unos 8 MB) | `darwin-arm64-android` (unos 65 MB) |
-| Linux x64 o arm64 | `linux-<arch>-ios` | `linux-<arch>-android` |
-
-En Windows, ejecuta Lynkeus dentro de WSL2: ahí instala el build de Linux. Los Mac con Intel no están soportados.
+Funciona en un Mac con Apple Silicon y en Linux (x64 o arm64). En Windows, ejecuta Lynkeus dentro de WSL2. Los Mac con Intel no están soportados.
 
 | Flag | Por defecto | Para qué |
 |---|---|---|
-| `--version <versión>` | `latest` | La versión a instalar, por ejemplo `2026.11.17`. |
-| `--platform <ios\|android>` | `ios` | La plataforma que dibuja el build. |
-| `--variant <nombre>` | el build de esta máquina | Un build por su nombre, que reemplaza al de la máquina: `darwin-arm64-ios`, `linux-x64-android`. |
+| `--version <versión>` | `latest` | La versión a instalar. |
+| `--platform <ios\|android>` | `ios` | La plataforma de la app. |
+| `--variant <nombre>` | el build de esta máquina | Un build por su nombre, en lugar del que corresponde a esta máquina, por ejemplo `linux-x64-android`. |
 | `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. `LYNKEUS_REPORTS_URL` no lo cambia, y `LYNKEUS_REPORTS_KEY` solo se envía cuando apunta a este mismo servicio. |
 | `--force` | | Baja y descomprime de nuevo. |
+| `--no-browser` | | Imprime la dirección de inicio de sesión en lugar de abrirla. |
 
-Con `LYNKEUS_FASTSIM_DIR` cambias la carpeta de instalación. Sale con `2` si no hay ni una key ni una sesión, y con `1` si tu organización no tiene FastSim habilitado, si la versión no existe o si la descarga llega dañada o sin firma.
+Sale con `2` si no hay ni una key ni una sesión, y con `1` si tu organización no tiene FastSim habilitado, si no hay build para esta máquina o si la descarga falla.
 
 ### `lynkeus fastsim grant`
 
@@ -1671,16 +1667,14 @@ Con `LYNKEUS_FASTSIM_DIR` cambias la carpeta de instalación. Sale con `2` si no
 lynkeus fastsim grant [--platform ios|android] [--variant <nombre>] [--print] [--cloud <url>]
 ```
 
-Imprime el permiso (grant) que un host de Lynkeus FastSim necesita para arrancar. [`lynkeus case run`](#lynkeus-case-run) lo pide por sí mismo antes de arrancar hosts con el `bin/fastsim-run` de Lynkeus FastSim y lo pasa en `FASTSIM_GRANT` (si no está ya definida), así que este comando sirve para comprobar que funciona y para ejecutar `bin/fastsim-run` a mano, que recurre a `npx --no-install lynkeus fastsim grant --variant <variante>` y necesita lynkeus instalado. Elige el build igual que [`lynkeus fastsim install`](#lynkeus-fastsim-install) y usa las mismas credenciales: `LYNKEUS_CLOUD_KEY`, o si no la [sesión](#lynkeus-login) guardada, que renueva cuando vence. Si no hay ninguna, inicia sesión solo cuando stdin y stderr son terminales y `CI` no está definida; si no, termina con `2`, así que el `fastsim-run` de un script nunca espera un navegador. No sigue una redirección del servicio.
-
-Un grant vale una hora. El comando lo guarda en `~/.cache/lynkeus/fastsim/grants/<servicio>/<variante>.json` (`XDG_CACHE_HOME` cambia la carpeta; el archivo es legible solo por ti) y lo reutiliza mientras le queden más de 5 minutos. Cuando lo lee un script (stdout no es una terminal), imprime por stdout únicamente el grant y los mensajes van a stderr. En una terminal muestra en cambio un resumen, con un tilde, el build y hasta cuándo vale, para que el token no quede a la vista; con `--print` lo muestra igual, y `--json` siempre lo incluye. Sale con `2` si no hay ni una key ni una sesión, y con `1` si el servicio lo rechaza (sin permiso para FastSim, una key o sesión que no acepta, sin grants configurados) o no responde. No es una herramienta de MCP.
+Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSim necesita el permiso de lynkeus.io, y [`lynkeus case run`](#lynkeus-case-run) lo pide por su cuenta con la misma key o sesión que `fastsim install`. Este comando sirve para comprobarlo a mano. En una terminal muestra un resumen sin el token; con `--print` o `--json` lo incluye. Sale con `2` si no hay ni una key ni una sesión, y con `1` si el servicio lo rechaza o no responde. No es una herramienta de MCP.
 
 | Flag | Por defecto | Para qué |
 |---|---|---|
-| `--platform <ios\|android>` | `ios` | La plataforma que dibuja el build. |
-| `--variant <nombre>` | el build de esta máquina | Un build por su nombre, que reemplaza al de la máquina. |
+| `--platform <ios\|android>` | `ios` | La plataforma de la app. |
+| `--variant <nombre>` | el build de esta máquina | Un build por su nombre. |
 | `--print` | no | Muestra el token también en una terminal. |
-| `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. `LYNKEUS_REPORTS_URL` no lo cambia, y `LYNKEUS_REPORTS_KEY` solo se envía cuando apunta a este mismo servicio. |
+| `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. |
 
 ### `lynkeus fastsim start`
 
@@ -1688,11 +1682,11 @@ Un grant vale una hora. El comando lo guarda en `~/.cache/lynkeus/fastsim/grants
 lynkeus fastsim start <bundle> [--kit <carpeta>] [--timeout <ms>]
 ```
 
-Arranca un host de Lynkeus FastSim sobre un bundle hecho con el `bin/fastsim-bundle` del paquete y le conecta la sesión, para recorrer la app en FastSim antes de escribir un caso: desde ese momento [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` y los demás comandos la manejan a ella. Está pensado para un cliente MCP (`fastsim_start`) o una [`lynkeus session`](#lynkeus-session); desde una terminal, arranca tú `bin/fastsim-run <bundle> <puerto>`. El host se conecta al puerto del driver de la sesión y reemplaza a la app que estuviera conectada; cierra antes la app del Simulator, o vuelve a conectarse. Usa el FastSim instalado más reciente que dibuja la plataforma del bundle, salvo que `--kit` indique otro; pide el permiso igual que [`lynkeus case run`](#lynkeus-case-run) y espera hasta `--timeout` a que la app se conecte. Si el bundle es más viejo que el código de la app, primero lo vuelve a empaquetar con el `bin/fastsim-bundle` del kit, igual que [`lynkeus case run`](#lynkeus-case-run); si eso falla, no arranca ningún host y la respuesta trae el comando que hay que ejecutar. La respuesta indica el log del host (`<bundle>/hosts/<puerto>.err`), dice si volvió a empaquetar y avisa si su app no ofrece capturas, video ni reloj (un bundle anterior a que `fastsim-bundle` agregara los controles de FastSim, o `lynkeus-agent` anterior a 0.7.6).
+Arranca Lynkeus FastSim con un bundle de tu app y le conecta la sesión, para recorrer la app antes de escribir un caso: desde ese momento [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` y los demás comandos la manejan a ella, y cada respuesta empieza con `[FastSim iOS]` o `[FastSim Android]`. Está pensado para un cliente MCP (`fastsim_start`) o una [`lynkeus session`](#lynkeus-session). Una app que ya estaba conectada (la de un simulador, por ejemplo) sigue ahí, pero nadie la maneja hasta que FastSim se detiene. Espera hasta `--timeout` a que la app se conecte. Si el bundle es más viejo que el código de la app, primero lo vuelve a empaquetar, igual que [`lynkeus case run`](#lynkeus-case-run); si eso falla, no arranca nada y la respuesta trae el comando que hay que ejecutar. La respuesta indica dónde queda el log (`<bundle>/hosts/<puerto>.err`).
 
 | Opción | Por defecto | Qué hace |
 |---|---|---|
-| `--kit <carpeta>` | el más reciente instalado para la plataforma del bundle | La carpeta de Lynkeus FastSim cuyo `bin/fastsim-run` arranca el host. |
+| `--kit <carpeta>` | la instalación más reciente para la plataforma del bundle | La carpeta de Lynkeus FastSim que se usa. |
 | `--timeout <ms>` | `60000` | Cuánto esperar a que la app se conecte. |
 
 ### `lynkeus fastsim stop`

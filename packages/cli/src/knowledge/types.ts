@@ -48,7 +48,7 @@ export type ScreenNode = {
   file: SourcePath | null;
   declaredIn: SourcePath;
   /**
-   * The top-level component of declaredIn whose JSX declares this route (`LibraryTabs`), when it can be told: the
+   * The top-level component of declaredIn whose JSX declares this route (`SettingsTabs`), when it can be told: the
    * parent route is the one bound to that component, as a file can hold the root navigator and a nested one.
    */
   declaredBy?: string;

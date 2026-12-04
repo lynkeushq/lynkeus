@@ -3,8 +3,7 @@ import { SDK_MODULES, sdkReader, type SdkModule } from './sdkReaders';
 
 // What the app tells its analytics, crash and support SDKs, on a simulator, an emulator or a phone. The SDKs' JavaScript
 // calls their native modules; each call is kept here and goes on to the SDK as it would have. fastsim and the
-// headless host record the same calls in their stand-ins for those modules; the `analytics` command reads them
-// the same way from all three.
+// headless host record the same calls; the `analytics` command reads them the same way from all three.
 type Native = Record<string, unknown>;
 export type SdkCall = { sdk: string; name: string; properties?: Record<string, unknown> };
 

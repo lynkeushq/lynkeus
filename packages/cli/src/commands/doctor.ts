@@ -47,7 +47,7 @@ type NativeRef = { name: string; file: string; line: number; how: string };
 const SCAN_DIRS = ['app', 'src', 'modules', 'components', 'screens'];
 const SKIP = new Set(['node_modules', '.git', 'ios', 'android', 'lib', 'build', '.lynkeus', '__tests__', '__mocks__']);
 const CODE = /\.[cm]?[jt]sx?$/;
-// A unit test's native module is its own mock's business, not the app's (trial run 35 listed a helpers.test.ts).
+// A unit test's native module is its own mock's business, not the app's.
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
 const walk = (dir: string, out: string[]): void => {
@@ -172,8 +172,8 @@ const NITRO = 'react-native-nitro-modules';
 
 /**
  * The app's dependencies built on Nitro: each creates its native object as it is imported, through
- * react-native-nitro-modules, which under jest has no native side and throws "Failed to install Nitro" (trial run 35:
- * react-native-nitro-bg-timer-plus). The empty answer other native modules get does not reach them.
+ * react-native-nitro-modules, which under jest has no native side and throws "Failed to install Nitro". The empty
+ * answer other native modules get does not reach them.
  */
 export const nitroPackages = (root: string, deps: string[]): string[] =>
   deps.filter((name) => {

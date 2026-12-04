@@ -369,10 +369,10 @@ test('a gitignored copy the app reads, older than its tracked source and differe
   };
   const now = Date.now() / 1000;
   write('.gitignore', 'dist\nnode_modules\n');
-  write('assets/base/i18n/en.json', '{"threads.replies":"1 answer"}', now);
-  write('assets/base/i18n/es.json', '{"threads.replies":"1 respuesta"}', now);
-  write('dist/assets/i18n/en.json', '{"threads.replies":"1 reply"}', now - 600);
-  write('dist/assets/i18n/es.json', '{"threads.replies":"1 respuesta"}', now - 600);
+  write('assets/base/i18n/en.json', '{"posts.comments":"1 note"}', now);
+  write('assets/base/i18n/es.json', '{"posts.comments":"1 comentario"}', now);
+  write('dist/assets/i18n/en.json', '{"posts.comments":"1 comment"}', now - 600);
+  write('dist/assets/i18n/es.json', '{"posts.comments":"1 comentario"}', now - 600);
   write('node_modules/x/i18n/en.json', '{}', now - 600);
   execFileSync('git', ['init', '-q'], { cwd: root });
   execFileSync('git', ['add', '.'], { cwd: root });
@@ -382,6 +382,6 @@ test('a gitignored copy the app reads, older than its tracked source and differe
     staleCopiesWarning(stale),
     /^⚠ dist\/assets\/i18n\/en\.json is older than assets\/base\/i18n\/en\.json, and differs from it: the app reads a copy a script made/,
   );
-  write('dist/assets/i18n/en.json', '{"threads.replies":"1 answer"}', now + 5);
+  write('dist/assets/i18n/en.json', '{"posts.comments":"1 note"}', now + 5);
   assert.deepEqual(staleGeneratedCopies(root), []);
 });

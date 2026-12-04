@@ -96,7 +96,7 @@ npx lynkeus hello                        # what the app said about itself: platf
 npx lynkeus screen                       # what is on screen right now, in ~8 ms
 npx lynkeus screen --tree                # the same as nested lines of meaning, no geometry
 npx lynkeus press '#next-button'         # by testId, "text", index or x,y
-npx lynkeus type "1124888418" '#phone-input'
+npx lynkeus type "1155550123" '#phone-input'
 npx lynkeus swipe up                     # or on a target: drives its gesture (a slider, a sheet)
 npx lynkeus wait Settings.Main               # or a target: '#next-button', with --gone to wait for it to leave; or 800 (ms)
 npx lynkeus wait '#row-25' --scroll          # swipe the nearest scroller until it is in the window
@@ -110,7 +110,7 @@ npx lynkeus nav Checkout.Confirm '{"id":"abc"}'   # a teleport, not a user actio
 npx lynkeus back
 npx lynkeus launch --clean               # relaunch the app, run its reset command, wait for the agent
 npx lynkeus map plan --from Settings.Main --to Settings.Profile   # which buttons to press, screen by screen
-npx lynkeus run flows/login.json --var phone=1124888418 --diff --screenshots
+npx lynkeus run flows/login.json --var phone=1155550123 --diff --screenshots
 npx lynkeus smoke                        # open every parameter-free route, record what renders
 npx lynkeus crawl Settings.Main --depth 2    # press every safe button, learn where it leads
 npx lynkeus lint                         # unlabeled controls, small targets, low contrast, untranslated keys, covered/clipped

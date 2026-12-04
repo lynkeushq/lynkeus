@@ -91,10 +91,6 @@ Del lado de JavaScript, además, el cliente del agente solo se carga cuando `ena
 
 ## Lo que el sistema le entrega a la app
 
-:::caution
-`lynkeus launch` y los comandos `os` de esta sección no se ejecutaron en Android durante la verificación de esta documentación. Lo que sigue describe lo que hace el código. En el emulador se comprobaron la conexión del agente, la lectura de la pantalla y `lynkeus screenshot`.
-:::
-
 Los comandos del grupo `os` actúan sobre el emulador desde afuera, a través de `adb`. En Android hay cuatro disponibles, además de `os deeplink`:
 
 | Comando | Qué hace |
@@ -174,7 +170,7 @@ Si actualizaste el CLI sin recompilar la app, Lynkeus avisa que las versiones di
 
 - **Un teléfono por USB** funciona como un emulador (ver [Un teléfono por USB](#un-teléfono-por-usb)). Lo que el CLI hace desde afuera pasa por `adb` sobre el dispositivo.
 - **Video.** `case run --video` filma solo donde el host ofrece un comando `record`. Una sesión de emulador no lo ofrece: la ejecución conserva sus capturas y no tiene película.
-- **Notificaciones push e idioma.** No hay comando para entregarlas o cambiarlo en Android.
+- **Notificaciones push.** No hay comando para entregarlas en Android. El idioma de la app se fija con `os language` solo desde Android 13.
 - **Respuestas simuladas.** `lynkeus mock` y el paso `app.mock` funcionan en un emulador: contesta el agente dentro de la app (con `lost` incluido, y sin `--sticky`).
 - **Builds de producción.** El agente no funciona en uno, y es intencional.
 

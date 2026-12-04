@@ -16,7 +16,7 @@ test('a film plays when its index says how long it is; an empty one, or one with
   const empty = path.join(dir, 'empty.mp4');
   fs.writeFileSync(empty, '');
   assert.deepEqual(checkFilm(empty), { missing: 'the file is empty: the recorder never finished it' });
-  // What trial 7's films were: frames written, the index never.
+  // Frames written, the index never.
   const cut = path.join(dir, 'cut.mp4');
   fs.writeFileSync(cut, mp4Of(2.5).subarray(0, 40));
   assert.match((checkFilm(cut) as { missing: string }).missing, /^the file \(40 bytes\) has no index \(moov\)/);
