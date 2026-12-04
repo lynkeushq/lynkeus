@@ -10,7 +10,7 @@ import type { RunCase, RunEventChange, RunManifest, RunStep } from 'lynkeus-prot
 
 import { PROGRESS_FILE } from '../cases/progress.js';
 import { describeEventChanges } from '../knowledge/eventChanges.js';
-import { REFUSED_FILE } from './report.js';
+import { PICTURES_FILE, REFUSED_FILE } from './report.js';
 
 export const COMMENT_MARKER = '<!-- lynkeus results -->';
 export const COMMENT_FILE = 'comment.md';
@@ -101,7 +101,6 @@ const named = (target: string) => TARGET_NAMES[target] ?? target;
 /** The `--on` name of a run file's target. */
 const onName = (target: string) => target.replace(/^fastsim-/, 'fastsim:');
 
-const fileUrl = (report: string, file: string) => `${report.replace(/\/+$/, '')}/files/${file.split('/').map(encodeURIComponent).join('/')}`;
 
 /** Each case once, as its last attempt ended. */
 const lastOf = (cases: RunCase[]) => [...new Map(cases.map((c) => [c.id, c])).values()];
@@ -132,6 +131,16 @@ const onScreenFor = (c: RunCase, expected: string | undefined, change?: CommentC
   return (c.diagnosis ?? []).map((d) => /^"(?:[^"\\]|\\.)*" is not on screen; "((?:[^"\\]|\\.)*)" is\b/.exec(d)?.[1]).find(Boolean);
 };
 
+// The links the service gave the failure frames (`pictures.json`): a private report's own file addresses show broken in
+// a comment, since GitHub fetches its images with no sign-in. Without them a comment shows no picture.
+const picturesOf = (dir: string): Record<string, string> => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, PICTURES_FILE), 'utf8')) as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
+
 const notKept = (dir: string): Set<string> => {
   try {
     return new Set(JSON.parse(fs.readFileSync(path.join(dir, REFUSED_FILE), 'utf8')) as string[]);
@@ -142,6 +151,7 @@ const notKept = (dir: string): Set<string> => {
 
 const failureOf = (c: RunCase, lane: CommentLane, change?: CommentChange): Failure => {
   const refused = notKept(lane.dir);
+  const shown = lane.report ? picturesOf(lane.dir) : {};
   const index = c.steps.findIndex((s) => s.status === 'failed');
   const step = c.steps[index];
   const sought = step ? soughtBy(step) : {};
@@ -155,9 +165,9 @@ const failureOf = (c: RunCase, lane: CommentLane, change?: CommentChange): Failu
     ...sought,
     ...(onScreen ? { onScreen } : {}),
     ...(report ? { report } : {}),
-    ...(lane.report && step?.screenshot && !refused.has(step.screenshot) ? { picture: fileUrl(lane.report, step.screenshot) } : {}),
-    ...(lane.report && c.gif && !refused.has(c.gif) ? { gif: fileUrl(lane.report, c.gif) } : {}),
-    ...(lane.report && step?.baseScreenshot && !refused.has(step.baseScreenshot) ? { base: fileUrl(lane.report, step.baseScreenshot) } : {}),
+    ...(step?.screenshot && shown[step.screenshot] ? { picture: shown[step.screenshot] } : {}),
+    ...(c.gif && shown[c.gif] ? { gif: shown[c.gif] } : {}),
+    ...(step?.baseScreenshot && shown[step.baseScreenshot] ? { base: shown[step.baseScreenshot] } : {}),
     ...(c.gif && refused.has(c.gif) ? { gifRefused: true } : {}),
   };
 };
@@ -341,12 +351,23 @@ const grouped = (o: { root?: string; macros?: string[]; groups: { cause: Cause; 
             '|---|---|---|',
             ...failures.map((f) => `| ${name(f)} | ${f.step ? `step ${f.index + 1}, ${code(stepLabel(f.step), 60)}` : '—'} | ${shot(f)} |`),
           ];
+    // Each failure's screen beside the others, so a glance shows what changed on every target.
+    const pictured = failures.filter((f) => f.picture).slice(0, 4);
+    const pictures = pictured.length
+      ? [
+          '',
+          `| ${pictured.map((f) => `${code(f.c.id)}${several ? ` · ${named(f.target)}` : ''}, step ${f.index + 1}`).join(' | ')} |`,
+          `|${pictured.map(() => '---|').join('')}`,
+          `| ${pictured.map((f) => `<img src="${f.picture}" width="200" alt="${cell(f.c.id)} at step ${f.index + 1}">`).join(' | ')} |`,
+        ]
+      : [];
     const macro = failures.length > 1 ? o.macros?.find((m) => failures.every((f) => f.step?.step === m || f.step?.step.startsWith(`${m} `))) : undefined;
     return [
       '',
       `**${heading}**`,
       '',
       ...table,
+      ...pictures,
       ...(macro ? ['', `One fix covers ${failures.length === 2 ? 'both' : 'them all'}: the ${code(macro)} macro in lynkeus.config.json.`] : []),
       ...(failures[0] ? ['', '```sh', reproduce(o.root, failures[0]), '```'] : []),
     ];

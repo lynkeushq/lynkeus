@@ -147,10 +147,11 @@ test("the workflow's comment step creates one comment and updates it after", () 
   assert.match(fs.readFileSync(path.join(root, 'lynkeus-comment.md'), 'utf8'), /actions\/runs\/9\) \(report\.html\)/);
 });
 
-const runDir = (cases: object[], target = 'fastsim-ios') => {
+const runDir = (cases: object[], target = 'fastsim-ios', pictures?: Record<string, string>) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-comment-'));
   fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify({ schema: 1, target }));
   fs.writeFileSync(path.join(dir, 'cases.jsonl'), cases.map((l) => JSON.stringify(l)).join('\n'));
+  if (pictures) fs.writeFileSync(path.join(dir, 'pictures.json'), JSON.stringify(pictures));
   return dir;
 };
 const welcome = {
@@ -187,7 +188,7 @@ test('one failure is told whole: the change behind it, expected against on scree
   fs.mkdirSync(path.join(root, 'cases'));
   fs.writeFileSync(path.join(root, 'cases', 'sign-in.md'), '---\nid: sign-in\n---\nsteps:\n  - app.see: { text: "Your app, almost ready for launch!" }\n');
   const text = commentOf({
-    lanes: [{ dir: runDir([welcome]), report: 'https://lynkeus.io/r/abc' }],
+    lanes: [{ dir: runDir([welcome], 'fastsim-ios', { 'sign-in/02.avif': 'https://lynkeus.io/p/aa.avif' }), report: 'https://lynkeus.io/r/abc' }],
     change,
     root,
     artifactUrl: 'https://github.com/a/b/actions/runs/7',
@@ -197,7 +198,7 @@ test('one failure is told whole: the change behind it, expected against on scree
     /^<!-- lynkeus results -->\n### ❌ 1 case broke: “Signing in shows the welcome screen”\n\nThis PR changed `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`, and the case still checks the old text\./,
   );
   assert.match(text, /```diff\n- expected {3}"Your app, almost ready for launch!"\n\+ on screen {2}"Your app is ready!"\n```/);
-  assert.match(text, /<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/02\.avif" width="220"/);
+  assert.match(text, /<img src="https:\/\/lynkeus\.io\/p\/aa\.avif" width="220"/);
   assert.match(text, /✓ 1 {2}press #login-button\n✗ 2 {2}see Your app, almost ready for launch! {3}\(waited 3\.0 s\)/);
   assert.match(text, /\*\*Is the new text intended\?\*\*\n- Yes → update line 5 of `cases\/sign-in\.md`/);
   assert.match(text, /- No → restore it in `app\/i18n\/en\.ts`\.\n```sh\nnpx lynkeus case run cases\/sign-in\.md --on fastsim:ios\n```/);
@@ -231,6 +232,21 @@ test('headless says why there is no picture and shows the screen as text instead
   assert.match(several, /\*\*2\. testID renamed: `#login-button → #sign-in-button` in `app\/Login\.tsx`\*\*/);
   assert.match(several, /\| `sign-out` \| step 1, `press #login-button` \|/);
   assert.match(several, /No screenshot here: the runs are not pushed/);
+});
+
+test('grouped failures show each screen side by side, one per target', () => {
+  const text = commentOf({
+    lanes: [
+      { dir: runDir([welcome], 'fastsim-ios', { 'sign-in/02.avif': 'https://lynkeus.io/p/ios.avif' }), report: 'https://lynkeus.io/r/ios' },
+      { dir: runDir([welcome], 'fastsim-android', { 'sign-in/02.avif': 'https://lynkeus.io/p/android.avif' }), report: 'https://lynkeus.io/r/android' },
+    ],
+    change,
+  });
+  assert.match(text, /\*\*1\. Copy changed: `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`\*\*/);
+  assert.match(text, /\| `sign-in` · FastSim iOS, step 2 \| `sign-in` · FastSim Android, step 2 \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/p\/ios\.avif" width="200"[^|]*\| <img src="https:\/\/lynkeus\.io\/p\/android\.avif"/);
+  // A pushed run with no links (a private report, a service from before them) shows no picture rather than a broken one.
+  const none = commentOf({ lanes: [{ dir: runDir([welcome]), report: 'https://lynkeus.io/r/abc' }], change });
+  assert.doesNotMatch(none, /<img/);
 });
 
 test('a pass says what was reached in a sentence; titles and errors ping nobody', () => {
@@ -337,24 +353,28 @@ test('the seconds before a failure become a GIF within its cap, shown in the com
   );
   assert.ok(!fs.existsSync(path.join(dir, GIF_FILE)));
 
-  const run = runDir([{ ...welcome, gif: 'sign-in/before-failure.gif' }]);
+  const run = runDir([{ ...welcome, gif: 'sign-in/before-failure.gif' }], 'fastsim-ios', { 'sign-in/before-failure.gif': 'https://lynkeus.io/p/bf.gif' });
   const shown = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
   assert.match(
     shown,
-    /<summary>Watch the failure \(4 s before it\)<\/summary>\n\n<img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/before-failure\.gif"/,
+    /<summary>Watch the failure \(4 s before it\)<\/summary>\n\n<img src="https:\/\/lynkeus\.io\/p\/bf\.gif"/,
   );
   fs.writeFileSync(path.join(run, 'not-kept.json'), JSON.stringify(['sign-in/before-failure.gif']));
+  fs.rmSync(path.join(run, 'pictures.json'));
   const free = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
   assert.doesNotMatch(free, /before-failure/);
   assert.match(free, /A GIF of the seconds before it is kept on the Team plan\./);
 });
 
 test('a failing step is shown beside how it looked on the base branch, and a macro that stops several is named', () => {
-  const at = runDir([{ ...welcome, steps: [welcome.steps[0], { ...welcome.steps[1], baseScreenshot: 'sign-in/base-2.avif' }] }]);
+  const at = runDir([{ ...welcome, steps: [welcome.steps[0], { ...welcome.steps[1], baseScreenshot: 'sign-in/base-2.avif' }] }], 'fastsim-ios', {
+    'sign-in/02.avif': 'https://lynkeus.io/p/now.avif',
+    'sign-in/base-2.avif': 'https://lynkeus.io/p/base.avif',
+  });
   const text = commentOf({ lanes: [{ dir: at, report: 'https://lynkeus.io/r/abc' }], change });
   assert.match(
     text,
-    /\| Base branch \(passed\) \| This PR \(failed at step 2\) \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/r\/abc\/files\/sign-in\/base-2\.avif"/,
+    /\| Base branch \(passed\) \| This PR \(failed at step 2\) \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/p\/base\.avif" width="220" alt="base branch"> \| <img src="https:\/\/lynkeus\.io\/p\/now\.avif"/,
   );
   const stopped = (id: string) => ({
     id,
