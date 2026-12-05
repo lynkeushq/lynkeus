@@ -29,7 +29,7 @@ The agent and the driver share a **token**: a secret the app is given when it is
 
 The **host** is where the app runs during a test. There are two kinds, and they differ in what is real.
 
-On a **device** (an iOS simulator, an Android emulator) the native layer is real: gestures, the keyboard, the camera, push delivery, WebViews, native crashes and pixels. In this documentation "device" means a simulator, an emulator or an Android phone over USB. An iPhone is not supported yet.
+On a **device** (an iOS simulator, an Android emulator) the native layer is real: gestures, the keyboard, the camera, push delivery, WebViews, native crashes and pixels. In this documentation "device" means a simulator, an emulator or an Android phone over USB. An iPhone is not supported.
 
 On the **headless host** the app runs in Node, with no simulator. `lynkeus headless start` renders the app under Jest and React Native Testing Library, with the native modules mocked, and the agent inside dials out exactly as it does on a device. It starts in about 40 seconds with no build, and several can run at once, which is what makes it suited to CI. What the operating system would hand the app (a deep link, the clock, a biometric prompt, a network failure) becomes a command instead.
 
@@ -171,7 +171,7 @@ With `--out <dir>`, the run is written as a directory that any program can read:
 
 A **report** is a run presented for people: each case step by step, the video in step with the steps, the analytics events each step sent, and why a failed case failed.
 
-`lynkeus case run --out <dir> --push` uploads the run directory to the hosted reports service at [lynkeus.io](https://lynkeus.io). The report is made when the run starts and fills case by case, so the address it prints at the start works from the first case. The service is paid, with a free plan, and it is optional: the run directory holds the same information and belongs to you. See [Reports](/guides/reports/).
+`lynkeus case run --out <dir> --push` uploads the run directory to the hosted reports service at [lynkeus.io](https://lynkeus.io). The report is made when the run starts and fills case by case, so the address it prints at the start works from the first case. The service is optional (see the plans at https://lynkeus.io/pricing): the run directory holds the same information and belongs to you. See [Reports](/guides/reports/).
 
 ## Two more words you will meet
 

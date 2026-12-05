@@ -130,7 +130,7 @@ type Style = { quote: "'" | '"'; semi: boolean; tight?: boolean };
 
 export const importStyle = (text: string): Style => {
   const imports = [...text.matchAll(IMPORT)];
-  // `import {auto}` or `import { auto }`: what the file's own braces do (Mattermost's lint wants them tight).
+  // `import {auto}` or `import { auto }`: what the file's own braces do (a lint that wants them tight).
   const braces = [...text.matchAll(/\{(\s?)[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*(\s?)\}/g)];
   const tight = braces.length > 0 && braces.filter((m) => m[1] === '' && m[2] === '').length > braces.length / 2;
   if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text), tight };
@@ -147,8 +147,8 @@ const mountLines = (expo: boolean, style: Style = { quote: "'", semi: false }): 
 };
 
 /**
- * The files init changed, put through the project's own formatter, so what it added passes the project's lint
- * (trial run 34: 11 ESLint errors in index.tsx and metro.config.js): ESLint's --fix when the project has ESLint, else
+ * The files init changed, put through the project's own formatter, so what it added passes the project's lint:
+ * ESLint's --fix when the project has ESLint, else
  * Prettier. The note, or nothing when the project has neither or it failed.
  */
 export const formatTouched = (root: string, files: string[]): string | undefined => {

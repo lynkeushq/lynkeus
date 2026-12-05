@@ -8,8 +8,8 @@ type Expression = import('ts-morph').ts.Expression;
 const ID_PROPS = new Set(['testID', 'nativeID']);
 /** Props that label an element: a case can find it by this text. */
 const LABEL_PROPS = new Set(['accessibilityLabel', 'aria-label']);
-// A navigator's options name the elements it draws by a prefix: React Navigation's tabBarButtonTestID (trial run
-// 35: a renamed tab's testID reached no case), headerBackTestID, tabBarAccessibilityLabel.
+// A navigator's options name the elements it draws by a prefix: React Navigation's tabBarButtonTestID, headerBackTestID,
+// tabBarAccessibilityLabel: without them a renamed tab's testID reaches no case.
 const ID_OPTION = /^[a-z]\w*TestI[Dd]$/;
 const LABEL_OPTION = /^[a-z]\w*AccessibilityLabel$/;
 

@@ -158,7 +158,7 @@ Reanimated y gesture-handler quedan intactos a propósito: su soporte para Jest 
 
 Las opciones que acepta son `skip`, `overrides`, `network`, `networkHosts`, `websocket`, `animations`, `deviceVersion` y `locale`.
 
-**Idioma y zona horaria.** Si la ejecución arranca con `--locale es-AR` (o con `launch.locale` en `lynkeus.config.json`), la app ve ese idioma en todos los lugares donde lo consulta: expo-localization, react-native-localize y el propio `Intl`. Un `toLocaleString()` o un `new Intl.NumberFormat()` sin idioma da formato de es-AR. Los separadores, la moneda, el reloj de 12 o 24 horas y el primer día de la semana salen de lo que Intl dice que muestra un teléfono configurado así. `--time-zone` cambia a la vez la zona que informan esas bibliotecas y la zona en la que corre `Date` (el `TZ` del host). La opción `locale` de la entrada da las mismas respuestas cuando la ejecución no fija otra, pero no mueve la zona de `Date`: eso solo lo hace el entorno del host.
+**Idioma y zona horaria.** Si la ejecución arranca con `--locale es-ES` (o con `launch.locale` en `lynkeus.config.json`), la app ve ese idioma en todos los lugares donde lo consulta: expo-localization, react-native-localize y el propio `Intl`. Un `toLocaleString()` o un `new Intl.NumberFormat()` sin idioma da formato de es-AR. Los separadores, la moneda, el reloj de 12 o 24 horas y el primer día de la semana salen de lo que Intl dice que muestra un teléfono configurado así. `--time-zone` cambia a la vez la zona que informan esas bibliotecas y la zona en la que corre `Date` (el `TZ` del host). La opción `locale` de la entrada da las mismas respuestas cuando la ejecución no fija otra, pero no mueve la zona de `Date`: eso solo lo hace el entorno del host.
 
 La ruta del archivo puede ir en `lynkeus.config.json` como `entry`, para no repetir `--entry` en cada comando.
 
@@ -183,10 +183,10 @@ En el host no hay sistema operativo. Lo que un dispositivo recibiría del mundo 
 La red es una tabla de reglas delante de `fetch`. Con `lynkeus mock` respondes una petición antes de que llegue al backend:
 
 ```bash
-npx lynkeus mock 'GET /v3/accounts' --status 500 --delay 3000   # error lento
-npx lynkeus mock '/v3/accounts' --body '[]' --times 1           # lista vacía, una sola vez
-npx lynkeus mock 'GET /v3/session' --status 401 --sticky        # sobrevive a un reinicio de la app
-npx lynkeus mock 'POST /v1/transfers' --lost                    # el servidor la recibe; la respuesta se pierde
+npx lynkeus mock 'GET /api/orders' --status 500 --delay 3000   # error lento
+npx lynkeus mock '/api/orders' --body '[]' --times 1           # lista vacía, una sola vez
+npx lynkeus mock 'GET /api/session' --status 401 --sticky        # sobrevive a un reinicio de la app
+npx lynkeus mock 'POST /api/orders' --lost                    # el servidor la recibe; la respuesta se pierde
 npx lynkeus mock --list
 npx lynkeus mock --clear
 ```
@@ -218,7 +218,7 @@ Para todo eso, ejecuta los mismos casos en un simulador.
 
 Una app con expo-router no tiene un componente raíz: sus pantallas son archivos que carga el enrutador. Desde 0.4.0 corre igual en el host, porque la entrada renderiza el enrutador sobre esos archivos con `expo-router/testing-library`, la forma que Expo ofrece para usarlo en Jest. `headless init` escribe esa entrada cuando encuentra `expo-router` y una carpeta `app/` o `src/app/`, e instala `jest-expo` con el instalador de Expo. El agente se monta con `auto()` y reconoce las rutas: `lynkeus screen` imprime `index (__root > index)` y `nav` va a una ruta por su nombre de expo-router. La barra de pestañas nativa de la plantilla más reciente tampoco aparece aquí; para cambiar de pestaña, usa `nav`.
 
-Hay apps hechas con React Native CLI que montan el enrutador en su propio entry. Mattermost, por ejemplo, hace `<ExpoRoot context={require.context('./app/routes')} />`. `require.context` lo pone Metro y Jest no lo tiene, así que el host se lo agrega al `require` de cada módulo. Esa versión lista los archivos de código de la carpeta y carga cada uno a través de Jest, con el transform y los mocks de la app. La entrada que `headless init` escribe para estas apps (`registeredApp(() => require('../index'))`) sirve tal cual, sin tocarla.
+Hay apps hechas con React Native CLI que montan el enrutador en su propio entry, con `<ExpoRoot context={require.context('./app')} />`. `require.context` lo pone Metro y Jest no lo tiene, así que el host se lo agrega al `require` de cada módulo. Esa versión lista los archivos de código de la carpeta y carga cada uno a través de Jest, con el transform y los mocks de la app. La entrada que `headless init` escribe para estas apps (`registeredApp(() => require('../index'))`) sirve tal cual, sin tocarla.
 
 Dentro de un caso, un paso que solo tiene sentido en un lado se marca con `on:`:
 
@@ -226,7 +226,7 @@ Dentro de un caso, un paso que solo tiene sentido en un lado se marca con `on:`:
 steps:
   - on: headless
     do:
-      - app.mock: { route: "GET /v3/accounts", status: 500 }
+      - app.mock: { route: "GET /api/orders", status: 500 }
   - on: device
     do:
       - app.press: "364,84"
@@ -294,7 +294,7 @@ El host renderiza sin `React.StrictMode`, porque en producción no existe y sus 
 
 ### La memoria crece en ejecuciones largas
 
-Cada `jest.fn()` de los mocks de la app guarda con qué se lo llamó, para que un test lo lea. Bajo el host nadie lo lee, así que el host borra ese registro cada 10 segundos y los mocks siguen haciendo lo mismo. Sin eso crecía unos 20 MB por inicio de sesión y pantalla en una app grande, y agotaba un heap de 4 GB en unos 30 casos. Lo que queda crece despacio. `lynkeus call memory` lee el heap después de una recolección de basura (sin necesitar `--expose-gc`, que `NODE_OPTIONS` no admite) y dice dónde se detiene el heap (`heapLimitMb`), de modo que un ejecutor puede comparar una lectura con la del caso siguiente y con el límite. `case run --host` ya hace esa comprobación por ti antes de cada caso y reinicia el host pasado el `--host-heap` por ciento del límite.
+Cada `jest.fn()` de los mocks de la app guarda con qué se lo llamó, para que un test lo lea. Bajo el host nadie lo lee, así que el host borra ese registro cada 10 segundos y los mocks siguen haciendo lo mismo. Lo que queda crece despacio. `lynkeus call memory` lee el heap después de una recolección de basura (sin necesitar `--expose-gc`, que `NODE_OPTIONS` no admite) y dice dónde se detiene el heap (`heapLimitMb`), de modo que un ejecutor puede comparar una lectura con la del caso siguiente y con el límite. `case run --host` ya hace esa comprobación por ti antes de cada caso y reinicia el host pasado el `--host-heap` por ciento del límite.
 
 ## Próximos pasos
 

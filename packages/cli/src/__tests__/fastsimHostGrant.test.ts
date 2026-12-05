@@ -47,7 +47,7 @@ const grantFetch = (status = 201) => {
   return { calls, fetchImpl };
 };
 
-test('a licensed FastSim host command gets FASTSIM_GRANT from the in-process grant, fetched once and cached', async () => {
+test('a FastSim host command gets FASTSIM_GRANT from the in-process grant, fetched once and cached', async () => {
   const home = isolate();
   process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
   const command = kit(home, 'darwin-arm64-ios');
@@ -72,7 +72,7 @@ test('an existing FASTSIM_GRANT is kept and nothing is fetched', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('a host command that is not a licensed FastSim release gets nothing extra', async () => {
+test('a host command that is not a FastSim release needing a grant gets nothing extra', async () => {
   const home = isolate();
   const { calls, fetchImpl } = grantFetch();
   const env = { PATH: '/bin' };
@@ -106,7 +106,7 @@ test('a refused grant fails the run with exit code 1, the plans hint and without
   const result = await hostGrantEnv(ctxFor(home).ctx, kit(home, 'darwin-arm64-ios'), { fetchImpl });
   assert.ok('failed' in result);
   assert.equal(result.failed.code, 1);
-  assert.match(String(result.failed.text), /no Lynkeus FastSim entitlement\nPlans: https:\/\/lynkeus\.io\/pricing/);
+  assert.match(String(result.failed.text), /no Lynkeus FastSim entitlement\nYour organization does not have Lynkeus FastSim enabled/);
   assert.doesNotMatch(String(result.failed.text), /lk_abc|v1\./);
 });
 
@@ -134,7 +134,7 @@ test('a run longer than its grant starts its later hosts with a new one, asked f
   // Fifty minutes in, the first still has ten left: no request.
   assert.equal(await at(50), 'v1.grant1.sig');
   assert.equal(issued, 1);
-  // Seventy minutes in (run 7's restart of its Android host), the first has ended: a host gets the next one.
+  // Seventy minutes in, the first has ended: a host gets the next one.
   assert.equal(await at(70), 'v1.grant2.sig');
   assert.equal(issued, 2);
 });

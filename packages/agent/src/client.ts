@@ -86,7 +86,7 @@ const deviceLocale = (): string | undefined => {
 
 /**
  * The token a Lynkeus FastSim host hands the agent, when it was started with one (LYNKEUS_TOKEN, as Lynkeus starts
- * it): a bundle made without the token in its environment then attaches all the same (trial run 11). Only a FastSim
+ * it): a bundle made without the token in its environment then attaches all the same. Only a FastSim
  * host sets `__fastsimDevice`, before the app's code runs; a store build or a device never has it. The host is started
  * by whoever holds the token, so the app learns nothing its driver does not already prove, and the token still never
  * crosses the socket: both sides prove it, as with a token in the bundle.

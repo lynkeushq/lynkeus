@@ -387,7 +387,7 @@ static id<UIKeyInput> QaKeyInput(void) {
 #if DEBUG
 // A sheet (a pageSheet or formSheet modal, React Native's or a native stack's) shows its React surface lower on
 // screen than the surface's own origin, where the shadow tree places it: every control read as covered there, and a
-// press landed a row above its target (trial run 34).
+// press landed a row above its target.
 static BOOL QaSheetShown(void) {
   for (UIWindow *window in QaWindowsFrontFirst()) {
     for (UIViewController *vc = window.rootViewController.presentedViewController; vc; vc = vc.presentedViewController) {

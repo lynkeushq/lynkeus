@@ -255,7 +255,7 @@ Comprueba lo que la app muestra o hizo. Es la aserción principal de un caso. To
 - app.see: { target: "#balance", text: "25" }
 - app.see: { route: Checkout.Confirm, request: "GET /v1/cart" }
 - app.see: { target: "#error-banner", absent: true }
-- app.see: { target: "Renders a boolean input.", contains: true }
+- app.see: { target: "Free shipping on orders", contains: true }
 ```
 
 Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al final. Un objetivo de texto tiene que ser el texto completo de un elemento (la etiqueta de un control también vale si solo lo contiene). Para encontrar una frase dentro de un párrafo más largo, agregá `contains: true`. `text` sin objetivo ya busca dentro de cualquier texto.
@@ -274,6 +274,7 @@ Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al 
 | `props` | objeto | ninguno | Con `event`: el evento lleva estas propiedades con estos valores. |
 | `layer` | booleano o texto | ninguno | `true`: hay una capa abierta sobre la pantalla (un modal, una hoja). `false`: no hay ninguna. Un texto: hay una capa abierta cuyo `testID` lo contiene. |
 | `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
+| `browser` | texto | ninguno | Solo en Lynkeus FastSim: desde que empezó el caso, la app abrió un navegador dentro de la app (SFSafariViewController, una sesión de autenticación, expo-web-browser) en una URL que contiene este texto, por ejemplo `auth.example.com/login`. FastSim no dibuja el navegador: escribe `fastsim: browser opened <url>` en el log del host, y el paso lee eso. En otros destinos el paso queda como no soportado, porque en un dispositivo el navegador se ve en pantalla y en las capturas. Lo compruebe o no el caso, los navegadores que se abrieron aparecen al terminar, y si el caso falla el diagnóstico los menciona. Si se inicia sesión en ese navegador, la URL de vuelta sale de `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, ver [la configuración](/es/reference/configuration/#la-vuelta-del-inicio-de-sesión-en-un-navegador-dentro-de-la-app)). |
 | `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. |
 
@@ -294,9 +295,9 @@ Salta directamente a una ruta. Es un atajo para llegar adonde empieza el caso, n
 
 Después de saltar, espera a que la app esté en esa ruta y a que se aquiete.
 
-Para una pantalla que vive dentro de un navegador anidado alcanza con su nombre: `app.nav: DemoPodcastList`. React Navigation no llega a una pantalla de un navegador que todavía no está montado, así que Lynkeus entra por los padres (aquí, `Demo`). Los saca del camino en el que una ejecución vio esa pantalla por última vez o, si no la vio nunca, del grafo de rutas (`lynkeus map build`). Si no tiene ninguna de las dos fuentes, el agente avisa qué navegador falta en lugar de agotar el tiempo.
+Para una pantalla que vive dentro de un navegador anidado alcanza con su nombre: `app.nav: ProductList`. React Navigation no llega a una pantalla de un navegador que todavía no está montado, así que Lynkeus entra por los padres (aquí, `Shop`). Los saca del camino en el que una ejecución vio esa pantalla por última vez o, si no la vio nunca, del grafo de rutas (`lynkeus map build`). Si no tiene ninguna de las dos fuentes, el agente avisa qué navegador falta en lugar de agotar el tiempo.
 
-También se puede nombrar la pantalla anidada a mano, con `params: { screen: DemoPodcastList }` sobre la ruta del navegador. En ese caso el paso espera a esa pantalla, la más interna, y no al navegador. Si lo que se nombra es el navegador mismo (`app.nav: Demo`), basta con que la pantalla enfocada quede adentro.
+También se puede nombrar la pantalla anidada a mano, con `params: { screen: ProductList }` sobre la ruta del navegador. En ese caso el paso espera a esa pantalla, la más interna, y no al navegador. Si lo que se nombra es el navegador mismo (`app.nav: Shop`), basta con que la pantalla enfocada quede adentro.
 
 ### `app.back`
 
@@ -326,7 +327,7 @@ La excepción es un comando propio de Lynkeus llamado con `app.call` (`clock`, `
 
 ### `app.relaunch`
 
-Vuelve a abrir la app. No lleva valor. Lo que la app guardó (MMKV, AsyncStorage, el keychain) sobrevive, como en un dispositivo; solo un host que se arranca de nuevo empieza sin nada: uno headless (`--host-command` sin `--keep-hosts`), o Lynkeus FastSim mientras no conserve el almacenamiento (en ese caso avisa que lo que se compruebe sobre datos guardados después del relanzamiento no prueba nada).
+Vuelve a abrir la app. No lleva valor. Lo que la app guardó (MMKV, AsyncStorage, el keychain) sobrevive, como en un dispositivo; solo un host que se arranca de nuevo empieza sin nada: uno headless (`--host-command` sin `--keep-hosts`), o una versión de Lynkeus FastSim que no conserva el almacenamiento (en ese caso avisa que lo que se compruebe sobre datos guardados después del relanzamiento no prueba nada).
 
 ```yaml
 - app.relaunch
@@ -351,7 +352,7 @@ Ejecuta un flow de Lynkeus desde la carpeta de flows (`cases.flows`).
 
 ```yaml
 - app.run: login.json
-- app.run: { flow: login.json, vars: { phone: "1124888418" } }
+- app.run: { flow: login.json, vars: { phone: "1155550123" } }
 ```
 
 ### `app.requests`
@@ -386,7 +387,7 @@ Un paso `app.<comando>` que no es ninguno de los anteriores ejecuta el comando d
 ```yaml
 - app.deeplink: "myapp://pay/abc"
 - app.appstate: background
-- app.mock: { route: "GET /v3/accounts", status: 500 }
+- app.mock: { route: "GET /api/orders", status: 500 }
 - app.clock: { now: "2027-01-01T00:00:00Z" }
 - app.clock: { advance: 5000, settle: true }
 - app.mock: clear
@@ -416,26 +417,26 @@ Algunas opciones tienen un nombre alternativo, más claro dentro de un caso:
 Una regla que pone un caso dura hasta que el caso termina, en cualquier destino: si dentro del caso se reinicia la app (por ejemplo, una macro de inicio de sesión que llama al `reset` de la app), la regla sigue. Cada caso empieza y termina sin reglas. Una regla puesta a mano con `lynkeus mock` sí se pierde cuando un host reinicia la app, salvo que sea `--sticky`.
 
 ```yaml
-- app.mock: { route: "GET /v3/accounts", status: 500, delayMs: 3000 }
-- app.mock: { route: "POST /v1/transfers", lost: true, times: 1 }
+- app.mock: { route: "GET /api/orders", status: 500, delayMs: 3000 }
+- app.mock: { route: "POST /api/orders", lost: true, times: 1 }
 - app.mock: clear
 ```
 
 Para que un estado de carga se quede en pantalla, retén la petición, revisa la pantalla y después suéltala:
 
 ```yaml
-- app.mock: { route: "GET /v3/accounts", hold: true }
+- app.mock: { route: "GET /api/orders", hold: true }
 - app.press: "#refresh"
-- app.see: "#accounts-spinner"
+- app.see: "#orders-spinner"
 - app.mock: { release: true }
-- app.see: "#accounts-list"
+- app.see: "#orders-list"
 ```
 
 Con `lost: true`, la petición sale y el servidor la recibe y actúa; lo que se pierde es solo la respuesta, y a la app le llega un fallo de red. Es lo mismo en el host sin pantalla y en un simulador, un emulador o un teléfono. Hasta 0.5 un dispositivo hacía fallar la petición sin enviarla.
 
 Una petición que contestó un mock (o cuya respuesta se perdió) queda marcada como `mocked` en el registro de peticiones y en la traza de la app, y la evidencia de un caso fallido la lista con `(mocked)`. Las reglas que explican un fallo, como «el backend respondió 500 (error del servidor, no de la app)», leen solo lo que respondió el servidor: un 500 que puso el propio caso no se le atribuye al backend.
 
-Si al terminar el caso una regla no coincidió con ninguna petición, el resultado lo avisa y dice qué pidió la app a la red desde el primer mock: `mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network`. Casi siempre es una ruta mal escrita; `lynkeus requests` muestra lo que la app pide de verdad.
+Si al terminar el caso una regla no coincidió con ninguna petición, el resultado lo avisa y dice qué pidió la app a la red desde el primer mock: `mock rule GET /api/products never matched; GET /api/v2/products went to the network`. Casi siempre es una ruta mal escrita; `lynkeus requests` muestra lo que la app pide de verdad.
 
 Una clave que el comando no reconoce hace fallar el paso con `<comando> has no <clave>`. Un verbo que no corresponde a ningún comando ni a ningún macro falla con `app.<nombre> is not a step: Lynkeus has no command <nombre>, and the project declares no macro for it`.
 
@@ -535,7 +536,7 @@ steps:
 
 Un bloque con `do:` y sin `on:` se rechaza.
 
-Antes de 0.7.7, `headless` también se cumplía en FastSim. Pero FastSim dibuja de forma nativa y con layout real, así que un paso pensado para el host en Node (por ejemplo, un control de texto que reemplaza a uno nativo) no le corresponde. Para un paso que necesitan los dos hosts, usa `host`.
+Antes de 0.7.7, `headless` también se cumplía en FastSim. Pero FastSim corre la app como un dispositivo, así que un paso pensado para el host en Node (por ejemplo, un control de texto que reemplaza a uno nativo) no le corresponde. Para un paso que necesitan los dos hosts, usa `host`.
 
 ## Referencias `{{…}}`
 

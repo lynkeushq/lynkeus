@@ -35,9 +35,9 @@ describe('netmock rules', () => {
   });
 
   it('a rule with method * answers any method', () => {
-    netmock({ path: '/v3/accounts', status: 500 });
-    expect(netControls.match('GET', 'https://api.test/v3/accounts?page=1')?.status).toBe(500);
-    expect(netControls.match('post', 'https://api.test/v3/accounts')?.status).toBe(500);
+    netmock({ path: '/v1/orders', status: 500 });
+    expect(netControls.match('GET', 'https://api.test/v1/orders?page=1')?.status).toBe(500);
+    expect(netControls.match('post', 'https://api.test/v1/orders')?.status).toBe(500);
   });
 
   it('a rule with an exact method ignores the others', () => {
@@ -47,15 +47,15 @@ describe('netmock rules', () => {
   });
 
   it('a plain path matches as a substring of the request path', () => {
-    netmock({ path: 'accounts', status: 404 });
-    expect(netControls.match('GET', 'https://api.test/v3/accounts/12')?.status).toBe(404);
-    expect(netControls.match('GET', 'https://api.test/v3/cards')).toBeNull();
+    netmock({ path: 'orders', status: 404 });
+    expect(netControls.match('GET', 'https://api.test/v1/orders/12')?.status).toBe(404);
+    expect(netControls.match('GET', 'https://api.test/v1/products')).toBeNull();
   });
 
   it('a path starting with ^ matches as a regex', () => {
-    netmock({ path: '^/v3/accounts/\\d+$', status: 404 });
-    expect(netControls.match('GET', 'https://api.test/v3/accounts/12')?.status).toBe(404);
-    expect(netControls.match('GET', 'https://api.test/v3/accounts/abc')).toBeNull();
+    netmock({ path: '^/v1/orders/\\d+$', status: 404 });
+    expect(netControls.match('GET', 'https://api.test/v1/orders/12')?.status).toBe(404);
+    expect(netControls.match('GET', 'https://api.test/v1/orders/abc')).toBeNull();
   });
 
   it('the newest rule for a path wins', () => {
@@ -99,15 +99,15 @@ describe('netmock rules', () => {
   it('record captures what the fetch fence reports until dump', () => {
     netmock({ action: 'record' });
     expect(netControls.recording()).toBe(true);
-    netControls.record({ method: 'GET', path: '/v3/me', status: 200, body: '{"id":1}' });
+    netControls.record({ method: 'GET', path: '/v1/me', status: 200, body: '{"id":1}' });
     const dumped = command('netmock')({ action: 'dump' }) as { recorded: unknown[] };
-    expect(dumped.recorded).toEqual([{ method: 'GET', path: '/v3/me', status: 200, body: '{"id":1}' }]);
+    expect(dumped.recorded).toEqual([{ method: 'GET', path: '/v1/me', status: 200, body: '{"id":1}' }]);
     expect(netControls.recording()).toBe(false);
   });
 
   it('replay turns recorded entries into rules that never run out', () => {
-    netmock({ action: 'replay', entries: [{ method: 'GET', path: '/v3/me', status: 200, body: '{"id":1}' }] });
-    for (let i = 0; i < 3; i++) expect(netControls.match('GET', 'https://api.test/v3/me')?.body).toBe('{"id":1}');
+    netmock({ action: 'replay', entries: [{ method: 'GET', path: '/v1/me', status: 200, body: '{"id":1}' }] });
+    for (let i = 0; i < 3; i++) expect(netControls.match('GET', 'https://api.test/v1/me')?.body).toBe('{"id":1}');
   });
 });
 
@@ -150,56 +150,56 @@ describe('netmock hold', () => {
   });
 
   it('holds matching requests until they are released, in the order they came', async () => {
-    netmock({ action: 'hold', method: 'GET', path: '/v3/accounts' });
-    const first = netControls.hold('GET', 'https://api.test/v3/accounts?page=1')!;
-    const second = netControls.hold('get', 'https://api.test/v3/accounts?page=2')!;
-    expect(netControls.hold('POST', 'https://api.test/v3/accounts')).toBeUndefined();
-    expect(netControls.hold('GET', 'https://api.test/v3/user')).toBeUndefined();
+    netmock({ action: 'hold', method: 'GET', path: '/v1/orders' });
+    const first = netControls.hold('GET', 'https://api.test/v1/orders?page=1')!;
+    const second = netControls.hold('get', 'https://api.test/v1/orders?page=2')!;
+    expect(netControls.hold('POST', 'https://api.test/v1/orders')).toBeUndefined();
+    expect(netControls.hold('GET', 'https://api.test/v1/user')).toBeUndefined();
     expect(await settled(first)).toBe(false);
-    expect(netmock({ action: 'release', path: '/v3/user' })).toEqual({ released: 0, held: 2 });
-    expect(netmock({ action: 'release', path: '/v3/accounts' })).toEqual({ released: 2, held: 0 });
+    expect(netmock({ action: 'release', path: '/v1/user' })).toEqual({ released: 0, held: 2 });
+    expect(netmock({ action: 'release', path: '/v1/orders' })).toEqual({ released: 2, held: 0 });
     expect(await settled(first)).toBe(true);
     expect(await settled(second)).toBe(true);
   });
 
   it('keeps holding after a release, for as many requests as times says', async () => {
-    netmock({ action: 'hold', path: '/v3/accounts', times: 1 });
-    const one = netControls.hold('GET', 'https://api.test/v3/accounts')!;
-    expect(netControls.hold('GET', 'https://api.test/v3/accounts')).toBeUndefined();
+    netmock({ action: 'hold', path: '/v1/orders', times: 1 });
+    const one = netControls.hold('GET', 'https://api.test/v1/orders')!;
+    expect(netControls.hold('GET', 'https://api.test/v1/orders')).toBeUndefined();
     netmock({ action: 'release' });
     await one;
     netmock({ action: 'clear' });
-    netmock({ action: 'hold', path: '/v3/accounts' });
-    expect(netControls.hold('GET', 'https://api.test/v3/accounts')).toBeInstanceOf(Promise);
+    netmock({ action: 'hold', path: '/v1/orders' });
+    expect(netControls.hold('GET', 'https://api.test/v1/orders')).toBeInstanceOf(Promise);
     netmock({ action: 'release' });
-    expect(netControls.hold('GET', 'https://api.test/v3/accounts')).toBeInstanceOf(Promise);
+    expect(netControls.hold('GET', 'https://api.test/v1/orders')).toBeInstanceOf(Promise);
   });
 
   it('lists what it holds and for how long', () => {
-    netmock({ action: 'hold', path: '/v3/accounts' });
-    void netControls.hold('GET', 'https://api.test/v3/accounts');
+    netmock({ action: 'hold', path: '/v1/orders' });
+    void netControls.hold('GET', 'https://api.test/v1/orders');
     const listed = netmock({ action: 'list' }) as unknown as { held: { method: string; path: string; heldMs: number }[]; holds: unknown[] };
     expect(listed.holds).toHaveLength(1);
-    expect(listed.held).toEqual([{ method: 'GET', path: '/v3/accounts', heldMs: expect.any(Number) }]);
+    expect(listed.held).toEqual([{ method: 'GET', path: '/v1/orders', heldMs: expect.any(Number) }]);
   });
 
   it('clear and a reset let go of what is held, and a sticky hold outlives the reset', async () => {
-    netmock({ action: 'hold', path: '/v3/accounts' });
-    const a = netControls.hold('GET', 'https://api.test/v3/accounts')!;
+    netmock({ action: 'hold', path: '/v1/orders' });
+    const a = netControls.hold('GET', 'https://api.test/v1/orders')!;
     netmock({ action: 'clear' });
     expect(await settled(a)).toBe(true);
-    netmock({ action: 'hold', path: '/v3/accounts' });
-    netmock({ action: 'hold', path: '/v3/user', sticky: true });
-    const b = netControls.hold('GET', 'https://api.test/v3/accounts')!;
+    netmock({ action: 'hold', path: '/v1/orders' });
+    netmock({ action: 'hold', path: '/v1/user', sticky: true });
+    const b = netControls.hold('GET', 'https://api.test/v1/orders')!;
     reset();
     expect(await settled(b)).toBe(true);
-    expect(netControls.hold('GET', 'https://api.test/v3/accounts')).toBeUndefined();
-    expect(netControls.hold('GET', 'https://api.test/v3/user')).toBeInstanceOf(Promise);
+    expect(netControls.hold('GET', 'https://api.test/v1/orders')).toBeUndefined();
+    expect(netControls.hold('GET', 'https://api.test/v1/user')).toBeInstanceOf(Promise);
   });
 
   it('does not count a held request as in flight, and reports it apart', () => {
-    netmock({ action: 'hold', path: '/v3/accounts' });
-    void netControls.hold('GET', 'https://api.test/v3/accounts');
+    netmock({ action: 'hold', path: '/v1/orders' });
+    void netControls.hold('GET', 'https://api.test/v1/orders');
     expect(requestsHeld()).toBe(1);
     netmock({ action: 'release' });
     expect(requestsHeld()).toBe(0);

@@ -71,7 +71,7 @@ text or label, an input's **value** (masked for `secureTextEntry`),
 placeholder, focus.
 
 Three flags matter more than the rest. **disabled** means the control will not
-answer a touch. **covered** means a touch at its centre would land on
+answer a touch. **covered** means a touch at its center would land on
 something else, as the platform's own hit test reports. **hidden** means the
 app is not presenting it at all — it belongs to another tab, or to the screen
 a sheet is covering — and says which of those it is. An app keeps far more
@@ -194,5 +194,5 @@ in `lynkeus.config.json` rather than in the tool:
 | What a route means, what state a case needs | your own tooling; Lynkeus never fabricates state |
 | Which of your screens is worth reaching first | `crawl --to <Route>`; without one it explores everything, in the order the app renders it |
 
-If you find product knowledge baked into Lynkeus itself, that is a bug: open
-an issue.
+If you find product knowledge baked into Lynkeus itself, that is a bug: write to
+admin@lynkeus.io.

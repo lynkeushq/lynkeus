@@ -141,8 +141,7 @@ export const growing = (send: (params: Progress) => void) => {
   };
 };
 
-// Clients give up on a call that says nothing for a while (Claude Code after about 30 minutes in trial 7, with a
-// step stuck for 31 of them): a long command says it is alive at least this often.
+// Some clients give up on a call that says nothing for a long while: a long command says it is alive at least this often.
 export const HEARTBEAT_MS = 20_000;
 
 // Written by hand: a schema library adds fields to every tool that a model pays for on every turn.
@@ -204,7 +203,7 @@ Test reports (lynkeus.io) are optional: reports with action setup writes the con
 
 A native module or value the app reads that nobody provides is answered empty (headless) or guessed (FastSim), and each run lists it: tell the person; when that changes what the app shows, giving it a real answer in cases.nativeMocks is their decision.
 
-Lynkeus FastSim is optional and paid (Team plan): use it when the person asks or their organization has it. When the service refuses (no plan, no seat, no key), tell the person what it said and carry on with headless or a device; never retry with other credentials.
+Lynkeus FastSim is optional and enabled by Lynkeus for specific organizations: use it only when the person asks or their organization already has it. When the service refuses (not enabled for the organization, no key), tell the person what it said (to ask for FastSim, they write to admin@lynkeus.io) and carry on with headless or a device; never retry with other credentials.
 
 Asked what Lynkeus can do, or whether it can do something, answer from guide capabilities (one short call), not from memory.
 

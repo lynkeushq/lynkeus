@@ -4,6 +4,7 @@
  * backend is prepared and read through the project's fixtures. How this app
  * logs in or what a user is belongs to the project, as macros and fixtures.
  */
+import { browsersOpened, isBrowser, logMark } from './browsers.js';
 import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,6 +76,11 @@ export type CasesConfig = {
    */
   nativeMocks?: Record<string, NativeMock | null>;
   /**
+   * Native views Lynkeus FastSim does not have, drawn as a host component it does: `{ "RichTextInput": "TextInput" }`
+   * for a TextInput with a feature added. Passed to each FastSim host as it starts (LYNKEUS_NATIVE_VIEWS).
+   */
+  nativeViews?: Record<string, string>;
+  /**
    * How a native HTTP client's answer is built, keyed by its module (`ApiClient`): which field holds the status, the
    * body and, if it has them, the headers and an ok flag. With it, `app.mock` answers that client's calls in its own
    * shape; without it, a mock that matches one fails the step and says to set this.
@@ -105,7 +111,7 @@ export type CasesConfig = {
   /**
    * What the backend told its own analytics while a step ran, for a report: after each app step the fixture is
    * asked with `{ since }` (the step's start, ISO) and answers `{ events: [{ name | event, props | payload,
-   * provider? }] }`. `provider` names the service when the fixture does not (an Olympus that sends to Mixpanel).
+   * provider? }] }`. `provider` names the service when the fixture does not (a backend that sends to Mixpanel).
    */
   serverEvents?: { fixture: string; provider?: string };
   /** The service the app's own event list feeds (its `events` command), so a report names it instead of "App". */
@@ -152,6 +158,8 @@ export type StepReport = {
 export type LogLine = { at: number; level: 'debug' | 'info' | 'warn' | 'error'; source: string; text: string; stack?: string };
 export type CaseReport = {
   id: string;
+  /** The in-app browsers the app opened during the case, as its FastSim host said (`fastsim: browser opened <url>`). */
+  browsers?: string[];
   title?: string;
   file: string;
   /** What the case ran, as a hash (`caseVersion`). */
@@ -230,6 +238,8 @@ export type RunOptions = {
   /** Collect the screens the app went through, for a coverage map. `fresh`: the app was started for this case. */
   routes?: boolean | 'fresh' /** The app's native log on a simulator or an emulator, read step by step into each step's logs. */;
   nativeLogs?: { take: () => LogLine[] };
+  /** The log of the host the case runs in (a FastSim host's `hosts/<port>.err`): what it says of in-app browsers. */
+  hostLog?: string;
   /**
    * The run started the host the app runs in (`--host`, `--host-command`): a frame comes from that host or not at
    * all, since simctl or adb would photograph some other device.
@@ -321,7 +331,7 @@ const ranges = (numbers: number[]): string =>
 
 export const NO_FILM = 'no film';
 export const SHORT_FILM = 'film ends early';
-// A recorder still encoding when it is told to stop loses its last frames (trial run 22: the film ended on a spinner
+// A recorder still encoding when it is told to stop loses its last frames (the film ends on a spinner
 // before the list the case checked).
 const FILM_TAIL_MS = 1000;
 
@@ -379,7 +389,7 @@ const run = promisify(exec);
 // A step that outlives its own timeout by this much is stuck, not slow: the app or its host stopped answering mid-step.
 export const STEP_MARGIN_MS = 30_000;
 // A step that names no timeout: the longest wait Lynkeus itself makes in one (a host started again for a relaunch, an
-// exec) is 120 s. In trial 7 a stuck `app.fresh` ran 31 minutes and an `app.openDemo` 862 s.
+// exec) is 120 s.
 export const STEP_CEILING_MS = 180_000;
 
 /** How long one step may run before it is given up: its own `timeoutMs` and a margin, else the project's ceiling or 180 s. */
@@ -497,7 +507,7 @@ const textOf = (e: Element) => e.text ?? e.value ?? e.accessibilityLabel ?? '';
 // the words as the source writes them still find it.
 /**
  * What is wrong with `cases.interruptions`, said the way the reference words it; nothing when each is
- * `{ see, do, unless? }` (trial run 34: `see` as an object crashed with "raw.startsWith is not a function").
+ * `{ see, do, unless? }` (`see` as an object must not crash with "raw.startsWith is not a function").
  */
 export const interruptionsProblem = (value: unknown): string | undefined => {
   if (value === undefined) return undefined;
@@ -540,7 +550,7 @@ const soughtBy = (step: Step): Expected | undefined => {
 };
 
 const says = (e: Element, text: string) => textOf(e).toLowerCase().includes(text.toLowerCase());
-// A text matches an element's whole text, case aside, as the agent's own targets do (trial run 30: "Enter your" passed
+// A text matches an element's whole text, case aside, as the agent's own targets do ("Enter your" does not pass
 // against "Enter your email"); `contains: true` asks for part of it.
 const saysAll = (e: Element, text: string) =>
   [textOf(e), e.accessibilityLabel].some((v) => typeof v === 'string' && v.trim().toLowerCase() === text.trim().toLowerCase());
@@ -936,7 +946,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   // A screen a check read counts too: an app may not say its first route again after a relaunch. It was read after the
   // last action, whose mark the trace may not have been read past yet: placed at that mark, it was taken as reached
-  // before the action and given to the step before (trial run 20).
+  // before the action and given to the step before.
   const onRoute = (route: string | undefined): void => {
     if (!route || routeTrace.cursor === undefined || routeLog.at(-1)?.route === route) return;
     const marks = actedAt.slice(0, stepAt + 1).filter((at): at is number => at !== undefined);
@@ -986,7 +996,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let away = false;
   let mocksSet = false;
   // The mock commands the case ran, to give a new process the same rules: a relaunch would otherwise drop them and
-  // send the app to the real backend (trial run 25). `matchedBefore` are rules the app had asked for before it.
+  // send the app to the real backend. `matchedBefore` are rules the app had asked for before it.
   let caseMocks: string[][] = [];
   const matchedBefore = new Set<string>();
   const ruleKey = (r: { method?: string; path?: string }) => `${r.method ?? '*'} ${r.path}`;
@@ -1206,8 +1216,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const native = nativeHttpNote(nativeHttpClients(base.root));
         return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${native ? ` (${native})` : ''}`;
       }
-      // Made is not answered: a request that never got a response (status 0: no network, refused, aborted) passed this
-      // check in trial run 10. It wants an answer unless the step names a status or says `answered: false`.
+      // Made is not answered: a request that never got a response (status 0: no network, refused, aborted) would pass this
+      // check. It wants an answer unless the step names a status or says `answered: false`.
       if (status === undefined && params.answered !== false && !made.some((e) => (e.status ?? 0) > 0)) {
         const lost = made.at(-1)!;
         return `${params.request} was requested but got no answer (status 0${lost.error ? `: ${lost.error}` : ''}); a check that it was only sent says \`answered: false\`, one for a status names it (\`status: 500\`)`;
@@ -1292,7 +1302,33 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return false;
   };
 
+  // In-app browsers are read from the host's log from here on: one an earlier case opened is not this one's.
+  const browserMark = logMark(options.hostLog);
+  /** `app.see: { browser: "example.com" }`: an in-app browser opened at a URL holding that, within the step's time. */
+  const seeBrowser = async (params: Record<string, unknown>): Promise<void> => {
+    const wanted = String(params.browser);
+    if (!options.hostLog)
+      throw new HostLacks(
+        'in-app browser log',
+        'only a Lynkeus FastSim host says which in-app browser the app opened; a phone or a simulator shows it on screen, and a frame shows it',
+      );
+    const absent = params.absent === true;
+    const deadline = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : absent ? 0 : 3000);
+    for (;;) {
+      const opened = browsersOpened(options.hostLog, browserMark);
+      const hit = opened.find((url) => isBrowser(url, wanted));
+      if (absent ? !hit : hit) return;
+      if (Date.now() >= deadline) {
+        const seen = opened.length ? `opened: ${opened.join(', ')}` : 'none opened since the case began';
+        throw new Error(absent ? `an in-app browser opened ${hit}, which this case says it must not` : `no in-app browser opened at "${wanted}" (${seen})`);
+      }
+      await sleep(100);
+    }
+  };
+
   const see = async (value: StepValue): Promise<void> => {
+    if (value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Record<string, unknown>).browser === 'string')
+      return seeBrowser(value as Record<string, unknown>);
     const params = targetParams(value);
     const absent = params.absent === true;
     startTrail();
@@ -1346,7 +1382,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           throw new HostLacks('window', `headless moves no row out of a list, so ${named} cannot leave the window here; check it on a device or FastSim`);
         }
         // The agent lists a scroll container only when it has a testID or a label, so a list without one goes unseen
-        // above: say what headless does, or the reader is left with nothing that explains it (trial run 15).
+        // above: say what headless does, or the reader is left with nothing that explains it.
         if ((await device()).server.hello?.native === false) {
           why = `  • headless has no window to leave: a list item a device would leave below it is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
           throw new Error(`still on screen: ${named} (headless moves no row out of a list: see why)`);
@@ -1694,7 +1730,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         }
         // A case's rule is the case's until it ends (the runner clears them before and after each case): an app reset
         // inside it (a sign-in macro calling the app's `reset`) must not drop it on a host, as it does not on a device
-        // (trial run 12: headless lost the feed's mock to app.signedIn and the request went to the network).
+        // (otherwise a sign-in macro drops the case's mock and the request goes to the network).
         const kept =
           name !== 'mock'
             ? value
@@ -1753,7 +1789,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       await options.relaunch();
       how = 'started the host again';
-      // A check after it about what was saved would pass or fail on nothing (trial run 27).
+      // A check after it about what was saved would pass or fail on nothing.
       if (options.forgetsStorage)
         warn(
           'this Lynkeus FastSim starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch proves nothing (a newer FastSim keeps it)',
@@ -1936,8 +1972,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let systemCleared = false;
   /**
    * A system view over the app inside a case, not left from before it: iOS raises its Save Password sheet a moment after
-   * a sign-in, so it can cover the case's first press once the case's own `reset` took the login form away (trial run
-   * 14). A password prompt with words is answered "Not now"; one another process draws can only go with the app, so,
+   * a sign-in, so it can cover the case's first press once the case's own `reset` took the login form away. A password
+   * prompt with words is answered "Not now"; one another process draws can only go with the app, so,
    * when the case has not touched the app yet, it is relaunched and what the case set up runs again. Answers whether
    * the step that failed on it should run again; once per case, on a phone or simulator only.
    */
@@ -1965,7 +2001,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     try {
       await relaunch();
       // The relaunch gives the app the case's mocks again itself: set twice, the first copy never matches, and the case
-      // warned that a rule its requests used never matched (trial run 31).
+      // warned that a rule its requests used never matched.
       for (const s of setUp) if (s.verb !== 'app.mock') await bounded(s, s.value, () => app(s.verb.slice(4), s.value));
     } catch (again) {
       warn(
@@ -1979,7 +2015,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return true;
   };
   // An alert another process draws (SpringBoard's "Open in …?", a permission prompt) leaves the app inactive while its
-  // tree still answers: a case would pass on what nobody can see (trial run 17). Looked at once, before the first step
+  // tree still answers: a case would pass on what nobody can see. Looked at once, before the first step
   // that reads or touches the screen.
   let lookedInFront = false;
   const assertInFront = async (verb: string): Promise<void> => {
@@ -2314,7 +2350,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         );
       let still: boolean | undefined;
       // The tree can be settled while the picture is not: a keyboard inset or a layout animation the host runs on its
-      // own clock (trial run 10: the login button a thin bar after app.type, its frame h: 56). A host that can say
+      // own clock (a button still a thin bar after typing). A host that can say
       // when its screen stands still is waited for, on its clock (no real time passes), before the picture.
       if (!hostStill && !away && helloOf(d)?.commands?.includes('clock') && (await offers('still'))) {
         const painted = (await d.command('still', { stepMs: 100, timeoutMs: 1500 }).catch(() => undefined)) as
@@ -2402,7 +2438,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // a balance) from how it was drawn.
         const screen = away ? undefined : await d.screen().catch(() => undefined);
         // A sheet another process draws over an active app (iOS's Save Password prompt) leaves the app's state as it
-        // was: the screen says so instead (trial run 35: sign-in's frames 11 to 13 showed it, and evidence saw none).
+        // was: the screen says so instead, or evidence sees none.
         if (screen?.system && state !== 'inactive' && state !== 'background') {
           const words = screen.elements.filter((e) => e.system && e.text).map((e) => `"${e.text}"`);
           warn(
@@ -2717,7 +2753,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     for (const s of steps) if (s.screenshot && encoding.includes(s.screenshot) && !fs.existsSync(s.screenshot)) delete s.screenshot;
   }
   // A run that asked for frames and kept some says which steps it has none for, never leaving a gap to be found by eye
-  // (trial run 15: FastSim dropped frames after a relaunch). A host that kept none at all is said by the run.
+  // (a host may drop frames after a relaunch). A host that kept none at all is said by the run.
   if (steps.some((s) => s.screenshot)) {
     const missing = steps.flatMap((s, n) => (framed.has(s) && !s.screenshot ? [n + 1] : []));
     for (const n of missing) steps[n - 1]!.noShot ??= 'no frame was kept for this step';
@@ -2802,6 +2838,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
+  const browsers = options.dry ? [] : browsersOpened(options.hostLog, browserMark);
+  if (browsers.length) {
+    report.browsers = browsers;
+    log(`  ↪ the app opened an in-app browser: ${browsers.join(', ')}`);
+  }
   if (failed && !options.dry && !options.setupOnly && !options.signal?.aborted) {
     const d = await device().catch(() => undefined);
     const away = unreachable(d?.server);
@@ -2811,6 +2852,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
     const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
     if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');
+    // An in-app browser in front of the app on a device takes what the case reads; on FastSim, none is drawn.
+    if (browsers.length)
+      why = [`  • the app opened an in-app browser during the case (${browsers.join(', ')}): FastSim draws none; on a device it is in front of the app`, why]
+        .filter(Boolean)
+        .join('\n');
     if (d?.server.connected && !away) {
       const screen = await d.screen().catch(() => undefined);
       const events = await d.trace(mark).catch(() => undefined);

@@ -15,7 +15,7 @@ import { serviceBase } from './report.js';
 
 export type FastsimRelease = { version: string; variant: string; sha256: string; bytes: number; signature?: string };
 
-// lynkeus's release key (Ed25519, raw 32 bytes). Packages are signed offline with the private half.
+// The public key Lynkeus signs FastSim releases with.
 const RELEASE_PUBLIC_KEY_HEX = '552b561f9ca6d1b1c102959b33880a3007d34adbd57783d3437953545b019309';
 const SPKI_ED25519_PREFIX = '302a300506032b6570032100';
 
@@ -51,7 +51,7 @@ export const fastsimCacheNote = (dir: string = fastsimCacheDir()): string => {
 
 /**
  * A random id for this install, kept next to the sign-in (not in the cache, which CI restores onto many runners and
- * would make them one machine). The service counts machines and CI hosts by it; it identifies an install, not a person.
+ * would make them one install). It identifies an install, not a person.
  */
 export const machineId = (file: string = path.join(path.dirname(credentialsPath()), 'machine-id')): string => {
   try {
@@ -74,12 +74,12 @@ const MACHINE_HEADER = 'x-lynkeus-machine';
 
 class Refused extends Error {}
 
-// The service sends no error code, only 403 and a sentence of its own; these match its wording for a missing plan or seat.
-const planHint = (reason: string): string => {
-  if (/no Lynkeus FastSim entitlement|entitlement has expired|entitlement does not include/.test(reason)) return '\nPlans: https://lynkeus.io/pricing';
-  if (/no Lynkeus FastSim seat/.test(reason)) return '\nAn owner gives seats under Members on lynkeus.io';
-  return '';
-};
+export const FASTSIM_NOT_ENABLED =
+  'Your organization does not have Lynkeus FastSim enabled. Lynkeus enables it for specific organizations: to ask for it, write to admin@lynkeus.io.';
+
+// The service sends no error code, only 403 and a sentence of its own; these match its wording when FastSim is not enabled.
+const accessHint = (reason: string): string =>
+  /no Lynkeus FastSim entitlement|entitlement has expired|entitlement does not include|no Lynkeus FastSim seat/.test(reason) ? `\n${FASTSIM_NOT_ENABLED}` : '';
 
 const failure = async (response: Response, what: string, signedIn = false): Promise<string> => {
   const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
@@ -87,7 +87,7 @@ const failure = async (response: Response, what: string, signedIn = false): Prom
   if (response.status === 401 && signedIn) return `${what}: the sign-in was refused (${reason}); sign in again with lynkeus login`;
   if (response.status === 401)
     return `${what}: the key was refused (${reason}); LYNKEUS_CLOUD_KEY is an API key an owner of your organization made with "May download Lynkeus FastSim" on lynkeus.io`;
-  const hint = response.status === 403 ? planHint(reason) : '';
+  const hint = response.status === 403 ? accessHint(reason) : '';
   return `${what}: ${reason}${hint}`;
 };
 
@@ -112,7 +112,7 @@ export const installedFastsim = (dir: string = fastsimCacheDir()): { version: st
   }
 };
 
-// iOS matches the simulator only on a Mac; Linux draws it with the Inter stand-in. Windows runs the Linux build in WSL2.
+// Windows runs the Linux build in WSL2.
 export const fastsimVariant = (platform: string, os: NodeJS.Platform = process.platform, arch: string = process.arch): string => {
   if (platform !== 'ios' && platform !== 'android') throw new Error(`the platform is ios or android, not ${platform}`);
   if (os === 'win32') throw new Error('Lynkeus FastSim runs on Windows inside WSL2: run lynkeus there, where it installs the Linux build');
@@ -152,7 +152,7 @@ export type InstallOptions = {
 
 export type InstallResult = { release: FastsimRelease; dir: string; installed: boolean };
 
-/** A release's archive, checked against its SHA-256 and its signature as a base kit's is; throws when either fails. */
+/** A release's archive, checked against its SHA-256 and its signature; throws when either fails. */
 const downloadVerified = async (o: Omit<InstallOptions, 'version' | 'variant' | 'dir'>, release: FastsimRelease, what: string): Promise<Buffer> => {
   const fetchImpl = o.fetchImpl ?? fetch;
   const auth = { authorization: `Bearer ${o.key}`, [MACHINE_HEADER]: machineId() };
@@ -206,21 +206,17 @@ export const installFastsim = async (o: InstallOptions): Promise<InstallResult> 
   return { release, dir: target, installed: true };
 };
 
-/**
- * A FastSim host line: a host built against other versions of an app's react-native-worklets and reanimated
- * (`fastsim-host-w08`), packaged apart from the kit as `fastsim-<version>-<variant>-<line>.tar.gz` and listed by the
- * service as the variant `<variant>-<line>`. It holds only `bin/fastsim-host-<line>`, which uses the kit's lib/.
- */
+/** An extra host some apps need for their react-native-worklets version, downloaded apart from the base install. */
 export const HOST_PREFIX = 'fastsim-host';
 const LINE = /^[a-z0-9]{1,16}$/;
 
-/** The line a host's binary name is of (`fastsim-host-w08` → `w08`); undefined for the kit's own `fastsim-host`. */
+/** The line a host's binary name is of; undefined for the installed folder's own `fastsim-host`. */
 export const lineOfHost = (host: string): string | undefined => {
   const line = host.startsWith(`${HOST_PREFIX}-`) ? host.slice(HOST_PREFIX.length + 1) : undefined;
   return line && LINE.test(line) ? line : undefined;
 };
 
-/** What the kit at `kit` is: its release (the folder it was installed in) and its variant (share/licensed). */
+/** The release and build name of the FastSim folder at `kit`. */
 export const kitRelease = (kit: string): { version: string; variant: string } | undefined => {
   const version = path.basename(path.dirname(kit));
   let variant = '';
@@ -234,13 +230,13 @@ export const kitRelease = (kit: string): { version: string; variant: string } | 
   return RELEASE_PART.test(version) && RELEASE_PART.test(variant) ? { version, variant } : undefined;
 };
 
-/** The archive a line of the kit at `kit` comes in, as the service names it: what to fetch by hand when offline. */
+/** The archive a line comes in, as the service names it: what to fetch by hand when offline. */
 export const lineArchiveName = (kit: string, line: string): string => {
   const release = kitRelease(kit);
   return release ? `fastsim-${release.version}-${release.variant}-${line}.tar.gz` : `fastsim-<version>-<variant>-${line}.tar.gz`;
 };
 
-/** The host lines the kit at `kit` knows (`share/host-lines.tsv`), by binary name; empty for a kit without the table. */
+/** The host lines the FastSim folder at `kit` knows, by binary name; empty when it lists none. */
 export const kitHostLines = (kit: string): string[] => {
   try {
     return fs
@@ -256,12 +252,11 @@ export const kitHostLines = (kit: string): string[] => {
 export type LineOptions = Omit<InstallOptions, 'version' | 'variant' | 'dir'> & { kit: string; line: string };
 
 /**
- * Fetches host line `line` of the kit at `kit` from the service, checks it as a kit's archive is checked (its SHA-256
- * and its signature), and unpacks it over the kit without replacing any file there. Kept once per kit: a marker in
- * `.lines/<line>.sha256` and the binary there mean it is in.
+ * Fetches host line `line` for the FastSim folder at `kit`, checks its SHA-256 and signature, and adds it to the folder
+ * without replacing any file there. Kept once per folder.
  */
 export const installHostLine = async (o: LineOptions): Promise<{ release: FastsimRelease; installed: boolean; host: string }> => {
-  if (!LINE.test(o.line)) throw new Error(`"${o.line}" is no FastSim host line (w08, for one)`);
+  if (!LINE.test(o.line)) throw new Error(`"${o.line}" is no FastSim host line`);
   const kit = kitRelease(o.kit);
   if (!kit) throw new Error(`${o.kit} is no Lynkeus FastSim that \`lynkeus fastsim install\` installed: its release and variant cannot be read`);
   const host = `${HOST_PREFIX}-${o.line}`;
@@ -290,7 +285,7 @@ export const installHostLine = async (o: LineOptions): Promise<{ release: Fastsi
     const tar = spawnSync('tar', ['-xzf', file, '-C', unpacked, '--no-same-owner'], { encoding: 'utf8' });
     if (tar.status !== 0) throw new Error(`cannot unpack ${host}: ${(tar.stderr || tar.error?.message || '').trim()}`);
     if (!fs.existsSync(path.join(unpacked, 'bin', host))) throw new Error(`${lineArchiveName(o.kit, o.line)} holds no bin/${host}: not installed`);
-    // Over the kit, adding only: the line shares the kit's lib/ and must not change a file of it.
+    // Adding only: the line must not change a file the install already has.
     const add = (from: string, to: string) => {
       for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
         const source = path.join(from, entry.name);
@@ -314,9 +309,8 @@ export const installHostLine = async (o: LineOptions): Promise<{ release: Fastsi
 };
 
 /**
- * The kit a host command starts (`<kit>/bin/fastsim-run …`) lacks the host its bundle asks for (`<bundle>/host`):
- * fetched now with the same credentials as a grant, or why it could not be, naming the archive to fetch by hand.
- * Nothing for any other command, a bundle on the kit's own host, or a line the kit holds.
+ * The FastSim a host command starts lacks the host its bundle asks for: fetched now with the same credentials as the
+ * install, or why it could not be, naming the archive to fetch by hand. Nothing when nothing is missing.
  */
 export const ensureHostLine = async (
   ctx: Ctx,
@@ -378,7 +372,7 @@ export type GrantOptions = {
   fetchImpl?: typeof fetch;
 };
 
-/** The cached grant while it has more than 5 minutes left, else a new one from the service (cached, private). */
+/** The cached grant while it is still good, else a new one from the service. */
 export const fetchGrant = async (o: GrantOptions): Promise<Grant & { cached: boolean }> => {
   if (!RELEASE_PART.test(o.variant)) throw new Error(`${o.variant} is not a Lynkeus FastSim build name`);
   const file = grantCacheFile(o.cloud, o.variant);
@@ -441,7 +435,7 @@ export const fastsimKitOf = (command: string, cwd: string): string | undefined =
   return run ? path.dirname(path.dirname(path.resolve(cwd, run.replace(/^~(?=\/)/, os.homedir())))) : undefined;
 };
 
-/** The variant of an installed licensed Lynkeus FastSim whose `bin/fastsim-run` a host command starts; undefined for any other command. */
+/** The build name of the installed Lynkeus FastSim whose `bin/fastsim-run` a host command starts, when it needs a grant; undefined for any other command. */
 export const licensedFastsimVariant = (command: string, cwd: string): string | undefined => {
   const kit = fastsimKitOf(command, cwd);
   if (!kit) return undefined;
@@ -454,9 +448,9 @@ export const licensedFastsimVariant = (command: string, cwd: string): string | u
 };
 
 /**
- * Why the installed licensed Lynkeus FastSim cannot start here, as lynkeus.io answers a grant (no entitlement, no
- * seat, a refused key, nothing to sign in with); undefined when it can, when no kit is licensed, or when the service
- * cannot be asked. Never opens a browser, and asks nothing while a grant is cached.
+ * Why the installed Lynkeus FastSim cannot start here, as lynkeus.io answers (not enabled for the organization, a
+ * refused key, nothing to sign in with); undefined when it can, when it needs no grant, or when the service cannot be
+ * asked. Never opens a browser, and asks nothing while a grant is cached.
  */
 export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchImpl?: typeof fetch } = {}): Promise<string | undefined> => {
   const variant = kits.flatMap((kit) => {
@@ -488,9 +482,9 @@ export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchI
 export type HostGrantOptions = { deps?: SignInDeps; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number };
 
 /**
- * The environment a host started by `command` needs: a licensed Lynkeus FastSim host gets FASTSIM_GRANT from the same
- * credentials, cache and variant as `lynkeus fastsim grant`, so it does not depend on `npx --no-install lynkeus` finding
- * lynkeus. Any other host command, or a FASTSIM_GRANT already set, adds nothing. A grant that cannot be had is a failed run.
+ * The environment a host started by `command` needs: a Lynkeus FastSim host gets FASTSIM_GRANT the way
+ * `lynkeus fastsim grant` gets it, so it does not depend on `npx --no-install lynkeus` finding lynkeus. Any other host
+ * command, or a FASTSIM_GRANT already set, adds nothing. A grant that cannot be had is a failed run.
  */
 export const hostGrantEnv = async (
   ctx: Ctx,
@@ -515,9 +509,8 @@ export const hostGrantEnv = async (
 };
 
 /**
- * The hosts' environment for a whole run. A grant lasts an hour and a run may last longer, or start on a cached one
- * with minutes left: a host started after it ends refuses to start. So each host started asks again, and gets a new
- * grant once the one held has less than 5 minutes left; until then the same environment, with no request.
+ * The hosts' environment for a whole run. A run may outlast the grant it started with, and a host started after it
+ * ends refuses to start, so each host started gets a new grant once the one held is about to end.
  */
 export const runGrants = async (
   ctx: Ctx,
@@ -639,18 +632,18 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
   define({
     name: 'fastsim install',
     group: 'runs',
-    summary: "Download Lynkeus FastSim for this machine and a platform from lynkeus.io with the organization's key",
+    summary: 'Download Lynkeus FastSim for this machine and a platform from lynkeus.io, when your organization has it enabled',
     details:
-      "Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved, for a member with a FastSim seat; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its Ed25519 signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own: a Mac's iOS build is about 8 MB, its Android build about 65 MB. iOS matches the simulator only on a Mac; on Linux it is close but drawn with another font. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization has no FastSim entitlement, the machine has no build, or the download fails.",
+      "Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, faster. Lynkeus enables it for specific organizations on request (write to admin@lynkeus.io); without it, use headless or a Simulator or emulator. Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization does not have FastSim enabled, the machine has no build, or the download fails.",
     mcpDetails:
-      "Downloads Lynkeus FastSim (the fast simulator; optional and paid, part of the Team plan, plans at https://lynkeus.io/pricing) for this machine and the platform asked for, and answers where it went. Needs the sign-in the person saved by running lynkeus login in a terminal (a browser step an agent cannot do: when there is none, tell the person to run it), or else, for CI, LYNKEUS_CLOUD_KEY in this server's environment (an API key an owner of the organization made with “May download Lynkeus FastSim”; other keys are refused with that message). Then read the README.md in that folder: it says how to bundle the app and run case_run with host_command on it. Call it when the person asks for Lynkeus FastSim or their organization has it; otherwise the headless host and the Simulator or emulator are free and cover the same cases. When the service refuses (no FastSim in the plan, no seat, a key without that permission), tell the person what it says and where to get it (an owner subscribes at https://lynkeus.io/pricing or gives them a seat under Members), then carry on with headless or the Simulator; never retry with other credentials or look for a way around it.",
+      "Downloads Lynkeus FastSim (runs the app without the Simulator or an emulator, faster; Lynkeus enables it for specific organizations) for this machine and the platform asked for, and answers where it went. Needs the sign-in the person saved by running lynkeus login in a terminal (a browser step an agent cannot do: when there is none, tell the person to run it), or else, for CI, LYNKEUS_CLOUD_KEY in this server's environment (an API key an owner of the organization made with “May download Lynkeus FastSim”; other keys are refused with that message). Then read the README.md in that folder: it says how to bundle the app and run case_run with host_command on it. Call it only when the person asks for Lynkeus FastSim or their organization already has it; otherwise the headless host and the Simulator or emulator cover the same cases. When the service refuses (FastSim not enabled for the organization, a key without that permission), tell the person what it says (to ask for FastSim, they write to admin@lynkeus.io), then carry on with headless or the Simulator; never retry with other credentials or look for a way around it.",
     flags: {
       version: { type: 'string', help: 'release to install', default: 'latest', value: 'version' },
       platform: { type: 'string', help: 'the platform it draws: ios or android', default: 'ios', value: 'ios|android' },
       variant: { type: 'string', help: "a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android)", value: 'name' },
       cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' },
       force: { type: 'boolean', help: 'download again even when that release is installed' },
-      line: { type: 'string', help: "also a host line the app's react-native-worklets needs (w08), into that release", value: 'line' },
+      line: { type: 'string', help: "also the extra host line the app's react-native-worklets version needs, into that release", value: 'line' },
       'no-browser': { type: 'boolean', help: 'when a sign-in is needed, print its address instead of opening it' },
     },
     needs: 'nothing',
@@ -701,9 +694,9 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
   define({
     name: 'fastsim grant',
     group: 'runs',
-    summary: 'Print a fresh grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io (cached for an hour)',
+    summary: 'Print the grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io',
     details:
-      "Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is valid for one hour; it is kept in ~/.cache/lynkeus/fastsim/grants/ (XDG_CACHE_HOME moves it; the file is readable only by you) and reused while it has more than 5 minutes left. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (no FastSim entitlement, a key or sign-in it does not accept, or no grants set up) or cannot be reached.",
+      "Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is short-lived; it is kept where only you can read it and reused while it is still good. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (FastSim not enabled for the organization, a key or sign-in it does not accept) or cannot be reached.",
     flags: {
       platform: { type: 'string', help: 'the platform it draws: ios or android', default: 'ios', value: 'ios|android' },
       variant: { type: 'string', help: "a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android)", value: 'name' },
@@ -738,9 +731,9 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     group: 'runs',
     summary: 'Start a Lynkeus FastSim host on a bundle for this session, to explore the app with screen, press and type',
     details:
-      "Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with the kit's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.",
+      "Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.",
     mcpDetails:
-      "Starts a Lynkeus FastSim host on a bundle made with the kit's bin/fastsim-bundle (pass that folder as bundle), on a port of its own, and attaches this server to it: screen, press, type, wait, screenshot and the rest then drive only the app on FastSim (each answer starts with [FastSim iOS] or [FastSim Android]), to explore it before writing a case; device apps stay attached and untouched. kit is the FastSim folder fastsim_install answered (default: the newest installed for the bundle's platform). fastsim_stop ends the host. A bundle older than the app's code is bundled again before the host starts (the answer says so); when that fails, nothing starts and the answer gives the fastsim-bundle command to run.",
+      "Starts a Lynkeus FastSim host on a bundle made with FastSim's bin/fastsim-bundle (pass that folder as bundle), on a port of its own, and attaches this server to it: screen, press, type, wait, screenshot and the rest then drive only the app on FastSim (each answer starts with [FastSim iOS] or [FastSim Android]), to explore it before writing a case; device apps stay attached and untouched. kit is the FastSim folder fastsim_install answered (default: the newest installed for the bundle's platform). fastsim_stop ends the host. A bundle older than the app's code is bundled again before the host starts (the answer says so); when that fails, nothing starts and the answer gives the fastsim-bundle command to run.",
     positionals: [{ name: 'bundle', help: 'the folder fastsim-bundle made', required: true }],
     flags: {
       kit: { type: 'string', help: "the Lynkeus FastSim folder (default: the newest installed for the bundle's platform)", value: 'dir' },
@@ -752,7 +745,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     run: async (ctx) => {
       if (!ctx.attached)
         return {
-          text: 'fastsim start keeps its host for a session (lynkeus session) or an MCP server; from a shell, start <kit>/bin/fastsim-run <bundle> <port> yourself',
+          text: 'fastsim start keeps its host for a session (lynkeus session) or an MCP server; from a shell, start <FastSim folder>/bin/fastsim-run <bundle> <port> yourself',
           code: 2,
         };
       const bundle = path.resolve(ctx.root, ctx.args[0]!);
@@ -760,7 +753,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       try {
         args = fs.readFileSync(path.join(bundle, 'host.args'), 'utf8');
       } catch {
-        return { text: `${bundle} has no host.args: make it with the kit's bin/fastsim-bundle <app> ${bundle} <ios|android>`, code: 2 };
+        return { text: `${bundle} has no host.args: make it with FastSim's bin/fastsim-bundle <app> ${bundle} <ios|android>`, code: 2 };
       }
       const platform = /--platform (\w+)/.exec(args)?.[1] ?? 'ios';
       const kit = typeof ctx.flags.kit === 'string' ? path.resolve(ctx.root, ctx.flags.kit) : installedKit(platform);
@@ -784,7 +777,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       const granted = await hostGrantEnv(ctx, command);
       if ('failed' in granted) return granted.failed;
       await stopExploring();
-      // The host hands the agent the project's token when the bundle carries none (a kit with `host-token`).
+      // The host hands the agent the project's token when the bundle carries none.
       const token = readToken(ctx.root);
       const env = token && !granted.env.LYNKEUS_TOKEN ? { ...granted.env, LYNKEUS_TOKEN: token } : granted.env;
       const child = spawn(run, [bundle, String(port)], { cwd: ctx.root, env, stdio: ['pipe', 'ignore', 'ignore'], detached: true });

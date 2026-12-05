@@ -150,9 +150,9 @@ const APP = graph(
     'app/components/Text.tsx': ['app/i18n/i18n.ts'],
     'app/screens/Community.tsx': ['app/components/Text.tsx'],
     'app/screens/Welcome.tsx': ['app/components/Text.tsx'],
-    'app/screens/Podcasts.tsx': ['app/components/Text.tsx'],
+    'app/screens/Articles.tsx': ['app/components/Text.tsx'],
   },
-  { Community: 'app/screens/Community.tsx', Welcome: 'app/screens/Welcome.tsx', Podcasts: 'app/screens/Podcasts.tsx' },
+  { Community: 'app/screens/Community.tsx', Welcome: 'app/screens/Welcome.tsx', Articles: 'app/screens/Articles.tsx' },
 );
 const SOURCES: Record<string, string> = {
   'app/i18n/en.ts': EN.replace('title: "Community"', 'title: "Meet the community"'),
@@ -160,7 +160,7 @@ const SOURCES: Record<string, string> = {
   'app/components/Text.tsx': 'export const Text = ({ tx }) => translate(tx)',
   'app/screens/Community.tsx': '<Text tx="demoCommunityScreen:title" /><Text tx="demoCommunityScreen:tagLine" />',
   'app/screens/Welcome.tsx': '<Text tx="welcomeScreen:readyForLaunch" />',
-  'app/screens/Podcasts.tsx': '<Text text="Podcasts" />',
+  'app/screens/Articles.tsx': '<Text text="Articles" />',
 };
 const reading = (now: Record<string, string>, before: Record<string, string>) => ({
   now: (f: string) => now[f],
@@ -169,8 +169,8 @@ const reading = (now: Record<string, string>, before: Record<string, string>) =>
 });
 
 test('a changed translation reaches the files that name its key, with its old and new text', async () => {
-  const narrowed = await narrowStringTables(['app/i18n/en.ts', 'app/screens/Podcasts.tsx'], APP, reading(SOURCES, { ...SOURCES, 'app/i18n/en.ts': EN }));
-  assert.deepEqual(narrowed.files.sort(), ['app/screens/Community.tsx', 'app/screens/Podcasts.tsx']);
+  const narrowed = await narrowStringTables(['app/i18n/en.ts', 'app/screens/Articles.tsx'], APP, reading(SOURCES, { ...SOURCES, 'app/i18n/en.ts': EN }));
+  assert.deepEqual(narrowed.files.sort(), ['app/screens/Articles.tsx', 'app/screens/Community.tsx']);
   assert.deepEqual(
     narrowed.texts.map((t) => t.text),
     ['Community', 'Meet the community'],
@@ -205,7 +205,7 @@ test('a step names a text when it is that text or part of it, placeholders aside
   assert.ok(mentionsText('Community', 'Community'));
   assert.ok(mentionsText('community', 'Meet the community'));
   assert.ok(mentionsText('Welcome back', 'Welcome back, {{name}}!'));
-  assert.ok(!mentionsText('Podcasts', 'Community'));
+  assert.ok(!mentionsText('Articles', 'Community'));
   assert.ok(!mentionsText('a', 'a'));
 });
 
@@ -215,7 +215,7 @@ test('impact adds the cases that check a changed text, and only those, to the on
   const cases = [
     kase('demo-tabs', [{ verb: 'app.see', value: { text: 'Community' } }]),
     kase('welcome', [{ verb: 'app.nav', value: 'Welcome' }]),
-    kase('podcasts', [{ verb: 'app.see', value: 'Podcasts' }]),
+    kase('articles', [{ verb: 'app.see', value: 'Articles' }]),
   ];
   const texts = [
     { text: 'Meet the community', file: 'app/i18n/en.ts' },
@@ -225,7 +225,7 @@ test('impact adds the cases that check a changed text, and only those, to the on
     casesNamingText(cases, texts).map((h) => h.case.id),
     ['demo-tabs'],
   );
-  const coverage = coverageOf(cases, ['Welcome', 'Community', 'Podcasts']);
+  const coverage = coverageOf(cases, ['Welcome', 'Community', 'Articles']);
   const impact = withTextCases(impactOf([], coverage), cases, texts);
   assert.deepEqual(impact.cases, [{ id: 'demo-tabs', file: 'cases/demo-tabs.md', routes: [], distance: 0, via: '"Community" in app/i18n/en.ts' }]);
   // The whole app is reached already: nothing to add.
@@ -257,7 +257,7 @@ test('reachOfChanges diffs a committed string table against the working tree and
     assert.deepEqual(reach.code, []);
     // A runtime with no string table reader, or a base git does not know, keeps every importer.
     const plain = await reachOfChanges(root, full, ['app/i18n/en.ts'], { base: 'main', runtime: {}, relative: false });
-    assert.deepEqual(plain.affected.map((a) => a.route).sort(), ['Community', 'Podcasts', 'Welcome']);
+    assert.deepEqual(plain.affected.map((a) => a.route).sort(), ['Articles', 'Community', 'Welcome']);
     const unknown = await reachOfChanges(root, full, ['app/i18n/en.ts'], { base: 'nope', runtime, relative: false });
     assert.equal(unknown.affected.length, 3);
   } finally {
@@ -271,7 +271,7 @@ test('a changed string counts for the cases naming its text, through a macro too
   const step = (verb: string, value: unknown) => ({ verb, value });
   const cases = [
     { id: 'reads-it', file: 'cases/a.md', setup: [], steps: [step('app.openTab', null)] },
-    { id: 'elsewhere', file: 'cases/b.md', setup: [], steps: [step('app.press', 'Podcasts')] },
+    { id: 'elsewhere', file: 'cases/b.md', setup: [], steps: [step('app.press', 'Articles')] },
   ];
   const text = narrowed.texts[0]!.text;
   assert.deepEqual(
@@ -286,10 +286,10 @@ test('a changed string counts for the cases naming its text, through a macro too
     },
     reading(
       {
-        'strings.ts': "export default { podcast: { onlyFavorites: 'Show favorites only' } }",
-        'Filter.tsx': '<View>\n  <Switch testID="favorites-switch" labelTx="podcast.onlyFavorites" />\n</View>',
+        'strings.ts': "export default { article: { onlyFavorites: 'Show favorites only' } }",
+        'Filter.tsx': '<View>\n  <Switch testID="favorites-switch" labelTx="article.onlyFavorites" />\n</View>',
       },
-      { 'strings.ts': "export default { podcast: { onlyFavorites: 'Only Show Favorites' } }" },
+      { 'strings.ts': "export default { article: { onlyFavorites: 'Only Show Favorites' } }" },
     ),
   );
   assert.deepEqual(withId.ids, [{ id: 'favorites-switch', file: 'Filter.tsx' }]);
@@ -313,7 +313,7 @@ test('a route a case waits for, or a testID, is no text: it does not make the ca
 });
 
 test('an ICU message shows each arm of its plurals and selects, and a step naming one of them names the message', () => {
-  assert.deepEqual(icuVariants('{count} {count, plural, one {reply} other {replies}}'), ['{count} reply', '{count} replies']);
+  assert.deepEqual(icuVariants('{count} {count, plural, one {comment} other {comments}}'), ['{count} comment', '{count} comments']);
   assert.deepEqual(icuVariants('{n, plural, =0 {No files} one {# file} other {# files}} in {g, select, male {his} other {their}} folder'), [
     'No files in his folder',
     'No files in their folder',
@@ -323,20 +323,20 @@ test('an ICU message shows each arm of its plurals and selects, and a step namin
     '{n} files in their folder',
   ]);
   assert.deepEqual(icuVariants('Plain text'), ['Plain text']);
-  // Trial run 35: reply-thread checks "1 reply", and the table says "{count} {count, plural, one {reply} other {replies}}".
-  assert.ok(mentionsText('1 reply', '{count} {count, plural, one {reply} other {replies}}'));
-  assert.ok(!mentionsText('1 response', '{count} {count, plural, one {reply} other {replies}}'));
+  // A case checks "1 comment", and the table says "{count} {count, plural, one {comment} other {comments}}".
+  assert.ok(mentionsText('1 comment', '{count} {count, plural, one {comment} other {comments}}'));
+  assert.ok(!mentionsText('1 note', '{count} {count, plural, one {comment} other {comments}}'));
 });
 
 test('a JSON file of strings is a string table, and only a translation-like JSON file is looked at', () => {
-  assert.deepEqual(jsonStringTable('{"threads.replies": "{count} replies", "nested": {"a": ["x", "y"]}}'), [
-    { table: 'default', key: ['threads.replies'], value: '{count} replies' },
+  assert.deepEqual(jsonStringTable('{"posts.comments": "{count} comments", "nested": {"a": ["x", "y"]}}'), [
+    { table: 'default', key: ['posts.comments'], value: '{count} comments' },
     { table: 'default', key: ['nested', 'a', '0'], value: 'x' },
     { table: 'default', key: ['nested', 'a', '1'], value: 'y' },
   ]);
   assert.equal(jsonStringTable('{"name": "app", "private": true}'), undefined);
   assert.equal(jsonStringTable('[1, 2]'), undefined);
-  assert.ok(mayBeStringTableJson('assets/base/i18n/en.json'));
+  assert.ok(mayBeStringTableJson('assets/i18n/en.json'));
   for (const config of ['package.json', 'app.json', 'tsconfig.base.json', 'ios/Pods/x.json', 'node_modules/a/en.json', 'lynkeus.config.json'])
     assert.ok(!mayBeStringTableJson(config), config);
 });
@@ -346,9 +346,9 @@ test('a changed JSON translation no file imports reaches the cases naming its ol
   try {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
     const files: Record<string, string> = {
-      'assets/base/i18n/en.json': '{\n  "threads.replies": "{count} {count, plural, one {reply} other {replies}}",\n  "threads.follow": "Follow"\n}\n',
-      'app/components/footer.tsx': "export const Footer = () => <FormattedText id='threads.replies' testID='post_footer.reply_count' />\n",
-      'package.json': '{"name": "chat"}\n',
+      'assets/i18n/en.json': '{\n  "posts.comments": "{count} {count, plural, one {comment} other {comments}}",\n  "posts.follow": "Follow"\n}\n',
+      'app/components/footer.tsx': "export const Footer = () => <FormattedText id='posts.comments' testID='post_footer.comment_count' />\n",
+      'package.json': '{"name": "app"}\n',
     };
     for (const [f, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
@@ -357,13 +357,10 @@ test('a changed JSON translation no file imports reaches the cases naming its ol
     git('init', '-q', '-b', 'main');
     git('add', '.');
     git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'app');
-    fs.writeFileSync(
-      path.join(root, 'assets/base/i18n/en.json'),
-      files['assets/base/i18n/en.json']!.replace('{reply} other {replies}', '{response} other {responses}'),
-    );
-    fs.writeFileSync(path.join(root, 'package.json'), '{"name": "chat2"}\n');
+    fs.writeFileSync(path.join(root, 'assets/i18n/en.json'), files['assets/i18n/en.json']!.replace('{comment} other {comments}', '{note} other {notes}'));
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name": "app2"}\n');
     const changed = changedSources(root, 'main', { pattern: /\.[cm]?[jt]sx?$/, relative: false });
-    assert.deepEqual(changed, ['assets/base/i18n/en.json']);
+    assert.deepEqual(changed, ['assets/i18n/en.json']);
     const graph = {
       app: 'a',
       root,
@@ -375,14 +372,14 @@ test('a changed JSON translation no file imports reaches the cases naming its ol
     const reach = await reachOfChanges(root, graph, changed, { base: 'main', runtime: { stringTable: readStringTable }, relative: false });
     assert.deepEqual(
       reach.texts.map((t) => t.text),
-      ['{count} {count, plural, one {reply} other {replies}}', '{count} {count, plural, one {response} other {responses}}'],
+      ['{count} {count, plural, one {comment} other {comments}}', '{count} {count, plural, one {note} other {notes}}'],
     );
-    assert.deepEqual(reach.ids, [{ id: 'post_footer.reply_count', file: 'app/components/footer.tsx' }]);
-    const thread = { id: 'reply-thread', file: 'cases/reply-thread.md', setup: [], steps: [{ verb: 'app.see', value: { text: '1 reply' } }] };
+    assert.deepEqual(reach.ids, [{ id: 'post_footer.comment_count', file: 'app/components/footer.tsx' }]);
+    const thread = { id: 'comment-count', file: 'cases/comment-count.md', setup: [], steps: [{ verb: 'app.see', value: { text: '1 comment' } }] };
     const other = { id: 'follow', file: 'cases/follow.md', setup: [], steps: [{ verb: 'app.see', value: 'Follow' }] };
     assert.deepEqual(
       casesNamingText([thread, other], reach.texts).map((c) => c.case.id),
-      ['reply-thread'],
+      ['comment-count'],
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

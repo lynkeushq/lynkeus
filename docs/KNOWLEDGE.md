@@ -121,7 +121,7 @@ clears it whenever the target shows up.
 
 ## Flows: run and flake
 
-`lynkeus run flows/login.json --var phone=1124888418` replays a flow and
+`lynkeus run flows/login.json --var phone=1155550123` replays a flow and
 reports per-step timing, route and errors. `--diff` prints what changed on
 screen after each step; `--screenshots` keeps one capture per step under
 `.lynkeus/runs/`.
@@ -180,7 +180,7 @@ reads the pixels, not the styles, so a label over a photo, a gradient or a
 translucent sheet is judged as it is seen.
 
 ```
-⚠ [low-contrast] #14 "Available balance" 2.9:1 (#8a8a8f on #ffffff), needs 4.5:1
+⚠ [low-contrast] #14 "Order total" 2.9:1 (#8a8a8f on #ffffff), needs 4.5:1
 ```
 
 The figures are WCAG 2's: 4.5 to 1 for ordinary text, 3 to 1 for large text

@@ -28,7 +28,7 @@ const KEY = 'lk_0123456789abcdef';
 const saved = { key: process.env.LYNKEUS_REPORTS_KEY, url: process.env.LYNKEUS_REPORTS_URL };
 
 /** A reports service: it takes runs from `KEY` alone, on the plan given, and keeps what it was asked. */
-const fake = { plan: 'team', projects: [] as string[], asked: [] as string[], created: [] as string[] };
+const fake = { plan: 'unlimited', projects: [] as string[], asked: [] as string[], created: [] as string[] };
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost');
   fake.asked.push(`${request.method} ${url.pathname}`);
@@ -47,9 +47,9 @@ const server = createServer((request, response) => {
       return reply(200, {
         name: 'Acme',
         plan: fake.plan,
-        days: fake.plan === 'team' ? 90 : 7,
-        projects: fake.plan === 'team' ? null : 1,
-        film: fake.plan === 'team',
+        days: fake.plan === 'unlimited' ? 90 : 7,
+        projects: fake.plan === 'unlimited' ? null : 1,
+        film: fake.plan === 'unlimited',
       });
     if (url.pathname === '/v1/runs' && request.method === 'GET')
       return reply(200, {
@@ -165,12 +165,12 @@ test('status says whether the key works: missing, refused, a plan that will not 
   assert.match(await said(), /is refused by .*revoked or mistyped/);
   paste(root);
   assert.match(await said(), /"ok":true/);
-  assert.match(await said(), /Acme, team plan.*project \\"shop\\"; pushed by themselves: evidence, ci/);
-  Object.assign(fake, { plan: 'free', projects: ['other'] });
+  assert.match(await said(), /Acme, unlimited plan.*project \\"shop\\"; pushed by themselves: evidence, ci/);
+  Object.assign(fake, { plan: 'basic', projects: ['other'] });
   try {
-    assert.match(await said(), /the free plan keeps one project and Acme already has \\"other\\"/);
+    assert.match(await said(), /the basic plan keeps one project and Acme already has \\"other\\"/);
   } finally {
-    Object.assign(fake, { plan: 'team', projects: [] });
+    Object.assign(fake, { plan: 'unlimited', projects: [] });
   }
   assert.match(JSON.stringify(await reportsCheck(root, loadConfig(root), { offline: true })), /not checked \(--offline\)/);
   assert.ok(![await said()].join().includes(KEY));

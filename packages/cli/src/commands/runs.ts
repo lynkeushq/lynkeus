@@ -366,7 +366,7 @@ export const runsCommands = [
       const bad = results.filter((r) => !r.ok);
       const skipped = Object.keys(graph.screens).filter((r) => !ctx.args.length || ctx.args.some((o) => r === o || r.startsWith(o))).length - results.length;
       // Asked by an agent, the answer carries what failed: it saw none of the progress lines.
-      // Cut between words, and only past a whole message: half a sentence lost what to do (trial run 19).
+      // Cut between words, and only past a whole message: half a sentence lost what to do.
       const fit = (t: string) => (t.length > 600 ? `${t.slice(0, t.lastIndexOf(' ', 600))} …` : t);
       const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${fit(r.problems.join('; '))}`) : [];
       return {
@@ -432,7 +432,7 @@ export const runsCommands = [
       const graph = loadGraph(ctx.root);
       const rules = ctx.config.crawl;
       // One app for the whole walk: with two dialing the port, the other's screens would be recorded as where a press
-      // led (trial run 14: an Android crawl went on, on iOS, after a press opened the browser).
+      // led (an Android crawl would go on, on iOS, after a press opened the browser).
       const unpin = device.server.pin?.();
       try {
         // The crawl records its own transitions, from screens it reads itself; the connection learning too would count each twice.

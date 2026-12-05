@@ -134,7 +134,7 @@ Los comandos `crawl` y `smoke` merecen una mención aparte, porque actúan por s
 
 ## El servicio de reportes
 
-El servicio de reportes, en [lynkeus.io](https://lynkeus.io), es la parte paga de lynkeus: recibe una ejecución y la muestra como una página que tu equipo puede abrir. Es opcional. Sin él, Lynkeus funciona igual y nada sale de tu máquina.
+El servicio de reportes, en [lynkeus.io](https://lynkeus.io), es un servicio aparte de Lynkeus: recibe una ejecución y la muestra como una página que tu equipo puede abrir. Es opcional. Sin él, Lynkeus funciona igual y nada sale de tu máquina.
 
 ### Qué se sube, y cuándo
 
@@ -182,19 +182,11 @@ Para subir ejecuciones, el CLI se identifica con la clave de API de la organizac
 
 ### Cuánto tiempo se guarda
 
-Las ejecuciones se conservan durante el período de tu plan y después se eliminan, junto con todos sus archivos.
+Las ejecuciones se conservan durante el período que fija el plan de tu organización y después se eliminan, junto con sus capturas, videos y demás archivos. Qué conserva cada plan, y por cuánto tiempo, está en [lynkeus.io/pricing](https://lynkeus.io/pricing).
 
-| | Free | Team |
-|---|---|---|
-| Ejecuciones y capturas de pantalla | 7 días | 90 días |
-| Videos | no se guardan | 90 días |
-| Proyectos | 1 | sin límite |
+Si el plan no conserva un tipo de archivo, como los videos, el servicio lo rechaza al subirlo y nunca lo guarda; el CLI lo avisa con `not kept on this plan: …` y el resto de la ejecución se sube igual.
 
-Una tarea diaria elimina las ejecuciones que superaron el período de su plan, y con ellas sus capturas y videos.
-
-En el plan Free, los videos no se guardan en ningún momento: el servicio los rechaza al subirlos, y el CLI lo avisa con `not kept on this plan: …`. El resto de la ejecución se sube igual.
-
-`lynkeus report plan` muestra qué conserva tu plan.
+`lynkeus report plan` muestra el plan de tu organización.
 
 ### Clientes de IA
 

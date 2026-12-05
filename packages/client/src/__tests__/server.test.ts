@@ -426,8 +426,8 @@ test('the same app dialing again replaces its old link, as a relaunch does', asy
 });
 
 /**
- * An app whose WebSocket reads the driver's close frame and never answers it, nor ends the connection: FastSim's
- * Android host did that, as React Native's own module keeps a client the server closed until JavaScript closes it.
+ * An app whose WebSocket reads the driver's close frame and never answers it, nor ends the connection, as React
+ * Native's own module may: it keeps a client the server closed until JavaScript closes it.
  */
 const deafApp = async (server: AgentServer, token = 'secret', platform = 'android') => {
   const socket = net.connect(server.port, '127.0.0.1');
@@ -520,13 +520,13 @@ test('a wait for an app whose host has ended fails at once with why, not at its 
   const started = Date.now();
   const waiting = server.waitForApp(60_000);
   setTimeout(() => {
-    ended = 'the FastSim host exited (1): Lynkeus FastSim has no valid license grant (expired)';
+    ended = 'the FastSim host exited (1): out of memory';
   }, 50).unref();
-  await assert.rejects(waiting, (error: unknown) => error instanceof AgentError && error.code === 'gone' && /license grant \(expired\)/.test(error.message));
+  await assert.rejects(waiting, (error: unknown) => error instanceof AgentError && error.code === 'gone' && /out of memory/.test(error.message));
   assert.ok(Date.now() - started < 1000, `failed after ${Date.now() - started} ms`);
   // Every later call and wait fails at once too.
-  await assert.rejects(server.call('screen', undefined, 60_000), /license grant/);
-  await assert.rejects(server.waitForApp(60_000), /license grant/);
+  await assert.rejects(server.call('screen', undefined, 60_000), /out of memory/);
+  await assert.rejects(server.waitForApp(60_000), /out of memory/);
 });
 
 test('a call to an app that left, from a host that then ended, fails with the host’s reason within moments', async () => {

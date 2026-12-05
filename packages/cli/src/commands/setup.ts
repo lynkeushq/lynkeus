@@ -227,7 +227,7 @@ export const buildKey = (root: string, device: BuildDevice): string => {
     try {
       const m = JSON.parse(read('package.json')) as { dependencies?: unknown; devDependencies?: unknown };
       // A devDependency with no native code (jest, Testing Library, lynkeus-headless, which `headless init` adds) asks
-      // for no new build (trial run 24: a 69 s rebuild with nothing native changed).
+      // for no new build.
       const dev = Object.entries((m.devDependencies ?? {}) as Record<string, string>).filter(([name]) => hasNativeCode(root, name));
       return JSON.stringify([m.dependencies ?? {}, Object.fromEntries(dev)]);
     } catch {
@@ -257,7 +257,7 @@ const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metro
   // The app reaches Metro and the driver at its own localhost on a phone; an emulator reaches them either way.
   await deps.exec('adb', ['-s', device.id, 'reverse', `tcp:${metroPort}`, `tcp:${metroPort}`]);
   await deps.exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
-  // A dev client started from its icon shows its launcher; given its URL, it loads this Metro (trial run 17).
+  // A dev client started from its icon shows its launcher; given its URL, it loads this Metro.
   if (devClient) {
     const resolved = await deps.exec('adb', [
       ...['-s', device.id, 'shell', 'cmd', 'package', 'resolve-activity', '--brief'],
@@ -432,7 +432,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     const already = changed || o.rebuild ? undefined : await deps.attach(platform, 3000);
     if (already) {
       // Attached says nothing about Metro: an app that loaded before it stopped still dials in, and its next
-      // relaunch would find no JavaScript (trial run 20).
+      // relaunch would find no JavaScript.
       if (await deps.metroUp(metroPort)) {
         done(`${platform} app`, `already attached: ${said(already)}`);
         continue;
@@ -480,7 +480,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       );
     }
 
-    // A bare app's Pods, missing or without the native module init added (trial run 31: the build failed on
+    // A bare app's Pods, missing or without the native module init added (the build fails on
     // Pods-…-input-files.xcfilelist): installed before the build, as the person would have to.
     const before = runtime.beforeBuild?.(ctx.root, device) ?? [];
     if (before.length) {
@@ -517,7 +517,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       },
     });
     // Expo opens the app after installing it, and with another Simulator booted that step can fail on a build that
-    // is on this one (trial run 16): setup opens it itself.
+    // is on this one: setup opens it itself.
     const simulator = platform === 'ios' && device.type === 'simulator';
     const unopened = code !== 0 && simulator && fs.readFileSync(log, 'utf8').includes('Build Succeeded') && (await installed(deps, device, appId));
     if (code !== 0 && !unopened) {
@@ -554,7 +554,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
         path.join(dir, 'metro.log'),
       );
     // A new development build opens Expo's dev-menu onboarding sheet over the app on its first launch, a native view
-    // the agent cannot read or press (trial run 10). Marked seen now, the app is launched once more without it.
+    // the agent cannot read or press. Marked seen now, the app is launched once more without it.
     if (!opens && appId && device.type !== 'physical' && deps.devMenu && (await deps.devMenu(device).catch(() => undefined)) === 'done') {
       await launch(deps, device, appId, metroPort, devClient);
       hello = (await attached(60_000)) ?? hello;

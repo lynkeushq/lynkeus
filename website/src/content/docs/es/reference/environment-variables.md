@@ -210,7 +210,7 @@ La clave se crea en el servicio, en la sección de claves de API, y se muestra u
 
 La guía de [Reportes](/es/guides/reports/) cubre el recorrido completo.
 
-`lynkeus relay` lee estas mismas dos variables y, para la clave, también `LYNKEUS_CLOUD_KEY` si la primera no existe. Mira [Relay del backend](/es/guides/backend-relay/).
+`lynkeus relay` lee estas mismas dos variables y, para la clave, también `LYNKEUS_CLOUD_KEY` si la primera no existe. Mira [`lynkeus relay`](/es/reference/cli/#lynkeus-relay).
 
 ## Variables de otros que Lynkeus lee o define
 

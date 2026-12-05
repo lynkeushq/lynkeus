@@ -111,7 +111,7 @@ test('the map check workflow runs the lynkeus range the app depends on, the pre-
   assert.deepEqual(ciVersion(app({ devDependencies: { lynkeus: '^0.7.6' } }), '0.7.7', npm), { range: '^0.7.6' });
   // The agent is released with the CLI: an app that has only the agent gets the same range.
   assert.deepEqual(ciVersion(app({ dependencies: { 'lynkeus-agent': '~0.7.5' } }), '0.7.7', npm), { range: '~0.7.5' });
-  // A pre-release the app pins: the CLI is that same build, never the last release against a newer agent (trial run 29).
+  // A pre-release the app pins: the CLI is that same build, never the last release against a newer agent.
   const dev = ciVersion(app({ dependencies: { 'lynkeus-agent': '0.7.7-dev.20261127010441' } }), '0.7.7-dev.20261127010441', npm);
   assert.equal(dev.range, '0.7.7-dev.20261127010441');
   assert.match(

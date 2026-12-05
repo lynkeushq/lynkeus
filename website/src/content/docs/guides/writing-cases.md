@@ -151,11 +151,11 @@ Any other Lynkeus command is also a step, with its arguments by name: `app.mock`
 
 ```yaml
 steps:
-  - app.mock: { route: "GET /v3/accounts", status: 500 }
+  - app.mock: { route: "GET /api/orders", status: 500 }
   - app.press: "#refresh"
   - app.see: { testId: error-banner }
   - app.mock: clear
-  - app.mock: { route: "POST /v3/payments", lost: true }    # sent; only the answer is lost
+  - app.mock: { route: "POST /api/checkout", lost: true }    # sent; only the answer is lost
 ```
 
 With `lost: true` the request reaches the server, which acts on it, and only the answer is lost: the app sees a failed request, as after a dropped connection. That is the case to test when the app cannot know whether a payment went through. A request that a mock answered or lost reads `(mocked)` in the evidence of a failed case, in `lynkeus requests` and in `lynkeus trace`, and a failure is never blamed on the backend for an answer your own step made.
@@ -267,7 +267,7 @@ Inside a macro, `{{param.x}}` is what the case passed. A parameter that names an
 You do not have to spot the repetition yourself. When three or more case files open with the same app steps, `lynkeus case coverage` ends with a hint that lists them and prints the entry to paste under `cases.macros`:
 
 ```text
-hint: 3 cases (pay-ten, cards-freeze, rewards-redeem) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.goToHomeMain` instead:
+hint: 3 cases (profile-edit, settings-theme, search-empty) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.goToHomeMain` instead:
   "app.goToHomeMain": [{"app.type":{"target":"#email","text":"{{u.email}}"}}, …]
 ```
 
@@ -368,14 +368,14 @@ npx lynkeus case run cases/settings-dark-mode.md --on all
 ✅ ios        settings-dark-mode
 ✅ android    settings-dark-mode
 ✅ headless   settings-dark-mode
-○ fastsim:ios not available: not installed: `lynkeus fastsim install --platform ios` (Team plan)
-○ fastsim:android not available: not installed: `lynkeus fastsim install --platform android` (Team plan)
+○ fastsim:ios not available: not installed: `lynkeus fastsim install --platform ios`
+○ fastsim:android not available: not installed: `lynkeus fastsim install --platform android`
 ios 1/1 passed · android 1/1 passed · headless 1/1 passed · fastsim:ios not available · fastsim:android not available
 ```
 
 `--on` also takes target names separated by commas: `ios`, `android`, `fastsim:ios`, `fastsim:android` and `headless`; `all` means those five. `fastsim` alone is FastSim on the bundle you made last, whatever its platform. `ios` is your app on the iOS Simulator and `android` your app on the Android emulator (or a phone on USB). With a Simulator and an emulator both running, both apps attach to the same Lynkeus port and each is driven on its own connection, so the iOS and Android runs go on side by side. You do not need to rebuild either app or give it another port. `simulator` is still there: it means whichever device app is attached, and with two apps open that is the one that connected last. The targets run side by side, so checking several costs about as long as the slowest one.
 
-With `all` or a list of names, a target the machine does not have is listed with the reason and does not fail the run: no Simulator or emulator of that platform is running, or its app did not attach within 3 seconds, headless is not set up yet (`npx lynkeus headless init`), or FastSim is not installed, has no bundle, or your organization has no seat for you. Each FastSim target uses the bundle of its platform you made last under `.lynkeus`, or the one `--bundle` names. A case that fails on any target that ran fails the run, and its line names the step and the error. `--verbose` adds the screen and the requests, as a run on one target would.
+With `all` or a list of names, a target the machine does not have is listed with the reason and does not fail the run: no Simulator or emulator of that platform is running, or its app did not attach within 3 seconds, headless is not set up yet (`npx lynkeus headless init`), or FastSim is not installed, has no bundle, or is not enabled for your organization. Each FastSim target uses the bundle of its platform you made last under `.lynkeus`, or the one `--bundle` names. A case that fails on any target that ran fails the run, and its line names the step and the error. `--verbose` adds the screen and the requests, as a run on one target would.
 
 ### Several cases at once: jobs
 

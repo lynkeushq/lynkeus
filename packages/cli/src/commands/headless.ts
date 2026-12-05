@@ -356,7 +356,7 @@ export const headlessCommands = [
     group: 'drive',
     summary: 'What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports',
     details:
-      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With a licensed FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.',
+      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.',
     flags: { offline: { type: 'boolean', help: 'check the files only; do not wait for a running app' } },
     needs: 'nothing',
     mcp: 'core',

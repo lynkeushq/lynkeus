@@ -152,7 +152,7 @@ export const crawl = async (
           signedOutOnly.add(route);
           throw new GateError(message);
         }
-        // Signed in already (trial run 10: crawl.login ran on Welcome and failed): a plain way that did not work.
+        // Signed in already (crawl.login on Welcome fails): a plain way that did not work.
         throw error;
       }
       for (const r of root) signedOutRoots.add(r);
@@ -214,7 +214,7 @@ export const crawl = async (
   };
 
   // A link opened after an await puts the other app up once the press is long answered: the press before sent the
-  // app out, not the control that was about to be pressed (trial run 27).
+  // app out, not the control that was about to be pressed.
   let last: { transition: Transition; button: Element; node: string } | undefined;
   const blameLast = async (): Promise<boolean> => {
     if (!last || !device.inBackground) return false;

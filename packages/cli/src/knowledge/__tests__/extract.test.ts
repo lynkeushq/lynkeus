@@ -137,7 +137,7 @@ test('a tab navigator in the root navigator’s own file is the parent of its sc
   write('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', strict: false }, include: ['src'] }));
   for (const name of ['Books', 'Settings', 'Welcome', 'About'])
     write(`src/screens/${name}Screen.tsx`, `export function ${name}Screen() { return <Text>${name}</Text> }\n`);
-  // The shape of trial run 30's app: the tabs and the stack that binds them under Library, in one file.
+  // An app with its tabs and the stack that binds them under Library, in one file.
   write(
     'src/navigation/RootNavigator.tsx',
     `import { BooksScreen } from '../screens/BooksScreen'
@@ -193,24 +193,24 @@ test('Expo Router routes are read from the folder the app hands ExpoRoot, named 
   };
   write('package.json', JSON.stringify({ name: 'mm', dependencies: { 'expo-router': '6.0.0', 'react-native': '0.83.9' } }));
   write('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', strict: false }, include: ['app', 'share_extension', 'index.tsx'] }));
-  // Mattermost's shape: routes under app/routes, mounted by index.tsx; a share extension declares a navigator of its own.
+  // An RN CLI app's shape: routes under app/routes, mounted by index.tsx; a share extension declares a navigator of its own.
   write('index.tsx', "export function App() {\n  const ctx = require.context('./app/routes');\n  return <ExpoRoot context={ctx}/>;\n}\n");
   write('app/routes/_layout.tsx', '<Stack><Stack.Screen name="(authenticated)" /><Stack.Screen name="(unauthenticated)" /></Stack>\n');
   write('app/routes/index.tsx', 'export default function Index() { return null }\n');
   write('app/routes/+native-intent.ts', 'export const redirectSystemPath = () => null\n');
   write('app/routes/(unauthenticated)/_layout.tsx', '<Stack />\n');
-  write('app/routes/(unauthenticated)/server.tsx', 'export default () => <TextInput testID="server_form.server_url.input" />\n');
+  write('app/routes/(unauthenticated)/welcome.tsx', 'export default () => <TextInput testID="welcome.email.input" />\n');
   write('app/routes/(unauthenticated)/login.tsx', 'export default () => null\n');
   write('app/routes/(authenticated)/_layout.tsx', '<Stack />\n');
   write('app/routes/(authenticated)/(home)/_layout.tsx', '<Tabs />\n');
-  write('app/routes/(authenticated)/(home)/channel_list.tsx', 'export default () => null\n');
+  write('app/routes/(authenticated)/(home)/inbox.tsx', 'export default () => null\n');
   write('app/routes/(authenticated)/(home)/index.tsx', 'export default () => null\n');
-  write('app/routes/(authenticated)/(home)/channel_list.test.tsx', 'test("x", () => {})\n');
+  write('app/routes/(authenticated)/(home)/inbox.test.tsx', 'test("x", () => {})\n');
   write('share_extension/index.tsx', '<Stack.Navigator><Stack.Screen name="Share" component={ShareScreen} /></Stack.Navigator>\n');
   const graph = extractScreenGraph({ root });
-  assert.deepEqual(Object.keys(graph.screens).sort(), ['(authenticated)', '(home)', '(unauthenticated)', 'Share', 'channel_list', 'index', 'login', 'server']);
-  assert.equal(graph.screens.server?.file, 'app/routes/(unauthenticated)/server.tsx');
-  assert.deepEqual(routeChain('channel_list', { graph }), ['(authenticated)', '(home)', 'channel_list']);
+  assert.deepEqual(Object.keys(graph.screens).sort(), ['(authenticated)', '(home)', '(unauthenticated)', 'Share', 'inbox', 'index', 'login', 'welcome']);
+  assert.equal(graph.screens.welcome?.file, 'app/routes/(unauthenticated)/welcome.tsx');
+  assert.deepEqual(routeChain('inbox', { graph }), ['(authenticated)', '(home)', 'inbox']);
   assert.deepEqual(routeChain('index', { graph }), ['index']);
   assert.equal(graph.screens.index?.file, 'app/routes/index.tsx');
   assert.ok(!graph.warnings.some((w) => w.includes('(authenticated)" has no resolvable component')), graph.warnings.join('\n'));

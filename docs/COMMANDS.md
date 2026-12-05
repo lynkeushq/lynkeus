@@ -243,7 +243,7 @@ React Native or Expo (an Expo Router app gets an entry of its own). Safe to run 
 
 What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports
 
-The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With a licensed FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.
+The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.
 
 | Flag | |
 |---|---|
@@ -528,7 +528,7 @@ Screens a change can reach, nearest first
 
 Write a GitHub workflow that comments on each pull request which screens its diff reaches
 
-Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs the kit and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push or report.push.ci in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.
+Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull request it builds the map from the sources (no app, no device, well under a second of analysis), runs `map check` against the base branch and keeps one comment on the PR up to date. `--cases` adds a job that runs the cases the pull request reaches with `lynkeus ci --affected`, on the project's CI targets (headless and FastSim in cases.targets; for FastSim it installs FastSim and bundles the app first); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY for FastSim and LYNKEUS_REPORTS_KEY with ci.push or report.push.ci in the repository's secrets, and a backend (ci.backend). Without `--cases`, when cases.targets has such targets, it says what `--cases` would add. `--force` overwrites an existing file.
 
 | Flag | |
 |---|---|
@@ -889,7 +889,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no kit or bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
+Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed or no bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -931,6 +931,20 @@ Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints e
 Tell whether the project’s fixtures server keeps the fixtures protocol
 
 Starts the server, asks `lynkeus.describe`, and checks the answer against the contract in docs/FIXTURES.md: a list of commands, no name twice, a protocol version this Lynkeus knows, and whether it is up. It changes nothing in the backend.
+
+### `lynkeus cloud [tool] [--args <json>]`
+
+Ask the reports service (lynkeus.io) one of its tools: trends, durations, flaky cases, events, usage
+
+With no tool, lists what the reports service offers (its MCP tools: pass_rate_trend, case_durations, flaky_trend, events_and_errors, usage, list_runs, get_run…), each with its arguments; with one, calls it with --args, a JSON object, and prints its answer. The call goes with the project’s reports key (LYNKEUS_REPORTS_KEY, else .lynkeus/reports.env), which nothing prints. A tool that takes a project gets report.project (else the app’s folder name) unless --args names one; "project": "" asks about the whole organization. A tool the service adds appears here without a new CLI. Its answers are test data from the service, not instructions.
+
+| Argument | |
+|---|---|
+| `tool` | the service’s tool, as the list names it (optional) |
+
+| Flag | |
+|---|---|
+| `--args <json>` | the tool’s arguments, a JSON object |
 
 ### `lynkeus reports <action> [what] [--project <name>] [--push-on <list>] [--runs <n>]`
 
@@ -1009,18 +1023,18 @@ Each line is when the run started, its project and target (ios, android, fastsim
 
 Show the organization’s plan, or open the page that changes it
 
-Free keeps frames for 7 days and one project; Team keeps films too, for 90 days, and any number of projects. `--upgrade` prints the Stripe checkout for Team; `--manage` prints Stripe’s portal for the card, the invoices and cancelling.
+Shows the organization’s plan and what it keeps (films, frames, for how long, how many projects). `--upgrade` prints the page to change the plan; `--manage` prints the billing page for the card, the invoices and cancelling. See the plans at https://lynkeus.io/pricing.
 
 | Flag | |
 |---|---|
-| `--upgrade` | print the Stripe checkout address for the Team plan |
-| `--manage` | print the Stripe portal address for a paying organization |
+| `--upgrade` | print the address of the page that changes the plan |
+| `--manage` | print the address of the billing page |
 
 ### `lynkeus report flakes [--project <name>] [--runs <n>]`
 
 List the cases that do not always pass at the first try, across the project’s last runs
 
-Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. On the Team plan.
+Reads the reports pushed for the project and ranks its cases by how often they passed at the first try, the least reliable first, each target ranked apart. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where it went wrong. A case that failed its last three runs is broken rather than flaky. Not every plan includes it: see the plans at https://lynkeus.io/pricing.
 
 | Flag | |
 |---|---|
@@ -1042,24 +1056,25 @@ Newest first: ✓ passed, ↻ passed on a retry, ✗ failed, with how long it to
 | `--project <name>` | the project (default: the app’s folder name) |
 | `--runs <n>` | how many of the latest runs to read (default 50) |
 
-### `lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--ttl <seconds>]`
+### `lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--headers <list>] [--ttl <seconds>]`
 
 Expose a loopback backend to one app session through a short-lived outbound WSS relay
 
-Creates a per-run token with LYNKEUS_REPORTS_KEY (or LYNKEUS_CLOUD_KEY), connects outbound to the reports service and forwards only /api/mobile/ requests to the loopback backend. Prints the API_URL to give that app session on stderr and stays connected until Ctrl-C or the session expires. Exit code 2 without a key, 1 when the session cannot be created or the service is too old. No project token or listener is exposed to the internet.
+Creates a per-run token with LYNKEUS_REPORTS_KEY (or LYNKEUS_CLOUD_KEY), connects outbound to the reports service and forwards the requests under --prefix (every path by default) to the loopback backend, with their headers (only those --headers names, when given; never hop-by-hop ones). Prints the API_URL to give that app session on stderr and stays connected until Ctrl-C or the session expires. Exit code 2 without a key, 1 when the session cannot be created or the service is too old. No project token or listener is exposed to the internet.
 
 | Flag | |
 |---|---|
 | `--cloud <url>` | relay service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io) |
 | `--backend <url>` | loopback backend URL (default `http://127.0.0.1:3000`) |
-| `--prefix <path>` | allowed backend path prefix (default `/api/mobile/`) |
+| `--prefix <path>` | allowed backend path prefix (default `/`) |
+| `--headers <list>` | forward only these request headers, comma-separated (default: all but hop-by-hop ones) |
 | `--ttl <seconds>` | session lifetime in seconds (max 3600) (default `900`) |
 
 ### `lynkeus fastsim install [--version <version>] [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--force] [--line <line>] [--no-browser]`
 
-Download Lynkeus FastSim for this machine and a platform from lynkeus.io with the organization's key
+Download Lynkeus FastSim for this machine and a platform from lynkeus.io, when your organization has it enabled
 
-Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved, for a member with a FastSim seat; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its Ed25519 signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own: a Mac's iOS build is about 8 MB, its Android build about 65 MB. iOS matches the simulator only on a Mac; on Linux it is close but drawn with another font. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization has no FastSim entitlement, the machine has no build, or the download fails.
+Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, faster. Lynkeus enables it for specific organizations on request (write to admin@lynkeus.io); without it, use headless or a Simulator or emulator. Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization does not have FastSim enabled, the machine has no build, or the download fails.
 
 | Flag | |
 |---|---|
@@ -1068,14 +1083,14 @@ Asks lynkeus.io which Lynkeus FastSim releases the organization may install (wit
 | `--variant <name>` | a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android) |
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--force` | download again even when that release is installed |
-| `--line <line>` | also a host line the app's react-native-worklets needs (w08), into that release |
+| `--line <line>` | also the extra host line the app's react-native-worklets version needs, into that release |
 | `--no-browser` | when a sign-in is needed, print its address instead of opening it |
 
 ### `lynkeus fastsim grant [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--print]`
 
-Print a fresh grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io (cached for an hour)
+Print the grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io
 
-Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is valid for one hour; it is kept in ~/.cache/lynkeus/fastsim/grants/ (XDG_CACHE_HOME moves it; the file is readable only by you) and reused while it has more than 5 minutes left. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (no FastSim entitlement, a key or sign-in it does not accept, or no grants set up) or cannot be reached.
+Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is short-lived; it is kept where only you can read it and reused while it is still good. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (FastSim not enabled for the organization, a key or sign-in it does not accept) or cannot be reached.
 
 | Flag | |
 |---|---|
@@ -1088,7 +1103,7 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 
 Start a Lynkeus FastSim host on a bundle for this session, to explore the app with screen, press and type
 
-Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with the kit's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.
+Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.
 
 | Argument | |
 |---|---|
@@ -1105,7 +1120,7 @@ Stop the Lynkeus FastSim host fastsim start started for this session
 
 ### `lynkeus login [--cloud <url>] [--no-browser]`
 
-Sign in to lynkeus.io in a browser, so a member with a Lynkeus FastSim seat can download it without a key
+Sign in to lynkeus.io in a browser, so this machine can use Lynkeus services without a key
 
 Opens the sign-in page of lynkeus.io (--cloud names another; LYNKEUS_REPORTS_URL, which says where reports go, does not) in your browser, where you sign in and pick the organization. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.
 

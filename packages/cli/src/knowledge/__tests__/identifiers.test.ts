@@ -160,7 +160,7 @@ test('reachOfChanges keeps a testID rename off the screens and hands its IDs on,
 });
 
 test('a testID a navigator option names (tabBarButtonTestID) counts as a testID, and its label option as a label', async () => {
-  // Trial run 35: Mattermost renamed its saved tab's testID in an Expo Router layout, and no case was flagged.
+  // An app renamed its saved tab's testID in an Expo Router layout, and no case was flagged.
   const layout = (id: string, label: string) => `export default function TabLayout() {
   return (
     <Tabs>
@@ -170,9 +170,9 @@ test('a testID a navigator option names (tabBarButtonTestID) counts as a testID,
 }
 `;
   assert.deepEqual(
-    await readIdentifierChange(layout('tab_bar.saved_messages.tab', 'Saved'), layout('tab_bar.saved.tab', 'Saved'), 'app/routes/(home)/_layout.tsx'),
+    await readIdentifierChange(layout('tab_bar.bookmarks.tab', 'Saved'), layout('tab_bar.saved.tab', 'Saved'), 'app/routes/(home)/_layout.tsx'),
     {
-      ids: ['tab_bar.saved_messages.tab', 'tab_bar.saved.tab'],
+      ids: ['tab_bar.bookmarks.tab', 'tab_bar.saved.tab'],
       labels: [],
     },
   );

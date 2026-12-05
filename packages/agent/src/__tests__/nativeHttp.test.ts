@@ -14,14 +14,16 @@ describe('native HTTP clients', () => {
       post: (_base: string, _endpoint: string) => Promise.reject(new Error('offline')),
     };
     const registry = { get: (name: string) => (name === 'ApiClient' ? client : null) };
-    expect(observeNativeHttp(registry)).toEqual(['ApiClient']);
-    const answer = await client.get('https://mm.test', '/api/v4/system/ping');
+    // Not a widely used library's module: wrapped when the app looks it up, by its name.
+    expect(observeNativeHttp(registry)).toEqual([]);
+    expect(registry.get('ApiClient')).toBe(client);
+    const answer = await client.get('https://api.test', '/api/ping');
     expect(answer).toMatchObject({ code: 200 });
-    await expect(client.post('https://mm.test', '/api/v4/users/login')).rejects.toThrow('offline');
+    await expect(client.post('https://api.test', '/api/login')).rejects.toThrow('offline');
     const seen = recentRequests().filter((r) => r.via?.startsWith('ApiClient'));
     expect(seen.map((r) => [r.method, r.url, r.status, r.via])).toEqual([
-      ['GET', 'https://mm.test/api/v4/system/ping', 200, 'ApiClient.get'],
-      ['POST', 'https://mm.test/api/v4/users/login', 0, 'ApiClient.post'],
+      ['GET', 'https://api.test/api/ping', 200, 'ApiClient.get'],
+      ['POST', 'https://api.test/api/login', 0, 'ApiClient.post'],
     ]);
   });
 
@@ -41,54 +43,55 @@ describe('native HTTP clients', () => {
 
   it('on a client, a call without a URL or that answers no Promise goes through as it is, unrecorded', () => {
     const client = { configure: (o: { timeout: number }) => o.timeout, ping: (url: string) => url.length };
-    observeModule('GenericClient', client);
+    observeModule('HttpClient', client);
     const before = recentRequests().length;
     expect(client.configure({ timeout: 5 })).toBe(5);
-    expect(client.ping('https://mm.test/x')).toBe(17);
+    expect(client.ping('https://api.test/x')).toBe(18);
     expect(recentRequests().length).toBe(before);
   });
 
-  it('sees @mattermost/react-native-network-client as it is: ApiClient and GenericClient, not WebSocketClient nor setup calls', async () => {
-    const ok = (code: number, data: unknown) =>
-      Promise.resolve({ ok: code < 400, code, headers: { 'content-type': 'application/json' }, data, redirectUrls: [] });
-    const apiClient = {
+  it('sees a client whose name says HTTP when the app looks it up, one named otherwise once cases.nativeHttp names it, never a socket client', async () => {
+    const ok = (code: number, data: unknown) => Promise.resolve({ ok: code < 400, code, headers: { 'content-type': 'application/json' }, data });
+    const networkClient = {
       get: (_base: string, _endpoint: string | null, _options?: object) => ok(200, { status: 'OK' }),
-      methodDelete: (_base: string, _endpoint: string | null) => ok(404, { id: 'api.post.not_found' }),
+      delete: (_base: string, _endpoint: string | null) => ok(404, { id: 'not_found' }),
       post: (_base: string, _endpoint: string | null) =>
         Promise.reject({ code: -1009, message: 'The Internet connection appears to be offline.', domain: 'NSURLErrorDomain' }),
       createClientFor: (_base: string) => Promise.resolve(undefined),
-      addClientHeadersFor: (_base: string, _headers: object) => Promise.resolve(undefined),
     };
-    const genericClient = { get: (_url: string, _options?: object) => ok(200, { latest: '2.46.2' }) };
+    const transport = { get: (_url: string) => ok(200, { latest: '2.0' }) };
     const connect = () => Promise.resolve(undefined);
     const webSocketClient = { connectFor: connect };
-    const registry = {
-      get: (name: string) => ({ ApiClient: apiClient, GenericClient: genericClient, WebSocketClient: webSocketClient })[name] ?? null,
-    };
-    expect(observeNativeHttp(registry)).toEqual(['ApiClient', 'GenericClient']);
-    expect(registry.get('WebSocketClient')).toBe(webSocketClient);
+    const modules: Record<string, object> = { NetworkClient: networkClient, AppTransport: transport, WebSocketClient: webSocketClient };
+    const registry = { get: (name: string) => modules[name] ?? null };
+    observeNativeHttp(registry);
+    // The app looks them up after the agent loaded: the HTTP one is wrapped, the others come back as they are.
+    for (const name of Object.keys(modules)) registry.get(name);
     expect(webSocketClient.connectFor).toBe(connect);
     const from = recentRequests().length;
-    await apiClient.createClientFor('https://mm.test');
-    await apiClient.addClientHeadersFor('https://mm.test', { 'X-Requested-With': 'XMLHttpRequest' });
-    await apiClient.get('https://mm.test', '/api/v4/system/ping', { headers: {} });
-    await apiClient.methodDelete('https://mm.test', '/api/v4/posts/x');
-    await expect(apiClient.post('https://mm.test', '/api/v4/users/login')).rejects.toMatchObject({ code: -1009 });
-    await genericClient.get('https://releases.mattermost.com/latest.json');
+    await networkClient.createClientFor('https://api.test');
+    await networkClient.get('https://api.test', '/api/ping', { headers: {} });
+    await networkClient.delete('https://api.test', '/api/orders/x');
+    await expect(networkClient.post('https://api.test', '/api/login')).rejects.toMatchObject({ code: -1009 });
+    await transport.get('https://releases.test/latest.json');
+    // Named in the project's config, the app's own transport is a client too, though the app already holds it.
+    await dispatch(createHandlers(noNavigation, fabricBackend()), 'nativeHttp', { shapes: { AppTransport: { status: 'code', body: 'data' } } });
+    await transport.get('https://releases.test/latest.json');
     expect(
       recentRequests()
         .slice(from)
         .map((r) => [r.method, r.url, r.status, r.via, r.error]),
     ).toEqual([
-      ['GET', 'https://mm.test/api/v4/system/ping', 200, 'ApiClient.get', undefined],
-      ['DELETE', 'https://mm.test/api/v4/posts/x', 404, 'ApiClient.methodDelete', undefined],
-      ['POST', 'https://mm.test/api/v4/users/login', 0, 'ApiClient.post', 'The Internet connection appears to be offline. (NSURLErrorDomain -1009)'],
-      ['GET', 'https://releases.mattermost.com/latest.json', 200, 'GenericClient.get', undefined],
+      ['GET', 'https://api.test/api/ping', 200, 'NetworkClient.get', undefined],
+      ['DELETE', 'https://api.test/api/orders/x', 404, 'NetworkClient.delete', undefined],
+      ['POST', 'https://api.test/api/login', 0, 'NetworkClient.post', 'The Internet connection appears to be offline. (NSURLErrorDomain -1009)'],
+      ['GET', 'https://releases.test/latest.json', 200, 'AppTransport.get', undefined],
     ]);
+    await dispatch(createHandlers(noNavigation, fabricBackend()), 'nativeHttp', { shapes: {} });
   });
 
   it('reads a URL from a base and a path, a whole URL, or an object’s url', () => {
-    expect(urlOf(['https://mm.test/', '/api/v4/me', {}])).toBe('https://mm.test/api/v4/me');
+    expect(urlOf(['https://api.test/', '/api/me', {}])).toBe('https://api.test/api/me');
     expect(urlOf([{ url: 'https://x.test/a', method: 'POST' }])).toBe('https://x.test/a');
     expect(urlOf(['key', 'value'])).toBeUndefined();
   });
@@ -104,9 +107,9 @@ describe('a case’s mock on a native HTTP client', () => {
     const apiClient = { get: native };
     observeModule('ApiClient', apiClient);
     await command('nativeHttp', { shapes: { ApiClient: { status: 'code', ok: 'ok', headers: 'headers', body: 'data' } } });
-    await command('netmock', { action: 'add', method: 'GET', path: '/api/v4/posts/flagged', status: 200, body: { order: [], posts: {} } });
-    const answer = await (apiClient.get as (b: string, e: string) => Promise<unknown>)('https://mm.test', '/api/v4/posts/flagged');
-    expect(answer).toEqual({ code: 200, ok: true, headers: {}, data: { order: [], posts: {} } });
+    await command('netmock', { action: 'add', method: 'GET', path: '/api/saved', status: 200, body: { items: [] } });
+    const answer = await (apiClient.get as (b: string, e: string) => Promise<unknown>)('https://api.test', '/api/saved');
+    expect(answer).toEqual({ code: 200, ok: true, headers: {}, data: { items: [] } });
     expect(native).not.toHaveBeenCalled();
     const kept = recentRequests().at(-1)!;
     expect([kept.via, kept.mocked, kept.status]).toEqual(['ApiClient.get', true, 200]);
@@ -116,15 +119,15 @@ describe('a case’s mock on a native HTTP client', () => {
   it('fails the app’s call and says to set the shape when the client has none', async () => {
     const native = jest.fn(() => Promise.resolve({ ok: true, code: 200 }));
     const generic = { get: native };
-    observeModule('GenericClient', generic);
+    observeModule('HttpClient', generic);
     await command('nativeHttp', { shapes: {} });
     await command('netmock', { action: 'add', method: 'GET', path: '/latest.json', status: 200, body: '{}' });
     await expect((generic.get as (u: string) => Promise<unknown>)('https://releases.test/latest.json')).rejects.toThrow(
-      /app\.mock matched GenericClient\.get \(GET https:\/\/releases\.test\/latest\.json\).*set cases\.nativeHttp\.GenericClient in lynkeus\.config\.json/,
+      /app\.mock matched HttpClient\.get \(GET https:\/\/releases\.test\/latest\.json\).*set cases\.nativeHttp\.HttpClient in lynkeus\.config\.json/,
     );
     expect(native).not.toHaveBeenCalled();
     const told = (await command('nativeHttp', { take: true })) as { unshaped: { via: string }[] };
-    expect(told.unshaped.map((u) => u.via)).toEqual(['GenericClient.get']);
+    expect(told.unshaped.map((u) => u.via)).toEqual(['HttpClient.get']);
     expect(((await command('nativeHttp', {})) as { unshaped: unknown[] }).unshaped).toEqual([]);
     await command('netmock', { action: 'clear' });
   });

@@ -15,7 +15,7 @@ test('param lists declared anywhere in the app are read, and only a required par
 export type DemoTabParamList = {
   DemoCommunity: undefined
   DemoShowroom: { queryIndex?: string; itemIndex?: string }
-  Episode: { id: string }
+  Article: { id: string }
 }
 export type AppStackParamList = {
   Welcome: undefined; Login: undefined
@@ -32,7 +32,7 @@ export type AppStackParamList = {
   assert.deepEqual(Object.fromEntries(read.map((p) => [p.route, p.free])), {
     DemoCommunity: true,
     DemoShowroom: true,
-    Episode: false,
+    Article: false,
     Welcome: true,
     Login: true,
     Demo: true,

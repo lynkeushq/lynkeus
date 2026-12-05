@@ -310,7 +310,7 @@ const CONFIGS: Record<string, { own?: string; extra?: string; env?: Record<strin
     flags: { seed: 42, locale: 'pt-br', 'time-zone': 'UTC', epoch: '2026-01-01T00:00:00Z' },
   },
   'a locale that is not one': { own: JSON.stringify({ launch: { locale: 'not a locale!' } }) },
-  'a time zone that is not one': { own: JSON.stringify({ launch: { timeZone: 'Mars/Olympus' } }) },
+  'a time zone that is not one': { own: JSON.stringify({ launch: { timeZone: 'Mars/Base' } }) },
   'an epoch that is not one': { own: JSON.stringify({ launch: { epoch: 'yesterday' } }) },
   'not JSON': { own: '{ "port": 8200, }' },
 };

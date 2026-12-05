@@ -62,7 +62,7 @@ const project = (run: string, attachMs = 15_000) => {
 
 test('a kept FastSim host that exits at once ends its job within moments, says why from its log and runs no case', async () => {
   const [port] = await freePorts(1, 20_300 + (process.pid % 200));
-  // What run 7's Android host said when the run restarted it on a grant past its hour.
+  // What an Android host says when the run restarts it on an expired grant.
   const p = project(
     'echo "Lynkeus FastSim has no valid license grant (expired): run it through fastsim-run, which gets one with \\`lynkeus fastsim grant\\`" > "$1/hosts/$2.err"; exit 3',
   );
@@ -129,7 +129,7 @@ test('a FastSim host whose app kept its agent off for want of a token says so wh
 test('the wait for a case’s app knows its host, and says the host’s last words once it has exited', async () => {
   const [port] = await freePorts(1, 20_700 + (process.pid % 200));
   // A host per case that writes its reason and dies shortly after it starts.
-  const p = project('(sleep 0.2; echo "Segmentation fault in Skia" > "$1/hosts/$2.err"; exit 139) & wait $!; exit $?', 60_000);
+  const p = project('(sleep 0.2; echo "Segmentation fault" > "$1/hosts/$2.err"; exit 139) & wait $!; exit $?', 60_000);
   const t0 = Date.now();
   const outcome = await execute(['case', 'run', '--once', '--ports', String(port), '--host-command', p.command, path.join(p.root, 'cases', 'one.md')], p.base);
   const took = Date.now() - t0;
@@ -137,7 +137,7 @@ test('the wait for a case’s app knows its host, and says the host’s last wor
   assert.ok(took < 5000, `the run took ${took} ms`);
   const ended = p.endedSeen.find((e) => e !== undefined);
   assert.ok(ended, 'the case was given no way to know its host ended');
-  assert.match(outcome.text ?? '', /exited \(139\): Segmentation fault in Skia/);
+  assert.match(outcome.text ?? '', /exited \(139\): Segmentation fault/);
 });
 
 test('every case on FastSim gets a host of its own, --keep-hosts or not: nothing would reset the app a kept one holds', async () => {

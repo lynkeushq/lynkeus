@@ -1,11 +1,11 @@
 ---
 title: Reportes
-description: Cómo guardar una ejecución en un directorio, qué contiene, cómo subirla al servicio de reportes y qué conserva cada plan.
+description: Cómo guardar una ejecución en un directorio, qué contiene, cómo subirla al servicio de reportes y cómo consultarla.
 ---
 
 Cuando un test falla en tu máquina, la terminal alcanza. Cuando falla en CI a las tres de la mañana, alguien tiene que poder ver qué pasó sin repetir la ejecución. Para eso sirve un reporte: la ejecución completa, paso por paso, con sus capturas de pantalla y el motivo de cada fallo.
 
-Lynkeus separa dos cosas. El **directorio de la ejecución** es un conjunto de archivos que escribe la CLI, gratis y en tu máquina. El **reporte alojado** es una página en [lynkeus.io](https://lynkeus.io) que tu equipo abre con un enlace; es el servicio de pago del proyecto, con un plan gratuito. Esta guía cubre ambos.
+Lynkeus separa dos cosas. El **directorio de la ejecución** es un conjunto de archivos que escribe la CLI, gratis y en tu máquina. El **reporte alojado** es una página en [lynkeus.io](https://lynkeus.io) que tu equipo abre con un enlace; es un servicio aparte (los planes están en [lynkeus.io/pricing](https://lynkeus.io/pricing)). Esta guía cubre ambos.
 
 ## Antes de empezar
 
@@ -47,7 +47,7 @@ La película se hace donde se pueda. Un host que filma por su cuenta lo dice al 
 
 Antes de guardar una película, Lynkeus revisa que se pueda reproducir: el archivo tiene que tener su índice y una duración. Si un grabador corrió pero dejó un archivo vacío o sin índice, Lynkeus lo borra junto con lo que el grabador dejó al lado (`video.mp4.sb-…`). Las advertencias del caso dicen por qué (`no film: the file is empty: the recorder never finished it`), la ejecución termina con `⚠ --video: N of M case(s) have no film that plays`, y `evidence` responde `⚠ film missing for …` y falla. Cuando un `app.relaunch` vuelve a arrancar un host de FastSim, primero se cierra la película que venía grabando y el host nuevo empieza otra. Si eso pasa después del primer paso, lo filmado antes queda en `video.1.mp4`, y el caso avisa en qué paso empieza `video.mp4`.
 
-Si el host que filma está en otra máquina (Lynkeus FastSim en una VM de Linux o en un servidor), la película se hace allá, en una ruta que no existe en la tuya. Al terminar el caso, el CLI le pide al host cuánto pesa la película y se la trae en trozos al directorio de la ejecución, de modo que el reporte la tiene. Si la película no llega, el caso no falla: simplemente queda fuera del reporte.
+Si el host que filma está en otra máquina, la película se hace allá, en una ruta que no existe en la tuya. Al terminar el caso, el CLI le pide al host cuánto pesa la película y se la trae en trozos al directorio de la ejecución, de modo que el reporte la tiene. Si la película no llega, el caso no falla: simplemente queda fuera del reporte.
 
 Si una ejecución con `--screenshots` guarda capturas pero le falta la de algún paso, no lo deja pasar en silencio: el caso avisa `no frame at step(s) …`, cada uno de esos pasos lleva `noShot` y `evidence` lo lista.
 
@@ -105,7 +105,7 @@ Escribe el bloque `report` en `lynkeus.config.json`, crea un archivo para la cla
 
 La variable `LYNKEUS_REPORTS_KEY` del entorno gana sobre el archivo: así CI la recibe de sus secretos. La CLI habla con `https://lynkeus.io` salvo que `LYNKEUS_REPORTS_URL` nombre otro servicio.
 
-Después, `npx lynkeus status` dice si la clave funciona, con una sola llamada que lee tu plan, y si no, por qué: falta la clave, el servicio la rechaza, o el plan Free ya guarda otro proyecto. Nunca la imprime.
+Después, `npx lynkeus status` dice si la clave funciona, con una sola llamada que lee tu plan, y si no, por qué: falta la clave, el servicio la rechaza o el plan de la organización no admite otro proyecto. Nunca la imprime.
 
 ### Qué define `report`
 
@@ -115,11 +115,11 @@ Después, `npx lynkeus status` dice si la clave funciona, con una sola llamada q
 }
 ```
 
-`project` es el proyecto bajo el que se archivan las ejecuciones (sin él, el nombre de la carpeta de la app). `push` dice qué ejecuciones se suben solas: `case run`, `evidence` y `lynkeus ci`. `reports setup` activa `evidence` y `ci` y deja `case run` apagado, porque al escribir un caso se ejecuta muchas veces y cada una contaría para las ejecuciones diarias del plan. `--push-on case-run,evidence,ci` (o `none`) elige, y `--project` nombra el proyecto. Para una ejecución suelta, `--push` sube y `--no-push` no.
+`project` es el proyecto bajo el que se archivan las ejecuciones (sin él, el nombre de la carpeta de la app). `push` dice qué ejecuciones se suben solas: `case run`, `evidence` y `lynkeus ci`. `reports setup` activa `evidence` y `ci` y deja `case run` apagado, porque al escribir un caso se ejecuta muchas veces y no hace falta guardar cada intento. `--push-on case-run,evidence,ci` (o `none`) elige, y `--project` nombra el proyecto. Para una ejecución suelta, `--push` sube y `--no-push` no.
 
 ### Con un agente de IA
 
-Un agente conectado por MCP hace lo mismo con la herramienta `reports`: `setup`, y luego `list`, `history`, `flaky` y `push`. La clave nunca pasa por él: ningún argumento la recibe, nada la imprime y las instrucciones del servidor le piden no abrir el archivo. La pegas tú. El plan y los pagos no están en la herramienta: siguen en `report plan`, en tu terminal.
+Un agente conectado por MCP hace lo mismo con la herramienta `reports`: `setup`, y luego `list`, `history`, `flaky` y `push`. La clave nunca pasa por él: ningún argumento la recibe, nada la imprime y las instrucciones del servidor le piden no abrir el archivo. La pegas tú.
 
 ## 4. Sube la ejecución
 
@@ -165,7 +165,7 @@ npx lynkeus report push run --project mi-app
 
 ## Qué muestra el reporte
 
-El reporte presenta cada caso con sus pasos. Junto a ellos corre la película, sincronizada con el paso que se está viendo, o la captura de pantalla de cada paso. Desde 0.5.0, un host que puede (FastSim en una Mac) guarda las capturas en AVIF, cerca de un quinto de lo que pesa un PNG. Las de un simulador o un emulador llegan como PNG y la CLI las vuelve a codificar en AVIF, con lo que quedan en un 4 % de su peso; `--frames png` las deja en PNG, para comparar píxel por píxel. Arriba de los pasos va de qué se trata el caso: `description`, `why`, `given`, `ticket` y `expected`. Los pasos de un caso largo se agrupan por las secciones numeradas del caso (`# 3 Un PIN equivocado`), como están escritos en él. Una petición que contestó un mock del caso lleva la marca `mocked`, y los motivos de un fallo no culpan al backend por esa respuesta. Cada paso lista los eventos de analítica que envió, con el servicio al que fueron (más de 40 servicios: Mixpanel, Amplitude, Segment, PostHog, RudderStack, Firebase y Google Analytics, Meta, TikTok, AppsFlyer, Adjust, Branch, Braze, Iterable, Customer.io, MoEngage, OneSignal, Intercom, Sentry, Datadog, New Relic, Bugsnag, Embrace, Instabug, FullStory, LogRocket, Smartlook, Hotjar, Heap, Pendo, mParticle, Statsig, LaunchDarkly y otros), y las peticiones que mandó la app, con encabezados y cuerpos de ida y de vuelta. Los secretos (contraseñas, códigos, tokens, números de tarjeta, `Authorization` y cookies) se reemplazan por `…` y un cuerpo se corta a los 16 KB; desde 0.5.0, en toda ejecución con `--out`. Un caso fallido muestra por qué falló. La ejecución aparece en **Runs** con su rama y su commit.
+El reporte presenta cada caso con sus pasos. Junto a ellos corre la película, sincronizada con el paso que se está viendo, o la captura de pantalla de cada paso. Desde 0.5.0, un host que puede (Lynkeus FastSim) guarda las capturas en AVIF, cerca de un quinto de lo que pesa un PNG. Las de un simulador o un emulador llegan como PNG y la CLI las vuelve a codificar en AVIF, con lo que quedan en un 4 % de su peso; `--frames png` las deja en PNG, para comparar píxel por píxel. Arriba de los pasos va de qué se trata el caso: `description`, `why`, `given`, `ticket` y `expected`. Los pasos de un caso largo se agrupan por las secciones numeradas del caso (`# 3 Un PIN equivocado`), como están escritos en él. Una petición que contestó un mock del caso lleva la marca `mocked`, y los motivos de un fallo no culpan al backend por esa respuesta. Cada paso lista los eventos de analítica que envió, con el servicio al que fueron (más de 40 servicios: Mixpanel, Amplitude, Segment, PostHog, RudderStack, Firebase y Google Analytics, Meta, TikTok, AppsFlyer, Adjust, Branch, Braze, Iterable, Customer.io, MoEngage, OneSignal, Intercom, Sentry, Datadog, New Relic, Bugsnag, Embrace, Instabug, FullStory, LogRocket, Smartlook, Hotjar, Heap, Pendo, mParticle, Statsig, LaunchDarkly y otros), y las peticiones que mandó la app, con encabezados y cuerpos de ida y de vuelta. Los secretos (contraseñas, códigos, tokens, números de tarjeta, `Authorization` y cookies) se reemplazan por `…` y un cuerpo se corta a los 16 KB; desde 0.5.0, en toda ejecución con `--out`. Un caso fallido muestra por qué falló. La ejecución aparece en **Runs** con su rama y su commit.
 
 Si ejecutaste con `--traces`, cada paso muestra además las peticiones que envió la app, con lo que mandó y lo que recibió, y los jobs y llamadas que el backend disparó por cada una. Las consultas a la base nunca se guardan ni se muestran, porque nombran tus tablas. Está en [trazas del backend](/es/guides/backend-traces/). Si `cases.serverEvents` nombra un fixture que los lee, también aparecen los eventos que tu backend mandó a su analítica, marcados BACKEND.
 
@@ -181,26 +181,11 @@ Arriba, el reporte enlaza el commit al repositorio, dice en qué commit estaba l
 
 ## Planes y retención
 
-| | Free | Team |
-|---|---|---|
-| Proyectos | 1 | sin límite |
-| Historial | 7 días | 90 días |
-| Captura de pantalla por paso | sí | sí |
-| Película | no | sí |
-| Eventos por paso | sí | sí |
-| Tendencias de intermitencia | no | sí |
+Cuánto tiempo se conservan las ejecuciones, cuántos proyectos admite la organización y si se guardan las películas depende del plan: los detalles están en [lynkeus.io/pricing](https://lynkeus.io/pricing). Las ejecuciones más antiguas de lo que conserva el plan se borran solas, junto con sus archivos.
 
-Una tarea diaria borra las ejecuciones más antiguas de lo que el plan conserva, junto con sus archivos.
+Si el plan de tu organización no conserva algo que subes, como una película, la CLI lo omite y lo dice junto a la dirección del reporte: `(not kept on this plan: checkout-gift/video.mp4)`. El resto del reporte sube normalmente.
 
-En el plan Free, una película se omite de la subida y la CLI lo dice junto a la dirección del reporte: `(not kept on this plan: checkout-gift/video.mp4)`. El resto del reporte sube normalmente.
-
-Para ver o cambiar el plan:
-
-```bash
-npx lynkeus report plan             # el plan actual y lo que conserva
-npx lynkeus report plan --upgrade   # imprime la dirección de pago del plan Team
-npx lynkeus report plan --manage    # imprime el portal: tarjeta, facturas y cancelación
-```
+`npx lynkeus report plan` muestra el plan de la organización; con `--upgrade` imprime la dirección donde se cambia, y con `--manage` la de la suscripción y la facturación.
 
 ## Consultar los reportes desde la terminal
 
@@ -211,6 +196,26 @@ npx lynkeus report list --limit 10
 Cada línea es una ejecución (y debajo, los casos que pasaron pero [dejaron de enviar eventos](/es/guides/analytics-events/#cuando-un-evento-deja-de-enviarse) o encontraron errores nuevos), de la más reciente a la más antigua: cuándo empezó, su proyecto y destino, cuántos casos pasaron y la dirección del reporte. Por defecto lista 20, y como máximo 100; `--project` deja solo las de un proyecto.
 
 `report flakes` y `report history` leen las mismas ejecuciones para encontrar los casos que no siempre pasan. Están en [tests intermitentes](/es/guides/flaky-tests/).
+
+### Tendencias, en números
+
+El servicio también calcula tendencias sobre tus ejecuciones, a partir de lo que cada una ya subió. Responde:
+
+- cuántos casos pasaron al primer intento, por día o por ejecución;
+- cuánto tarda cada caso (p50 y p95, y cómo cambió);
+- cuántos casos fueron intermitentes cada semana;
+- qué casos que pasan dejaron de enviar eventos de analítica o encontraron errores nuevos, y en qué commit;
+
+`lynkeus cloud` se lo pide con la clave del proyecto, así que a un agente que usa el MCP de Lynkeus no le hace falta nada más:
+
+```bash
+npx lynkeus cloud                                                  # qué ofrece el servicio y los argumentos de cada herramienta
+npx lynkeus cloud pass_rate_trend --args '{"by":"run","target":"ios"}'
+npx lynkeus cloud case_durations --args '{"branch":"main"}'
+npx lynkeus cloud usage
+```
+
+Todas aceptan `project` (por defecto este; `"project": ""` para toda la organización), `target`, `branch` y hasta cuándo mirar hacia atrás (`days`, `runs`). La respuesta es una sola línea de JSON. Si el servicio agrega una herramienta, aparece en la lista sin actualizar la CLI. Por MCP es la herramienta `cloud`.
 
 Un cliente MCP como Claude, Claude Code o Cursor también puede leer las ejecuciones de tu organización, con tu sesión y solo en modo lectura, conectándose a `https://lynkeus.io/mcp`. La primera vez, el cliente abre Lynkeus para pedir tu aprobación; puedes desconectarlo en **Members**.
 

@@ -403,7 +403,7 @@ test("a step that is neither the app's nor a declared fixture says so", async ()
 
 test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('type')!, { text: 'ana', target: '#search', submit: true }), ['type', 'ana', '#search', '--submit']);
-  assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'RNR 902' } }), /within takes a target string .*within: "RNR 902"/);
+  assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'Issue 902' } }), /within takes a target string .*within: "Issue 902"/);
   assert.deepEqual(argvFor(find('wait')!, { target: '#row-25', scroll: true, timeoutMs: 9000 }), ['wait', '#row-25', '--scroll', '--timeout', '9000']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
@@ -473,18 +473,18 @@ test('each app step gets what the backend told its analytics while it ran', asyn
   const server = {
     call: async (name: string, params: Record<string, unknown>) => {
       asked.push({ name, ...params });
-      return { events: [{ event: 'AuthAttemptResolved', payload: { outcome: 'ok' } }] };
+      return { events: [{ event: 'SignInCompleted', payload: { outcome: 'ok' } }] };
     },
   } as unknown as typeof fixtures;
   const report = await runCase(c, {
     base,
-    config: { ...config, serverEvents: { fixture: 'olympus_events', provider: 'mixpanel' } },
+    config: { ...config, serverEvents: { fixture: 'backend_events', provider: 'mixpanel' } },
     fixtures: server,
     events: true,
   });
-  assert.equal(asked[0]?.name, 'olympus_events');
+  assert.equal(asked[0]?.name, 'backend_events');
   assert.equal(typeof asked[0]?.since, 'string');
-  assert.deepEqual(report.steps.at(-1)?.sent, [{ provider: 'mixpanel', name: 'AuthAttemptResolved', props: { outcome: 'ok' }, via: 'server' }]);
+  assert.deepEqual(report.steps.at(-1)?.sent, [{ provider: 'mixpanel', name: 'SignInCompleted', props: { outcome: 'ok' }, via: 'server' }]);
 });
 
 test('what the app puts in the way of a step is dealt with before it, unless the step is about it', async () => {
@@ -1771,10 +1771,7 @@ test('a relaunch in the first step keeps no film of the screen the case began on
 });
 
 test('nav waits for the nested screen it names, and finds the parent of a nested screen itself', async () => {
-  const c = parseCase(
-    '---\nid: nested\n---\nsteps:\n  - app.nav: { route: Demo, params: { screen: DemoPodcastList } }\n  - app.nav: DemoPodcastList\n',
-    'nested.md',
-  );
+  const c = parseCase('---\nid: nested\n---\nsteps:\n  - app.nav: { route: Demo, params: { screen: ArticleList } }\n  - app.nav: ArticleList\n', 'nested.md');
   const { base, calls } = fakeApp();
   base.graph = () => ({
     app: 'shop',
@@ -1783,7 +1780,7 @@ test('nav waits for the nested screen it names, and finds the parent of a nested
     screens: {
       Welcome: { route: 'Welcome', component: 'Welcome', file: 'app/Welcome.tsx', declaredIn: 'app/AppNavigator.tsx' },
       Demo: { route: 'Demo', component: 'DemoNavigator', file: 'app/DemoNavigator.tsx', declaredIn: 'app/AppNavigator.tsx' },
-      DemoPodcastList: { route: 'DemoPodcastList', component: 'List', file: 'app/List.tsx', declaredIn: 'app/DemoNavigator.tsx' },
+      ArticleList: { route: 'ArticleList', component: 'List', file: 'app/List.tsx', declaredIn: 'app/DemoNavigator.tsx' },
     },
     files: {},
     warnings: [],
@@ -1801,10 +1798,10 @@ test('nav waits for the nested screen it names, and finds the parent of a nested
   assert.deepEqual(
     calls.filter((x) => x.method === 'navigate' || x.method === 'waitFor').map((x) => x.params),
     [
-      { name: 'Demo', params: { screen: 'DemoPodcastList' } },
-      { route: 'DemoPodcastList', timeoutMs: 8000 },
-      { name: 'Demo', params: { screen: 'DemoPodcastList' } },
-      { route: 'DemoPodcastList', timeoutMs: 8000 },
+      { name: 'Demo', params: { screen: 'ArticleList' } },
+      { route: 'ArticleList', timeoutMs: 8000 },
+      { name: 'Demo', params: { screen: 'ArticleList' } },
+      { route: 'ArticleList', timeoutMs: 8000 },
     ],
   );
 });
@@ -1839,14 +1836,14 @@ test('a run that keeps a run folder files the app console under each step, witho
   const press = (base.device as () => Promise<Device>)().then((d) => d.press.bind(d));
   const pressed = await press;
   (device as unknown as { press: Device['press'] }).press = async (params) => {
-    printed.push({ at: Date.now(), level: 'error', source: 'js', text: 'Error fetching episodes: bad-data' });
+    printed.push({ at: Date.now(), level: 'error', source: 'js', text: 'Error fetching articles: bad-data' });
     return pressed(params);
   };
   const c = parseCase('---\nid: logs\n---\nsteps:\n  - app.press: "#refresh"\n', 'logs.md');
   const report = await runCase(c, { base, config, fixtures, keep: true });
   assert.deepEqual(
     report.steps[0]!.logs?.map((l) => [l.level, l.text]),
-    [['error', 'Error fetching episodes: bad-data']],
+    [['error', 'Error fetching articles: bad-data']],
   );
   const without = await runCase(c, { base, config, fixtures });
   assert.equal(without.steps[0]!.logs, undefined);
@@ -2203,13 +2200,13 @@ test('cases.interruptions in the wrong shape is refused with the shape it takes;
 test('a request check in an app with a native HTTP client says why it may see nothing', async () => {
   const { base } = fakeApp();
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-native-http-'));
-  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@mattermost/react-native-network-client': '1.9.0' } }));
-  const c = parseCase('---\nid: ping\n---\nsteps:\n  - app.see: { request: "GET /api/v4/system/ping", timeoutMs: 100 }\n', 'ping.md');
+  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@acme/react-native-network-client': '1.9.0' } }));
+  const c = parseCase('---\nid: ping\n---\nsteps:\n  - app.see: { request: "GET /api/ping", timeoutMs: 100 }\n', 'ping.md');
   const report = await runCase(c, { base: { ...base, root: app }, config, fixtures });
   assert.equal(report.result, 'failed');
   assert.match(
     report.steps[0]!.error ?? '',
-    /not requested since .*: GET \/api\/v4\/system\/ping \(this app depends on @mattermost\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
+    /not requested since .*: GET \/api\/ping \(this app depends on @acme\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
   );
 });
 
@@ -2220,7 +2217,7 @@ test('a mock that matched a native HTTP client with no answer shape fails the st
   const asked: unknown[] = [];
   let unshaped: { said: string }[] = [];
   const said =
-    'lynkeus: app.mock matched ApiClient.get (GET https://mm.test/api/v4/posts/flagged), a native HTTP client, and Lynkeus does not know the shape of its answer: set cases.nativeHttp.ApiClient in lynkeus.config.json';
+    'lynkeus: app.mock matched ApiClient.get (GET https://api.test/api/saved), a native HTTP client, and Lynkeus does not know the shape of its answer: set cases.nativeHttp.ApiClient in lynkeus.config.json';
   Object.assign(d, {
     command: async (name: string, params: { action?: string; take?: boolean; shapes?: unknown }) => {
       if (name === 'nativeHttp') {
@@ -2238,10 +2235,7 @@ test('a mock that matched a native HTTP client with no answer shape fails the st
     unshaped = [{ said }];
     return press(params);
   };
-  const c = parseCase(
-    '---\nid: saved\n---\nsteps:\n  - app.mock: { route: "GET /api/v4/posts/flagged", body: { order: [] } }\n  - app.press: "#refresh"\n',
-    'saved.md',
-  );
+  const c = parseCase('---\nid: saved\n---\nsteps:\n  - app.mock: { route: "GET /api/saved", body: { order: [] } }\n  - app.press: "#refresh"\n', 'saved.md');
   const shapes = { ApiClient: { status: 'code', ok: 'ok', headers: 'headers', body: 'data' } };
   const report = await runCase(c, { base, config: { ...config, nativeHttp: shapes }, fixtures });
   assert.equal(report.result, 'failed');

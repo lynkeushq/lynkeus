@@ -160,8 +160,8 @@ export type Bundle = (bundler: string, args: string[], o: { cwd: string; signal?
 
 /**
  * Whether a FastSim bundle carries the project's token, read from its bytes (Hermes keeps string literals as they
- * are): `missing` when its agent will stay off and never dial in (trial run 11: a bundle made without
- * EXPO_PUBLIC_LYNKEUS_TOKEN waited out 60 s, saying nothing). Undefined when there is no bundle or no token to look for.
+ * are): `missing` when its agent will stay off and never dial in (a bundle made without
+ * EXPO_PUBLIC_LYNKEUS_TOKEN would wait out 60 s, saying nothing). Undefined when there is no bundle or no token to look for.
  */
 export const bundleToken = (bundle: string, token: string | undefined): 'present' | 'missing' | undefined => {
   if (!token) return undefined;
@@ -180,10 +180,10 @@ export const bundleToken = (bundle: string, token: string | undefined): 'present
 };
 
 /**
- * Whether the kit a host command runs hands the app's agent the token it is started with (LYNKEUS_TOKEN), so a bundle
- * need not carry it: a kit that does lists `host-token` in `share/capabilities`.
+ * Whether the FastSim a host command runs hands the app's agent the token it is started with (LYNKEUS_TOKEN), so a
+ * bundle need not carry it.
  */
-/** What the kit a host command runs says it does, from `share/capabilities` (one word each); none for an older kit. */
+/** What the FastSim a host command runs says it supports (one word each); none for an older one. */
 export const kitCapabilities = (command: string | undefined, cwd: string): string[] => {
   const run = command ? RUN.exec(command)?.[1] : undefined;
   if (!run) return [];
@@ -328,8 +328,8 @@ export type StaleCopy = { copy: string; source: string };
 
 /**
  * Generated files the app's JavaScript reads that are older than the tracked file they come from: gitignored copies a
- * script makes at install (Mattermost builds dist/assets/i18n/en.json from assets/base/i18n/en.json at postinstall),
- * so a text changed in the source is not what the app shows until the script runs again (trial run 34). A copy is
+ * script makes at install (translations copied from assets/base/i18n/en.json to dist/assets/i18n/en.json at postinstall),
+ * so a text changed in the source is not what the app shows until the script runs again. A copy is
  * matched to the one tracked file whose path ends as its own does, folder and name; a copy with its source's content is
  * current, whatever its date.
  */

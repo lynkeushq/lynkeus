@@ -91,16 +91,16 @@ Antes de la versión 0.3.0, las comillas quedaban dentro del texto buscado y el 
 En una lista, cada fila suele repetir el mismo control. Dos opciones resuelven la ambigüedad, y valen en `press`, `type` y `wait`:
 
 ```bash
-# El botón de "me gusta" que acompaña a ese mensaje, no cualquier otro
-npx lynkeus press '#like-message-button' --in 'hi from Ana'
+# El botón "Agregar" de ese producto, no cualquier otro
+npx lynkeus press '#add-to-cart' --in 'Blue shirt'
 
 # La tercera coincidencia (se cuenta desde 0)
-npx lynkeus press '#like-message-button' --nth 2
+npx lynkeus press '#add-to-cart' --nth 2
 ```
 
 `--in <objetivo>` elige la coincidencia más cercana a otro objetivo. `--nth <n>` elige por posición.
 
-Una tarjeta accesible junta en su etiqueta las palabras de todo lo que contiene, también las de sus botones. Por eso, dentro del ámbito gana el elemento cuya etiqueta es exactamente el texto buscado frente al que solo lo incluye, y entre dos que coinciden igual gana el de más adentro. Así, `press '"Favorite"' --in '"Offline first"'` toca el botón Favorite de ese episodio y no la tarjeta entera.
+Una tarjeta accesible junta en su etiqueta las palabras de todo lo que contiene, también las de sus botones. Por eso, dentro del ámbito gana el elemento cuya etiqueta es exactamente el texto buscado frente al que solo lo incluye, y entre dos que coinciden igual gana el de más adentro. Así, `press '"Add to cart"' --in '"Blue shirt"'` toca el botón Add to cart de ese producto y no la tarjeta entera.
 
 ## Tocar, escribir y deslizar
 
@@ -121,7 +121,7 @@ El toque es un dedo sintetizado dentro de la app: lo reciben los reconocedores d
 ### Escribir
 
 ```bash
-npx lynkeus type "1124888418" '#phone-input'
+npx lynkeus type "1155550123" '#phone-input'
 npx lynkeus type 'ana' '#search' --submit
 ```
 

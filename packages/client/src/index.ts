@@ -36,7 +36,7 @@ const CANDIDATE_MAX_FRAME = 64 * 1024;
 const MAX_FRAME = 32 * 1024 * 1024;
 const CANDIDATE_MS = 5000;
 // How long a socket this side closes gets to answer the close frame before it is cut. ws alone waits 30 s, and an app
-// whose WebSocket never answers (FastSim's Android host before it did) held every close, and each case, that long.
+// whose WebSocket never answers held every close, and each case, that long.
 const CLOSE_ANSWER_MS = 250;
 // How often a wait for an app asks `ended` whether it can still come.
 const ENDED_POLL_MS = 100;
@@ -550,7 +550,7 @@ export class AgentServer extends EventEmitter {
           // Pinned (a crawl), only the pinned app is taken, whatever happens to it. Coming back from a relaunch Lynkeus
           // made, only the same device is: the other device's app redials in the gap and would take its place.
           // An app that left while a call waits on it (its own reset reloads it) keeps the port for its window: the other
-          // device's app dialing in the gap took it, and was sent the call meant for the first (trial run 34).
+          // device's app dialing in the gap took it, and was sent the call meant for the first.
           const justLeft =
             !found.#accepts &&
             !found.connected &&

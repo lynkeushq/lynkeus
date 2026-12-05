@@ -49,7 +49,7 @@ const members = (body: string): string[] => {
 
 const MEMBER = /^(?:readonly\s+)?\+?([A-Za-z_$][\w$]*)\??\s*(\(|:)/;
 
-/** The constants `getConstants` returns, written inline or as a named type of the spec (Mattermost's `() => Constants`). */
+/** The constants `getConstants` returns, written inline or as a named type of the spec (`() => Constants`). */
 const constantsOf = (member: string, text: string): string[] => {
   const arrow = member.search(/=>|\)\s*:/);
   const open = arrow < 0 ? -1 : member.indexOf('{', arrow);
@@ -194,7 +194,7 @@ export const readNativeSpecs = (root: string, modules: Iterable<string>): Native
 export const readSyncMethods = (root: string, modules: Iterable<string>): Map<string, Set<string>> =>
   new Map([...specsOf(root, modules)].map(([module, spec]) => [module, spec.sync]));
 
-/** The app's own packages its workspaces name (`libraries/*`, `packages/@scope/*`), where a module's spec may live too. */
+/** The app's own packages its workspaces name (`libs/*`, `packages/@scope/*`), where a module's spec may live too. */
 const workspaceDirs = (root: string): string[] => {
   let globs: string[] = [];
   try {
@@ -219,8 +219,8 @@ export type NativeOwner = { pkg: string; spec: string; constants: string[] };
 /**
  * The package whose spec registers native module `module` (as TurboModuleRegistry.get or Expo's
  * requireNativeModule names it), the spec file relative to the app, and the constants its `getConstants` declares:
- * what a host that answered nothing for them needs to be given (trial run 34: FastSim's RNUtils was
- * @mattermost/rnutils's, in libraries/@mattermost/rnutils/src/NativeRNUtils.ts).
+ * what a host that answered nothing for them needs to be given (also an app module a workspace package
+ * declares in its own Native<Module>.ts).
  */
 export const nativeModuleOwner = (root: string, module: string): NativeOwner | undefined => {
   const named = new RegExp(

@@ -466,7 +466,7 @@ describe('snapshotElements', () => {
     expect(snapshotElements().elements.find((e) => e.testId === 'item')?.hidden).toBe('a11y');
   });
 
-  // A field under a floating label (trial run 34).
+  // A field under a floating label.
   it('is not covered when a point inside it takes a touch, and is pressed there', () => {
     install(
       composite([

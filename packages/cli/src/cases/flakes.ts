@@ -199,12 +199,12 @@ export class Flakes {
 
 /**
  * Whether a headless host has rendered this app: the cases kept on it (every ledger under .lynkeus, by `where`),
- * passed and failed. A host that starts is no proof: trial run 34's rendered nothing, and status called it ready.
+ * passed and failed. A host that starts is no proof: one may render nothing.
  */
 export const headlessRecord = (root: string): { passed: number; failed: number } =>
   recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
 
-/** The same for FastSim: a kit that is installed and starts its host may still not start this app (trial run 35). */
+/** The same for FastSim: one that is installed and starts may still not start this app. */
 export const fastsimRecord = (root: string): { passed: number; failed: number } => recordOn(root, (where) => !!where?.startsWith('fastsim:'));
 
 const recordOn = (root: string, on: (where: string | undefined, file: string) => boolean): { passed: number; failed: number } => {

@@ -236,9 +236,9 @@ describe('typing into a field the keyboard moves', () => {
       },
     });
     const started = Date.now();
-    await dispatch(handlers, 'type', { target: { testId: 'email' }, text: 'ignite@infinite.red' });
+    await dispatch(handlers, 'type', { target: { testId: 'email' }, text: 'ana@example.test' });
     await dispatch(handlers, 'press', { testId: 'go' });
-    expect(typed.join('')).toBe('ignite@infinite.red');
+    expect(typed.join('')).toBe('ana@example.test');
     expect(blurred).toBe(1);
     // A device spends 25 ms a key, 80 ms for the keyboard to attach and 300 ms for it to slide away: 855 ms here.
     expect(Date.now() - started).toBeLessThan(250);
@@ -294,10 +294,10 @@ describe('a press that opens a URL', () => {
     const handlers = createHandlers(noNavigation, {
       ...backend,
       press: async () => {
-        await Linking.openURL('https://github.com/infinitered/ignite');
+        await Linking.openURL('https://example.com/docs');
       },
     });
-    expect(await dispatch(handlers, 'press', { testId: 'card' })).toMatchObject({ opened: 'https://github.com/infinitered/ignite' });
+    expect(await dispatch(handlers, 'press', { testId: 'card' })).toMatchObject({ opened: 'https://example.com/docs' });
     const { backend: still } = fakeBackend([card]);
     expect(await dispatch(createHandlers(noNavigation, still), 'press', { testId: 'card' })).not.toHaveProperty('opened');
   });

@@ -124,7 +124,7 @@ export const reactNavigationAdapter = (ref: ContainerRef): NavigationAdapter => 
       rememberInitial();
       // Nested navigators re-initialize to their initial screens. resetRoot() without a state throws.
       // A root that swaps its screens on a state change (signed in, signed out) declares other ones than it began with:
-      // a RESET to one it does not declare now is handled by no navigator (trial run 11: Login, while signed in).
+      // a RESET to one it does not declare now is handled by no navigator (e.g. Login, while signed in).
       const root = ref.getRootState();
       const declared = root?.routeNames;
       const first = initialRoute && (!declared || declared.includes(initialRoute)) ? initialRoute : (declared?.[0] ?? root?.routes?.[0]?.name);

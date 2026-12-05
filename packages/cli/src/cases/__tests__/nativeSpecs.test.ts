@@ -74,13 +74,13 @@ test('the specs are found where codegenConfig says, for the modules asked about'
 });
 
 test('constants getConstants returns as a named type of the spec are read too', () => {
-  // @mattermost/rnutils's shape: `getConstants: () => Constants`, the type declared above the interface.
+  // @acme/device-kit's shape: `getConstants: () => Constants`, the type declared above the interface.
   const spec = parseSpec(
-    "type Constants = Readonly<{\n  appGroupIdentifier: string;\n  appGroupSharedDirectory: Readonly<{sharedDirectory: string; databasePath: string}>;\n}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isRunningInSplitView(): {isSplit: boolean};\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('RNUtils');\n",
+    "type Constants = Readonly<{\n  sharedFolderId: string;\n  sharedFolder: Readonly<{sharedDirectory: string; databasePath: string}>;\n}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isSplitScreen(): {isSplit: boolean};\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('DeviceKit');\n",
   );
   assert.deepEqual(Object.fromEntries(spec?.members ?? []), {
-    appGroupIdentifier: 'constant',
-    appGroupSharedDirectory: 'constant',
-    isRunningInSplitView: 'method',
+    sharedFolderId: 'constant',
+    sharedFolder: 'constant',
+    isSplitScreen: 'method',
   });
 });

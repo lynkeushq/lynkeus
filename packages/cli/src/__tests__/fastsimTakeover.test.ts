@@ -20,7 +20,7 @@ const ws = createRequire(createRequire(import.meta.url).resolve('lynkeus-client'
 
 /**
  * An app behind the agent's handshake on `port`: `role` device is a development build that dials back within moments
- * when its link closes, with the system prompt over it that run 7's Simulator had; fastsim is a FastSim host's app.
+ * when its link closes, with a system prompt over it; fastsim is a FastSim host's app.
  */
 const AGENT = `
 const { WebSocket } = require(${JSON.stringify(ws)});
@@ -29,7 +29,7 @@ const [port, role, token] = process.argv.slice(2);
 const hmac = (text) => createHmac('sha256', token).update(text).digest('hex');
 const fastsim = role === 'fastsim';
 const screen = {
-  route: fastsim ? 'DemoPodcastList' : 'Login', path: [fastsim ? 'DemoPodcastList' : 'Login'], commit: 1, busy: false,
+  route: fastsim ? 'ArticleList' : 'Login', path: [fastsim ? 'ArticleList' : 'Login'], commit: 1, busy: false,
   window: { w: 390, h: 844 }, costMs: 1,
   elements: [{ i: 0, kind: 'switch', text: 'Only Show Favorites', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 100, h: 40 } }],
   ...(fastsim ? {} : { system: "iOS's Save Password prompt" }),
@@ -106,7 +106,7 @@ test('after fastsim_start the session drives only the FastSim host, every answer
     for (let i = 0; i < 5; i++) {
       const now = await said('screen');
       assert.match(now, /^\[FastSim iOS\] /);
-      assert.match(now, /DemoPodcastList/);
+      assert.match(now, /ArticleList/);
       assert.doesNotMatch(now, /Save Password|\+system/);
       await new Promise((r) => setTimeout(r, 60));
     }

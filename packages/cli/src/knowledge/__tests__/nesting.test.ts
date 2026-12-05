@@ -15,24 +15,24 @@ const graph: ScreenGraph = {
   screens: {
     Welcome: screen('Welcome', 'app/screens/WelcomeScreen.tsx', 'app/navigators/AppNavigator.tsx'),
     Demo: screen('Demo', 'app/navigators/DemoNavigator.tsx', 'app/navigators/AppNavigator.tsx'),
-    DemoPodcastList: screen('DemoPodcastList', 'app/screens/DemoPodcastListScreen.tsx', 'app/navigators/DemoNavigator.tsx'),
+    ArticleList: screen('ArticleList', 'app/screens/ArticleListScreen.tsx', 'app/navigators/DemoNavigator.tsx'),
   },
   files: {},
   warnings: [],
 };
 
 test('a nested screen is reached through the navigators the graph puts it in', () => {
-  assert.deepEqual(routeChain('DemoPodcastList', { graph }), ['Demo', 'DemoPodcastList']);
+  assert.deepEqual(routeChain('ArticleList', { graph }), ['Demo', 'ArticleList']);
   assert.deepEqual(routeChain('Welcome', { graph }), ['Welcome']);
   assert.equal(routeChain('Unknown', { graph }), undefined);
-  assert.equal(routeChain('DemoPodcastList', {}), undefined);
+  assert.equal(routeChain('ArticleList', {}), undefined);
 });
 
 test('the path a run saw on the device wins over the graph', () => {
   const observed = new Map<string, Observed>([
-    ['DemoPodcastList', { route: 'DemoPodcastList', path: ['Main', 'Demo', 'DemoPodcastList'], seen: 1, date: '', testIds: [] }],
+    ['ArticleList', { route: 'ArticleList', path: ['Main', 'Demo', 'ArticleList'], seen: 1, date: '', testIds: [] }],
   ]);
-  assert.deepEqual(routeChain('DemoPodcastList', { graph, observed }), ['Main', 'Demo', 'DemoPodcastList']);
+  assert.deepEqual(routeChain('ArticleList', { graph, observed }), ['Main', 'Demo', 'ArticleList']);
 });
 
 test('a navigator bound under two routes leaves the parent unknown', () => {
@@ -40,21 +40,21 @@ test('a navigator bound under two routes leaves the parent unknown', () => {
     ...graph,
     screens: { ...graph.screens, Other: screen('Other', 'app/navigators/DemoNavigator.tsx', 'app/navigators/AppNavigator.tsx') },
   };
-  assert.equal(routeChain('DemoPodcastList', { graph: twice }), undefined);
+  assert.equal(routeChain('ArticleList', { graph: twice }), undefined);
 });
 
 test('navigating through parents nests each screen in the one above it', () => {
-  assert.deepEqual(nestedNavigate(['Demo', 'DemoPodcastList']), { name: 'Demo', params: { screen: 'DemoPodcastList' } });
-  assert.deepEqual(nestedNavigate(['Main', 'Demo', 'Episode'], { id: 3 }), {
+  assert.deepEqual(nestedNavigate(['Demo', 'ArticleList']), { name: 'Demo', params: { screen: 'ArticleList' } });
+  assert.deepEqual(nestedNavigate(['Main', 'Demo', 'Article'], { id: 3 }), {
     name: 'Main',
-    params: { screen: 'Demo', params: { screen: 'Episode', params: { id: 3 } } },
+    params: { screen: 'Demo', params: { screen: 'Article', params: { id: 3 } } },
   });
   assert.deepEqual(nestedNavigate(['Welcome'], { a: 1 }), { name: 'Welcome', params: { a: 1 } });
 });
 
 test('the screen a navigation lands on is the innermost params.screen', () => {
-  assert.equal(leafOf('Demo', { screen: 'DemoPodcastList' }), 'DemoPodcastList');
-  assert.equal(leafOf('Main', { screen: 'Demo', params: { screen: 'Episode', params: { id: 1 } } }), 'Episode');
+  assert.equal(leafOf('Demo', { screen: 'ArticleList' }), 'ArticleList');
+  assert.equal(leafOf('Main', { screen: 'Demo', params: { screen: 'Article', params: { id: 1 } } }), 'Article');
   assert.equal(leafOf('Welcome', undefined), 'Welcome');
 });
 

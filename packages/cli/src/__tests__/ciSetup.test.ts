@@ -180,7 +180,7 @@ const change = {
   screens: ['Welcome'],
   ran: 1,
   total: 3,
-  notRun: ['podcasts', 'demo'],
+  notRun: ['articles', 'demo'],
 };
 
 test('one failure is told whole: the change behind it, expected against on screen, the picture, the steps and what to do', () => {
@@ -243,7 +243,10 @@ test('grouped failures show each screen side by side, one per target', () => {
     change,
   });
   assert.match(text, /\*\*1\. Copy changed: `welcomeScreen\.readyForLaunch` in `app\/i18n\/en\.ts`\*\*/);
-  assert.match(text, /\| `sign-in` · FastSim iOS, step 2 \| `sign-in` · FastSim Android, step 2 \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/p\/ios\.avif" width="200"[^|]*\| <img src="https:\/\/lynkeus\.io\/p\/android\.avif"/);
+  assert.match(
+    text,
+    /\| `sign-in` · FastSim iOS, step 2 \| `sign-in` · FastSim Android, step 2 \|\n\|---\|---\|\n\| <img src="https:\/\/lynkeus\.io\/p\/ios\.avif" width="200"[^|]*\| <img src="https:\/\/lynkeus\.io\/p\/android\.avif"/,
+  );
   // A pushed run with no links (a private report, a service from before them) shows no picture rather than a broken one.
   const none = commentOf({ lanes: [{ dir: runDir([welcome]), report: 'https://lynkeus.io/r/abc' }], change });
   assert.doesNotMatch(none, /<img/);
@@ -315,7 +318,7 @@ test('ci setup does not write a workflow whose install the CI registry cannot se
   const refused = setupCi(root, config, { write: true });
   assert.equal(refused.ok, false);
   assert.match(refused.lines[0]!, /would fail at install: https:\/\/registry\.npmjs\.org\/ has no lynkeus-agent@0\.7\.7-dev\.20261128182530, which/);
-  // A pre-release missing from the registry is expected, and said so: never "publish it first" (trial run 29).
+  // A pre-release missing from the registry is expected, and said so: never "publish it first".
   assert.match(refused.lines[0]!, /that is a pre-release of Lynkeus[^;]*, as expected for a pre-release/);
   assert.doesNotMatch(refused.lines.join('\n'), /[Pp]ublish it first/);
   assert.match(refused.lines.join('\n'), /runs lynkeus@0\.7\.7-dev\.20261128182530, the same build[\s\S]*not written/);
@@ -355,15 +358,12 @@ test('the seconds before a failure become a GIF within its cap, shown in the com
 
   const run = runDir([{ ...welcome, gif: 'sign-in/before-failure.gif' }], 'fastsim-ios', { 'sign-in/before-failure.gif': 'https://lynkeus.io/p/bf.gif' });
   const shown = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
-  assert.match(
-    shown,
-    /<summary>Watch the failure \(4 s before it\)<\/summary>\n\n<img src="https:\/\/lynkeus\.io\/p\/bf\.gif"/,
-  );
+  assert.match(shown, /<summary>Watch the failure \(4 s before it\)<\/summary>\n\n<img src="https:\/\/lynkeus\.io\/p\/bf\.gif"/);
   fs.writeFileSync(path.join(run, 'not-kept.json'), JSON.stringify(['sign-in/before-failure.gif']));
   fs.rmSync(path.join(run, 'pictures.json'));
   const free = commentOf({ lanes: [{ dir: run, report: 'https://lynkeus.io/r/abc' }], change });
   assert.doesNotMatch(free, /before-failure/);
-  assert.match(free, /A GIF of the seconds before it is kept on the Team plan\./);
+  assert.match(free, /A GIF of the seconds before it is not kept on this plan \(see the plans at https:\/\/lynkeus\.io\/pricing\)\./);
 });
 
 test('a failing step is shown beside how it looked on the base branch, and a macro that stops several is named', () => {

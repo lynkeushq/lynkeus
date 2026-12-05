@@ -18,7 +18,7 @@ test('a run that asks for nothing launches with nothing', () => {
 });
 
 test('a value that cannot be used stops the run with what to write instead', () => {
-  assert.match(resolveLaunch({ 'time-zone': 'Mars/Olympus' }, {}, {}) as string, /not an IANA time zone/);
+  assert.match(resolveLaunch({ 'time-zone': 'Mars/Base' }, {}, {}) as string, /not an IANA time zone/);
   assert.match(resolveLaunch({ locale: 'es_AR' }, {}, {}) as string, /not a language tag/);
   assert.match(resolveLaunch({ epoch: 'tomorrow' }, {}, {}) as string, /not an instant/);
 });
@@ -47,16 +47,16 @@ test('an attached app keeps its own random values, locale, time zone and clock, 
 
 test('a host started for a case draws its own values, the same on every run', () => {
   const launch = { seed: '7', locale: 'es-AR' };
-  assert.deepEqual(caseLaunch(launch, 'login-sign-up'), { seed: '7:login-sign-up', locale: 'es-AR' });
-  assert.equal(caseLaunch(launch, 'login-sign-up', 2)?.seed, '7:login-sign-up:2');
-  assert.notEqual(caseLaunch(launch, 'login-sign-up')?.seed, caseLaunch(launch, 'onboarding-kyc')?.seed);
-  assert.deepEqual(caseLaunch({ locale: 'es-AR' }, 'login-sign-up'), { locale: 'es-AR' });
-  assert.equal(caseLaunch(undefined, 'login-sign-up'), undefined);
+  assert.deepEqual(caseLaunch(launch, 'sign-up'), { seed: '7:sign-up', locale: 'es-AR' });
+  assert.equal(caseLaunch(launch, 'sign-up', 2)?.seed, '7:sign-up:2');
+  assert.notEqual(caseLaunch(launch, 'sign-up')?.seed, caseLaunch(launch, 'onboarding')?.seed);
+  assert.deepEqual(caseLaunch({ locale: 'es-AR' }, 'sign-up'), { locale: 'es-AR' });
+  assert.equal(caseLaunch(undefined, 'sign-up'), undefined);
 });
 
 test('a FastSim host that does not apply the locale has it listed as unsupported, until its kit says launch-locale', () => {
   const launch = { locale: 'es-AR', timeZone: 'America/Argentina/Buenos_Aires', seed: 's' };
-  // Trial run 13: the app on FastSim still read "Log In" while run.json claimed es-AR.
+  // The app on FastSim still read "Log In" while run.json claimed es-AR.
   assert.deepEqual(ignoredByHost(true, []), ['locale']);
   assert.deepEqual(recordLaunch(launch, true, ignoredByHost(true, ['host-token']))?.unsupported, ['locale']);
   assert.deepEqual(ignoredByHost(true, ['launch-locale']), []);

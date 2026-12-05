@@ -92,11 +92,11 @@ test('the project builds with its own commands: Expo with --no-bundler and the A
   const bare = tmp('lynkeus-bare-');
   write(bare, { 'package.json': JSON.stringify({ dependencies: { 'react-native': '0.83.2' } }) });
   const sim = { platform: 'ios' as const, id: UDID, name: 'iPhone 17 Pro', type: 'simulator' as const, only: true };
-  const emu = { platform: 'android' as const, id: 'emulator-5554', name: 'trial', avd: 'trial', type: 'emulator' as const, only: false };
+  const emu = { platform: 'android' as const, id: 'emulator-5554', name: 'pixel-api-35', avd: 'pixel-api-35', type: 'emulator' as const, only: false };
   const phone = { platform: 'android' as const, id: 'R58M', name: 'R58M', type: 'physical' as const, only: true };
   assert.deepEqual(reactNative.devBuild!(expo, sim), ['npx', 'expo', 'run:ios', '--device', UDID, '--no-bundler']);
   // Expo looks an emulator up by its AVD name: the serial fails with "Could not find device with name".
-  assert.deepEqual(reactNative.devBuild!(expo, emu), ['npx', 'expo', 'run:android', '--device', 'trial', '--no-bundler']);
+  assert.deepEqual(reactNative.devBuild!(expo, emu), ['npx', 'expo', 'run:android', '--device', 'pixel-api-35', '--no-bundler']);
   assert.deepEqual(reactNative.devBuild!(expo, phone), ['npx', 'expo', 'run:android', '--no-bundler']);
   assert.deepEqual(reactNative.devBuild!(bare, sim), ['npx', 'react-native', 'run-ios', '--udid', UDID, '--no-packager']);
   assert.deepEqual(reactNative.devBuild!(bare, emu), ['npx', 'react-native', 'run-android', '--deviceId', 'emulator-5554', '--no-packager']);
@@ -129,18 +129,18 @@ test('an emulator up is used; with none, only the AVD the project names is start
       a[1] === 'devices'
         ? { code: 0, stdout: 'List of devices attached\nemulator-5554\tdevice\n' }
         : a.includes('avd')
-          ? { code: 0, stdout: 'trial\nOK\n' }
+          ? { code: 0, stdout: 'pixel-api-35\nOK\n' }
           : undefined,
   });
   const picked = await pickAndroid(up, { logDir });
-  assert.ok('device' in picked && picked.device.avd === 'trial' && picked.device.id === 'emulator-5554' && !picked.booted);
+  assert.ok('device' in picked && picked.device.avd === 'pixel-api-35' && picked.device.id === 'emulator-5554' && !picked.booted);
 
   let started = false;
   const named = fakeDeps({
     answer: (a) => {
       if (a[0] === 'adb' && a[1] === 'devices') return { code: 0, stdout: `List of devices attached\n${started ? 'emulator-5556\tdevice\n' : ''}` };
-      if (a.includes('-list-avds')) return { code: 0, stdout: 'trial\nother\n' };
-      if (a.includes('avd')) return { code: 0, stdout: 'trial\nOK\n' };
+      if (a.includes('-list-avds')) return { code: 0, stdout: 'pixel-api-35\nother\n' };
+      if (a.includes('avd')) return { code: 0, stdout: 'pixel-api-35\nOK\n' };
       if (a.includes('sys.boot_completed')) return { code: 0, stdout: '1\n' };
       return undefined;
     },
@@ -150,18 +150,22 @@ test('an emulator up is used; with none, only the AVD the project names is start
     started = true;
     return detach(command, args, o);
   };
-  const booted = await pickAndroid(named, { avd: 'trial', logDir });
+  const booted = await pickAndroid(named, { avd: 'pixel-api-35', logDir });
   assert.ok('device' in booted, JSON.stringify(booted));
   assert.equal(booted.booted, 'adb -s emulator-5556 emu kill');
-  assert.deepEqual(named.detached[0]!.slice(1), ['-avd', 'trial']);
+  assert.deepEqual(named.detached[0]!.slice(1), ['-avd', 'pixel-api-35']);
   assert.ok(!named.detached.flat().some((a) => a.includes('wipe')));
 
   const nobody = fakeDeps({
     answer: (a) =>
-      a[1] === 'devices' ? { code: 0, stdout: 'List of devices attached\n' } : a.includes('-list-avds') ? { code: 0, stdout: 'trial\nother\n' } : undefined,
+      a[1] === 'devices'
+        ? { code: 0, stdout: 'List of devices attached\n' }
+        : a.includes('-list-avds')
+          ? { code: 0, stdout: 'pixel-api-35\nother\n' }
+          : undefined,
   });
   const refused = await pickAndroid(nobody, { logDir });
-  assert.ok('failed' in refused && /names no AVD to start.*AVDs here: trial, other/.test(refused.failed));
+  assert.ok('failed' in refused && /names no AVD to start.*AVDs here: pixel-api-35, other/.test(refused.failed));
   assert.equal(nobody.detached.length, 0);
 });
 
@@ -539,7 +543,7 @@ test('setup installs a bare app’s CocoaPods before its iOS build when they are
 });
 
 test('frames of one case on two targets that differ by a band one draws are named; alike frames are not', async () => {
-  // A list of rows, and the same list under a 12-row header: what FastSim drew against the emulator in trial run 33.
+  // A list of rows, and the same list under a 12-row header.
   const list = Array.from({ length: 160 }, (_, i) => (i % 20 < 10 ? 240 : 90));
   const header = [...Array.from({ length: 12 }, () => 200), ...list.slice(0, 148)];
   assert.equal(bandShift(list, list), undefined);
@@ -577,7 +581,7 @@ test('an app with Expo modules whose own scripts run React Native’s CLI builds
       dependencies: { expo: '55.0.23', 'react-native': '0.83.9' },
       scripts: { start: 'react-native start --host 127.0.0.1', ios: 'react-native run-ios', 'pod-install': 'cd ios && RCT_NEW_ARCH_ENABLED=1 pod install' },
     }),
-    'app.json': JSON.stringify({ name: 'Mattermost', expo: { scheme: 'mattermost' } }),
+    'app.json': JSON.stringify({ name: 'ChatApp', expo: { scheme: 'chatapp' } }),
     'ios/Podfile': '',
     Gemfile: '',
   });
@@ -605,8 +609,8 @@ test('an action whose navigation lands after its frame is not called one that ch
   // The press's frame still shows the list; the wait after it shows the channel: the press did change the screen.
   const later = suspectFrames(
     run([
-      { step: 'app.see #channel_list', status: 'passed', ms: 1, screenshot: '/g/1.avif' },
-      { step: 'app.press #town-square', status: 'passed', ms: 1, screenshot: '/g/2.avif' },
+      { step: 'app.see #inbox', status: 'passed', ms: 1, screenshot: '/g/1.avif' },
+      { step: 'app.press #general', status: 'passed', ms: 1, screenshot: '/g/2.avif' },
       { step: 'app.wait #channel.screen', status: 'passed', ms: 1, screenshot: '/g/3.avif' },
     ]),
     (f) => frames[f],

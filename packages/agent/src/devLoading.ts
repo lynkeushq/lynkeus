@@ -9,7 +9,7 @@ type DevLoadingView = { showMessage?: (...args: unknown[]) => unknown; hide?: (.
 const HIDING_MS = 900;
 // A banner nobody hid (a show the native side ended itself) stops counting after this.
 const AT_MOST_MS = 5000;
-// One still up this long while a driver waits for the screen is stuck (a Fast Refresh with no end said, trial run 18).
+// One still up this long while a driver waits for the screen is stuck (a Fast Refresh with no end said).
 const STUCK_MS = 1500;
 
 let shownAt: number | undefined;

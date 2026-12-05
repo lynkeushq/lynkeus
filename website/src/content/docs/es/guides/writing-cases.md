@@ -135,20 +135,20 @@ Cualquier otro comando de Lynkeus también es un paso, con sus argumentos por no
 
 ```yaml
 steps:
-  - app.mock: { route: "GET /v3/accounts", status: 500 }
+  - app.mock: { route: "GET /api/orders", status: 500 }
   - app.press: "#refresh-button"
-  - app.see: { text: "No pudimos cargar tus cuentas" }
+  - app.see: { text: "No pudimos cargar tus pedidos" }
   - app.mock: clear
 ```
 
-Con `lost: true`, la petición sale y el servidor la recibe y actúa, y lo que se pierde es la respuesta: a la app le llega un fallo de red, como si la conexión se hubiera caído a medio camino. Es la forma de probar qué hace la app cuando cree que algo falló y en el backend ya ocurrió (un pago, una vinculación):
+Con `lost: true`, la petición sale y el servidor la recibe y actúa, y lo que se pierde es la respuesta: a la app le llega un fallo de red, como si la conexión se hubiera caído a medio camino. Es la forma de probar qué hace la app cuando cree que algo falló y en el backend ya ocurrió (un pedido, un pago):
 
 ```yaml
 steps:
-  - app.mock: { route: "POST /v1/transfers", lost: true, times: 1 }
-  - app.press: "#confirm-transfer"
-  - app.see: { text: "No pudimos confirmar la transferencia" }
-  - assert: { user: u, path: transfers.0.status, equals: created }
+  - app.mock: { route: "POST /api/orders", lost: true, times: 1 }
+  - app.press: "#confirm-order"
+  - app.see: { text: "No pudimos confirmar el pedido" }
+  - assert: { user: u, path: orders.0.status, equals: created }
 ```
 
 Antes de 0.6.0, en un dispositivo `lost: true` hacía fallar la petición sin enviarla, de modo que el servidor nunca actuaba y el mismo caso se comportaba distinto en un teléfono que en el host sin pantalla.
@@ -173,7 +173,7 @@ Un objetivo se escribe como en la terminal: `#testId`, un texto, un índice o `x
 ```yaml
 steps:
   - app.press: "#pay-button"
-  - app.wait: { request: "POST /v3/payments", status: 201 }
+  - app.wait: { request: "POST /api/orders", status: 201 }
 ```
 
 Solo cuentan las peticiones que empezaron después de que comenzó el paso anterior. Así una petición vieja a la misma ruta no pasa por la que tu acción provocó. Si necesitas contar desde antes, el paso `app.requests: mark` pone la marca a mano.
@@ -285,7 +285,7 @@ Dentro de la macro, `{{param.x}}` es lo que el caso pasó. Si un parámetro nomb
 Para encontrar qué repetir no hace falta leer todos los casos. Si tres o más archivos de casos empiezan con los mismos pasos de la app, `lynkeus case coverage` termina con un aviso que nombra esos casos, cuenta los pasos y trae la entrada lista para pegar en `cases.macros`:
 
 ```text
-hint: 3 cases (pay-ten, cards-freeze, rewards-redeem) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.goToHomeMain` instead:
+hint: 3 cases (checkout, settings-profile, sign-up) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.goToHomeMain` instead:
   "app.goToHomeMain": [{"app.type":{"target":"#email","text":"{{u.email}}"}}, …]
 ```
 
@@ -332,7 +332,7 @@ Eso lo decide el proyecto, una sola vez, en `lynkeus.config.json`:
 { "cases": { "targets": ["fastsim:ios", "fastsim:android"] } }
 ```
 
-Los destinos posibles son `headless` (la app en Node, sin pantalla), `fastsim:ios` y `fastsim:android` (Lynkeus FastSim dibujando cada plataforma), `ios` (tu app en el simulador de iOS o en un iPhone) y `android` (tu app en el emulador de Android o en un teléfono). Un equipo que tiene FastSim para las dos plataformas declara esos dos y nada más; otro puede preferir `["headless", "ios"]`. Si un caso necesita algo que solo da un dispositivo real, lleva su propia lista en el encabezado (`targets: [ios, android]`) y esa lista reemplaza la del proyecto para ese caso.
+Los destinos posibles son `headless` (la app en Node, sin pantalla), `fastsim:ios` y `fastsim:android` (Lynkeus FastSim dibujando cada plataforma), `ios` (tu app en el simulador de iOS o en un iPhone) y `android` (tu app en el emulador de Android o en un teléfono). Un equipo con Lynkeus FastSim habilitado puede declarar solo esos dos; otro puede preferir `["headless", "ios"]`. Si un caso necesita algo que solo da un dispositivo real, lleva su propia lista en el encabezado (`targets: [ios, android]`) y esa lista reemplaza la del proyecto para ese caso.
 
 Una ejecución en un destino con nombre (`--on headless`, o `--host`) también la respeta: un caso cuyos `targets:` no incluyen ese destino se omite con una línea (`skipped on headless: login, its targets are ios, android`), no falla.
 
@@ -365,7 +365,7 @@ npx lynkeus case run cases/settings-dark-mode.md --on all
 ✅ android    settings-dark-mode
 ✅ headless   settings-dark-mode
 ○ fastsim:ios not available: no ios bundle under .lynkeus: make one with …/bin/fastsim-bundle … ios, or pass --bundle
-○ fastsim:android not available: not installed: `lynkeus fastsim install --platform android` (Team plan)
+○ fastsim:android not available: not installed: `lynkeus fastsim install --platform android`
 ios 1/1 passed · android 1/1 passed · headless 1/1 passed · fastsim:ios not available · fastsim:android not available
 ```
 

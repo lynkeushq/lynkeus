@@ -58,7 +58,7 @@ Write a test for the sign-in screen, run it and push the run.
 
 The agent calls `case_init` the first time, which writes an example case and the format beside it, drives the app to the screen with `press`, `type` and `wait`, writes the case as a markdown file and runs it with `case_run`. A case that fails comes back with the screen it failed on and the reason, so the agent fixes the case or reports the app's bug. With `push`, the run goes to lynkeus.io and the agent prints its address as soon as the run starts; the report fills in case by case.
 
-To start from what is on screen, `case_here` drafts a case that passes as the app is now; `case_new` drafts one for another screen, with the way there and the setup the fixtures server offers. When an existing case already reaches that screen, the way is that case's steps, and the draft names the case: the agent reuses navigation that works instead of finding it again by hand, which is where most of a session's tokens went in our trials. `fixtures_describe` lists what that server can prepare in the backend.
+To start from what is on screen, `case_here` drafts a case that passes as the app is now; `case_new` drafts one for another screen, with the way there and the setup the fixtures server offers. When an existing case already reaches that screen, the way is that case's steps, and the draft names the case: the agent reuses navigation that works instead of finding it again by hand, which costs many tokens. `fixtures_describe` lists what that server can prepare in the backend.
 
 A long case is easier to read in parts. The format `case_init` writes tells the agent to open each part of `steps` with a numbered comment (`# 3 A wrong PIN`), numbered like the `expected` list; reports group the steps by those sections.
 
@@ -98,7 +98,7 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `init` | Installs the agent, mounts it from the app's entry, makes the project's token. |
 | `headless_init` | Prepares the app to run in Node with no simulator. An Expo Router app works too. |
 | `headless_doctor` | Lists the native modules the app uses that nothing mocks yet, and can write stubs for them. |
-| `fastsim_install` | Downloads Lynkeus FastSim for this machine and a platform (`ios` or `android`), for organizations whose plan includes it. Its README says how to run cases on it with `case_run` and `host_command`. See [Run cases on Lynkeus FastSim](/guides/fastsim/). |
+| `fastsim_install` | Installs Lynkeus FastSim for a platform (`ios` or `android`), for organizations Lynkeus has enabled it for. See [Run cases on Lynkeus FastSim](/guides/fastsim/). |
 | `fastsim_start`, `fastsim_stop` | Start a Lynkeus FastSim host on a bundle and attach the server to it, so `screen`, `press` and `type` explore the app on FastSim before a case is written; stop it again. |
 | `case_init` | Writes an example case and the reference of the format. |
 | `case_run` | Runs cases, one at a time or side by side. A passing case is one line; a failure comes back with its step, its screen and the reason (`verbose` for all of it). With `on: targets` and `brief`, a suite on several targets answers only the cases that did not pass and each target's count. |
@@ -187,7 +187,7 @@ The instructions the server gives the model when it connects are short on purpos
 
 `lynkeus init` installs it in `.claude/skills/lynkeus` and says so in its output. Commit that folder, so everyone who works on the app has it. Claude Code and other clients that load Agent Skills keep only its one-line description in context until a task needs it.
 
-The skill is cut into short sections, one file each, of a few hundred bytes to about 1.4 KB: `cases/mocks.md`, `targets/headless.md`, `troubleshooting/port.md`. `SKILL.md` lists them by topic, and both it and the server's instructions tell the model to read a section when the task reaches it, not up front. This matters because whatever enters the conversation is paid for again on every later call. In a trial on Claude Code, the agent read four whole topics (26 KB, about 7,000 tokens) at the start and carried them through some 215 calls after that.
+The skill is cut into short sections, one file each, of a few hundred bytes to about 1.4 KB: `cases/mocks.md`, `targets/headless.md`, `troubleshooting/port.md`. `SKILL.md` lists them by topic, and both it and the server's instructions tell the model to read a section when the task reaches it, not up front. This matters because whatever enters the conversation is paid for again on every later call.
 
 - `lynkeus init --no-skill` leaves it out, along with the subagents. `LYNKEUS_NO_SKILL=1` does the same for every `init`.
 - `lynkeus skill install` brings the skill and the subagents to the version of the CLI you run. Lynkeus records what it wrote in `.lynkeus-skill.json` and `.claude/agents/.lynkeus-agents.json`. When you changed one of those files, it leaves that part alone and names the file. `--force` replaces it anyway.

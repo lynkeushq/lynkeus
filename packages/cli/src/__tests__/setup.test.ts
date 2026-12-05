@@ -208,7 +208,7 @@ test('status lists where cases run, reverses Android to the port, and marks what
     /^write cases on .*; a case is done when `case run --on targets` passes on the targets the project declared \(cases\.targets\); in CI: headless/,
   );
   const up = runTargets({
-    attached: 'shop-trial',
+    attached: 'shop',
     port: 8200,
     simulators: [sim],
     android: [{ ...emulator, reversed: true }],
@@ -433,10 +433,10 @@ test('FastSim the organization cannot use, or the targets leave out, is not wher
   const targets = { platforms: ['ios' as const], kits: ['ios' as const], bundles: [] };
   assert.match(runTargets({ ...facts, targets: { ...targets, declared: undefined } }).advice, /^write cases on FastSim/);
   assert.match(runTargets({ ...facts, targets: { ...targets, declared: ['headless', 'ios'] } }).advice, /^write cases on headless/);
-  const refused = runTargets({ ...facts, fastsimRefused: 'no entitlement', targets: { ...targets, declared: undefined } });
+  const refused = runTargets({ ...facts, fastsimRefused: 'not enabled for this organization', targets: { ...targets, declared: undefined } });
   assert.match(refused.advice, /^write cases on headless/);
   assert.doesNotMatch(refused.advice, /fastsim/i);
-  assert.ok(refused.checks.some((c) => c.what === 'Lynkeus FastSim: installed, but it cannot start' && c.fix?.startsWith('no entitlement')));
+  assert.ok(refused.checks.some((c) => c.what === 'Lynkeus FastSim: installed, but it cannot start' && c.fix?.startsWith('not enabled for this organization')));
 
   const kit = tmp('lynkeus-kit-');
   write(kit, { 'share/licensed': 'darwin-arm64-ios\n' });
@@ -489,7 +489,7 @@ test('init proposes no FastSim target to an organization that cannot start it', 
   const before = process.env.LYNKEUS_FASTSIM_DIR;
   process.env.LYNKEUS_FASTSIM_DIR = kits;
   try {
-    assert.match((await proposeStartableTargets(root, {}, undefined, async () => 'no entitlement')) ?? '', /proposed \["headless","ios"\]/);
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => 'not enabled for this organization')) ?? '', /proposed \["headless","ios"\]/);
     assert.match((await proposeStartableTargets(root, {}, undefined, async () => undefined)) ?? '', /proposed \["fastsim:ios"/);
   } finally {
     if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
@@ -536,7 +536,7 @@ test('init writes the mount as the entry spaces its braces, and puts what it tou
   write(root, {
     'package.json': JSON.stringify({ name: 'mm', dependencies: { 'react-native': '0.83.9' }, devDependencies: { eslint: '9.0.0' } }),
     'index.tsx':
-      "import {AppRegistry, Platform} from 'react-native';\nimport {logInfo} from './app/utils/log';\n\nAppRegistry.registerComponent('Mattermost', () => App);\n",
+      "import {AppRegistry, Platform} from 'react-native';\nimport {logInfo} from './app/utils/log';\n\nAppRegistry.registerComponent('ChatApp', () => App);\n",
     'babel.config.js': "module.exports = {\n    presets: ['module:@react-native/babel-preset'],\n};\n",
     'node_modules/.bin/eslint': `#!/bin/sh\necho "$@" > "${root}/eslint-args.txt"\n`,
   });
@@ -562,7 +562,7 @@ test('status calls FastSim ready only once a case passed on it, and says why whe
     targets: { declared: undefined, platforms: ['ios' as const], kits: ['ios' as const], bundles: [] },
   };
   const line = (r: ReturnType<typeof runTargets>) => r.checks.find((c) => c.what.startsWith('Lynkeus FastSim'))!;
-  // Trial run 35: installed, the host started, the app threw at module init, and status said ✓.
+  // Installed, the host started, the app threw at module init, and status said ✓.
   const died = runTargets({
     ...facts,
     fastsimRecord: { passed: 0, failed: 0 },

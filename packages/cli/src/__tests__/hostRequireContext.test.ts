@@ -13,7 +13,7 @@ const jestBin = (() => {
   return path.join(path.dirname(manifest), 'bin', 'jest.js');
 })();
 
-// Trial run 35: Mattermost mounts Expo Router from its own entry, `<ExpoRoot context={require.context('./app/routes')} />`,
+// An RN CLI app mounts Expo Router from its own entry, `<ExpoRoot context={require.context('./app/routes')} />`,
 // and under jest that died with "require.context is not a function".
 test('under the headless host, a module’s require has a context over a folder’s files, as Metro’s does', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-reqctx-'));

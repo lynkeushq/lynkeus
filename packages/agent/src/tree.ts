@@ -96,7 +96,7 @@ const liveA11yProps = (fiber: Fiber): Record<string, unknown> | undefined => {
         const now = initial.updater() as Record<string, unknown> | null;
         if (now && typeof now === 'object') for (const key of A11Y_KEYS) if (key in now) live[key] = now[key];
         // View renders `aria-hidden` as the two props below and never passes it on: what the first render made of it
-        // would keep an opened drawer's "Close drawer" hidden (trial run 17).
+        // would keep an opened drawer's "Close drawer" hidden.
         if (now && typeof now === 'object' && 'aria-hidden' in now) {
           live.accessibilityElementsHidden = now['aria-hidden'];
           live.importantForAccessibility = now['aria-hidden'] === true ? 'no-hide-descendants' : 'auto';
@@ -236,7 +236,7 @@ const markCovered = (elements: Element[]): void => {
     if (chains[index]?.includes(e.tag as number)) delete e.covered;
     else missed.push(e);
   });
-  // Covered only when no point inside reaches it (trial run 34: a username field read covered under its label).
+  // Covered only when no point inside reaches it (a field under its floating label read covered).
   const points = missed.flatMap((e) => INNER.map(([fx, fy]) => ({ x: e.frame.x + e.frame.w * fx, y: e.frame.y + e.frame.h * fy })));
   let inner: number[][] | null = null;
   try {

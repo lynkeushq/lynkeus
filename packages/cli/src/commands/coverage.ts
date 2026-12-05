@@ -173,7 +173,7 @@ export const coverageCommands = [
     mcp: 'core',
     run: async (ctx) => {
       // A map with no screen still narrows by what cases name: a changed text or testID, a case the diff edits
-      // (trial run 34: impact refused every call on an empty map).
+      // (impact must not refuse every call on an empty map).
       const graph = (() => {
         try {
           return ctx.graph();
@@ -367,7 +367,7 @@ export const coverageCommands = [
 /**
  * The way to the screen `case here` read, as `case new` drafts it: an existing case's way there, else the route map's
  * presses from cases.start (or the first declared screen). A jump (`app.nav`) only works where the route is mounted
- * (trial run 10: `app.nav: Welcome` from a signed-out app). Undefined without a route or a route map.
+ * (`app.nav: Welcome` fails from a signed-out app). Undefined without a route or a route map.
  */
 export const wayHere = (ctx: Base, route: string | undefined): string[] | undefined => {
   if (!route) return undefined;

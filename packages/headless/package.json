@@ -30,6 +30,7 @@
     "url": "git+https://github.com/lynkeushq/lynkeus.git",
     "directory": "packages/headless"
   },
+  "author": "Lynkeus <admin@lynkeus.io>",
   "license": "MIT",
   "engines": {
     "node": ">=22"

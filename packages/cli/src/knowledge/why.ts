@@ -102,11 +102,11 @@ const closeness = (a: string, b: string): number => {
   return Math.max(byEdits, inside, byWords);
 };
 
-/** A text's shape: its words folded, numbers as one kind ("rnr # mocked first episode"). */
+/** A text's shape: its words folded, numbers as one kind ("order # shipped today"). */
 const shapeOf = (t: string): string[] => [...words(fold(t))].map((w) => (/\d/.test(w) ? '#' : w));
 
 /**
- * Texts on screen of the same kind as the one sought, when it is not there: an item of the same list (an episode
+ * Texts on screen of the same kind as the one sought, when it is not there: an item of the same list (a product
  * card, a row) that is another one. Its shape shares most of the sought one's words, or a leading word and its count.
  * The data came, and the case is pointing at another item than the screen shows (a wrong nth, a filter).
  */
@@ -295,7 +295,7 @@ export const explain = (e: Evidence): Finding[] => {
   const els = e.screen.elements;
   const replied = e.requests.filter((r) => r.status !== undefined || r.error);
   // A route is judged by its latest answer alone, whatever that answer is: what came before it says nothing about the
-  // screen now (trial run 24: an offline request led the reasons after the case's own mocked 500 had replaced it).
+  // screen now (an offline request must not lead the reasons after the case's own mocked 500 replaced it).
   const latest = new Map([...replied].sort((a, b) => a.startedAt - b.startedAt).map((r) => [routeOfRequest(r), r]));
   const recovered = replied.filter((r) => isBad(r) && !isBad(latest.get(routeOfRequest(r))!));
   const done = [...latest.values()].sort((a, b) => a.startedAt - b.startedAt);
@@ -414,7 +414,7 @@ export const explain = (e: Evidence): Finding[] => {
             text,
             els.map((el) => el.text ?? el.accessibilityLabel).filter((t): t is string => !!t),
           );
-      // Only a list is of items to pick among: one text of its kind is the same one reworded (trial run 26).
+      // Only a list is of items to pick among: one text of its kind is the same one reworded.
       const alike = kin.length >= 2 ? kin : [];
       const reworded = near ?? (kin.length === 1 ? kin[0] : undefined);
       if (reworded && !alike.length)
@@ -520,11 +520,11 @@ export const explain = (e: Evidence): Finding[] => {
 
   // A 2xx whose body the app could not use: it logs the parse or type error, and shows its empty state. Only an answer
   // with a body counts, and only a complaint that reads as an error: a HEAD /generate_204 and a missing translation
-  // were once named as a body of the wrong shape (trial run 34).
+  // must not be named as a body of the wrong shape.
   const answered = done.filter(
     (r) => r.status !== undefined && r.status >= 200 && r.status < 300 && r.status !== 204 && r.method.toUpperCase() !== 'HEAD' && !PROBE.test(r.url),
   );
-  // An error logged before the first of these answers came is about an earlier one (trial run 26: a 503's, blamed on
+  // An error logged before the first of these answers came is about an earlier one (a 503's, not
   // the 200 that replaced it).
   const since = Math.min(...answered.slice(-3).map((r) => r.startedAt + (r.ms ?? 0)));
   const complaints = (e.logs ?? [])

@@ -113,14 +113,14 @@ test('a press of a button on a prompt the OS draws says the app is under it and 
       throw new Error('Timed out');
     },
     press: async () => {
-      throw new Error('No element matches {"text":"No permitir"}');
+      throw new Error('No element matches {"text":"Don’t Allow"}');
     },
   };
   const base = { root: '/tmp', config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device as never };
-  const outcome = await execute(['press', '"No permitir"'], base);
+  const outcome = await execute(['press', '"Don’t Allow"'], base);
   assert.match(
     outcome.error ?? outcome.text ?? '',
-    /No element matches \{"text":"No permitir"\}: the app is inactive, under a prompt the OS draws[\s\S]*os permissions grant <service>/,
+    /No element matches \{"text":"Don’t Allow"\}: the app is inactive, under a prompt the OS draws[\s\S]*os permissions grant <service>/,
   );
 });
 
@@ -142,7 +142,7 @@ const promptDevice = (resolved: { id: string; platform: string; type: string } |
     throw new Error('Timed out');
   },
   press: async () => {
-    throw new Error('No element matches {"text":"Permitir"}');
+    throw new Error('No element matches {"text":"Allow"}');
   },
 });
 
@@ -157,7 +157,7 @@ const withPath = async <T>(dir: string, f: () => Promise<T>): Promise<T> => {
 };
 
 test('on the iOS Simulator, a press of an OS prompt’s button goes through the person’s axe, and only that press', async () => {
-  // Trial run 35 answered the notifications prompt by hand with `axe tap --label Permitir`.
+  // An agent may answer the notifications prompt by hand with `axe tap --label Allow`.
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
@@ -181,26 +181,26 @@ test('on the iOS Simulator, a press of an OS prompt’s button goes through the 
     device: async () => device as never,
   });
 
-  const pressed = await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '"Permitir"'], base(promptDevice(sim, () => fs.existsSync(said)))));
-  assert.equal(outcomeText(pressed), 'pressed "Permitir" on the prompt the OS drew over the app, through AXe');
-  assert.deepEqual(fs.readFileSync(said, 'utf8').trim().split('\n'), ['tap', '--label', 'Permitir', '--udid', 'E92C-SIM']);
+  const pressed = await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '"Allow"'], base(promptDevice(sim, () => fs.existsSync(said)))));
+  assert.equal(outcomeText(pressed), 'pressed "Allow" on the prompt the OS drew over the app, through AXe');
+  assert.deepEqual(fs.readFileSync(said, 'utf8').trim().split('\n'), ['tap', '--label', 'Allow', '--udid', 'E92C-SIM']);
 
   // A testID is the app's, never the OS prompt's: no axe for it. Nor on an emulator, where permissions are granted.
   fs.rmSync(said);
   await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '#allow'], base(promptDevice(sim))));
   await withPath(`${bin}:/usr/bin:/bin`, () =>
-    execute(['press', '"Permitir"'], base(promptDevice({ id: 'emulator-5554', platform: 'android', type: 'emulator' }))),
+    execute(['press', '"Allow"'], base(promptDevice({ id: 'emulator-5554', platform: 'android', type: 'emulator' }))),
   );
   assert.ok(!fs.existsSync(said));
 
   // Without axe, the answer says how to install it.
-  const missing = await withPath('/usr/bin:/bin', () => execute(['press', '"Permitir"'], base(promptDevice(sim))));
+  const missing = await withPath('/usr/bin:/bin', () => execute(['press', '"Allow"'], base(promptDevice(sim))));
   assert.match(outcomeText(missing), /under a prompt the OS draws[\s\S]*through AXe once it is installed \(`brew install cameroncooke\/axe\/axe`\)/);
 
   // axe that fails says why, after the usual answer.
-  fs.writeFileSync(path.join(bin, 'axe'), "#!/bin/sh\necho 'No element with label Permitir' >&2\nexit 1\n", { mode: 0o755 });
-  const failed = await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '"Permitir"'], base(promptDevice(sim))));
-  assert.match(outcomeText(failed), /AXe could not press "Permitir" on the OS prompt either: No element with label Permitir/);
+  fs.writeFileSync(path.join(bin, 'axe'), "#!/bin/sh\necho 'No element with label Allow' >&2\nexit 1\n", { mode: 0o755 });
+  const failed = await withPath(`${bin}:/usr/bin:/bin`, () => execute(['press', '"Allow"'], base(promptDevice(sim))));
+  assert.match(outcomeText(failed), /AXe could not press "Allow" on the OS prompt either: No element with label Allow/);
 });
 
 const outcomeText = (o: { error?: string; text?: string }) => o.error ?? o.text ?? '';

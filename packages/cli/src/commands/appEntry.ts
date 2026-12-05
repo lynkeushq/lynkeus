@@ -78,7 +78,7 @@ const appName = (root: string): string | undefined => {
 
 /**
  * The identifier the entry registers as the root component. Of several registrations, the one under the app's own
- * name, else one outside a platform branch: an Android share extension registered first is not the app (trial run 34).
+ * name, else one outside a platform branch: an Android share extension registered first is not the app.
  */
 const registered = (root: string, text: string): string | undefined => {
   const rooted = new RegExp(`registerRootComponent\\(\\s*(${IDENT})`).exec(text)?.[1];

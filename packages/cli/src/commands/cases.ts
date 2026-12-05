@@ -1,3 +1,4 @@
+import { nativeViewHints, nativeViewsEnv, nativeViewsProblem } from '../cases/nativeViews.js';
 import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
 import { nativeModuleOwner } from '../cases/nativeSpecs.js';
@@ -457,7 +458,7 @@ const spawnHost = (command: string, port: number, job: number, cwd: string, env:
     cwd,
     env: { ...env, ...launchEnv(launch) },
     // stdin stays open for the host's life: a host that serves until its stdin closes stops with the case.
-    // Without a log of its own, its errors are kept here, so an exit says why (trial run 34: "exit(1)", nothing else).
+    // Without a log of its own, its errors are kept here, so an exit says more than its code.
     stdio: ['pipe', out, typeof out === 'number' ? out : 'pipe'],
     detached: true,
   });
@@ -689,7 +690,7 @@ const staleOnDevice = async (device: Device, root: string, skip: string[]) => {
 
 /**
  * A device run on code older than the source proves nothing, so the app is relaunched to load it before the first
- * case (trial run 20: 11/11 passed on the old code). `refused` when even then it runs the old code; `note` when a
+ * case. `refused` when even then it runs the old code; `note` when a
  * relaunch fixed it.
  */
 const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<{ note?: string; refused?: string }> => {
@@ -712,7 +713,7 @@ const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<
 const STOP_POLL_MS = 500;
 const BUDGET_SPENT = "the run's budget of";
 const budgetSpent = (seconds: number) => `${BUDGET_SPENT} ${seconds} s ran out`;
-// Over MCP a run stops after this long unless told otherwise, short of the half hour a client waited in trial 7.
+// Over MCP a run stops after this long unless told otherwise, short of the half hour some clients wait on a call.
 const MCP_BUDGET_S = 1500;
 // A host started again for `app.relaunch` boots as the case's first did: a FastSim host takes seconds, not minutes.
 const HOST_RELAUNCH_MS = 120_000;
@@ -728,7 +729,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const files = caseFiles(ctx.args, home, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
   const target = as.target ? undefined : ctx.flags.host && typeof ctx.flags['host-command'] !== 'string' ? 'headless' : undefined;
-  // Said in the answer, and counted: a case left out without a word reads as one that does not exist (trial run 18).
+  // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
   const cases = files.flatMap(readCases).filter((c) => {
     const skip = target && skippedOn(c.meta, target);
@@ -745,6 +746,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   if (copiesNote) ctx.err(copiesNote);
   const interruptions = interruptionsProblem(config.interruptions);
   if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
+  const views = nativeViewsProblem(config.nativeViews);
+  if (views) return { text: `${views} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
   const usual = resolveLaunch({}, ctx.config);
   const overridden =
@@ -758,7 +761,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const notApplied = recordLaunch(launch, startsHost, hostIgnores)?.unsupported;
   if (notApplied?.length && startsHost && !ctx.flags['dry-run'])
     ctx.err(
-      `launch: locale not applied: this Lynkeus FastSim does not set the app's language (expo-localization, Intl), so the app runs in the host's own language whatever ${launch.locale} says; run.json lists it under launch.unsupported. A FastSim whose share/capabilities lists launch-locale applies it; headless does today`,
+      `launch: locale not applied: this Lynkeus FastSim does not set the app's language (expo-localization, Intl), so the app runs in the host's own language whatever ${launch.locale} says; run.json lists it under launch.unsupported. A newer FastSim may apply it; headless does today`,
     );
   else if (notApplied?.length && !ctx.flags['dry-run'])
     ctx.err(
@@ -797,6 +800,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   // Asked before this run writes itself in.
   let ranOnDevice = false;
   let framesMs = 0;
+  // What FastSim hosts said of native views they do not have: once each in the answer.
+  const viewHints = new Set<string>();
   let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
@@ -996,7 +1001,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       rebundled = fresh.note;
       if (rebundled) ctx.err(rebundled);
-      // A bundle for an app on another worklets line runs on a host the kit may not hold yet: fetched once per kit.
+      // A bundle may need a host the installed FastSim does not hold yet: fetched once.
       const kit = fastsimKitOf(hostCommand, ctx.root);
       const bundle = fastsimBundleDir(hostCommand, ctx.root);
       if (kit && bundle) {
@@ -1009,16 +1014,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     }
     // The config's native constants reach the host's environment: it reads them when it starts, before the app does.
     const nativeValues = nativeValuesEnv(config.nativeMocks, ctx.root);
+    const nativeViews = nativeViewsEnv(config.nativeViews);
     // Asked for each host started: a run may outlast the grant it began with.
     const hostEnv = async (): Promise<NodeJS.ProcessEnv> => {
       const got = grants && 'env' in grants ? await grants.env() : { env: process.env };
       if ('failed' in got) throw new Error(`no Lynkeus FastSim grant for the next host: ${(got.failed.text ?? '').split('\n')[0]}`);
-      // The host hands the app's agent the project's token when its bundle carries none (a kit with `host-token`).
+      // The host hands the app's agent the project's token when its bundle carries none.
       const token = readToken(ctx.root);
       return {
         ...got.env,
         ...(token && !got.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
+        ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
       };
     };
     // Why a host that runs never brought its app, when its log or its bundle tells: an agent kept off for want of a token.
@@ -1217,9 +1224,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           try {
             log(`▶ ${c.id}${c.title ? ` — ${c.title}` : ''}`);
             store?.start(c);
-            // Where a FastSim host keeps the app's storage across a case's relaunches (a kit with `keep-storage`): a folder
-            // made for one attempt alone, as targets run side by side in one process share job numbers (trial run 28: the
-            // iOS and Android hosts of job 0 read each other's sign-in). It goes with the attempt, however that ends.
+            // Where a FastSim host keeps the app's storage across a case's relaunches: a folder made for one attempt
+            // alone, as targets run side by side in one process share job numbers (otherwise the iOS and Android hosts of
+            // one job read each other's sign-in). It goes with the attempt, however that ends.
             const attempt = async (n: number, prepared?: Prepared) => {
               const storageDir = fastsimHosts ? fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-storage-')) : undefined;
               try {
@@ -1325,6 +1332,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   routes: seenDir ? (host || reset ? 'fresh' : true) : false,
                   traces,
                   nativeLogs: native,
+                  ...(hostCommand && port !== undefined ? { hostLog: fastsimHostLog(hostCommand, port, ctx.root) } : {}),
                   ownHost: !!hostCommand,
                   signal: halt.signal,
                   // A kept headless host is reset for a relaunch, as between cases: same isolation, without booting
@@ -1373,6 +1381,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                     : {}),
                   onStep: (p) => emit({ type: 'step', at: now(), id: c.id, job: index, ...p }),
                 });
+                // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
+                if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);
                 const mine = keepHosts ? kept[index] : host;
                 const lost = report.result === 'failed' && mine ? ((await hostLost(mine, undefined)) ?? agentSilent(report, mine, headlessHosts)) : undefined;
                 if (lost) {
@@ -1543,7 +1553,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       nativeMocks: ctx.config.cases?.nativeMocks,
       specs: readNativeSpecs(ctx.root, new Set(nativeReads.filter((r) => r.readAs === 'function' && !r.called).map((r) => r.module))),
     }),
-    // What FastSim guessed is no unanswered read, so no host reports it (trial run 10: App Id com.example.app).
+    // What FastSim guessed is no unanswered read, so no host reports it.
     ...(as.target?.startsWith('fastsim') || startsFastsim(ctx.flags['host-command'] as string | undefined) || nativeReads.some((r) => r.host === 'fastsim')
       ? describeGuessed(appFacts(ctx.root, ctx.config.app), ctx.config.cases?.nativeMocks, {
           hostApplies: kitCapabilities(ctx.flags['host-command'] as string | undefined, ctx.root).includes('expo-native-mocks'),
@@ -1587,6 +1597,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         })
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
+    ...[...viewHints].map((hint) => `⚠ ${hint}`),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
     ...iterationHints({
       reports,
@@ -1600,7 +1611,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
   const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);
   // A dry run ran nothing: each case is said parsed, and its steps opened only where one cannot run (or verbose asks):
-  // every case's full listing was 8.6 KB of an agent's context in trial run 34, for nothing it had to read.
+  // every case's full listing fills an agent's context with nothing it has to read.
   const dryLines = (id: string): string => {
     const listed = expandSteps(cases.find((c) => c.id === id)!, config);
     const steps = listed.filter((l) => /^\s+\d+\. /.test(l)).length;
@@ -1643,7 +1654,7 @@ const LOADER_FRAMES = new Set(['anonymous', 'loadModuleImplementation', 'guarded
 /**
  * The fatal JavaScript error React Native's error handler logged (`[onJsError called]: ProcessedError { .message …
  * .stack … .isFatal 1 }`), as its message and the first frames that are not Metro's loader; undefined when none.
- * Trial run 35: worklets threw at module init, and the log said nothing else (no "has not been registered").
+ * A library that throws at module init may leave nothing else in the log (no "has not been registered").
  */
 export const fatalJsError = (said: string): string | undefined => {
   const fatal = /\.isFatal\s+(?:1|true)\b/.exec(said);
@@ -1667,8 +1678,7 @@ export const fatalJsError = (said: string): string | undefined => {
 
 /**
  * Why a host's app never started, read off the host's log: the JavaScript threw a fatal error or failed before it
- * registered, so nothing will attach however long the run waits (trial run 34: FastSim waited 600 s twice on "Failed
- * to get NitroModules"; run 35, on worklets' runOnUISync, and blamed the token). The error and the log's path;
+ * registered, so nothing will attach however long the run waits. The error and the log's path;
  * undefined while the log says no such thing, or is older than `since` (an earlier host's, on the same port).
  */
 export const appNeverStarted = (log: string | undefined, root?: string, since?: number): string | undefined => {
@@ -1742,8 +1752,8 @@ export const fastsimBundles = (root: string): string[] => {
 };
 
 /**
- * The host binary a bundle fastsim-bundle made runs on: its `host` file (`fastsim-host-w08` for an app on another
- * react-native-worklets line), else `host` in its bundle.json, else the kit's own `fastsim-host` (older bundles).
+ * The host binary a bundle fastsim-bundle made runs on: its `host` file, else `host` in its bundle.json, else the
+ * default `fastsim-host` (older bundles).
  */
 export const bundleHost = (bundle: string): string => {
   const valid = (h: unknown) => (typeof h === 'string' && /^fastsim-host(-[a-z0-9]{1,16})?$/.test(h.trim()) ? h.trim() : undefined);
@@ -1805,7 +1815,9 @@ export const fastsimHostCommand = (
   if (!o.bundle && o.configured && configuredBundle && (!o.platform || bundlePlatform(configuredBundle) === o.platform)) return { command: o.configured };
   const anyKit = o.platform ? installedKit(o.platform, o.kits) : (installedKit('ios', o.kits) ?? installedKit('android', o.kits));
   if (installedFastsim(o.kits).length === 0 || !anyKit)
-    return { unavailable: `not installed in ${fastsimCacheNote(o.kits)}: \`lynkeus fastsim install --platform ${o.platform ?? 'ios|android'}\` (Team plan)` };
+    return {
+      unavailable: `not installed in ${fastsimCacheNote(o.kits)}: \`lynkeus fastsim install --platform ${o.platform ?? 'ios|android'}\` (when your organization has Lynkeus FastSim enabled)`,
+    };
   // A bundle given for the other platform is that target's: this one takes its own platform's last bundle.
   const given = o.bundle ? path.resolve(root, o.bundle) : undefined;
   const bundle =
@@ -1827,8 +1839,8 @@ export const fastsimHostCommand = (
 };
 
 /**
- * `fastsimHostCommand`, with the grant asked before a bundle is: an organization that cannot start a host was told to
- * make one first (trial run 21).
+ * `fastsimHostCommand`, with the grant asked before a bundle is: an organization that cannot start a host is told so
+ * before it makes one.
  */
 export const fastsimTarget = async (
   root: string,
@@ -1930,7 +1942,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
           asking,
           new Promise<string>((resolve) => setTimeout(() => resolve(`none within ${QUICK_ATTACH_MS / 1000} s`), QUICK_ATTACH_MS).unref()),
         ]);
-    // An app alive but not attached (stuck on "Refreshing..." after a change, trial run 24) is launched again once.
+    // An app alive but not attached (stuck on "Refreshing..." after a change) is launched again once.
     if (typeof device === 'string' && platform && (await relaunchStuck(ctx, platform).catch(() => false)))
       device = await base.device().catch((error: unknown) => (error as Error).message.split('\n')[0] ?? 'no app');
     if (typeof device === 'string') return unavailable(`no app attached from ${where} on port ${port} (${device}): open the development build there`);
@@ -1960,7 +1972,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
       ...(t === 'fastsim:ios' ? { platform: 'ios' as const } : t === 'fastsim:android' ? { platform: 'android' as const } : {}),
     });
     if ('unavailable' in found) return found;
-    // Asked before the run, so a missing sign-in or seat is a target this machine cannot use, not a failed run.
+    // Asked before the run, so a missing sign-in or access is a target this machine cannot use, not a failed run.
     const granted = await hostGrantEnv(ctx, found.command);
     if ('failed' in granted) return { unavailable: (granted.failed.text ?? 'no grant').split('\n')[0] ?? 'no grant' };
     return onHosts(t, found.command);

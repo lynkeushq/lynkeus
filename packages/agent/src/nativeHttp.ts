@@ -3,8 +3,7 @@ import { addDefault } from './registry';
 import { trackNative } from './requests';
 
 /**
- * Requests a native HTTP client sends (Mattermost's @mattermost/react-native-network-client, Nitro fetch, SSL
- * pinning modules) leave from native code, past the XMLHttpRequest the agent watches. Their modules are wrapped where
+ * Requests a native HTTP client sends (Nitro fetch, SSL pinning modules, an app's own network client) leave from native code, past the XMLHttpRequest the agent watches. Their modules are wrapped where
  * the app gets them, so each call that names a URL and answers a Promise is kept and traced as a request, the module
  * method named as `via`. Only modules whose names say HTTP are touched, and of them only calls with a URL among their
  * arguments that return a Promise: any other module (storage, analytics, the device) is returned as it is, and pays
@@ -13,14 +12,19 @@ import { trackNative } from './requests';
 type Module = Record<string, unknown>;
 type Registry = { get?: (name: string) => unknown; getEnforcing?: (name: string) => unknown };
 
-// What a native HTTP client's module is called: ApiClient and GenericClient (@mattermost/react-native-network-client;
-// its WebSocketClient is no HTTP client), NitroFetch, RNSslPinning, RNFetchBlob, ReactNativeBlobUtil, Cronet…
-export const HTTP_MODULE = /network|http|fetch|request|api.?client|generic.?client|ssl.?pinning|cronet|blob.?util/i;
-const KNOWN = ['ApiClient', 'GenericClient', 'NetworkClient', 'NitroFetch', 'RNSslPinning', 'RNFetchBlob', 'ReactNativeBlobUtil', 'Cronet'];
+// What a native HTTP client's module is called, by the words such names use (NetworkClient, HttpClient, ApiClient,
+// NitroFetch, RNSslPinning, ReactNativeBlobUtil); a module named otherwise is observed once cases.nativeHttp names it.
+export const HTTP_MODULE = /network|http|fetch|request|api.?client|ssl.?pinning|blob.?util/i;
+// Looked up at once, for an app that got them before the agent loaded: the modules of widely used libraries only
+// (react-native-nitro-fetch, react-native-ssl-pinning, rn-fetch-blob, react-native-blob-util).
+const KNOWN = ['NitroFetch', 'RNSslPinning', 'RNFetchBlob', 'ReactNativeBlobUtil'];
+// Modules the project's cases.nativeHttp names: observed whatever they are called.
+const declared = new Set<string>();
+let lookups: { registry?: Registry; legacy: Record<string, unknown> } = { legacy: {} };
 const VERBS = /^(get|post|put|patch|delete|head|options)$/i;
-// The methods that send a request: a verb (network-client's DELETE is `methodDelete`), an upload, a download, a fetch.
-// A client's other calls take its base URL too (`createClientFor`, `addClientHeadersFor`) and send nothing.
-const SENDS = /^(method)?(get|post|put|patch|delete|head|options)$|^(upload|download|fetch|request|send)/i;
+// The methods that send a request: a verb, an upload, a download, a fetch. A client's other calls take its base URL
+// too (`createClientFor`, `addClientHeadersFor`) and send nothing.
+const SENDS = /^(get|post|put|patch|delete|head|options)$|^(upload|download|fetch|request|send)/i;
 
 const isUrl = (v: unknown): v is string => typeof v === 'string' && /^https?:\/\//i.test(v);
 
@@ -61,8 +65,7 @@ const held: Module[] = [];
 
 /**
  * How a client's answer is built, field by field, so a mock can answer in its shape (`cases.nativeHttp` in
- * lynkeus.config.json, sent by the runner): network-client's ApiClient is `{ status: 'code', ok: 'ok', headers:
- * 'headers', body: 'data' }`.
+ * lynkeus.config.json, sent by the runner), such as `{ status: 'code', ok: 'ok', headers: 'headers', body: 'data' }`.
  */
 export type AnswerShape = { status: string; body: string; ok?: string; headers?: string };
 let shapes: Record<string, AnswerShape> = {};
@@ -71,7 +74,14 @@ const unshaped: { via: string; method: string; url: string; said: string }[] = [
 
 addDefault('nativeHttp', (params) => {
   const p = (params ?? {}) as { shapes?: Record<string, AnswerShape>; take?: boolean };
-  if (p.shapes) shapes = p.shapes;
+  if (p.shapes) {
+    shapes = p.shapes;
+    // A client the project names is one, whatever its name says; the app may hold it already, so it is wrapped now.
+    for (const name of Object.keys(shapes)) {
+      declared.add(name);
+      observeModule(name, moduleNamed(name));
+    }
+  }
   const out = { shapes: Object.keys(shapes), unshaped: [...unshaped] };
   if (p.take) unshaped.length = 0;
   return out;
@@ -115,9 +125,17 @@ const mocked = async (name: string, method: string, verb: string, url: string, r
   return answer;
 };
 
+const moduleNamed = (name: string): unknown => {
+  try {
+    return lookups.registry?.get?.(name) ?? lookups.legacy[name];
+  } catch {
+    return undefined;
+  }
+};
+
 /** Wraps a module's methods in place, once; answers whether it did. */
 export const observeModule = (name: string, module: unknown): boolean => {
-  if (!module || typeof module !== 'object' || held.includes(module as Module) || !HTTP_MODULE.test(name)) return false;
+  if (!module || typeof module !== 'object' || held.includes(module as Module) || !(HTTP_MODULE.test(name) || declared.has(name))) return false;
   const target = module as Module;
   // A TurboModule's methods sit on its prototype (a host object): `for in` finds them where Object.keys does not.
   const methods: string[] = [];
@@ -144,7 +162,7 @@ export const observeModule = (name: string, module: unknown): boolean => {
           return answer;
         },
         (error: unknown) => {
-          // network-client rejects with { code, message, domain }: NSURLErrorDomain -1009, say.
+          // A native module rejects with { code, message, domain } (an NSError): NSURLErrorDomain -1009, say.
           const e = (error ?? {}) as { message?: unknown; code?: unknown; domain?: unknown };
           const said =
             typeof e.message === 'string' ? new Error(`${e.message}${e.domain !== undefined ? ` (${String(e.domain)} ${String(e.code)})` : ''}`) : error;
@@ -170,23 +188,16 @@ export const observeModule = (name: string, module: unknown): boolean => {
 export const observeNativeHttp = (registry: Registry | undefined, legacy: Record<string, unknown> = {}): string[] => {
   if (typeof __DEV__ !== 'undefined' && !__DEV__) return [];
   const wrapped: string[] = [];
-  for (const name of KNOWN) {
-    let module: unknown;
-    try {
-      module = registry?.get?.(name) ?? legacy[name];
-    } catch {
-      continue;
-    }
-    if (observeModule(name, module)) wrapped.push(name);
-  }
+  lookups = { registry, legacy };
+  for (const name of KNOWN) if (observeModule(name, moduleNamed(name))) wrapped.push(name);
   if (registry) {
     for (const key of ['get', 'getEnforcing'] as const) {
       const lookup = registry[key];
       if (typeof lookup !== 'function') continue;
       const looking = (name: string) => {
         const module = lookup.call(registry, name);
-        // Only a name that says HTTP is looked at any further: every other module comes back as it is.
-        if (HTTP_MODULE.test(name)) observeModule(name, module);
+        // Only a name that says HTTP, or one the project named, is looked at any further: every other module comes back as it is.
+        if (HTTP_MODULE.test(name) || declared.has(name)) observeModule(name, module);
         return module;
       };
       try {

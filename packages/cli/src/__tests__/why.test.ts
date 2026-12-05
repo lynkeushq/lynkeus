@@ -36,7 +36,7 @@ test('a failed check of a text names the closest text on screen and the uncommit
     fs.writeFileSync(path.join(root, 'app', 'en.ts'), en('Meet the community'));
     const elements = [
       { i: 0, kind: 'text', text: 'Meet the community', frame: { x: 0, y: 0, w: 100, h: 20 }, enabled: true, depth: 1, tag: 1 },
-      { i: 1, kind: 'button', text: 'Podcasts', frame: { x: 0, y: 40, w: 100, h: 20 }, enabled: true, depth: 1, tag: 2 },
+      { i: 1, kind: 'button', text: 'Articles', frame: { x: 0, y: 40, w: 100, h: 20 }, enabled: true, depth: 1, tag: 2 },
     ];
     const device = {
       server: { connected: true, hello: null, port: 19_999, call: async () => null },
@@ -106,7 +106,7 @@ test("a failed case's why reads only what the app logged during that case, not a
     clock += 100;
     log.push({ at: clock, level, text });
   };
-  let shown = ['Episodes'];
+  let shown = ['Articles'];
   let onScreenRead: (() => void) | undefined;
   const elements = () => shown.map((text, i) => ({ i, kind: 'text', text, frame: { x: 0, y: i * 30, w: 100, h: 20 }, enabled: true, depth: 1, tag: i + 1 }));
   const requests = [{ id: 1, method: 'GET', url: 'https://api.rss2json.com/v1/api.json', status: 200, startedAt: 500, mocked: true }];
@@ -119,7 +119,7 @@ test("a failed case's why reads only what the app logged during that case, not a
     },
     screen: async () => {
       onScreenRead?.();
-      return { route: 'DemoPodcastList', path: ['DemoPodcastList'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements: elements() };
+      return { route: 'ArticleList', path: ['ArticleList'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements: elements() };
     },
     trace: async () => ({ last: 0, events: [] }),
     requests: async () => ({ inFlight: 0, requests }),
@@ -128,29 +128,29 @@ test("a failed case's why reads only what the app logged during that case, not a
     command: async (name: string) => (name === 'logs' ? [...log] : {}),
   } as unknown as Device;
   const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as ScreenGraph, device: async () => device };
-  // podcast-error runs and passes; the app logs its error while it runs.
+  // feed-error runs and passes; the app logs its error while it runs.
   onScreenRead = () => {
-    if (!log.length) print('error', 'Error fetching episodes: {"kind":"server"}');
+    if (!log.length) print('error', 'Error fetching articles: {"kind":"server"}');
   };
-  const earlier = await runCase(parseCase('---\nid: podcast-error\n---\nsteps:\n  - app.see: "Episodes"\n', 'podcast-error.md'), { base, config: {} });
+  const earlier = await runCase(parseCase('---\nid: feed-error\n---\nsteps:\n  - app.see: "Articles"\n', 'feed-error.md'), { base, config: {} });
   assert.equal(earlier.result, 'passed', JSON.stringify(earlier.steps));
   assert.equal(log.length, 1);
-  // podcast-favorite fails on a missing episode; nothing it did logged an error.
+  // article-favorite fails on a missing article; nothing it did logged an error.
   onScreenRead = undefined;
-  shown = ['RNR 902 - Mocked Second Episode', 'RNR 903 - Mocked Third Episode'];
+  shown = ['Issue 902 - Mocked Second Article', 'Issue 903 - Mocked Third Article'];
   const later = await runCase(
-    parseCase('---\nid: podcast-favorite\n---\nsteps:\n  - app.see: { text: "RNR 901 - Mocked First Episode", timeoutMs: 50 }\n', 'podcast-favorite.md'),
+    parseCase('---\nid: article-favorite\n---\nsteps:\n  - app.see: { text: "Issue 901 - Mocked First Article", timeoutMs: 50 }\n', 'article-favorite.md'),
     { base, config: {} },
   );
   assert.equal(later.result, 'failed');
-  assert.doesNotMatch(later.evidence?.why ?? '', /Error fetching episodes/);
-  assert.match(later.evidence?.why ?? '', /others of its kind are \("RNR 902 - Mocked Second Episode", "RNR 903 - Mocked Third Episode"\)/);
+  assert.doesNotMatch(later.evidence?.why ?? '', /Error fetching articles/);
+  assert.match(later.evidence?.why ?? '', /others of its kind are \("Issue 902 - Mocked Second Article", "Issue 903 - Mocked Third Article"\)/);
   // A line the app prints during the failing case is read.
-  shown = ['Episodes'];
+  shown = ['Articles'];
   onScreenRead = () => {
     if (log.length < 2) print('warn', 'Failed to parse feed item');
   };
   const own = await runCase(parseCase('---\nid: third\n---\nsteps:\n  - app.see: { text: "Welcome back", timeoutMs: 50 }\n', 'third.md'), { base, config: {} });
   assert.match(own.evidence?.why ?? '', /Failed to parse feed item/);
-  assert.doesNotMatch(own.evidence?.why ?? '', /Error fetching episodes/);
+  assert.doesNotMatch(own.evidence?.why ?? '', /Error fetching articles/);
 });

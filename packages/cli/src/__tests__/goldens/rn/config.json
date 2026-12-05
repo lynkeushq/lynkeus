@@ -14,12 +14,12 @@
   "a time zone that is not one": {
     "config": {
       "launch": {
-        "timeZone": "Mars/Olympus"
+        "timeZone": "Mars/Base"
       }
     },
     "port": null,
     "errorCopy": null,
-    "launch": "--time-zone Mars/Olympus: not an IANA time zone (America/Argentina/Buenos_Aires, Europe/Madrid, UTC)",
+    "launch": "--time-zone Mars/Base: not an IANA time zone (America/Argentina/Buenos_Aires, Europe/Madrid, UTC)",
     "launchEnv": null,
     "caseFiles": "no cases under cases; `lynkeus case init` writes one"
   },

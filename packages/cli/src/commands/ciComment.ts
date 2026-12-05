@@ -101,7 +101,6 @@ const named = (target: string) => TARGET_NAMES[target] ?? target;
 /** The `--on` name of a run file's target. */
 const onName = (target: string) => target.replace(/^fastsim-/, 'fastsim:');
 
-
 /** Each case once, as its last attempt ended. */
 const lastOf = (cases: RunCase[]) => [...new Map(cases.map((c) => [c.id, c])).values()];
 
@@ -124,7 +123,7 @@ const soughtBy = (step: RunStep): { expected?: string; testId?: string } => {
 };
 
 // The text the changed string became, when the screen shows it, before the nearest text the run guessed: a guess by
-// likeness took the header "Books" for "Could not load books", where the screen said "Books are unavailable" (trial run 31).
+// likeness can take a header for the message that changed.
 const onScreenFor = (c: RunCase, expected: string | undefined, change?: CommentChange): string | undefined => {
   const after = change?.strings.find((s) => s.before === expected)?.after;
   if (after && c.evidence?.screen?.includes(after)) return after;
@@ -309,7 +308,7 @@ const detailed = (o: { root?: string; f: Failure; cause: Cause; drawn: boolean }
         '</details>',
       ]
     : f.gifRefused
-      ? ['', 'A GIF of the seconds before it is kept on the Team plan.']
+      ? ['', 'A GIF of the seconds before it is not kept on this plan (see the plans at https://lynkeus.io/pricing).']
       : [];
   const links = f.report ? ['', `[Full report](${f.report})`] : [];
   return [

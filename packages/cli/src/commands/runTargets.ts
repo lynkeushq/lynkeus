@@ -22,7 +22,7 @@ export const isAppFolder = (root: string): boolean => ['package.json', 'pubspec.
 
 /**
  * The `cases.targets` to propose when a project declares none: FastSim for each of the app's platforms when this
- * machine has it installed (a seat downloaded it), else headless and the app's device platforms.
+ * machine has it installed, else headless and the app's device platforms.
  */
 export const proposeTargets = (o: { fastsim: readonly Platform[]; platforms: readonly Platform[]; headlessFails?: boolean }): TargetName[] =>
   o.fastsim.length > 0 ? o.platforms.map((p): TargetName => `fastsim:${p}`) : [...(o.headlessFails ? [] : (['headless'] as TargetName[])), ...o.platforms];
@@ -33,8 +33,8 @@ export const headlessProven = (facts: Pick<RunFacts, 'headless' | 'headlessRecor
 
 /**
  * FastSim runs this app as far as its record says: a case passed on it; the last host's app never started, or cases
- * only failed there; installed and never tried. A kit that starts its host is no proof (trial run 35: the app threw at
- * module init, and status said ✓).
+ * only failed there; installed and never tried. A host that starts is no proof: the app may still throw at module
+ * init.
  */
 export const fastsimProven = (facts: Pick<RunFacts, 'fastsim' | 'fastsimRefused' | 'fastsimRecord' | 'fastsimDied'>): 'yes' | 'no' | 'unknown' | 'unset' =>
   !facts.fastsim.length || facts.fastsimRefused
@@ -65,7 +65,7 @@ export type RunFacts = {
   fastsimRecord?: { passed: number; failed: number };
   /** Why the app did not start on the last FastSim host, from its log. */
   fastsimDied?: string;
-  /** Why the installed FastSim cannot start here (no entitlement, no sign-in), when lynkeus.io said so. */
+  /** Why the installed FastSim cannot start here (not enabled for the organization, no sign-in), when lynkeus.io said so. */
   fastsimRefused?: string;
   /** Installed, but whether it may start was not asked (`--offline`). */
   fastsimUnchecked?: boolean;
@@ -202,7 +202,7 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
           ok: false,
           optional: true,
           group,
-          fix: `${facts.fastsimRefused}; headless and a Simulator or emulator cover the same cases for free`,
+          fix: `${facts.fastsimRefused}; headless and a Simulator or emulator cover the same cases`,
         }
       : facts.fastsim.length && fastsimProven(facts) === 'no'
         ? {
@@ -220,7 +220,7 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
               ok: false,
               optional: true,
               group,
-              fix: 'run one case there (`case run --on fastsim:<platform> <case>`) before writing on it: a kit that starts may still not start an app whose native modules it lacks',
+              fix: 'run one case there (`case run --on fastsim:<platform> <case>`) before writing on it: FastSim may start and still not start an app whose native modules it lacks',
             }
           : facts.fastsim.length
             ? {
@@ -233,7 +233,7 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
                 ok: false,
                 optional: true,
                 group,
-                fix: '`lynkeus fastsim install --platform ios|android` (Team plan); headless and a Simulator or emulator cover the same cases for free',
+                fix: '`lynkeus fastsim install --platform ios|android` when your organization has Lynkeus FastSim enabled (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
               },
   );
   const device = facts.simulators?.[0]?.name ?? facts.android?.[0]?.name;
