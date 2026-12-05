@@ -83,6 +83,12 @@ export const saveGraph = (root: string, graph: ScreenGraph): number => {
   return edges.prune(edgesFile(root), routes) + frontier.prune(frontierFile(root), routes);
 };
 
+export type BuildConfig = {
+  ios?: { scheme?: string; configuration?: string; appId?: string; command?: string };
+  android?: { variant?: string; appId?: string; command?: string };
+  env?: Record<string, string>;
+};
+
 /**
  * `lynkeus.config.json` in the app's folder: what would otherwise be repeated
  * as flags or environment on every invocation. Flags win over the
@@ -109,6 +115,14 @@ export type LynkeusConfig = {
   avd?: string;
   /** Bundle id or application id. */
   app?: string;
+  /**
+   * How `setup` builds the development build when the default (the project's `run:ios`/`run-android` with no scheme
+   * or variant) is not the one: the iOS scheme and configuration, the Android variant (flavor and build type,
+   * `devDebug`), the app id that build installs when it differs, or the project's own command that builds, installs
+   * and opens it (run in a shell in the app's folder, with LYNKEUS_DEVICE_ID set to the device setup picked). `env`
+   * is set for the build and for Metro, as the project's own run script would export it.
+   */
+  build?: BuildConfig;
   /**
    * The reports service: the project runs are filed under (default: the app's folder name), which runs are pushed
    * without `--push`, and what a pushed run's local folder becomes: kept (the default), or deleted once the service

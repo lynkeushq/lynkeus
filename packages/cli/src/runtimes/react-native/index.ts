@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  type BuildChoice,
   type BuildDevice,
   headlessMissing,
   installAgent,
@@ -41,15 +42,33 @@ export const isExpo = (root: string): boolean => {
 /**
  * Expo's `run:android --device` takes an emulator's AVD name, not its adb serial; a phone is named by its model, which
  * adb does not say reliably, so with one device up none is named. React Native's CLI takes the serial and the udid.
+ * A scheme, configuration or variant the project names goes to each CLI under its own flag (React Native's calls the
+ * configuration and the variant `--mode`).
  */
-const devBuild = (root: string, device: BuildDevice): string[] => {
+const devBuild = (root: string, device: BuildDevice, choice: BuildChoice = {}): string[] => {
+  const ios = device.platform === 'ios';
   if (isExpo(root)) {
-    const named = device.platform === 'ios' ? device.id : (device.avd ?? (device.only ? undefined : device.name));
-    return ['npx', 'expo', `run:${device.platform}`, ...(named ? ['--device', named] : []), '--no-bundler'];
+    const named = ios ? device.id : (device.avd ?? (device.only ? undefined : device.name));
+    const picked = ios
+      ? [...(choice.scheme ? ['--scheme', choice.scheme] : []), ...(choice.configuration ? ['--configuration', choice.configuration] : [])]
+      : choice.variant
+        ? ['--variant', choice.variant]
+        : [];
+    return ['npx', 'expo', `run:${device.platform}`, ...(named ? ['--device', named] : []), ...picked, '--no-bundler'];
   }
-  return device.platform === 'ios'
-    ? ['npx', 'react-native', 'run-ios', '--udid', device.id, '--no-packager']
-    : ['npx', 'react-native', 'run-android', '--deviceId', device.id, '--no-packager'];
+  return ios
+    ? [
+        ...['npx', 'react-native', 'run-ios', '--udid', device.id],
+        ...(choice.scheme ? ['--scheme', choice.scheme] : []),
+        ...(choice.configuration ? ['--mode', choice.configuration] : []),
+        '--no-packager',
+      ]
+    : [
+        ...['npx', 'react-native', 'run-android', '--deviceId', device.id],
+        ...(choice.variant ? ['--mode', choice.variant] : []),
+        ...(choice.appId ? ['--appId', choice.appId] : []),
+        '--no-packager',
+      ];
 };
 
 /**

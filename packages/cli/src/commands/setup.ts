@@ -13,14 +13,15 @@ import path from 'node:path';
 import type { HelloEvent } from 'lynkeus-protocol';
 
 import { declaredTargets } from '../cases/onTargets.js';
-import { DEFAULT_PORT, loadConfig, portFromEnv, runsDir } from '../config.js';
+import { type BuildConfig, DEFAULT_PORT, loadConfig, portFromEnv, runsDir } from '../config.js';
 import { appIdsOf, type DevMenuOutcome, finishDevMenuOnboarding, usesDevClient } from '../device/devMenu.js';
 import { type DeviceInfo, parseAdbDevices } from '../device/devices.js';
 import { iosLaunchArgv } from '../device/launchArgs.js';
 import { type Ctx, define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
-import { type BuildDevice, runtimeAt } from '../runtimes/index.js';
+import { type BuildChoice, type BuildDevice, runtimeAt } from '../runtimes/index.js';
 import { proposeStartableTargets } from './headless.js';
+import { managerOf } from './init.js';
 import { appPlatforms, type Platform } from './runTargets.js';
 
 export type Ran = { code: number; stdout: string };
@@ -32,9 +33,13 @@ export type SetupDeps = {
   /** A short command, to its end; code 127 when the program is not there. */
   exec: (command: string, args: string[], o?: { cwd?: string; timeoutMs?: number }) => Promise<Ran>;
   /** A long command (a build), its output appended to `log`, each line told to `line`; its exit code. */
-  stream: (command: string, args: string[], o: { cwd: string; log: string; line: (text: string) => void; signal?: AbortSignal }) => Promise<number>;
+  stream: (
+    command: string,
+    args: string[],
+    o: { cwd: string; log: string; line: (text: string) => void; signal?: AbortSignal; env?: Record<string, string> },
+  ) => Promise<number>;
   /** A command that outlives setup (Metro, an emulator), its output to `log`; its pid. */
-  detach: (command: string, args: string[], o: { cwd: string; log: string }) => number | undefined;
+  detach: (command: string, args: string[], o: { cwd: string; log: string; env?: Record<string, string> }) => number | undefined;
   /** Whether Metro answers on this port. */
   metroUp: (port: number) => Promise<boolean>;
   /** The app of this platform, once it dials the driver, within `timeoutMs`; undefined when none did. */
@@ -127,16 +132,17 @@ export const pickSimulator = async (deps: SetupDeps, wanted: string | undefined)
   const booted = all.filter((s) => s.booted);
   const asked = all.filter(matches);
   const pick = (s: Simulator): BuildDevice => ({ platform: 'ios', id: s.id, name: s.name, type: 'simulator', only: booted.length <= 1 });
+  const some = [...new Set(all.map((s) => s.name))].slice(0, 5).join(', ');
   if (wanted && asked.length === 0)
     return {
-      failed: `no iOS Simulator named ${wanted} (lynkeus.config.json "device" or the device argument); \`xcrun simctl list devices available\` lists them`,
+      failed: `no iOS Simulator named ${wanted} (lynkeus.config.json "device" or the device argument)${some ? `; some here: ${some}` : ''}; \`xcrun simctl list devices available\` lists them`,
     };
   const already = asked.find((s) => s.booted) ?? (wanted ? undefined : booted[0]);
   if (already) return { device: pick(already) };
   if (!wanted)
     return {
       failed:
-        'no iOS Simulator is booted, and the project names none to boot: boot one, or set "device" in lynkeus.config.json to a Simulator\'s name or udid (setup boots that one)',
+        `no iOS Simulator is booted, and none is named to boot: boot one, or name one and setup boots it: the device argument (\`--device "<name>"\`), or "device": "<name or udid>" in lynkeus.config.json (create the file when there is none)${some ? `; some here: ${some}` : ''}`,
     };
   const target = asked[0]!;
   const boot = await deps.exec('xcrun', ['simctl', 'boot', target.id]);
@@ -185,7 +191,7 @@ export const pickAndroid = async (deps: SetupDeps, o: { wanted?: string; avd?: s
       : [];
   if (!start)
     return {
-      failed: `no Android emulator or phone is up, and the project names no AVD to start: start one, or set "avd" in lynkeus.config.json (setup starts that one)${known.length ? `; AVDs here: ${known.join(', ')}` : ''}`,
+      failed: `no Android emulator or phone is up, and the project names no AVD to start: start one, or name one and setup starts it: the device argument (\`--device <avd>\`), or "avd": "<name>" in lynkeus.config.json (create the file when there is none)${known.length ? `; AVDs here: ${known.join(', ')}` : ''}`,
     };
   if (!known.includes(start)) return { failed: `no device or AVD named ${start} is up or known here${known.length ? `; AVDs here: ${known.join(', ')}` : ''}` };
   const log = path.join(o.logDir, `emulator-${start}.log`);
@@ -215,7 +221,7 @@ const hasNativeCode = (root: string, name: string): boolean => {
   }
 };
 
-export const buildKey = (root: string, device: BuildDevice): string => {
+export const buildKey = (root: string, device: BuildDevice, build = ''): string => {
   const read = (file: string) => {
     try {
       return fs.readFileSync(path.join(root, file), 'utf8');
@@ -235,7 +241,7 @@ export const buildKey = (root: string, device: BuildDevice): string => {
     }
   })();
   return createHash('sha256')
-    .update([device.platform, device.id, manifest, read('app.json'), read('.env.local')].join('\0'))
+    .update([device.platform, device.id, manifest, read('app.json'), read('.env.local'), build].join('\0'))
     .digest('hex')
     .slice(0, 16);
 };
@@ -283,6 +289,108 @@ const readConfigTargets = (root: string): string[] | undefined => {
   } catch {
     return undefined;
   }
+};
+
+/** The shared schemes of the app's Xcode project and workspace: what xcodebuild can build. */
+export const iosSchemes = (root: string): string[] => {
+  const ios = path.join(root, 'ios');
+  let containers: string[] = [];
+  try {
+    containers = fs.readdirSync(ios).filter((f) => f.endsWith('.xcodeproj') || f.endsWith('.xcworkspace'));
+  } catch {
+    return [];
+  }
+  const names = containers.flatMap((c) => {
+    try {
+      return fs
+        .readdirSync(path.join(ios, c, 'xcshareddata', 'xcschemes'))
+        .filter((f) => f.endsWith('.xcscheme'))
+        .map((f) => f.slice(0, -'.xcscheme'.length));
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set(names)].sort();
+};
+
+/** The names declared at the top level of the first `name { … }` block of a Gradle file (Groovy or Kotlin). */
+const gradleBlock = (gradle: string, name: string): string[] => {
+  const start = new RegExp(`\\b${name}\\s*\\{`).exec(gradle);
+  if (!start) return [];
+  const found: string[] = [];
+  let depth = 1;
+  let line = '';
+  for (const ch of gradle.slice(start.index + start[0].length)) {
+    if (ch === '{') {
+      if (depth === 1) {
+        const named = /(?:create|register|maybeCreate)\s*\(\s*["']([\w-]+)["']\s*\)\s*$|([A-Za-z_]\w*)\s*$/.exec(line.trim());
+        if (named) found.push((named[1] ?? named[2])!);
+      }
+      depth++;
+      line = '';
+    } else if (ch === '}') {
+      if (--depth === 0) break;
+      line = '';
+    } else if (ch === '\n') line = '';
+    else line += ch;
+  }
+  return found;
+};
+
+/**
+ * The Android variants to name: those a failed build lists (Gradle's "Candidates are: 'installDevDebug', …"), else
+ * each product flavor the app's Gradle file declares with the debug build type.
+ */
+export const androidVariants = (root: string, log = ''): string[] => {
+  const candidates = /Candidates are:([^\n]*)/.exec(log)?.[1];
+  if (candidates) return [...candidates.matchAll(/'install(\w+?)'/g)].map((m) => `${m[1]![0]!.toLowerCase()}${m[1]!.slice(1)}`);
+  let gradle = '';
+  for (const file of ['build.gradle', 'build.gradle.kts'])
+    try {
+      gradle = fs.readFileSync(path.join(root, 'android', 'app', file), 'utf8');
+      break;
+    } catch {}
+  return gradleBlock(gradle, 'productFlavors').map((f) => `${f}Debug`);
+};
+
+/** The project's scripts that build and run the app on this platform, as its README tells a person to. */
+const ownScripts = (root: string, platform: Platform): string[] => {
+  try {
+    const scripts = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
+    const runs = platform === 'ios' ? /\b(run-ios|run:ios)\b/ : /\b(run-android|run:android)\b/;
+    return Object.entries(scripts)
+      .filter(([, command]) => runs.test(command))
+      .map(([name]) => name);
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Why a failed build may be the wrong build, for an app with several schemes or flavors, or scripts of its own that
+ * set what its build needs: the config keys that choose, with the project's own names. Empty when the project's
+ * config already chose, or nothing says so.
+ */
+export const buildHint = (root: string, platform: Platform, log: string, build: BuildConfig | undefined): string => {
+  if (build?.[platform]?.command) return '';
+  const scripts = ownScripts(root, platform);
+  const manager = managerOf(root);
+  const own = `the project's own command${scripts.length ? ` (its scripts ${scripts.join(', ')} build it)` : ''}: "build": { "${platform}": { "command": "${
+    scripts.length ? `${manager === 'npm' ? 'npm run' : manager} ${scripts[0]}` : '…'
+  }" } }`;
+  const ownOnly = scripts.length ? `; or ${own}` : '';
+  let choose: string | undefined;
+  if (platform === 'ios' && !build?.ios?.scheme) {
+    const schemes = iosSchemes(root);
+    if (schemes.length > 1 || /does not contain a scheme|shared scheme|Your project configuration includes/i.test(log))
+      choose = `${schemes.length ? `the project has the schemes ${schemes.join(', ')}` : 'the build could not pick a scheme'}: name one in lynkeus.config.json, "build": { "ios": { "scheme": "${schemes[0] ?? '<scheme>'}", "configuration": "Debug" } }`;
+  }
+  if (platform === 'android' && !build?.android?.variant) {
+    const variants = androidVariants(root, log);
+    if (variants.length || /Task '?install\w*'? (is ambiguous|not found)/i.test(log))
+      choose = `${variants.length ? `the app builds the variants ${variants.join(', ')}` : 'the app has product flavors'}: name one in lynkeus.config.json, "build": { "android": { "variant": "${variants[0] ?? '<flavor>Debug'}" } } (and "appId" when it installs another application id)`;
+  }
+  return choose ? `; ${choose}, or ${own}` : ownOnly;
 };
 
 export type SetupOptions = {
@@ -367,6 +475,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
   const metroPort = Number(process.env.RCT_METRO_PORT ?? 8081);
   const driverPort = portFromEnv(ctx.config) ?? DEFAULT_PORT;
   const devClient = usesDevClient(ctx.root);
+  const buildEnv = ctx.config.build?.env;
   let metroChecked = false;
   const ensureMetro = async (): Promise<boolean> => {
     if (metroChecked) return true;
@@ -396,7 +505,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     const log = path.join(dir, 'metro.log');
     const argv = runtime.bundler!(ctx.root, { port: metroPort, resetCache: changed });
     say(`metro: ${argv.join(' ')}`);
-    const pid = deps.detach(argv[0]!, argv.slice(1), { cwd: ctx.root, log });
+    const pid = deps.detach(argv[0]!, argv.slice(1), { cwd: ctx.root, log, ...(buildEnv ? { env: buildEnv } : {}) });
     if (pid) fs.writeFileSync(pidFile, String(pid));
     const until = deps.now() + 90_000;
     while (deps.now() < until) {
@@ -423,7 +532,12 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       done(`${platform} device`, `${device.name} (${device.id}), booted by setup: shut it down when done (${picked.booted})`);
     } else done(`${platform} device`, `${device.name} (${device.id}), already up`);
 
-    const appId = appIds[platform];
+    const chosen = ctx.config.build?.[platform];
+    const choice: BuildChoice =
+      platform === 'ios'
+        ? { scheme: ctx.config.build?.ios?.scheme, configuration: ctx.config.build?.ios?.configuration, appId: chosen?.appId }
+        : { variant: ctx.config.build?.android?.variant, appId: chosen?.appId };
+    const appId = chosen?.appId ?? appIds[platform];
     const attached = async (ms: number) => {
       say(`${platform}: waiting for the app to attach on port ${driverPort}`);
       return deps.attach(platform, ms);
@@ -460,7 +574,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     }
     if (!(await ensureMetro())) return { lines, ok: false, booted };
 
-    const key = buildKey(ctx.root, device);
+    const key = buildKey(ctx.root, device, JSON.stringify([chosen ?? {}, buildEnv ?? {}]));
     const stampFile = path.join(dir, `build-${platform}.json`);
     const stamp = (() => {
       try {
@@ -485,6 +599,19 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       );
     }
 
+    // A build the project made itself (its own scheme, variant or script) is installed and setup never built here: one
+    // that attaches when opened has the agent, and needs no build of setup's. One setup made from other files is built again.
+    if (!o.rebuild && !changed && stamp === undefined && appId && (await installed(deps, device, appId))) {
+      say(`${platform}: ${appId} is installed from a build setup did not make; opening it to see whether it attaches`);
+      await launch(deps, device, appId, metroPort, devClient);
+      const hello = await attached(20_000);
+      if (hello) {
+        done(`${platform} app`, `the installed build of ${appId} (not made by setup) launched and attached: ${said(hello)}; \`rebuild\` builds it again`);
+        continue;
+      }
+      say(`${platform}: the installed ${appId} did not attach; building`);
+    }
+
     // A bare app's Pods, missing or without the native module init added (the build fails on
     // Pods-…-input-files.xcfilelist): installed before the build, as the person would have to.
     const before = runtime.beforeBuild?.(ctx.root, device) ?? [];
@@ -504,7 +631,9 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       }
       done(`${platform} prepare`, `${before[0]!.why}: ran ${before.map((s) => s.argv.join(' ')).join(', then ')}`);
     }
-    const argv = runtime.devBuild(ctx.root, device);
+    // The project's own command builds the way its README says; it is told which device setup picked.
+    const argv = chosen?.command ? ['sh', '-c', chosen.command] : runtime.devBuild(ctx.root, device, choice);
+    const env = { ...buildEnv, ...(chosen?.command ? { LYNKEUS_DEVICE_ID: device.id } : {}) };
     const log = path.join(dir, `build-${platform}.log`);
     fs.writeFileSync(log, '');
     say(`${platform} build: ${argv.join(' ')} (log ${rel(ctx.root, log)})`);
@@ -514,6 +643,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       cwd: ctx.root,
       log,
       signal: ctx.signal,
+      ...(Object.keys(env).length ? { env } : {}),
       line: (text) => {
         const clean = text.replace(ANSI, '').trim();
         if (!clean || deps.now() - lastSaid < 5000) return;
@@ -526,10 +656,11 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     const simulator = platform === 'ios' && device.type === 'simulator';
     const unopened = code !== 0 && simulator && fs.readFileSync(log, 'utf8').includes('Build Succeeded') && (await installed(deps, device, appId));
     if (code !== 0 && !unopened) {
-      const pods = /Pods-[^']*\.xcfilelist|The sandbox is not in sync with the Podfile\.lock/.test(fs.readFileSync(log, 'utf8'));
+      const text = fs.readFileSync(log, 'utf8');
+      const pods = /Pods-[^']*\.xcfilelist|The sandbox is not in sync with the Podfile\.lock/.test(text);
       return fail(
         `${platform} build`,
-        `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}${pods ? '; CocoaPods are not installed for this build: `cd ios && bundle exec pod install` (or `pod install`), then setup again' : ''}`,
+        `\`${argv.join(' ')}\` exited ${code} after ${seconds(deps.now() - started)}${pods ? '; CocoaPods are not installed for this build: `cd ios && bundle exec pod install` (or `pod install`), then setup again' : buildHint(ctx.root, platform, text.slice(-200_000), ctx.config.build)}`,
         log,
       );
     }
@@ -602,7 +733,7 @@ const streamDefault: SetupDeps['stream'] = (command, args, o) =>
   new Promise((resolve) => {
     const out = fs.openSync(o.log, 'a');
     // Its own process group, so a cancelled call stops the build tool and what it started (xcodebuild, gradle).
-    const child = spawn(command, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, CI: '1' } });
+    const child = spawn(command, args, { cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, CI: '1', ...o.env } });
     let rest = '';
     const hear = (chunk: Buffer) => {
       fs.writeSync(out, chunk);
@@ -634,7 +765,7 @@ const streamDefault: SetupDeps['stream'] = (command, args, o) =>
 
 const detachDefault: SetupDeps['detach'] = (command, args, o) => {
   const out = fs.openSync(o.log, 'a');
-  const child = spawn(command, args, { cwd: o.cwd, stdio: ['ignore', out, out], detached: true });
+  const child = spawn(command, args, { cwd: o.cwd, stdio: ['ignore', out, out], detached: true, env: { ...process.env, ...o.env } });
   child.on('error', () => undefined);
   child.unref();
   fs.closeSync(out);
@@ -678,7 +809,7 @@ export const setupCommands = [
     group: 'drive',
     summary: 'From a fresh app to an attached one, in one call: init, the device, Metro, the development build, launch, attach, status',
     details:
-      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`), unless the build it made last is installed (then it only launches it; `--rebuild` builds again), with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path. It never wipes a device, and boots only one the project or `--device` names.",
+      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`; `build` in lynkeus.config.json names the iOS `scheme` and `configuration`, the Android `variant` such as devDebug, the `appId` that build installs, the project's own `command` (run with LYNKEUS_DEVICE_ID set), and the `env` the build and Metro get), unless the build it made last is installed (then it only launches it; `--rebuild` builds again) or the app is installed from a build of the project's own and attaches when opened, with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path; a failed build of an app with several schemes or flavors names them and the `build` key that picks one. It never wipes a device, and boots only one the project or `--device` names.",
     flags: {
       platform: { type: 'list', help: "ios, android or both (default: those in cases.targets, else the app's)", value: 'name' },
       device: { type: 'string', help: 'with one platform: Simulator name or udid, AVD name, or adb serial; one not up is booted', value: 'name' },
@@ -693,7 +824,7 @@ export const setupCommands = [
     session: false,
     mcp: 'core',
     mcpDetails:
-      "One call to connect the app: init if needed; per platform (default: cases.targets' ios/android) the device (a booted one, or the config's `device`/`avd`, booted and said), Metro, the dev build, launch, attach; then status. Re-runnable. Answers a line per step; logs in .lynkeus/runs/setup; a failure gives its last log lines.",
+      "One call to connect the app: init if needed; per platform (default: cases.targets' ios/android) the device (a booted one, or the config's `device`/`avd`, booted and said), Metro, the dev build, launch, attach; then status. Re-runnable. Answers a line per step; logs in .lynkeus/runs/setup; a failure gives its last log lines. An app with several schemes/flavors, or a build that needs the project's own script or env: `build` in lynkeus.config.json ({ ios: { scheme, configuration, appId, command }, android: { variant, appId, command }, env }); a failed build names the keys and values.",
     run: async (ctx) => {
       const platforms = Array.isArray(ctx.flags.platform)
         ? (ctx.flags.platform as string[])
