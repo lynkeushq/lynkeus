@@ -837,7 +837,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 
 Which of the app’s screens the cases touch, which none does, and which a case names that the app no longer has
 
-A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once.
+A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. Under 80 % it ends with what to cover next, cheapest first: the uncovered screens grouped under the covered screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; then those no known way reaches; and that `smoke` opens every screen in one run.
 
 | Flag | |
 |---|---|

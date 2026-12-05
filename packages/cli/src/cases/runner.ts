@@ -558,6 +558,7 @@ type Before = { commit: number; content?: string };
 const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
 // How long an action's frame waits for the app's screen to read differently from before the step.
 const EFFECT_WAIT_MS = 1000;
+const EFFECT_POLL_MS = 100;
 /** What the app's screen says and where: the route, the layer open, and each element's id, text, value, state and place. */
 const contentOf = (screen: Screen): string =>
   `${screen.route ?? ''}|${screen.presenting?.testId ?? (screen.presenting ? 'layer' : '')}|${screen.elements
@@ -2363,7 +2364,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return false;
       }
       if (Date.now() >= until) return true;
-      await d.idle({ quietMs: 50, timeoutMs: 150 }).catch(() => undefined);
+      await sleep(EFFECT_POLL_MS);
     }
   };
   // What a step leaves for a report: the frame after it and what it sent. Nothing here may fail the case.

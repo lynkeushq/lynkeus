@@ -18,6 +18,7 @@
 
 ### Added
 
+- `case coverage` under 80 % ends with what to cover next: the untouched screens grouped under the covered screen the fewest presses away (from the route graph and crawl's edges), with the macro that lands there, then the screens no known way reaches, and that `smoke` opens every screen in one run. `--json` has it under `next`. The MCP instructions tell an agent asked to cover an app to repeat `case_coverage` and write cases until only screens needing data it cannot produce remain, and when to use `smoke` and `record`.
 - `app.press` takes `contains: true`, as `app.see` does: it presses the first element whose text contains the target text (`"60"` for a chip that reads `+$60`), waiting up to `timeoutMs` for it.
 - `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed during `case run` and `crawl` in a development build; each error it would have shown goes into the case's warnings or the crawl press's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
 - `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.

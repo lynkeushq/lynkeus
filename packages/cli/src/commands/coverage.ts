@@ -17,7 +17,7 @@ import { type DraftInput, draftCase, hereCase, wayLines } from '../cases/draft.j
 import { Fixtures } from '../cases/fixtures.js';
 import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
-import { macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
 import { DEFAULT_PORT, edgesFile, lynkeusDir, portFromEnv } from '../config.js';
 import { markHeadlessRendered } from '../cases/flakes.js';
@@ -103,6 +103,71 @@ const startOf = async (ctx: Base, routes: string[]): Promise<{ route: string; wh
   return routes[0] ? { route: routes[0], why: 'the first screen the navigator declares' } : undefined;
 };
 
+// Under this share of screens touched, case coverage ends with the cheapest screens to cover next.
+const LOW_COVERAGE = 0.8;
+// How far a screen still counts as near a covered one: further than this, crawl finds the way better than a plan.
+const NEAR_PRESSES = 3;
+const GROUPS_SHOWN = 10;
+const NAMES_SHOWN = 6;
+
+export type NextGroup = { from: string; presses: number; macro?: string; screens: string[] };
+
+/**
+ * The screens no case touches, by how cheaply a case gets there: grouped under the covered screen (or, with no case
+ * yet, the start) the fewest presses away, as the route map and crawl's edges know the way, with the macro that
+ * lands there. What no known way reaches is left apart.
+ */
+export const nextScreens = (
+  graph: ScreenGraph,
+  from: string[],
+  uncovered: string[],
+  observed: edges.ObservedEdge[] = [],
+  macros: Record<string, unknown[]> = {},
+): { groups: NextGroup[]; unreached: string[] } => {
+  const byFrom = new Map<string, NextGroup>();
+  const unreached: string[] = [];
+  for (const route of uncovered) {
+    let best: { from: string; presses: number } | undefined;
+    for (const origin of from) {
+      const way = plan(graph, origin, route, observed, NEAR_PRESSES);
+      if (way && way.length > 0 && (!best || way.length < best.presses)) best = { from: origin, presses: way.length };
+    }
+    if (!best) {
+      unreached.push(route);
+      continue;
+    }
+    const key = `${best.presses} ${best.from}`;
+    const group = byFrom.get(key) ?? { from: best.from, presses: best.presses, screens: [] };
+    group.screens.push(route);
+    byFrom.set(key, group);
+  }
+  const landings = Object.keys(macros).map((m) => [m, macroLanding(m, macros).lands] as const);
+  const groups = [...byFrom.values()]
+    .map((g) => {
+      const macro = landings.find(([, lands]) => lands === g.from)?.[0];
+      return macro ? { ...g, macro } : g;
+    })
+    .sort((a, b) => a.presses - b.presses || b.screens.length - a.screens.length || a.from.localeCompare(b.from));
+  return { groups, unreached };
+};
+
+const names = (routes: string[]) => `${routes.slice(0, NAMES_SHOWN).join(', ')}${routes.length > NAMES_SHOWN ? ` +${routes.length - NAMES_SHOWN}` : ''}`;
+
+/** The next step of a low coverage: where cases are cheapest to add, and what opens every screen at once. */
+export const describeNext = ({ groups, unreached }: ReturnType<typeof nextScreens>): string[] => [
+  'next, cheapest first (case_new --to <screen> drafts the way; one case can check several screens of a group):',
+  ...groups
+    .slice(0, GROUPS_SHOWN)
+    .map((g) => `  ${g.presses} press${g.presses === 1 ? '' : 'es'} from ${g.from}${g.macro ? ` (macro ${g.macro})` : ''}: ${names(g.screens)}`),
+  ...(groups.length > GROUPS_SHOWN ? [`  … ${groups.length - GROUPS_SHOWN} more groups (--json)`] : []),
+  ...(unreached.length
+    ? [
+        `  no known way (${unreached.length}): ${names(unreached)}; crawl from a covered screen finds the presses. Leave only screens that need data or a backend state you cannot produce, and say which`,
+      ]
+    : []),
+  'smoke opens every route it can reach in one run: use it when the question is only whether each screen opens',
+];
+
 // A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone.
 const draftableEdges = <E extends { typed?: boolean }>(observed: E[]): E[] => observed.filter((e) => !e.typed);
 
@@ -112,7 +177,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'Which of the app’s screens the cases touch, which none does, and which a case names that the app no longer has',
     details:
-      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once.',
+      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. Under 80 % it ends with what to cover next, cheapest first: the uncovered screens grouped under the covered screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; then those no known way reaches; and that `smoke` opens every screen in one run.',
     flags: {
       route: { type: 'string', help: 'only this screen: the cases that touch it', value: 'Route' },
       seen: { type: 'string', help: 'where `case run` kept the screens of passing cases (default .lynkeus/seen)', value: 'dir' },
@@ -135,15 +200,28 @@ export const coverageCommands = [
         .filter(([r]) => coverage.covered.includes(r))
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 8);
+      const low = coverage.uncovered.length > 0 && coverage.covered.length < LOW_COVERAGE * coverage.routes;
+      const graph = ctx.graph();
+      const start = ctx.config.cases?.start ?? Object.keys(graph.screens)[0];
+      const next = low
+        ? nextScreens(
+            graph,
+            coverage.covered.length ? coverage.covered : start ? [start] : [],
+            coverage.uncovered,
+            draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)))),
+            macros as Record<string, unknown[]>,
+          )
+        : undefined;
       const lines = [
         `${coverage.covered.length} of ${coverage.routes} screens touched by a case (${pct}%), from ${cases.length} case${cases.length === 1 ? '' : 's'}`,
         ...(top.length ? ['most covered:', ...top.map(([r, ids]) => `  ${r.padEnd(34)} ${ids.length}`)] : []),
         ...(coverage.unknown.length
           ? ['named by a case, unknown to the app (renamed? a typo?):', ...coverage.unknown.map((r) => `  ${r} ← ${coverage.byRoute[r]!.join(', ')}`)]
           : []),
-        `${coverage.uncovered.length} screen${coverage.uncovered.length === 1 ? '' : 's'} no case touches${coverage.uncovered.length ? ':' : ''}`,
-        ...coverage.uncovered.slice(0, 30).map((r) => `  ${r}`),
-        ...(coverage.uncovered.length > 30 ? [`  … ${coverage.uncovered.length - 30} more (--json)`] : []),
+        // The ranked list below names them, by where they are reached from: not listed twice.
+        `${coverage.uncovered.length} screen${coverage.uncovered.length === 1 ? '' : 's'} no case touches${coverage.uncovered.length && !next ? ':' : ''}`,
+        ...(next ? [] : coverage.uncovered.slice(0, 30).map((r) => `  ${r}`)),
+        ...(!next && coverage.uncovered.length > 30 ? [`  … ${coverage.uncovered.length - 30} more (--json)`] : []),
         ...(coverage.navigators.length ? [`not counted, navigators whose screens are counted instead: ${coverage.navigators.join(', ')}`] : []),
       ];
       const repeated = repeatedOpening(cases, macros);
@@ -153,7 +231,8 @@ export const coverageCommands = [
             ? `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the ${repeated.steps.length} steps of the macro ${repeated.declared}: call it instead`
             : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`- ${repeated.macro}\` instead:\n  ${macroSnippet(repeated)}`,
         );
-      return { text: lines.join('\n'), json: { ...coverage, ...(repeated ? { repeated } : {}) } };
+      if (next) lines.push(...describeNext(next));
+      return { text: lines.join('\n'), json: { ...coverage, ...(repeated ? { repeated } : {}), ...(next ? { next } : {}) } };
     },
   }),
   define({

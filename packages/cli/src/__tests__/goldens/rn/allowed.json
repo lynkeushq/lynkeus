@@ -20,8 +20,8 @@
     "now": "dde730fee644f122"
   },
   "surface/mcp/instructions": {
-    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs",
-    "now": "8d09b8325866a39c"
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record",
+    "now": "158d4a2d0ee723ac"
   },
   "surface/mcp/tool/crawl": {
     "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles",
@@ -98,5 +98,21 @@
   "report/file/progress.ndjson": {
     "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
     "now": "913acbd1fc128236"
+  },
+  "surface/help/case coverage": {
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",
+    "now": "7448f7b7f6697a65"
+  },
+  "surface/mcp/tool/case_coverage": {
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",
+    "now": "b04b8379647a60ed"
+  },
+  "surface/mcp/tool/record": {
+    "why": "record says it turns a flow the agent drives into a case in one call",
+    "now": "8e39b085f15d81d2"
+  },
+  "surface/mcp/tool/smoke": {
+    "why": "smoke says when to reach for it and that case_coverage does not count it",
+    "now": "70df7d0cbe29a3ed"
   }
 }

@@ -331,7 +331,7 @@ export const runsCommands = [
     mcp: 'core',
     mcpOmit: ['params', ...Object.keys(OVERLAY_FLAGS)],
     mcpDetails:
-      'Opens every route not known to require params, read from the app’s param list types (or the prefixes given), and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it.',
+      'Opens every route not known to require params, read from the app’s param list types (or the prefixes given), and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it. Reach for it when the question is whether each screen opens: one run instead of a case per screen. It writes no case, so case_coverage does not count it.',
     positionals: [{ name: 'Route.Prefix', help: 'only routes under these prefixes', rest: true }],
     flags: {
       params: { type: 'string', help: 'route params type map, relative to the app', value: 'file' },
@@ -548,7 +548,7 @@ export const runsCommands = [
     mcp: 'core',
     mcpOmit: ['out', 'so-far', 'screenshots'],
     mcpDetails:
-      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses meanwhile are recorded too.',
+      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses meanwhile are recorded too: around a flow you drive, start and stop draft its case in one call instead of writing it step by step.',
     run: async (ctx) => {
       const [action, id] = ctx.args;
       if (action === 'start') return startRecording(ctx);

@@ -228,3 +228,71 @@ test('case new never drafts a press that went somewhere only after typing; the s
   const bare = ((await caseNew.run({ ...ctx, config: { cases: {} } } as Ctx)) as Result).text ?? '';
   assert.doesNotMatch(bare, /app\.press: "#sign-in-button"/);
 });
+
+test('a low coverage ends with the uncovered screens nearest a covered one, grouped under it with its macro, then the unreached and smoke', async () => {
+  const { describeNext, nextScreens } = await import('../commands/coverage.js');
+  const wide: ScreenGraph = {
+    ...graph,
+    screens: {
+      ...graph.screens,
+      Settings: screen('Settings', 'app/Settings.tsx'),
+      Profile: screen('Profile', 'app/Profile.tsx'),
+      Language: screen('Language', 'app/Language.tsx'),
+      Licenses: screen('Licenses', 'app/Licenses.tsx'),
+    },
+    files: {
+      ...graph.files,
+      'app/Welcome.tsx': facts(
+        ['about-button', 'settings-button'],
+        [
+          { to: 'About', testId: 'about-button' },
+          { to: 'Settings', testId: 'settings-button' },
+        ],
+      ),
+      'app/Settings.tsx': facts(
+        ['profile', 'language'],
+        [
+          { to: 'Profile', testId: 'profile' },
+          { to: 'Language', testId: 'language' },
+        ],
+      ),
+      'app/Language.tsx': facts(['licenses'], [{ to: 'Licenses', testId: 'licenses' }]),
+      'app/Profile.tsx': facts([]),
+      'app/Licenses.tsx': facts([]),
+    },
+  };
+  const macros = { openSettings: [{ 'app.press': '#settings-button' }, { 'app.wait': 'Settings' }] };
+  const next = nextScreens(wide, ['Welcome', 'Settings'], ['About', 'Profile', 'Language', 'Licenses', 'DemoShowroom'], [], macros);
+  assert.deepEqual(
+    next.groups.map((g) => [g.presses, g.from, g.macro, g.screens]),
+    [
+      [1, 'Settings', 'openSettings', ['Profile', 'Language']],
+      [1, 'Welcome', undefined, ['About']],
+      [2, 'Settings', 'openSettings', ['Licenses']],
+    ],
+  );
+  assert.deepEqual(next.unreached, ['DemoShowroom']);
+  const text = describeNext(next).join('\n');
+  assert.match(text, /^ {2}1 press from Settings \(macro openSettings\): Profile, Language$/m);
+  assert.match(text, /^ {2}no known way \(1\): DemoShowroom; crawl from a covered screen/m);
+  assert.match(text, /^smoke opens every route it can reach in one run/m);
+});
+
+test('case coverage lists the next screens in place of the plain list only when coverage is low', async () => {
+  const coverage = coverageCommands.find((c) => c.name === 'case coverage')!;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-coverage-'));
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'welcome.md'), '---\nid: welcome\n---\nsteps:\n  - app.wait: Welcome\n');
+  const ctx = (cases: string[]) => {
+    for (const id of cases)
+      fs.writeFileSync(path.join(root, 'cases', `${id}.md`), `---\nid: ${id}\n---\nsteps:\n  - app.wait: ${id === 'about' ? 'About' : 'DemoShowroom'}\n`);
+    return { root, config: { cases: { dir: 'cases' } }, graph: () => graph, err: () => undefined, args: [], flags: {}, passthrough: [] } as unknown as Ctx;
+  };
+  const low = ((await coverage.run(ctx([]))) as Result).text ?? '';
+  assert.match(low, /^2 screens no case touches$/m);
+  assert.match(low, /^ {2}1 press from Welcome: About$/m);
+  assert.match(low, /no known way \(1\): DemoShowroom/);
+  const full = ((await coverage.run(ctx(['about', 'showroom']))) as Result).text ?? '';
+  assert.doesNotMatch(full, /^next/m);
+  assert.doesNotMatch(full, /smoke/);
+});
