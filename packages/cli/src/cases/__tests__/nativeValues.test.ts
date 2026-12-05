@@ -19,20 +19,57 @@ const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativ
   ...over,
 });
 
-test('the host gets the constants of nativeMocks and none of the call mocks', () => {
+test('the host gets the constants and call results of nativeMocks, and none of the stand-in screens', () => {
   const env = nativeValuesEnv({
     'RNFoo.isTablet': { value: false },
     'RNFoo.density': { ios: 3, android: 2.75 },
     'RNFoo.gone': { absent: ['android'] },
     'SNSMobileSDKModule.launch': { result: { success: true } },
+    'RNFoo.measure': { result: 3, sync: true },
+    'Sumsub.launch': { screen: { title: 'Sumsub', buttons: { Submit: {} } }, result: {} },
   });
   assert.deepEqual(JSON.parse(env ?? ''), {
     'RNFoo.isTablet': { value: false },
     'RNFoo.density': { ios: 3, android: 2.75 },
     'RNFoo.gone': { absent: ['android'] },
+    'SNSMobileSDKModule.launch': { result: { success: true } },
+    'RNFoo.measure': { result: 3, sync: true },
   });
-  assert.equal(nativeValuesEnv({ 'A.b': { result: 1 } }), undefined);
   assert.equal(nativeValuesEnv(undefined), undefined);
+});
+
+test('a call result is answered at once where the module’s spec declares no Promise, unless the entry says otherwise', () => {
+  // An app module of a workspace package: isSplitScreen and getWindowDimensions return their value, clearCache a Promise.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-sync-'));
+  const write = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+  };
+  write('package.json', JSON.stringify({ name: 'chat', workspaces: ['libraries/@acme/*'] }));
+  write('libraries/@acme/device-kit/package.json', JSON.stringify({ name: '@acme/device-kit', codegenConfig: { jsSrcsDir: 'src' } }));
+  write(
+    'libraries/@acme/device-kit/src/NativeDeviceKit.ts',
+    "type WindowDimensions = Readonly<{width: Double; height: Double}>;\nexport interface Spec extends TurboModule {\n    readonly getConstants: () => Constants;\n    isSplitScreen(): Readonly<{isSplit: boolean; isTablet: boolean}>;\n    getWindowDimensions: () => WindowDimensions;\n    clearCache(name: string): Promise<boolean>;\n    lockOrientation: (orientation?: string) => void;\n}\nexport default TurboModuleRegistry.getEnforcing<Spec>('DeviceKit');\n",
+  );
+  const env = JSON.parse(
+    nativeValuesEnv(
+      {
+        'DeviceKit.isSplitScreen': { result: { isSplit: false, isTablet: false } },
+        'DeviceKit.getWindowDimensions': { result: { width: 402, height: 874 } },
+        'DeviceKit.clearCache': { result: true },
+        'DeviceKit.lockOrientation': { result: null, sync: false },
+        'Unknown.thing': { result: 1 },
+      },
+      root,
+    ) ?? '',
+  );
+  assert.deepEqual(env, {
+    'DeviceKit.isSplitScreen': { result: { isSplit: false, isTablet: false }, sync: true },
+    'DeviceKit.getWindowDimensions': { result: { width: 402, height: 874 }, sync: true },
+    'DeviceKit.clearCache': { result: true },
+    'DeviceKit.lockOrientation': { result: null },
+    'Unknown.thing': { result: 1 },
+  });
 });
 
 test('a value of null or false still counts as a constant', () => {
@@ -58,7 +95,10 @@ test('a property read in several cases is listed once, and called when any case 
 test('FastSim says what read as true and gives a snippet to paste, leaving out what the app called', () => {
   const lines = describeNativeValues([fastsim('isTablet'), fastsim('addCard', { called: true })]);
   const text = lines.join('\n');
-  assert.match(text, /your app read RNFoo\.isTablet on ios, which Lynkeus FastSim does not know; it read as true/);
+  assert.match(
+    text,
+    /your app read RNFoo\.isTablet on ios, which Lynkeus FastSim does not know; it read as a function and was never called: a constant read as true/,
+  );
   assert.doesNotMatch(text, /addCard/);
   assert.match(text, /"nativeMocks": \{\s+"RNFoo\.isTablet": \{\s+"value": null/);
 });
@@ -120,5 +160,88 @@ test('what the headless fallback answered is told once, grouped by module, with 
   assert.equal(
     lines.findIndex((l) => l.startsWith('native values')),
     5,
+  );
+});
+
+test('a module the cases config declares absent is not listed as one the host does not know', () => {
+  const read = (module: string, platform: 'ios' | 'android'): RunNativeValue => ({ module, platform, host: 'headless', readAs: 'undefined' });
+  const reads = [read('EXDevLauncher', 'ios'), read('EXOther', 'ios'), read('EXAndroidOnly', 'ios')];
+  const text = describeNativeValues(reads, { nativeMocks: { EXDevLauncher: { absent: true }, EXAndroidOnly: { absent: ['android'] } } }).join('\n');
+  assert.doesNotMatch(text, /EXDevLauncher/);
+  assert.match(text, /EXOther/);
+  assert.match(text, /EXAndroidOnly/);
+  assert.deepEqual(describeNativeValues([read('EXDevLauncher', 'ios')], { nativeMocks: { EXDevLauncher: { absent: true } } }), []);
+});
+
+test('a member read and never called that the spec declares a method is not a finding; a declared constant is', () => {
+  const specs = new Map([
+    [
+      'RNFoo',
+      new Map([
+        ['setFocusTo', 'method' as const],
+        ['isTablet', 'constant' as const],
+      ]),
+    ],
+  ]);
+  assert.deepEqual(describeNativeValues([fastsim('setFocusTo')], { specs }), []);
+  const text = describeNativeValues([fastsim('setFocusTo'), fastsim('isTablet')], { specs }).join('\n');
+  assert.doesNotMatch(text, /setFocusTo/);
+  assert.match(text, /RNFoo\.isTablet on ios, which Lynkeus FastSim does not know; its spec declares it a constant, and it read as true/);
+  assert.doesNotMatch(text, /for a constant only/);
+});
+
+test('a member no spec covers is told as a constant or a reference, and its snippet is for a constant only', () => {
+  const text = describeNativeValues([fastsim('hasNotch')]).join('\n');
+  assert.match(text, /it read as a function and was never called: a constant read as true, or a method the app only took a reference to/);
+  assert.doesNotMatch(text, /a constant with a wrong value/);
+  assert.match(text, /for a constant only: a method given a value stops being callable/);
+  assert.match(text, /"RNFoo\.hasNotch": \{\s+"value": null/);
+});
+
+test('the constants FastSim guesses are named beside what the app config says, with the nativeMocks that give them', async () => {
+  const { appFacts, describeGuessed } = await import('../nativeValues.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-guessed-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-application': '~7.0.0' } }));
+  fs.writeFileSync(
+    path.join(root, 'app.json'),
+    JSON.stringify({
+      expo: { name: 'Shop', version: '0.0.1', ios: { bundleIdentifier: 'com.example.shop' }, android: { package: 'com.example.shop', versionCode: 3 } },
+    }),
+  );
+  // A FastSim whose kit applies nativeMocks reads the identity from the app's config: nothing left to say here.
+  const applies = { hostApplies: true };
+  assert.deepEqual(describeGuessed(appFacts(root), {}, applies), []);
+  // What the config does not give is still a placeholder there, until nativeMocks sets it.
+  const bare = { dependencies: ['expo-application'], ids: { ios: 'com.example.shop', android: 'com.example.shop' } };
+  const lines = describeGuessed(bare, {}, applies);
+  assert.match(lines[0] ?? '', /^native values Lynkeus FastSim guessed \(3\): .*its config gives none of these/);
+  assert.equal(lines[1], '  • ExpoApplication.applicationName reads "App"');
+  assert.match(lines.join('\n'), /"ExpoApplication\.nativeBuildVersion": \{\n\s+"value": null/);
+  assert.match(describeGuessed(bare, { 'ExpoApplication.applicationName': { value: 'Shop' } }, applies)[0] ?? '', /\(2\)/);
+  assert.deepEqual(describeGuessed({ dependencies: [], ids: {} }), []);
+  // FastSim as it is (no expo-native-mocks): every guessed value stays listed, a mock set for one said to have done nothing.
+  const ignored = describeGuessed(appFacts(root), { 'ExpoApplication.applicationId': { value: 'com.example.shop' } });
+  assert.equal(
+    ignored[0],
+    'native values Lynkeus FastSim guessed (4): the app reads expo-application, which this FastSim answers with placeholders, and it does not apply nativeMocks to Expo modules: the 1 set there had no effect',
+  );
+  assert.equal(ignored[1], '  • ExpoApplication.applicationId reads "com.example.app", though nativeMocks sets it');
+  assert.match(ignored.at(-1) ?? '', /passes on a device or headless, not on this FastSim; .*applies nativeMocks to Expo modules/);
+  assert.doesNotMatch(ignored.join('\n'), /"nativeMocks":/);
+});
+
+test('the in-app browser sign-in callback, keyed by the native class, reaches the host as a constant', () => {
+  // FastSim draws no ASWebAuthenticationSession: the URL the provider would have sent the app back to comes from here.
+  assert.deepEqual(
+    JSON.parse(
+      nativeValuesEnv({
+        'ASWebAuthenticationSession.callbackURL': { value: 'myapp://auth?code=test-code' },
+        'ASWebAuthenticationSession.prefersEphemeral': { ios: true },
+      }) ?? '',
+    ),
+    {
+      'ASWebAuthenticationSession.callbackURL': { value: 'myapp://auth?code=test-code' },
+      'ASWebAuthenticationSession.prefersEphemeral': { ios: true },
+    },
   );
 });

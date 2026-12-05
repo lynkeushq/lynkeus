@@ -1,39 +1,79 @@
+import type { ChangedCases } from './changedCases.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { casesNamingIds, type IdentifierNarrowing } from '../knowledge/identifiers.js';
 import type { Affected } from '../knowledge/query.js';
-import type { Case, Step } from './format.js';
+import { casesNamingText, type StringNarrowing } from '../knowledge/stringTables.js';
+import { type Case, expandMacros, type Step } from './format.js';
 
 const ROUTE = /^[A-Z][\w.]+$/;
 
-// A step names a route when it goes there, waits for it or checks it is on screen.
-const routeOf = (step: Step): string | undefined => {
+/** Where `case run` keeps what each passing case went through, unless --seen says where. */
+export const SEEN_DIR = '.lynkeus/seen';
+
+/**
+ * A step names a route when it goes there, waits for it or checks it is on screen. With `known` (the app's routes), a
+ * capitalized `target:` that is none of them is a text, as the runner reads it.
+ */
+export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undefined => {
   const v = step.value;
-  const named = (x: unknown) => (typeof x === 'string' && ROUTE.test(x) ? x : undefined);
-  if (step.verb === 'app.nav' || step.verb === 'app.wait')
-    return (
-      named(v) ??
-      (v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route ?? (v as Record<string, unknown>).what) : undefined)
-    );
-  if (step.verb === 'app.see') return v && typeof v === 'object' && !Array.isArray(v) ? named((v as Record<string, unknown>).route) : undefined;
+  // `route:Welcome` names a route as much as `Welcome` (a macro that waits for route:Welcome must have
+  // a known landing, or case new drafts a press of Sign in with empty fields instead of calling it).
+  const named = (x: unknown) => (typeof x === 'string' ? (x.startsWith('route:') && x.length > 6 ? x.slice(6) : ROUTE.test(x) ? x : undefined) : undefined);
+  if (step.verb === 'app.nav' || step.verb === 'app.wait') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return named(v);
+    const params = v as Record<string, unknown>;
+    // A `route` key names a route whatever its case: Expo Router's are lowercase (`order_list`).
+    if (typeof params.route === 'string' && params.route) return params.route;
+    if (params.what !== undefined) return named(params.what);
+    const target = named(params.target);
+    return target && (!known || known.has(target)) ? target : undefined;
+  }
+  if (step.verb === 'app.see') {
+    const route = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>).route : undefined;
+    return typeof route === 'string' && route ? route : undefined;
+  }
   return undefined;
 };
 
-/** The routes a case names in its steps. */
-export const routesNamed = (c: Case): string[] => [...new Set([...c.setup, ...c.steps].map(routeOf).filter((r): r is string => !!r))];
+/** The routes a case names in its steps, and in the steps of the macros they call (with what the case passes them). */
+export const routesNamed = (c: Case, macros: Record<string, unknown[]> = {}, known?: ReadonlySet<string>): string[] => [
+  ...new Set(
+    expandMacros([...c.setup, ...c.steps], macros)
+      .map((s) => routeOf(s, known))
+      .filter((r): r is string => !!r),
+  ),
+];
 
-/** What `case run --seen <dir>` kept: each passing case's screens, by case id. */
-export const readSeen = (dir: string | undefined): Record<string, string[]> => {
+/** A step of a passing run as `case run` labels it, and the screen the app was on when it ended. */
+export type WalkedStep = { step: string; route?: string };
+
+/** What `case run` kept of a passing case: its screens, and the screen after each step (runs since 0.7.7). */
+export type Seen = { routes: string[]; steps?: WalkedStep[] };
+
+/** What `case run` kept in `dir`, by case id. */
+export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
   if (!dir || !fs.existsSync(dir)) return {};
-  const seen: Record<string, string[]> = {};
+  const seen: Record<string, Seen> = {};
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     try {
-      const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { id?: string; routes?: unknown };
-      if (typeof s.id === 'string' && Array.isArray(s.routes)) seen[s.id] = s.routes.filter((r): r is string => typeof r === 'string');
+      const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { id?: string; routes?: unknown; steps?: unknown };
+      if (typeof s.id !== 'string' || !Array.isArray(s.routes)) continue;
+      const steps = Array.isArray(s.steps)
+        ? s.steps.flatMap((w: { step?: unknown; route?: unknown }) =>
+            typeof w?.step === 'string' ? [{ step: w.step, ...(typeof w.route === 'string' ? { route: w.route } : {}) }] : [],
+          )
+        : undefined;
+      seen[s.id] = { routes: s.routes.filter((r): r is string => typeof r === 'string'), ...(steps ? { steps } : {}) };
     } catch {}
   }
   return seen;
 };
+
+/** What `case run` kept in `dir`: each passing case's screens, by case id. */
+export const readSeen = (dir: string | undefined): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(readSeenRuns(dir)).map(([id, s]) => [id, s.routes]));
 
 export type Coverage = {
   routes: number;
@@ -41,32 +81,48 @@ export type Coverage = {
   uncovered: string[];
   /** Routes a case names that the graph does not know: renamed, or a typo. */
   unknown: string[];
+  /** Routes bound to a navigator: known, but neither covered nor uncovered, since a case tests the screens inside. */
+  navigators: string[];
   byRoute: Record<string, string[]>;
   files: Record<string, string>;
 };
 
 /** Which cases touch which of the app's routes, by what they name and what they went through last time they passed. */
-export const coverageOf = (cases: Case[], graphRoutes: string[], seen: Record<string, string[]> = {}): Coverage => {
+export const coverageOf = (
+  cases: Case[],
+  graphRoutes: string[],
+  seen: Record<string, string[]> = {},
+  o: { macros?: Record<string, unknown[]>; navigators?: string[] } = {},
+): Coverage => {
+  const navigators = graphRoutes.filter((r) => o.navigators?.includes(r));
+  const screens = graphRoutes.filter((r) => !navigators.includes(r));
   const byRoute: Record<string, string[]> = {};
   const files: Record<string, string> = {};
   const add = (route: string, id: string) => {
     byRoute[route] ??= [];
     if (!byRoute[route].includes(id)) byRoute[route].push(id);
   };
+  // A screen a passing run went through is a route even when the source graph does not name it.
+  const walked = new Set(Object.values(seen).flat());
+  const routes = new Set([...graphRoutes, ...walked]);
+  const named = new Set<string>();
   for (const c of cases) {
     files[c.id] = c.file;
-    for (const r of routesNamed(c)) add(r, c.id);
+    for (const r of routesNamed(c, o.macros, routes)) {
+      add(r, c.id);
+      named.add(r);
+    }
     for (const r of seen[c.id] ?? []) add(r, c.id);
   }
-  const known = new Set(graphRoutes);
-  const covered = graphRoutes.filter((r) => byRoute[r]?.length);
+  // Unknown is what a step names that neither the source nor a run has: a route a passing run went through exists,
+  // whatever the source says (Expo Router's `__root`, which no case names, must not be listed for every case).
+  const known = new Set([...graphRoutes, ...walked]);
   return {
-    routes: graphRoutes.length,
-    covered,
-    uncovered: graphRoutes.filter((r) => !byRoute[r]?.length),
-    unknown: Object.keys(byRoute)
-      .filter((r) => !known.has(r))
-      .sort(),
+    routes: screens.length,
+    covered: screens.filter((r) => byRoute[r]?.length),
+    uncovered: screens.filter((r) => !byRoute[r]?.length),
+    unknown: [...named].filter((r) => !known.has(r)).sort(),
+    navigators,
     byRoute,
     files,
   };
@@ -77,17 +133,32 @@ export type Impact = {
   cases: { id: string; file: string; routes: string[]; distance: number; via: string }[];
   /** Routes the change reaches that no case touches. */
   untested: string[];
+  /** Routes a changed string reaches that cases touch, none of them checking that string: none of them runs. */
+  unchecked?: string[];
+  /** Why every case is here, when a change reaches the whole app rather than a screen. */
+  reason?: string;
 };
 
 /** The cases a change reaches: the screens it touches or imports, crossed with what each case covers. */
-export const impactOf = (affected: Affected[], coverage: Coverage): Impact => {
+export const impactOf = (affected: Affected[], coverage: Coverage, everything?: string): Impact => {
+  if (everything) {
+    const cases = Object.entries(coverage.files).map(([id, file]) => ({
+      id,
+      file,
+      routes: Object.keys(coverage.byRoute).filter((r) => coverage.byRoute[r]!.includes(id)),
+      distance: 0,
+      via: everything,
+    }));
+    // Every screen is reached, so every screen no case touches is one the change reaches untested.
+    return { cases: cases.sort((a, b) => a.id.localeCompare(b.id)), untested: [...coverage.uncovered].sort(), reason: everything };
+  }
   const nearest = new Map<string, Affected>();
   for (const a of affected) if (!nearest.has(a.route) || nearest.get(a.route)!.distance > a.distance) nearest.set(a.route, a);
   const byCase = new Map<string, Impact['cases'][number]>();
   const untested: string[] = [];
   for (const [route, hit] of nearest) {
     const ids = coverage.byRoute[route] ?? [];
-    if (!ids.length) untested.push(route);
+    if (!ids.length && !coverage.navigators.includes(route)) untested.push(route);
     for (const id of ids) {
       const c = byCase.get(id) ?? { id, file: coverage.files[id] ?? '', routes: [], distance: hit.distance, via: hit.via };
       c.routes.push(route);
@@ -96,4 +167,83 @@ export const impactOf = (affected: Affected[], coverage: Coverage): Impact => {
     }
   }
   return { cases: [...byCase.values()].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)), untested: untested.sort() };
+};
+
+/** The impact, with the cases the change edits itself (`changedCases`): their files, their macros, what they run with. */
+export const withChangedCases = (impact: Impact, changed: ChangedCases, coverage: Coverage): Impact => {
+  if (impact.reason) return impact;
+  if (changed.everything) return impactOf([], coverage, changed.everything);
+  const routes = (id: string) => Object.keys(coverage.byRoute).filter((r) => coverage.byRoute[r]!.includes(id));
+  const added = new Map(changed.cases.map((c) => [c.id, { id: c.id, file: c.file, routes: routes(c.id), distance: 0, via: c.via }]));
+  return { ...impact, cases: [...added.values(), ...impact.cases.filter((c) => !added.has(c.id))] };
+};
+
+/**
+ * The impact, with the cases nothing places: none named here and no record of a passing run (a fresh checkout has
+ * none), so a reached screen may be on their way by a press alone.
+ */
+export const withUnrecorded = (impact: Impact, coverage: Coverage, seen: Record<string, string[]>, reached: boolean): Impact & { unrecorded: string[] } => {
+  if (impact.reason || !reached) return { ...impact, unrecorded: [] };
+  const running = new Set(impact.cases.map((c) => c.id));
+  const added = Object.entries(coverage.files)
+    // A record with no screen says nothing either: it is as good as none.
+    .filter(([id]) => !running.has(id) && !seen[id]?.length)
+    .map(([id, file]) => ({ id, file, routes: [], distance: 0, via: UNRECORDED }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return { ...impact, cases: [...impact.cases, ...added], unrecorded: added.map((c) => c.id) };
+};
+
+export const UNRECORDED = 'no record of the screens it passes';
+
+export const unrecordedNote = (count: number): string =>
+  `${count} of them run only because .lynkeus/seen has no record of the screens they pass (\`case run\` writes it when a case passes; cache that folder in CI)`;
+
+/**
+ * Screens reached only by a changed string that no case among those to run is on: untested when no case touches them,
+ * else unchecked, as cases touch them without checking that string (not "touched by no case", which
+ * case coverage would contradict).
+ */
+export const withTextScreens = (impact: Impact, affected: Affected[], code: Affected[], coverage: Coverage): Impact => {
+  if (impact.reason) return impact;
+  const byCode = new Set(code.map((a) => a.route));
+  const running = new Set(impact.cases.map((c) => c.id));
+  const reached = [...new Set(affected.map((a) => a.route))].filter(
+    (r) => !byCode.has(r) && !coverage.navigators.includes(r) && !(coverage.byRoute[r] ?? []).some((id) => running.has(id)),
+  );
+  if (!reached.length) return impact;
+  const touched = (r: string) => (coverage.byRoute[r] ?? []).length > 0;
+  const untested = reached.filter((r) => !touched(r));
+  const unchecked = reached.filter(touched);
+  return {
+    ...impact,
+    untested: [...new Set([...impact.untested, ...untested])].sort(),
+    ...(unchecked.length ? { unchecked: [...new Set([...(impact.unchecked ?? []), ...unchecked])].sort() } : {}),
+  };
+};
+
+/** The impact, with the cases whose steps (or the macros they call) name a testID that went or came (`casesNamingIds`). */
+export const withIdCases = (impact: Impact, cases: Case[], ids: IdentifierNarrowing['ids'], macros?: Record<string, unknown[]>): Impact => {
+  if (impact.reason || !ids.length) return impact;
+  const known = new Set(impact.cases.map((c) => c.id));
+  const added = casesNamingIds(cases, ids, macros)
+    .filter((hit) => !known.has(hit.case.id))
+    .map((hit) => ({ id: hit.case.id, file: hit.case.file, routes: [], distance: 0, via: `#${hit.id} in ${hit.file}` }));
+  return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };
+};
+
+/** The impact, with the cases that check a changed string's old or new text (`casesNamingText`) among those to run. */
+export const withTextCases = (
+  impact: Impact,
+  cases: Case[],
+  texts: StringNarrowing['texts'],
+  macros?: Record<string, unknown[]>,
+  coverage?: Pick<Coverage, 'covered' | 'uncovered' | 'navigators' | 'unknown'>,
+): Impact => {
+  if (impact.reason || !texts.length) return impact;
+  const ids = new Set(impact.cases.map((c) => c.id));
+  const routes = new Set(coverage ? [...coverage.covered, ...coverage.uncovered, ...coverage.navigators, ...coverage.unknown] : []);
+  const added = casesNamingText(cases, texts, macros, routes)
+    .filter((hit) => !ids.has(hit.case.id))
+    .map((hit) => ({ id: hit.case.id, file: hit.case.file, routes: [], distance: 0, via: `${JSON.stringify(hit.text)} in ${hit.file}` }));
+  return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };
 };

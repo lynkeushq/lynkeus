@@ -126,18 +126,44 @@ const tokenIn = (expo: boolean): string => (expo ? 'process.env.EXPO_PUBLIC_LYNK
 const IMPORT = /^import\b[^'"]*?(['"])[^'"\n]*\1(;?)[^\n]*$/gm;
 
 /** How a file writes its imports: the quote most of them use, and whether they end with a semicolon. */
-export const importStyle = (text: string): { quote: "'" | '"'; semi: boolean } => {
+type Style = { quote: "'" | '"'; semi: boolean; tight?: boolean };
+
+export const importStyle = (text: string): Style => {
   const imports = [...text.matchAll(IMPORT)];
-  if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text) };
+  // `import {auto}` or `import { auto }`: what the file's own braces do (a lint that wants them tight).
+  const braces = [...text.matchAll(/\{(\s?)[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*(\s?)\}/g)];
+  const tight = braces.length > 0 && braces.filter((m) => m[1] === '' && m[2] === '').length > braces.length / 2;
+  if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text), tight };
   const double = imports.filter((m) => m[1] === '"').length;
   const semis = imports.filter((m) => m[2] === ';').length;
-  return { quote: double > imports.length / 2 ? '"' : "'", semi: semis > imports.length / 2 };
+  return { quote: double > imports.length / 2 ? '"' : "'", semi: semis > imports.length / 2, tight };
 };
 
-const mountLines = (expo: boolean, style: { quote: "'" | '"'; semi: boolean } = { quote: "'", semi: false }): string => {
+const mountLines = (expo: boolean, style: Style = { quote: "'", semi: false }): string => {
   const q = style.quote;
   const end = style.semi ? ';' : '';
-  return `import { auto } from ${q}lynkeus-agent/auto${q}${end}\n// Dev-only QA agent; a release build never evaluates the client.\nauto({ token: ${tokenIn(expo)} })${end}\n`;
+  const [open, close] = style.tight ? ['{', '}'] : ['{ ', ' }'];
+  return `import ${open}auto${close} from ${q}lynkeus-agent/auto${q}${end}\n// Dev-only QA agent; a release build never evaluates the client.\nauto(${open}token: ${tokenIn(expo)}${close})${end}\n`;
+};
+
+/**
+ * The files init changed, put through the project's own formatter, so what it added passes the project's lint:
+ * ESLint's --fix when the project has ESLint, else
+ * Prettier. The note, or nothing when the project has neither or it failed.
+ */
+export const formatTouched = (root: string, files: string[]): string | undefined => {
+  const present = files.filter((f) => fs.existsSync(path.join(root, f)));
+  if (!present.length) return undefined;
+  const manifest = readManifest(root);
+  const deps = { ...manifest.dependencies, ...manifest.devDependencies };
+  const has = (bin: string) => fs.existsSync(path.join(root, 'node_modules', '.bin', bin));
+  const tool = 'eslint' in deps && has('eslint') ? ['eslint', '--fix'] : 'prettier' in deps && has('prettier') ? ['prettier', '--write'] : undefined;
+  if (!tool) return undefined;
+  const ran = spawnSync(path.join(root, 'node_modules', '.bin', tool[0]!), [...tool.slice(1), ...present], { cwd: root, stdio: 'ignore', timeout: 120_000 });
+  // ESLint exits 1 when problems it cannot fix remain: what it could fix is fixed all the same.
+  return ran.error || (ran.status !== 0 && ran.status !== 1)
+    ? `${tool[0]} could not format ${present.join(', ')}: format them with the project's own tool`
+    : `formatted ${present.join(', ')} with the project's ${tool.join(' ')}`;
 };
 
 const BABEL_CANDIDATES = ['babel.config.js', 'babel.config.cjs'];
@@ -205,6 +231,40 @@ const giveExpoTheToken = (root: string, token: string): string[] => {
   return [`wrote ${EXPO_TOKEN} to ${EXPO_ENV}`, ignored];
 };
 
+const METRO_CONFIGS = ['metro.config.js', 'metro.config.cjs'];
+// Runs, records and caches, which Lynkeus writes as the app runs. Not the FastSim folders: a bundle's entry is
+// written there, and Metro has to read it.
+const METRO_BLOCK = String.raw`/[\\/]\.lynkeus[\\/](?!fastsim)/`;
+const METRO_LINES = [
+  '// Lynkeus writes in .lynkeus as the app runs: Metro watching it shows "Refreshing..." over the app.',
+  `module.exports.resolver = { ...module.exports.resolver, blockList: [].concat(module.exports.resolver?.blockList ?? [], ${METRO_BLOCK}) };`,
+].join('\n');
+
+/** Whether Metro watches .lynkeus: false when its config already leaves it out, or the folder has no Metro app. */
+const metroWatches = (root: string, expo: boolean): boolean => {
+  const file = findFirst(root, METRO_CONFIGS);
+  return file ? !fs.readFileSync(path.join(root, file), 'utf8').includes('.lynkeus') : expo;
+};
+
+/** Tells Metro to leave .lynkeus alone, in the app's config or one made for an Expo app that has none. */
+export const keepMetroOff = (root: string, expo: boolean): string | undefined => {
+  if (!metroWatches(root, expo)) return undefined;
+  const file = findFirst(root, METRO_CONFIGS);
+  const manual = `add to your Metro config, or its writes show "Refreshing..." over the app: resolver.blockList with ${METRO_BLOCK}`;
+  if (!file) {
+    fs.writeFileSync(
+      path.join(root, 'metro.config.js'),
+      `const { getDefaultConfig } = require('expo/metro-config');\n\nmodule.exports = getDefaultConfig(__dirname);\n\n${METRO_LINES}\n`,
+    );
+    return 'wrote metro.config.js so Metro leaves .lynkeus alone';
+  }
+  const text = fs.readFileSync(path.join(root, file), 'utf8');
+  // An async or function config has no object to add to here.
+  if (!/^module\.exports\s*=/m.test(text) || /^module\.exports\s*=\s*(async\b|function\b|\(|.*=>)/m.test(text)) return manual;
+  fs.writeFileSync(path.join(root, file), `${text}${text.endsWith('\n') ? '' : '\n'}\n${METRO_LINES}\n`);
+  return `told Metro to leave .lynkeus alone (${file}); restart Metro`;
+};
+
 /**
  * Mounts the agent from the app's entry, before anything registers the root component. An Expo Router app
  * has no entry of its own (`"main": "expo-router/entry"`), so it gets one that mounts the agent and then
@@ -212,6 +272,7 @@ const giveExpoTheToken = (root: string, token: string): string[] => {
  */
 export const mountAgent = (root: string): string[] => {
   const notes: string[] = [];
+  const touched: string[] = [];
   const manifest = readManifest(root);
   const expo = !!(manifest.dependencies?.expo ?? manifest.devDependencies?.expo);
   const index = findFirst(root, INDEX_CANDIDATES);
@@ -236,14 +297,20 @@ export const mountAgent = (root: string): string[] => {
     const imports = [...text.matchAll(IMPORT)];
     const at = imports.length ? imports[imports.length - 1]!.index! + imports[imports.length - 1]![0].length + 1 : 0;
     fs.writeFileSync(indexPath, text.slice(0, at) + mountLines(expo, importStyle(text)) + text.slice(at));
+    touched.push(index);
     notes.push(`added auto() to ${index}`);
   }
   const { token, made } = ensureToken(root);
-  if (made) notes.push('made a token for this project in .lynkeus/token (kept out of git); the CLI, the MCP server and the app all read it');
+  if (made) notes.push('made a token for this project in .lynkeus/token; the CLI, the MCP server and the app all read it', ...WHAT_TO_COMMIT);
   // A project set up before .lynkeus/.gitignore covered runs and bundles gets the fuller one.
   else ensureLynkeusIgnore(root);
+  const metro = keepMetroOff(root, expo);
+  if (metro) notes.push(metro);
+  if (metro?.startsWith('told Metro')) touched.push(findFirst(root, METRO_CONFIGS)!);
   if (!expo) {
-    notes.push(addTokenPlugin(root));
+    const plugin = addTokenPlugin(root);
+    notes.push(plugin);
+    if (plugin.startsWith('added')) touched.push(findFirst(root, BABEL_CANDIDATES)!);
     notes.push('restart Metro with --reset-cache so the bundle picks the token up; LYNKEUS_TOKEN in the environment still wins over the file');
   }
   if (expo) {
@@ -251,8 +318,17 @@ export const mountAgent = (root: string): string[] => {
     notes.push('Expo: the agent has native code, so it runs in a development build (npx expo run:ios, npx expo run:android), not in Expo Go');
     notes.push('Expo: restart the dev server so it reads .env.local; EXPO_PUBLIC_LYNKEUS_TOKEN in the environment still wins over the file');
   }
+  const formatted = formatTouched(root, touched);
+  if (formatted) notes.push(formatted);
   return notes;
 };
+
+// `git status` lists `.lynkeus/` as new even though nothing secret in it would be committed: its own .gitignore is the
+// one file there meant for git. Said, so nobody adds `.lynkeus` to the root .gitignore and loses the shared baselines.
+const WHAT_TO_COMMIT = [
+  'git: .lynkeus/.gitignore keeps the token out, with runs, caches and the route map, so `git status` showing .lynkeus/ as new is expected; nothing to add to the root .gitignore',
+  '     commit: .lynkeus/.gitignore now, and lynkeus.config.json, the cases folder and .lynkeus/snapshots, funnels and lint as they appear',
+];
 
 export const init = (root: string, opts: InitOptions): string[] => {
   const notes: string[] = [];
@@ -282,7 +358,7 @@ export const init = (root: string, opts: InitOptions): string[] => {
   }
   if (opts.auto) notes.push(...mountAgent(root));
   // `headless start` refuses to run without one, and an app tested only headless never runs `lynkeus init`.
-  else if (ensureToken(root).made) notes.push('made a token for this project in .lynkeus/token (kept out of git); the CLI and the MCP server read it');
+  else if (ensureToken(root).made) notes.push('made a token for this project in .lynkeus/token; the CLI and the MCP server read it', ...WHAT_TO_COMMIT);
   notes.push(
     "jest: when the app has no jest configuration, `headless start` passes the preset it needs (jest-expo for Expo, React Native's otherwise) and the packages to transpile; an app that sets its own lets 'lynkeus-[^/]+' through, next to react-native",
   );
@@ -300,7 +376,7 @@ const AGENT = 'lynkeus-agent';
 type Manager = 'bun' | 'pnpm' | 'yarn' | 'npm';
 
 /** The package manager whose lockfile is in the app's folder or above it (an app in a monorepo has it at the top), and that folder. */
-const lockfileOf = (root: string): { manager: Manager; dir: string } => {
+export const lockfileOf = (root: string): { manager: Manager; dir: string } => {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, 'bun.lockb')) || fs.existsSync(path.join(dir, 'bun.lock'))) return { manager: 'bun', dir };
     if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) return { manager: 'pnpm', dir };
@@ -310,7 +386,7 @@ const lockfileOf = (root: string): { manager: Manager; dir: string } => {
   }
 };
 
-const managerOf = (root: string): Manager => lockfileOf(root).manager;
+export const managerOf = (root: string): Manager => lockfileOf(root).manager;
 
 /** The pnpm that laid out node_modules, as it wrote itself into node_modules/.modules.yaml (`packageManager: pnpm@9.15.9`). */
 export const pnpmThatInstalled = (root: string): string | undefined => {
@@ -324,7 +400,7 @@ export const pnpmThatInstalled = (root: string): string | undefined => {
   }
 };
 
-const declaresManager = (root: string): boolean =>
+export const declaresManager = (root: string): boolean =>
   [root, lockfileOf(root).dir].some((dir) => {
     try {
       return !!(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { packageManager?: string }).packageManager;
@@ -426,7 +502,7 @@ export const installAgent = (root: string): { text: string; ok: boolean } => {
 };
 
 /** `optional`: a line that is not a fault when it fails (shown ○, not ✗). `group`: where status puts it. */
-export type SetupCheck = { what: string; ok: boolean; fix?: string; optional?: boolean; group?: 'runs-on' | 'advice' };
+export type SetupCheck = { what: string; ok: boolean; fix?: string; optional?: boolean; group?: 'runs-on' | 'targets' | 'advice' };
 
 /** What a project has of lynkeus and what it still lacks, each with the one thing that fixes it. Reads files only. */
 export const setupChecks = (root: string): SetupCheck[] => {
@@ -460,6 +536,13 @@ export const setupChecks = (root: string): SetupCheck[] => {
     const given = !!process.env[EXPO_TOKEN] || (fs.existsSync(env) && new RegExp(`^${EXPO_TOKEN}=`, 'm').test(fs.readFileSync(env, 'utf8')));
     checks.push({ what: `Expo is given the token (${EXPO_TOKEN})`, ok: given, fix: '`lynkeus init` writes it to .env.local' });
   }
+  if (mounted && metroWatches(root, expo))
+    checks.push({
+      what: 'Metro watches .lynkeus: what Lynkeus writes there shows "Refreshing..." over the app and its frames',
+      ok: false,
+      optional: true,
+      fix: '`lynkeus init` tells Metro to leave it alone; restart Metro after',
+    });
   return checks;
 };
 
@@ -556,4 +639,23 @@ export const installHeadless = (root: string): string => {
   if (plain.length) lines.push(install(root, devInstallCommand(root, headlessSpecs(root, plain)), plain));
   if (byExpo) lines.push(install(root, ['npx', 'expo', 'install', JEST_EXPO, '--', '--save-dev'], [JEST_EXPO]));
   return lines.join('\n');
+};
+
+/**
+ * How a CI job installs the app. A pnpm project that declares no packageManager gets the pnpm that installed it here (else
+ * the one its lockfile was written by): corepack's default is the latest major, which refuses a lockfile whose settings
+ * an older one kept in package.json (pnpm 12 ignores `pnpm.overrides` and stops a frozen install).
+ */
+export const ciInstall = (root: string): string => {
+  const { manager, dir } = lockfileOf(root);
+  if (manager === 'npm') return 'npm ci';
+  if (manager === 'yarn') return 'corepack enable && yarn install';
+  if (manager === 'bun') return 'npx --yes bun install --frozen-lockfile';
+  if (declaresManager(root)) return 'corepack enable && pnpm install --frozen-lockfile';
+  let lock = '';
+  try {
+    lock = /^lockfileVersion:\s*'?(\d+)/m.exec(fs.readFileSync(path.join(dir, 'pnpm-lock.yaml'), 'utf8'))?.[1] ?? '';
+  } catch {}
+  const version = pnpmThatInstalled(root) ?? ({ '5': '7', '6': '8', '9': '9' } as Record<string, string>)[lock] ?? '9';
+  return `npx --yes pnpm@${version} install --frozen-lockfile`;
 };

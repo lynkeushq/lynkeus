@@ -99,6 +99,9 @@ test('an Expo Router app gets an entry that mounts the agent, then the router, a
   assert.ok(notes.some((n) => n.includes('added .env*.local to .gitignore')));
   assert.equal(fs.readFileSync(path.join(root, '.env.local'), 'utf8'), `EXPO_PUBLIC_LYNKEUS_TOKEN=${token}\n`);
   assert.ok(notes.some((n) => n.includes('made a token')));
+  // What git will list, and what is meant to be committed, so nobody ignores .lynkeus/ from the root.
+  assert.ok(notes.some((n) => n.includes('`git status` showing .lynkeus/ as new is expected')));
+  assert.ok(notes.some((n) => n.includes('commit: .lynkeus/.gitignore now, and lynkeus.config.json')));
   // A second run changes nothing.
   assert.ok(mountAgent(root).some((n) => n.includes('already mounts the agent')));
   assert.equal(fs.readFileSync(path.join(root, '.lynkeus', 'token'), 'utf8').trim(), token);
@@ -209,4 +212,34 @@ test('headless init asks for React Native’s jest preset from 0.86 on', () => {
   assert.ok(!headlessMissing(root).includes('@react-native/jest-preset'));
   version('0.86.0');
   assert.ok(headlessMissing(root).includes('@react-native/jest-preset'));
+});
+
+test('init tells Metro to leave .lynkeus alone, keeping the FastSim folders, and once', () => {
+  const root = tmpApp();
+  const file = path.join(root, 'metro.config.js');
+  fs.writeFileSync(file, 'const config = { resolver: { blockList: /old/ } };\nmodule.exports = config;\n');
+  assert.ok(
+    setupChecks(root).every((c) => !c.what.startsWith('Metro watches')),
+    'not mounted yet',
+  );
+  assert.match(mountAgent(root).join('\n'), /told Metro to leave \.lynkeus alone/);
+  const module = { exports: {} as { resolver: { blockList: RegExp[] } } };
+  new Function('module', fs.readFileSync(file, 'utf8'))(module);
+  const blocked = (p: string) => module.exports.resolver.blockList.some((r) => r.test(p));
+  assert.ok(blocked('/app/.lynkeus/runs/a/frame.json') && blocked('/app/old'));
+  assert.ok(!blocked('/app/.lynkeus/fastsim-ios/entry.js') && !blocked('/app/src/a.ts'));
+  assert.ok(!mountAgent(root).join('\n').includes('.lynkeus alone'));
+  // An Expo app with no config of its own gets one; a status line says an older setup still watches it.
+  const expo = tmpApp();
+  fs.writeFileSync(path.join(expo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: { expo: '55.0.0' } }));
+  fs.writeFileSync(path.join(expo, 'index.js'), "import { auto } from 'lynkeus-agent/auto'\nauto()\n");
+  assert.ok(setupChecks(expo).some((c) => c.what.startsWith('Metro watches')));
+  mountAgent(expo);
+  assert.match(fs.readFileSync(path.join(expo, 'metro.config.js'), 'utf8'), /expo\/metro-config/);
+});
+
+test('the cases README says what app.relaunch keeps, as the guide does', async () => {
+  const { FORMAT } = await import('../cases/templates.js');
+  assert.doesNotMatch(FORMAT, /mocks go with it/);
+  assert.match(FORMAT, /so do the case's mocks/);
 });

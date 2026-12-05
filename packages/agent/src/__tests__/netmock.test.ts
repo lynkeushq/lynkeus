@@ -44,22 +44,22 @@ describe('netmock on a device', () => {
         const { host } = require('../registry') as typeof import('../registry');
         trackRequests();
         const netmock = host.get('netmock')!;
-        await netmock({ method: 'GET', path: '/v3/activities', status: 200, body: { items: [] }, times: 1 });
+        await netmock({ method: 'GET', path: '/v1/orders', status: 200, body: { items: [] }, times: 1 });
 
         const mocked = new RnXhr();
-        mocked.open('GET', 'http://localhost:3000/api/mobile/v3/activities?page=1');
+        mocked.open('GET', 'http://localhost:3000/api/v1/orders?page=1');
         mocked.send();
         await new Promise((r) => setTimeout(r, 5));
         expect(mocked).toMatchObject({ status: 200, responseText: '{"items":[]}', done: true });
 
         // Used once: the next one goes to the network, as does any other path.
         const again = new RnXhr();
-        again.open('GET', 'http://localhost:3000/api/mobile/v3/activities?page=1');
+        again.open('GET', 'http://localhost:3000/api/v1/orders?page=1');
         again.send();
         const other = new RnXhr();
-        other.open('GET', 'http://localhost:3000/api/mobile/v3/user');
+        other.open('GET', 'http://localhost:3000/api/v1/user');
         other.send();
-        expect(sent).toEqual(['http://localhost:3000/api/mobile/v3/activities?page=1', 'http://localhost:3000/api/mobile/v3/user']);
+        expect(sent).toEqual(['http://localhost:3000/api/v1/orders?page=1', 'http://localhost:3000/api/v1/user']);
       });
     } finally {
       g.XMLHttpRequest = before;
@@ -111,12 +111,12 @@ describe('netmock on a device', () => {
         const { trackRequests } = require('../requests') as typeof import('../requests');
         const { host } = require('../registry') as typeof import('../registry');
         trackRequests();
-        await host.get('netmock')!({ method: 'POST', path: '/v3/social/identities', lost: true, times: 1 });
+        await host.get('netmock')!({ method: 'POST', path: '/v1/sessions', lost: true, times: 1 });
 
         const lost = new RnXhr();
-        lost.open('POST', 'http://localhost:3000/api/mobile/v3/social/identities');
+        lost.open('POST', 'http://localhost:3000/api/v1/sessions');
         lost.send();
-        expect(sent).toEqual(['http://localhost:3000/api/mobile/v3/social/identities']);
+        expect(sent).toEqual(['http://localhost:3000/api/v1/sessions']);
         expect(lost).toMatchObject({ status: 0, error: 'Network request failed', done: true });
       });
     } finally {
@@ -164,31 +164,31 @@ describe('netmock on a device', () => {
         const { host } = require('../registry') as typeof import('../registry');
         trackRequests();
         const netmock = host.get('netmock')!;
-        await netmock({ action: 'hold', method: 'GET', path: '/v3/activities' });
-        await netmock({ method: 'GET', path: '/v3/user', status: 200, body: { name: 'Ana' } });
+        await netmock({ action: 'hold', method: 'GET', path: '/v1/orders' });
+        await netmock({ method: 'GET', path: '/v1/user', status: 200, body: { name: 'Ana' } });
 
         const slow = new RnXhr();
-        slow.open('GET', 'http://localhost:3000/api/v3/activities?page=1');
+        slow.open('GET', 'http://localhost:3000/api/v1/orders?page=1');
         slow.send();
         const free = new RnXhr();
-        free.open('GET', 'http://localhost:3000/api/v3/other');
+        free.open('GET', 'http://localhost:3000/api/v1/other');
         free.send();
         await new Promise((r) => setTimeout(r, 5));
         // Only the request nobody held went out; the held one is reported apart, not waited for.
-        expect(sent).toEqual(['http://localhost:3000/api/v3/other']);
+        expect(sent).toEqual(['http://localhost:3000/api/v1/other']);
         expect(requestsInFlight()).toBe(1);
         expect(requestsHeld()).toBe(1);
-        expect(await netmock({ action: 'list' })).toMatchObject({ held: [{ method: 'GET', path: '/api/v3/activities?page=1' }] });
+        expect(await netmock({ action: 'list' })).toMatchObject({ held: [{ method: 'GET', path: '/api/v1/orders?page=1' }] });
 
         // A release for another route lets nothing through.
-        expect(await netmock({ action: 'release', path: '/v3/user' })).toEqual({ released: 0, held: 1 });
-        expect(await netmock({ action: 'release', path: '/v3/activities' })).toEqual({ released: 1, held: 0 });
+        expect(await netmock({ action: 'release', path: '/v1/user' })).toEqual({ released: 0, held: 1 });
+        expect(await netmock({ action: 'release', path: '/v1/orders' })).toEqual({ released: 1, held: 0 });
         await new Promise((r) => setTimeout(r, 5));
-        expect(sent).toEqual(['http://localhost:3000/api/v3/other', 'http://localhost:3000/api/v3/activities?page=1']);
+        expect(sent).toEqual(['http://localhost:3000/api/v1/other', 'http://localhost:3000/api/v1/orders?page=1']);
 
         // The hold stays: the next one waits again, and clear lets it go.
         const next = new RnXhr();
-        next.open('GET', 'http://localhost:3000/api/v3/activities?page=2');
+        next.open('GET', 'http://localhost:3000/api/v1/orders?page=2');
         next.send();
         await new Promise((r) => setTimeout(r, 5));
         expect(sent).toHaveLength(2);
@@ -197,9 +197,9 @@ describe('netmock on a device', () => {
         expect(sent).toHaveLength(3);
 
         // A request aborted while held is not sent when it is released.
-        await netmock({ action: 'hold', path: '/v3/gone' });
+        await netmock({ action: 'hold', path: '/v1/gone' });
         const gone = new RnXhr();
-        gone.open('GET', 'http://localhost:3000/api/v3/gone');
+        gone.open('GET', 'http://localhost:3000/api/v1/gone');
         gone.send();
         gone.readyState = 0;
         await netmock({ action: 'release' });

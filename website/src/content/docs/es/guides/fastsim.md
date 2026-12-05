@@ -1,23 +1,20 @@
 ---
 title: Correr casos en Lynkeus FastSim
-description: Corre tus casos en Lynkeus FastSim, un simulador que dibuja la app en un Mac o en Linux sin el simulador de Xcode ni un emulador, e instálalo para la plataforma que pruebas.
+description: Lynkeus FastSim corre tu app sin el simulador de Xcode ni un emulador, y mucho más rápido. Cómo pedir acceso, instalarlo y correr tus casos ahí.
 ---
 
-Lynkeus FastSim ejecuta tu app de React Native sin el simulador de Xcode y sin emulador de Android. Carga el JavaScript de la app, calcula el layout con el propio renderer de React Native y la dibuja, mucho más rápido que un simulador. Lynkeus lo maneja igual que a un simulador, así que los mismos casos corren en ambos.
+Lynkeus FastSim ejecuta tu app de React Native sin el simulador de Xcode y sin un emulador de Android, y lo hace mucho más rápido. Lynkeus lo maneja igual que a un simulador, así que los mismos casos corren en los dos sin cambios.
 
-## Cuándo usarlo
+Sirve sobre todo cuando una suite tarda demasiado en un simulador o cuando quieres correr muchos casos a la vez.
 
-Úsalo cuando una suite tarda demasiado en un simulador, cuando quieres correr muchos casos a la vez o cuando la máquina no tiene simulador, como un servidor Linux o un runner de CI.
+## Cómo conseguir acceso
 
-Es opcional y de pago: Lynkeus FastSim forma parte del plan Team ([planes](https://lynkeus.io/pricing)). El host headless y el simulador o emulador siguen siendo gratis y cubren los mismos casos. Lo tienen las organizaciones cuyo plan lo incluye, y quien es owner de la organización decide quién lo baja. Necesitas `LYNKEUS_CLOUD_KEY` con una API key que un owner creó marcando **May download Lynkeus FastSim**, en la página de API keys de [lynkeus.io](https://lynkeus.io). Una key pensada solo para reportes no sirve para bajarlo, así que conviene que el CI tenga la suya. En la página de Members los owners ven cada descarga, quién la hizo y cuándo, y desde ahí dan lugares a los miembros.
+FastSim en tu propia máquina no se activa por tu cuenta: Lynkeus lo habilita para organizaciones puntuales que lo piden. Si te interesa, escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io). Sin FastSim, el host headless y el simulador o el emulador corren los mismos casos.
 
-Si eres miembro y tienes un lugar, no necesitas una key: ejecuta `lynkeus fastsim install` en una terminal y, si no encuentra una key ni una sesión guardada, abre el navegador por sí solo (es el mismo paso que `lynkeus login`) y sigue con la instalación. También puedes iniciar sesión antes:
+Una vez habilitado, FastSim necesita saber quién eres y poder llegar a lynkeus.io cada vez que arranca:
 
-```bash
-lynkeus login
-```
-
-Se abre lynkeus.io en tu navegador, donde entras y eliges la organización. La sesión queda guardada en `~/.config/lynkeus/credentials.json`, con permisos solo para ti, y `lynkeus fastsim install` la usa cuando no hay `LYNKEUS_CLOUD_KEY`. Se renueva sola cuando vence, y `lynkeus logout` la borra. En una máquina sin navegador, `lynkeus login --no-browser` imprime la dirección para que la abras en otro equipo. El navegador solo se abre si estás en una terminal (stdin y stderr son terminales y `CI` no está definida); un script, el CI o el servidor MCP nunca esperan un navegador: necesitan una key, y sin ella el comando termina con código 2. Si la sesión guardada terminó o se revocó, la instalación lo dice y te hace iniciar sesión una vez más. Con `--no-browser` en `fastsim install` se imprime la dirección en vez de abrirla.
+- En tu máquina, ejecuta `lynkeus login` una vez. Se abre el navegador, entras y eliges la organización.
+- En el CI, o donde no haya navegador, define `LYNKEUS_CLOUD_KEY` con una API key de la organización que tenga permiso para FastSim. Guárdala como secreto del CI o en tu entorno, nunca en el repo.
 
 ## Instalarlo
 
@@ -28,79 +25,49 @@ lynkeus fastsim install --platform ios
 lynkeus fastsim install --platform android
 ```
 
-El comando baja el build que corresponde a la máquina donde lo ejecutas, verifica su SHA-256 y su firma y lo descomprime en `~/.cache/lynkeus/fastsim/<versión>/<variante>/`. Con `LYNKEUS_FASTSIM_DIR` cambias esa carpeta.
+Funciona en un Mac con Apple Silicon y en Linux. En Windows, ejecuta Lynkeus dentro de WSL2. Los flags están en la [referencia de comandos](/es/reference/cli/#lynkeus-fastsim-install).
 
-| Máquina | iOS | Android |
-|---|---|---|
-| Mac con Apple Silicon | `darwin-arm64-ios` (unos 8 MB) | `darwin-arm64-android` (unos 65 MB) |
-| Linux x64 o arm64 | `linux-<arch>-ios` | `linux-<arch>-android` |
-| Windows | Ejecuta Lynkeus dentro de WSL2: ahí instala el build de Linux | Igual |
-| Mac con Intel | No está soportado | No está soportado |
+## Correr los casos
 
-Con `--variant <nombre>` instalas un build por su nombre en lugar del de esta máquina. Todos los flags están en la [referencia de comandos](/es/reference/cli/#lynkeus-fastsim-install).
+La primera vez hay que empaquetar la app. `lynkeus case run --on targets` te muestra el comando exacto, y el `README.md` de la carpeta que instaló FastSim lo explica. Ejecútalo con el mismo entorno que usa tu build de desarrollo (las variables `EXPO_PUBLIC_`, la dirección del backend y el token de Lynkeus), porque esos valores quedan dentro del paquete.
 
-## Paquetes firmados y grants
-
-Cada paquete de FastSim va firmado por Lynkeus, y `lynkeus fastsim install` verifica la firma antes de descomprimir nada. Un paquete sin firma, o modificado después de firmarse, se rechaza y no se escribe nada.
-
-Además, cada host de FastSim necesita un permiso reciente (grant) de lynkeus.io para arrancar. `lynkeus case run` (y `case_run` por MCP) lo pide antes de arrancar los hosts, con la misma key o sesión que la instalación, y se lo pasa a cada uno; así lynkeus no tiene que estar instalado en el proyecto ni global: basta `npx -y lynkeus mcp`. El grant se guarda una hora: una suite con muchos casos consulta al servicio una vez por hora, no una por caso. Si no se puede conseguir (sin key ni sesión, sin FastSim en el plan, sin conexión), la ejecución se detiene con el motivo en vez de arrancar hosts. Si ejecutas `bin/fastsim-run` a mano, recurre a `npx --no-install lynkeus fastsim grant`, que sí necesita lynkeus instalado; también puedes definir `FASTSIM_GRANT` tú mismo. Por eso FastSim tiene que poder llegar a lynkeus.io cuando arranca un host, incluso en una máquina donde el paquete ya está instalado. Puedes ejecutar tú mismo `lynkeus fastsim grant --platform ios` para comprobar que funciona.
-
-El plan Team incluye FastSim en 5 máquinas de desarrollo y 4 hosts de CI en paralelo; cada extra cuesta $15 y $20 al mes. La CLI envía un id aleatorio por instalación (guardado en `~/.config/lynkeus/machine-id`) para que lynkeus.io pueda contarlas: una máquina es una instalación que pidió un grant o una descarga en los últimos 30 días, y un host de CI es una a la que se le dio un grant en la última hora. Una máquina que ya se contó sigue funcionando. Pasado el límite, por ahora recibes un aviso y más adelante un rechazo que dice dónde agregar más ([planes](https://lynkeus.io/pricing), o Members). Da a cada runner de CI su propia carpeta home, o el mismo id contará como un solo host.
-
-La app necesita sus dependencias instaladas y el agente de Lynkeus montado, igual que para un simulador. En la carpeta que mostró la instalación hay un `README.md` con los detalles. Hacen falta dos comandos.
-
-Empaqueta la app, y vuelve a hacerlo cada vez que cambie su JavaScript:
+Después, corre los casos como siempre:
 
 ```bash
-<carpeta instalada>/bin/fastsim-bundle <carpeta de la app> <carpeta del bundle> ios
+npx lynkeus case run --on fastsim:ios <casos>
+npx lynkeus case run --on fastsim:android --jobs 4 <casos>
 ```
 
-Para un bundle de Android, escribe `android` en lugar de `ios`. Ejecútalo en una terminal que tenga el entorno de tu build de desarrollo, como las variables `EXPO_PUBLIC_` y la dirección del backend: quedan escritas dentro del bundle.
+Con `--jobs <n>` corren `n` casos a la vez. Cada caso empieza de cero, sin el almacenamiento ni la navegación del anterior. Si cambiaste el código de la app desde el último empaquetado, `case run` vuelve a empaquetarla antes de empezar, así que nunca se prueba código viejo. `--seed`, `--locale`, `--time-zone` y `--epoch` también llegan a FastSim (mira los [datos de arranque](/es/reference/cli/#datos-de-arranque)).
 
-Después corre los casos, con un host por caso:
+El paquete es de release, así que `__DEV__` vale `false`. Si registras comandos de la app (`reset`, un atajo para iniciar sesión) dentro de `if (__DEV__)`, en FastSim no existen: llama a `qa.register` fuera de esa condición. En producción no tiene efecto (mira la [API del agente](/es/reference/agent-api/#qa)).
 
-```bash
-npx lynkeus case run <casos> --host-command "<carpeta instalada>/bin/fastsim-run <carpeta del bundle> {port}"
-```
+## Desde un agente de IA
 
-Lynkeus levanta un host en un puerto libre para cada caso, espera a que la app se conecte y lo detiene cuando el caso termina. Con `--jobs <n>` corren `n` casos a la vez, cada uno en su propio host. `case run` también le da a cada host los [datos de arranque](/es/reference/cli/#datos-de-arranque) de la ejecución: `--seed`, `--locale`, `--time-zone` y `--epoch` le llegan como variables de entorno, y FastSim arranca con ese idioma, esa zona y ese reloj.
+El [servidor MCP](/es/guides/ai-agents/) ofrece lo mismo como herramientas: `fastsim_install` para instalarlo, `case_run` para correr casos y `fastsim_start` y `fastsim_stop` para recorrer la app en FastSim antes de escribir un caso. Cada respuesta empieza diciendo dónde corre la app, por ejemplo `[FastSim iOS]` o `[iOS Simulator]`.
 
-La salida de cada host queda en `<carpeta del bundle>/hosts/<puerto>.out` y `.err`; los errores de JavaScript y las líneas de la consola están en el `.err`.
+El servidor nunca abre un navegador. Si no hay una sesión guardada ni una key, el agente te pide que ejecutes `lynkeus login` en una terminal.
 
-## Desde un agente de IA por MCP
+## Límites
 
-El [servidor MCP](/es/guides/ai-agents/) ofrece los mismos pasos como herramientas. El agente llama a `fastsim_install` con `platform` en `ios` o `android`, con `LYNKEUS_CLOUD_KEY` en el entorno donde arrancó el servidor, o con la sesión que guardaste al ejecutar `lynkeus login` en una terminal. El servidor nunca abre un navegador: si no hay key ni sesión guardada, ejecuta tú `lynkeus fastsim install` o `lynkeus login` en una terminal. Luego lee el `README.md` de la carpeta que devuelve la herramienta, ejecuta `bin/fastsim-bundle` para empaquetar la app y llama a `case_run` con `host_command` igual a `<carpeta instalada>/bin/fastsim-run <carpeta del bundle> {port}`. Para correr casos en paralelo, agrega `jobs`. Para recorrer antes la app en FastSim, el agente llama a `fastsim_start` con la carpeta del bundle: el servidor se conecta a un host propio, `screen`, `press` y `type` lo manejan, y `fastsim_stop` lo termina.
-
-## Qué reemplaza y dónde llega
-
-FastSim no tiene el sistema operativo de un teléfono debajo, así que reemplaza la parte nativa:
-
-- Las librerías que son solo JavaScript corren tal cual.
-- Los componentes y APIs centrales de React Native, react-native-reanimated, react-native-svg, lottie-react-native, rive-react-native, react-native-screens y los módulos comunes de Expo corren sobre la parte nativa propia de FastSim.
-- Un módulo nativo para el que FastSim no tiene reemplazo se ve como ausente, igual que en un teléfono que no lo tiene. Si es el módulo de un paquete de Expo, el archivo `.err` del host lo nombra con una línea `[fastsim] <nombre> has no stand-in yet`.
-- Las vistas nativas que FastSim no dibuja, como mapas, web views y vistas previas de cámara, ocupan su lugar y su tamaño pero no muestran nada.
-
-Cuánto se parece a un dispositivo real depende de la plataforma:
-
-- **Android** lo dibuja Skia, la misma librería con la que dibuja Android.
-- **iOS** coincide con el simulador píxel por píxel solo en un Mac, donde lo dibujan los frameworks y las fuentes de Apple. En Linux se dibuja con otra fuente, así que queda cerca pero no idéntico.
-
-Instala y compara por plataforma: un build de iOS no dice nada sobre Android.
+- Una app con módulos nativos propios puede necesitar valores de prueba para ellos en `cases.nativeMocks` (mira la [configuración](/es/reference/configuration/)).
+- Mapas, web views y vistas previas de la cámara ocupan su lugar en la pantalla, pero no muestran contenido.
+- Un resultado en iOS no dice nada de Android: prueba cada plataforma por separado.
 
 ## Problemas frecuentes
 
-**`no way to sign in to https://lynkeus.io: run lynkeus login in a terminal to sign in as a member with a FastSim seat; in CI, set LYNKEUS_CLOUD_KEY ...`.** Código de salida 2. El comando no encontró ni una sesión ni una clave. Si eres una persona en una terminal, ejecuta `lynkeus login` (o vuelve a lanzar el comando desde una terminal: te hace iniciar sesión). En el CI, exporta `LYNKEUS_CLOUD_KEY` con una API key que un owner creó con **May download Lynkeus FastSim**, o ponla en `[env]` de `mise.local.toml`. Este código es lo que reciben un script, el CI o MCP cuando no hay con qué iniciar sesión.
+**`A step only the person can do: run lynkeus login in a terminal …`** (código de salida 2). No hay sesión guardada ni key, o la sesión venció. En una terminal, ejecuta `lynkeus login`. En el CI, define `LYNKEUS_CLOUD_KEY`.
 
-**`this key may not download Lynkeus FastSim`.** La key se creó sin **May download Lynkeus FastSim**. Pídele a un owner de la organización una key creada con esa opción.
+**El servicio rechaza la key, la sesión o la organización.** Tu organización todavía no tiene FastSim habilitado, o la key no tiene permiso para usarlo. Escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io).
 
-**`you have no Lynkeus FastSim seat`.** Entraste como miembro y no tienes un lugar. Los owners los asignan en la página de Members.
+**`Lynkeus FastSim for android not installed in <carpeta>`, aunque lo instalaste.** La terminal y el servidor MCP arrancaron con valores distintos de `XDG_CACHE_HOME` o `LYNKEUS_FASTSIM_DIR` y miran carpetas distintas. El mensaje dice qué carpeta leyó: arranca los dos con los mismos valores.
 
-**`this sign-in may not download Lynkeus FastSim: sign in again with lynkeus login`** (o **`the sign-in was refused`**). El servicio no acepta la sesión guardada, por ejemplo porque venció o se creó antes de que tuvieras tu lugar. Ejecuta `lynkeus login` de nuevo.
+**`… its app's agent stayed off, as the bundle carries no Lynkeus token`.** La app se empaquetó sin el token del proyecto. Vuelve a empaquetarla con `EXPO_PUBLIC_LYNKEUS_TOKEN` definido, o deja que lo haga `case run`.
 
-**`this organization has no Lynkeus FastSim entitlement`** (o **has expired**). El plan de tu organización no incluye FastSim. Consulta a quien administra la organización o escribe al soporte de lynkeus.io.
+**`the FastSim bundle at … is older than …`.** El código cambió y Lynkeus no pudo volver a empaquetar la app. Ejecuta el comando que muestra el mensaje, corrige lo que diga y corre los casos de nuevo.
 
-**`Lynkeus FastSim runs on Windows inside WSL2`.** Abre una terminal de WSL2, instala Lynkeus ahí y ejecuta la instalación de nuevo: instala el build de Linux.
+**`Unknown method <nombre> (this is a release bundle, __DEV__ is false, …)`.** Ese comando se registra dentro de `if (__DEV__)`. Saca `qa.register` de la condición.
 
-**`Lynkeus FastSim runs on Apple Silicon Macs only`.** Los Mac con Intel no tienen build. Usa un simulador, o corre FastSim en una máquina Linux.
+**`[FastSim: X.getConstants() answered nothing …]` … `"main" has not been registered`.** Al arrancar, la app pidió una constante del módulo nativo `X` y no había un valor para darle. El mensaje dice de qué paquete es `X` y qué constantes declara. Dale un valor a cada una en `cases.nativeMocks`, por ejemplo `"MyModule.apiBaseUrl": { "value": "https://example.com" }`, y corre de nuevo.
 
-**`no Lynkeus FastSim release ... for <variant>`.** El servicio no tiene ese build para tu organización. El mensaje lista lo que sí puedes instalar.
+**`status` muestra FastSim como `installed, not yet seen running this app`.** Que FastSim esté instalado no garantiza que tu app arranque ahí. Corre un caso con `case run --on fastsim:ios <caso>`; si la app no arranca, `status` muestra el error que dejó.

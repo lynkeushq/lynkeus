@@ -13,7 +13,7 @@ It is written for the lead who decides whether to adopt Lynkeus, and for the dev
 - The app dials **out** to the local machine. Nothing listens inside the app, and nothing is reachable from the network.
 - With a token, the app serves only the driver that knows the secret. If the app asks for a token and the value does not reach it, the agent stays off.
 - The headless host refuses to start without a token, and refuses a backend that is not local.
-- Nothing leaves your machine unless you push a run to the report service. What you push is deleted after 7 days on the Free plan and 90 days on the Team plan.
+- Nothing leaves your machine unless you push a run to the report service. What you push is deleted when it is older than your organization's plan keeps (see the plans at https://lynkeus.io/pricing).
 
 ## What the agent can do
 
@@ -54,7 +54,7 @@ The agent is built so that it cannot run in a release build, at two levels.
 - On iOS it is wrapped in `#if DEBUG`. The symbols do not exist in a release binary. This matters for more than safety: touch synthesis uses private UIKit API, the technique KIF and Detox rely on, and it must never reach App Store review.
 - On Android the module checks the application's `FLAG_DEBUGGABLE` flag and refuses every call unless the app is debuggable.
 
-**JavaScript.** `enabled` defaults to `__DEV__`. When it is false, `auto()` returns at once and `<Lynkeus>` never loads the client: the code that reads the screen and talks to the driver. The package is in the release bundle and does nothing there. The client is loaded only when the agent is enabled, whichever way the app imports the package and whatever Metro is configured to inline.
+**JavaScript.** `enabled` defaults to `enabledByDefault()`, which is true only in a development build (`__DEV__`) and on a Lynkeus FastSim host. A store build has neither: `__DEV__` is false in a release bundle, and the marker only a FastSim host sets is not there. A store build cannot reach the host, so the default is false. When it is false, `auto()` returns at once and `<Lynkeus>` never loads the client: the code that reads the screen and talks to the driver. The package is in the release bundle and does nothing there. The client is loaded only when the agent is enabled, whichever way the app imports the package and whatever Metro is configured to inline.
 
 ### Gate `enabled` on your environment
 
@@ -65,12 +65,14 @@ import { auto } from 'lynkeus-agent/auto';
 
 auto({
   token: process.env.LYNKEUS_TOKEN,
-  enabled: __DEV__ && config.ENV !== 'prod',
+  enabled: enabledByDefault() && config.ENV !== 'prod',
 });
 ```
 
 :::caution
-Never set `enabled` to `true` unconditionally. The default, `__DEV__`, is the least you should keep.
+Never set `enabled` to `true` unconditionally, and never write a gate that can be true where the default is false, such as `config.ENV !== 'prod'` alone: in a release bundle that is true for every non-production environment, including a staging build you ship to testers. Start from `enabledByDefault()`, which you import from `lynkeus-agent`, and only narrow it. Do not start from `__DEV__` alone either: FastSim runs a release bundle, where it is false, so the agent would be off there.
+
+`lynkeus init` writes `auto({ token })` with no `enabled`, so the default applies and the guarantees above hold without you doing anything.
 :::
 
 ## The connection
@@ -112,7 +114,7 @@ lynkeus: the app passed a token and it is empty, so the agent stays off. …
 
 This case is common, not exotic. React Native gives the app no environment, so `process.env.LYNKEUS_TOKEN` is `undefined` inside a bundle unless something writes it there. The `lynkeus-agent/babel` plugin does, with `LYNKEUS_TOKEN` from Metro's environment or else the project's `.lynkeus/token`, and `lynkeus init` adds it to `babel.config.js`. Metro must be started once with `--reset-cache` after the value is made or changes.
 
-The plugin writes the token into a development bundle only. A release bundle is left alone: a developer's secret has no place in a build that ships.
+The plugin writes the token into a development bundle only. A release bundle is left alone: a developer's secret has no place in a build that ships. The one release bundle it writes into is a bundle made for Lynkeus FastSim; your store build never gets the token.
 
 :::note[Since 0.3.0]
 Before 0.3.0 an empty token meant "no token", and the agent served any driver that connected. In a React Native app without the plugin, that was every app that read `process.env.LYNKEUS_TOKEN`.
@@ -201,24 +203,17 @@ A key identifies your organization to the API. `LYNKEUS_REPORTS_KEY` holds it.
 
 ### How long a run is kept
 
-| Plan | Runs and frames | Films |
-|---|---|---|
-| Free | 7 days | Not kept. The upload leaves them out and says so. |
-| Team | 90 days | 90 days |
+How long runs, frames and films are kept depends on your organization's plan; see the plans at https://lynkeus.io/pricing. A file the plan does not keep is left out of the upload, and the command says so.
 
 A job runs every day and deletes the runs older than the plan keeps, together with their files. Deletion is by the run's age, counted from when it was pushed.
-
-### Payment
-
-Subscriptions are handled by Stripe. `lynkeus report plan --upgrade` prints Stripe's checkout address and `--manage` prints Stripe's portal, where the card, the invoices and canceling live.
 
 ## A checklist
 
 Before you rely on Lynkeus in a team:
 
-1. `enabled` is gated on `__DEV__` and on your environment.
+1. `enabled` is left at its default, or is `enabledByDefault() && <your environment check>`, never a check that can be true where the default is false.
 2. A token is set in CI and on any machine that reaches a shared backend.
 3. The token and the report key are in secret stores, not in the repository.
 4. Tests run against test data, with throwaway credentials.
 5. `crawl.never` lists the controls a crawl must not press.
-6. The headless entry still has its local-backend guard.
+6. The headless host's `networkHosts` still allows only loopback.

@@ -13,6 +13,20 @@ Lynkeus no publica una acción propia para ejecutar casos: un job de CI ejecuta 
 - Sabes cómo levantar tu backend en un entorno de pruebas, con datos de prueba.
 - Si vas a subir reportes, tienes una clave del servicio ([reportes](/es/guides/reports/)).
 
+## Deja que `ci setup` escriba el flujo
+
+```bash
+npx lynkeus ci setup
+```
+
+Mira el repositorio y responde un plan sin escribir nada: qué CI encontró, el gestor de paquetes, qué correría cada pull request y en qué destinos, en qué runner, cuánto tardaría (según la última ejecución local de cada caso que pasó, sin contar las que guardaron capturas o video, y dice de qué fechas son), si la app necesita un backend y qué secretos lee el job, cada uno con el comando que lo carga. Con `gh` autenticado, marca los que ya están. No pide, lee ni imprime ningún valor.
+
+Cuando el plan te cierre, `npx lynkeus ci setup --write` escribe `.github/workflows/lynkeus.yml` en la raíz del repositorio (si la app está en una carpeta, el job corre ahí). En cada pull request, el job ejecuta `lynkeus ci --affected`, guarda la ejecución como artefacto y deja un comentario que los siguientes pushes actualizan. El comentario dice primero qué se rompió y qué cambio lo causó (si cambió un texto o un testID, con su clave y su archivo); después, qué esperaba el caso frente a lo que había en pantalla, sus pasos marcados con ✓ y ✗, si el texto nuevo era intencional y qué hacer en cada caso, y el comando para reproducirlo. Varias fallas se agrupan por causa, se listan los eventos o errores que cambiaron en casos que pasaron, y una línea dice cuántos casos corrieron y cómo bajar la ejecución. Un destino que dibuja agrega la pantalla del momento del fallo cuando las ejecuciones se suben (`report.push.ci`) y, si hay película, un GIF de los segundos previos (los destinos de FastSim se filman cuando la ejecución se sube; las películas y los GIF se guardan si el plan de tu organización conserva películas). El host sin pantalla no dibuja, así que el comentario muestra la pantalla leída como texto. Con `ci setup --base-frames`, el flujo además ejecuta todos los casos en cada push a la rama por defecto y guarda sus capturas, y la falla se muestra junto a cómo se veía el mismo paso ahí (un job más por merge). El job instala con tu gestor de paquetes (un proyecto pnpm sin `packageManager` usa el pnpm que lo instaló, porque la última versión mayor que trae corepack puede rechazar su lockfile) y ejecuta tu dependencia `lynkeus` si la tienes; si no, `npx lynkeus@<tu versión>`. Nunca pisa un flujo existente, y si otro ya ejecuta Lynkeus lo avisa en lugar de correr los casos dos veces (`--force` salta ambas cosas).
+
+Antes comprueba que el job podría instalar. Si `package.json` pide una versión de `lynkeus`, `lynkeus-agent` o `lynkeus-headless` que el registro de CI no tiene (por ejemplo, un build publicado solo en tu máquina), o si el `.npmrc` del proyecto apunta a un registro en localhost, el plan avisa que el flujo fallaría y `--write` no lo escribe hasta que esa versión se publique o dependas de una que ya exista. Si lo que falta es una versión preliminar de Lynkeus (`0.7.7-dev.…`), es lo esperable y el plan lo dice así, sin pedirte que la publiques: `--write --force` escribe el flujo igual, y el job instala en cuanto ese build esté en el registro. El registro que consulta es el del `.npmrc` del proyecto o, si no hay ninguno, el npm público, sin importar tu configuración local de npm.
+
+A GitLab CI, CircleCI, Bitrise y EAS Workflows los detecta y te dice qué ejecutar, sin escribir sus archivos. Por MCP la herramienta es `ci_setup`, y el agente escribe solo después de que aceptas. `npx lynkeus status` dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez.
+
 ## Qué necesita un job
 
 | Necesidad | Detalle |
@@ -179,14 +193,22 @@ El flujo de las secciones anteriores (levantar el backend, arrancar N hosts, rep
           LYNKEUS_REPORTS_KEY: ${{ secrets.LYNKEUS_REPORTS_KEY }}
 ```
 
-`lynkeus ci` ejecuta `backend.up`, espera a que `backend.ready` responda, ejecuta `case run --jobs <n> --ports … --host-command … --keep-hosts --out lynkeus-run --screenshots` (más `--push` si `ci.push` es verdadero y lo que pongas en `ci.run`) y, pase lo que pase, ejecuta `backend.down`. Los hosts (por defecto, un `headless start` por puerto; `hosts.command` lo cambia) los arranca `case run`, uno por trabajo, y los reinicia si mueren o se quedan sin memoria, de modo que un host caído se lleva un caso y no todos los siguientes. Los puertos empiezan en `LYNKEUS_PORT` o en `port` de la configuración (`8123` si no hay ninguno). Su código de salida es el de la suite. Lynkeus no conoce tu backend: solo ejecuta los comandos que declares.
+`lynkeus ci` ejecuta `backend.up`, espera a que `backend.ready` responda, ejecuta `case run --jobs <n> --ports … --host-command … --keep-hosts --out lynkeus-run` (más `--screenshots` si `hosts.command` arranca hosts que dibujan, como Lynkeus FastSim, `--push` si `ci.push` es verdadero y lo que pongas en `ci.run`; el host headless por defecto no dibuja nada, así que no se le piden capturas) y, pase lo que pase, ejecuta `backend.down`. Los hosts (por defecto, un `headless start` por puerto; `hosts.command` lo cambia) los arranca `case run`, uno por trabajo, y los reinicia si mueren o se quedan sin memoria, de modo que un host caído se lleva un caso y no todos los siguientes. Los puertos empiezan en `LYNKEUS_PORT` o en `port` de la configuración (`8123` si no hay ninguno). Si en uno ya escucha otro proceso (un `lynkeus mcp` que dejaste abierto en el proyecto, por ejemplo) o lo tiene reservado otra ejecución de casos, `lynkeus ci` lo salta y avisa qué puertos tomaron sus hosts. Al terminar, al fallar o al recibir Ctrl-C o SIGTERM detiene todos los hosts que arrancó, incluso si `case run` murió antes de hacerlo. Cuando la ejecución termina bien, `case run` espera a que sus hosts se cierren; el aviso `▸ stopped N host(s) the run left running` solo aparece si `case run` murió o lo mataron. Su código de salida es el de la suite. Lynkeus no conoce tu backend: solo ejecuta los comandos que declares.
 
 Dos opciones útiles:
 
-- `--affected` ejecuta solo los casos que alcanzan los cambios de la rama contra `--base` (por defecto `origin/main`), los mismos que da `lynkeus case impact`. Construye el mapa si todavía no existe. Si ningún caso queda alcanzado, no ejecuta nada y lo dice. El checkout tiene que traer el historial para que `--base` exista (`fetch-depth: 0`).
+- `--affected` ejecuta solo los casos que alcanzan los cambios de la rama contra `--base` (por defecto `origin/main`), los mismos que da `lynkeus case impact`. Las pantallas a las que un caso llega tocando botones se conocen por su última ejecución aprobada, que queda en `.lynkeus/seen` (fuera de git). Un caso sin ese registro corre siempre que el cambio alcance alguna pantalla, y el job dice cuántos corrieron por eso: un checkout recién hecho nunca ejecuta menos casos que tu máquina. Los flujos que genera Lynkeus conservan la carpeta entre jobs con `actions/cache`; la primera ejecución de un pull request todavía no tiene registros y corre todos, y en los siguientes pushes solo lo que alcanza el cambio. Construye el mapa si todavía no existe. Si ningún caso queda alcanzado, no ejecuta nada y lo dice. Si hay casos pero ningún destino donde CI pueda correrlos (por ejemplo, porque `cases.targets` solo nombra dispositivos), el job falla y el comentario explica que no se probó nada y por qué: un pull request nunca queda en verde sin haberse probado. El checkout tiene que traer el historial para que `--base` exista (`fetch-depth: 0`). Si git no puede hacer el diff (la base no está en el checkout, o el checkout es superficial y no llega al punto donde la rama se separó), el job falla y explica cómo arreglarlo; nunca pasa en verde sin haber ejecutado nada. Con `--on-diff-error all`, en ese caso ejecuta todos los casos.
 - `--dry-run` imprime lo que haría (qué casos, qué backend, cuántos hosts) sin ejecutar nada. `--keep-up` deja el backend levantado al terminar, para investigar un fallo; los hosts terminan con la ejecución.
 
 Cuando existe `$GITHUB_STEP_SUMMARY`, `lynkeus ci` escribe ahí el resumen del job: cuántos casos pasaron, una tabla con los que fallaron y el enlace al reporte.
+
+### Con los destinos que declaró el proyecto
+
+Si `lynkeus.config.json` dice en `cases.targets` dónde tienen que pasar los casos, `lynkeus ci` se guía por eso: corre cada caso en los destinos declarados que un job puede levantar por su cuenta, es decir `headless`, `fastsim:ios` y `fastsim:android`. Con `"targets": ["fastsim:ios", "fastsim:android"]`, el job corre todos los casos en FastSim para iOS, después en FastSim para Android, y nunca en headless.
+
+Los destinos van uno detrás del otro, cada uno con sus `ci.hosts.count` hosts, para que el runner no cargue con los hosts de dos destinos al mismo tiempo. Si hay más de uno, cada ejecución queda en su carpeta (`lynkeus-run/fastsim-ios`, `lynkeus-run/headless`) y el resumen nombra cada caso con su destino y enlaza el reporte de cada uno. Un destino de FastSim usa `ci.hosts.command` si ese comando arranca FastSim con un bundle de la misma plataforma; si no, el FastSim instalado para esa plataforma con su último bundle dentro de `.lynkeus`. Un `ci.hosts.command` que no arranca FastSim se toma como tu propio host headless.
+
+`ios` y `android` necesitan un simulador, un emulador o un teléfono: el job los menciona como no corridos, y se comprueban con `case run --on targets` en una máquina que tenga uno. Si un destino de FastSim declarado no puede arrancar en el job (no está instalado o no hay bundle de esa plataforma), el job falla y avisa que la comprobación quedó incompleta, en lugar de pasar con menos destinos de los declarados. Sin `cases.targets`, todo sigue como antes: cada caso en `ci.hosts.command` o en hosts headless. `--dry-run` muestra el plan de cada destino.
 
 El token no sale de `.lynkeus/token`, porque ese archivo no está en un checkout limpio: en CI, `LYNKEUS_TOKEN` tiene que estar definida.
 
@@ -208,10 +230,14 @@ npx lynkeus map ci
 ```
 
 ```text
-wrote .github/workflows/lynkeus-map-check.yml
+wrote .github/workflows/lynkeus-map-check.yml (lynkeus@^0.7.7, --depth 4)
 ```
 
-En cada pull request, ese flujo construye el mapa de la app a partir del código (sin app ni dispositivo), ejecuta `map check` contra la rama base y mantiene actualizado un único comentario con las pantallas que el cambio alcanza. Sirve para decidir qué casos importan en esa rama. `--depth <n>` fija a cuántas importaciones de distancia mira (2 por defecto) y `--force` sobrescribe el archivo si ya existe.
+En cada pull request, ese flujo construye el mapa de la app a partir del código (sin app ni dispositivo), ejecuta `map check` contra la rama base y mantiene actualizado un único comentario con las pantallas que el cambio alcanza. Sirve para decidir qué casos importan en esa rama. `--depth <n>` fija a cuántas importaciones de distancia mira. Por defecto son 4, igual que en `case impact` y `ci --affected`: así el comentario y los casos que corre el pipeline coinciden. `--force` sobrescribe el archivo si ya existe.
+
+Con `--cases`, el mismo flujo suma un segundo job que corre `lynkeus ci --affected` en cada pull request: los casos que alcanza el cambio se ejecutan en los destinos de CI del proyecto, es decir las entradas `headless` y de FastSim de `cases.targets`. El job corre en `macos-latest` si incluye `fastsim:ios`; si no, en `ubuntu-latest`. Como los bundles no se suben al repositorio, para cada plataforma de FastSim el job instala FastSim (tu organización tiene que tenerlo habilitado) y arma el bundle antes de correr. La versión de lynkeus que usa el flujo es la que pide la app; si el registro de CI (el del `.npmrc` del proyecto o el npm público) todavía no tiene publicada ninguna versión en ese rango (por ejemplo, porque la app usa un build de desarrollo de una versión que aún no salió), el flujo usa la última publicada y `map ci` avisa que hay que actualizarla cuando salga la nueva. Ese job necesita un backend al que la app llegue (`ci.backend`) y estos secretos en el repositorio: `LYNKEUS_TOKEN` siempre, `LYNKEUS_CLOUD_KEY` si usa Lynkeus FastSim y `LYNKEUS_REPORTS_KEY` si `ci.push` está activo. No viene activado porque sin eso el job falla. Si el proyecto declara destinos que un job puede correr y no pasas `--cases`, `map ci` termina con una línea que cuenta qué agregaría y qué secretos pide.
+
+La versión de lynkeus que usa el flujo sale de tu `package.json`: el rango que declares para `lynkeus` o, si no está, para `lynkeus-agent` o `lynkeus-headless`, que se publican juntos. Si no hay ninguno, usa la versión del CLI que lo escribió. Si la app fija una versión preliminar (`lynkeus-agent` en `0.7.7-dev.…`), el flujo corre ese mismo build, `lynkeus@0.7.7-dev.…`, para que el CLI y el agente que maneja nunca sean versiones distintas. Una ruta local, o un build de desarrollo que solo tiene el CLI, no se pueden instalar en CI: en ese caso el flujo usa la versión publicada a la que corresponden (`0.7.7-dev.…` pasa a ser `^0.7.7`), y el comando lo avisa.
 
 ## Si usas un simulador o un emulador
 
@@ -229,7 +255,7 @@ Con la app instalada, el comando cambia poco:
 npx lynkeus case run --launch --app com.example.myapp --out run --screenshots --push
 ```
 
-`--launch --app <bundleId>` reinicia la app antes de conectarse. Aquí `--screenshots` sí produce una imagen por paso. `--video` filma solo donde el host ofrece un comando `record`, y una sesión de simulador o de emulador no lo ofrece: la ejecución conserva sus capturas y no tiene película.
+`--launch --app <bundleId>` reinicia la app antes de conectarse. Aquí `--screenshots` sí produce una imagen por paso. `--video` también filma cada caso: en un simulador con `xcrun simctl io recordVideo` y en un emulador con `adb shell screenrecord`, que se corta a los 3 minutos.
 
 ## Cómo funciona
 

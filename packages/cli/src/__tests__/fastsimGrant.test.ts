@@ -115,7 +115,8 @@ test('fastsim grant with no key and no sign-in exits 2 naming both ways', async 
   isolate();
   const result = await run('https://lynkeus.io');
   assert.equal(result.code, 2);
-  assert.match(result.text, /^no way to sign in to \S+: run lynkeus login in a terminal/);
+  assert.match(result.text, /^A step only the person can do: run `lynkeus login`/);
+  assert.match(result.text, /no way to sign in to \S+/);
   assert.match(result.text, /in CI, set LYNKEUS_CLOUD_KEY.*May download Lynkeus FastSim/);
 });
 
@@ -226,5 +227,33 @@ test('the grant request carries a stable install id, and a service warning goes 
   } finally {
     server.closeAllConnections();
     server.close();
+  }
+});
+
+test('FastSim asks the service signed in to, not the reports one, and keeps the reports key from it', async () => {
+  const home = isolate();
+  const { fastsimRefusal } = await import('../commands/fastsim.js');
+  const { saveLogin } = await import('../commands/login.js');
+  const kit = path.join(home, 'kit');
+  fs.mkdirSync(path.join(kit, 'share'), { recursive: true });
+  fs.writeFileSync(path.join(kit, 'share', 'licensed'), 'darwin-arm64-ios\n');
+  saveLogin({ cloud: 'https://lynkeus.io', clientId: 'c', accessToken: 'lka_me', expiresAt: Date.now() + 3_600_000, scope: 'fastsim' });
+  process.env.LYNKEUS_REPORTS_URL = 'http://127.0.0.1:8787';
+  process.env.LYNKEUS_REPORTS_KEY = 'lk_reports';
+  const asked: { url: string; auth: string | null }[] = [];
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    asked.push({ url: String(input), auth: new Headers(init?.headers).get('authorization') });
+    return new Response(JSON.stringify({ error: 'no entitlement' }), { status: 403 });
+  }) as typeof fetch;
+  try {
+    await fastsimRefusal([kit], { fetchImpl });
+    assert.ok(asked.length > 0);
+    assert.ok(
+      asked.every((a) => a.url.startsWith('https://lynkeus.io/') && a.auth === 'Bearer lka_me'),
+      JSON.stringify(asked),
+    );
+  } finally {
+    delete process.env.LYNKEUS_REPORTS_URL;
+    delete process.env.LYNKEUS_REPORTS_KEY;
   }
 });

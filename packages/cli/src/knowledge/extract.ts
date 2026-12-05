@@ -11,6 +11,7 @@ import { Node, Project, SyntaxKind, type JsxAttribute, type SourceFile } from 't
 
 import { packageName } from '../config.js';
 
+import { expoRouterScreens, routerRoot } from './expoRouter.js';
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
 // Only on a receiver that looks like the navigation object: `push` and `replace` are also Array and String methods.
@@ -44,19 +45,35 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
     ? project.getSourceFiles(navigatorGlobs.map((g) => path.join(root, g))).filter((f) => !f.getFilePath().includes('/node_modules/'))
     : project.getSourceFiles().filter(declaresScreens);
 
-  if (navigators.length === 0) {
+  // Expo Router's routes are files: read from the router's root, wherever the app keeps it (ExpoRoot
+  // mounted with require.context('./app/routes') would otherwise leave the map with no screen).
+  const router = usesExpoRouter(root) ? routerRoot(root) : undefined;
+  const fileRoutes = router ? expoRouterScreens(root, router) : undefined;
+  if (navigators.length === 0 && !fileRoutes?.screens.length) {
     warnings.push(
       navigatorGlobs
         ? `No navigator files matched ${navigatorGlobs.join(', ')}`
         : usesExpoRouter(root)
-          ? 'No navigator found: this app routes with Expo Router (screens are files under app/), which the map does not read yet'
+          ? "No navigator found: this app routes with Expo Router, and its routes folder was not found (the folder require.context hands ExpoRoot, expo-router's root option in app.json, or app/ with a _layout)"
           : 'No navigator found: no file outside node_modules declares a screen (<Stack.Screen name=…> or { screen: … })',
     );
   }
 
   const screens: Record<string, ScreenNode> = {};
+  // Of two files one name stands for, the shallower is kept: the root's `index`, not a tab's.
+  const depth = (s: ScreenNode) => (s.file ?? '').split('/').length;
+  for (const screen of [...(fileRoutes?.screens ?? [])].sort((a, b) => depth(a) - depth(b))) {
+    if (screens[screen.route]) {
+      warnings.push(`Route "${screen.route}" is a file in more than one layout (${screens[screen.route]!.file}, ${screen.file}); keeping the first`);
+      continue;
+    }
+    screens[screen.route] = screen;
+  }
+  warnings.push(...(fileRoutes?.warnings ?? []));
   for (const navigator of navigators) {
-    for (const { route, component } of screenDeclarations(navigator)) {
+    // A layout of Expo Router names its routes' options, not their components: the files are the screens.
+    if (router && rel(navigator).startsWith(`${router}${path.sep}`) && /(^|\/)_layout\.[jt]sx?$/.test(rel(navigator))) continue;
+    for (const { route, component, declaredBy } of screenDeclarations(navigator)) {
       if (!component) {
         warnings.push(`${rel(navigator)}: route "${route}" has no resolvable component`);
         continue;
@@ -77,6 +94,7 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
         component,
         file: file ? rel(file) : null,
         declaredIn: rel(navigator),
+        ...(declaredBy ? { declaredBy } : {}),
       };
     }
   }
@@ -100,9 +118,18 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
   };
 };
 
-type ScreenElement = { attr: (name: string) => JsxAttribute | undefined };
+type ScreenElement = { attr: (name: string) => JsxAttribute | undefined; node: Node };
 
-export type ScreenDeclaration = { route: string; component: string | null };
+export type ScreenDeclaration = { route: string; component: string | null; declaredBy?: string };
+
+/** The name of the top-level function or variable a node sits in (`function SettingsTabs()`, `const Tabs = () =>`). */
+const topLevelName = (node: Node): string | undefined => {
+  const statement = node.getAncestors().find((a) => Node.isSourceFile(a.getParent() ?? a));
+  if (!statement) return undefined;
+  if (Node.isFunctionDeclaration(statement)) return statement.getName();
+  if (Node.isVariableStatement(statement)) return statement.getDeclarations()[0]?.getName();
+  return undefined;
+};
 
 /** Routes in either of React Navigation's shapes: `<Stack.Screen name component />`, or `screens: { 'A.B': { screen: AB } }`. */
 const usesExpoRouter = (root: string): boolean => {
@@ -128,7 +155,8 @@ export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
   const out: ScreenDeclaration[] = [];
   for (const element of findScreenElements(source)) {
     const route = stringAttribute(element.attr('name'));
-    if (route) out.push({ route, component: identifierAttribute(element.attr('component')) });
+    const declaredBy = topLevelName(element.node);
+    if (route) out.push({ route, component: identifierAttribute(element.attr('component')), ...(declaredBy ? { declaredBy } : {}) });
   }
   for (const prop of source.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
     const value = prop.getInitializer();
@@ -154,16 +182,16 @@ export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
 const findScreenElements = (source: SourceFile): ScreenElement[] => {
   const elements: ScreenElement[] = [];
 
-  const consider = (tagName: string, attributes: JsxAttribute[]) => {
+  const consider = (node: Node, tagName: string, attributes: JsxAttribute[]) => {
     if (!tagName.endsWith('.Screen') && tagName !== 'Screen') return;
-    elements.push({ attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
+    elements.push({ node, attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
   };
 
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)) {
-    consider(node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
+    consider(node, node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
   }
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxOpeningElement)) {
-    consider(node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
+    consider(node, node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
   }
 
   return elements;
@@ -212,7 +240,7 @@ const collectSelectors = (source: SourceFile): Selector[] => {
   return selectors;
 };
 
-const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
+export const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
   const handlerTriggers = mapHandlersToTriggers(source);
   const edges: NavigationEdge[] = [];
 
@@ -289,9 +317,12 @@ const triggerFor = (call: Node, handlers: Map<string, NavigationTrigger>): { via
   const direct = owningElementTestId(call);
   if (direct) return { via: direct, linkage: 'element' };
 
-  const declaration = call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
-  const viaHandler = declaration && handlers.get(declaration.getName());
-  if (viaHandler) return { via: viaHandler, linkage: 'handler' };
+  // `const goAbout = () => …` and `function goAbout() { … }` alike, or the draft has no press.
+  for (const at of call.getAncestors()) {
+    const name = Node.isVariableDeclaration(at) || Node.isFunctionDeclaration(at) ? at.getName() : undefined;
+    const viaHandler = name ? handlers.get(name) : undefined;
+    if (viaHandler) return { via: viaHandler, linkage: 'handler' };
+  }
 
   return { via: { kind: 'unknown' } };
 };

@@ -238,27 +238,27 @@ describe('a mocked answer', () => {
         const { traceSince } = require('../trace') as typeof import('../trace');
         const { host } = require('../registry') as typeof import('../registry');
         trackRequests();
-        await host.get('netmock')!({ method: 'GET', path: '/v3/limit', status: 500, times: 1 });
+        await host.get('netmock')!({ method: 'GET', path: '/v1/limit', status: 500, times: 1 });
 
         const ours = new FakeXhr();
-        ours.open('GET', 'http://localhost:3000/api/mobile/v3/limit');
+        ours.open('GET', 'http://localhost:3000/api/v1/limit');
         ours.send();
         // A layer below the app (the headless fence, a host's netmock) says so on the answer.
         const below = new FakeXhr();
-        below.open('GET', 'http://localhost:3000/api/mobile/v3/other');
+        below.open('GET', 'http://localhost:3000/api/v1/other');
         below.send();
         below.__didReceiveResponse(1, 500, { 'X-Lynkeus-Mocked': '1' });
         below.__didCompleteResponse(1, '');
         const server = new FakeXhr();
-        server.open('GET', 'http://localhost:3000/api/mobile/v3/real');
+        server.open('GET', 'http://localhost:3000/api/v1/real');
         server.send();
         server.__didReceiveResponse(2, 500);
         server.__didCompleteResponse(2, '');
         await new Promise((resolve) => setTimeout(resolve, 10));
 
-        const byPath = Object.fromEntries(recentRequests().map((r) => [r.url.split('/v3/')[1], [r.status, r.mocked ?? false]]));
+        const byPath = Object.fromEntries(recentRequests().map((r) => [r.url.split('/v1/')[1], [r.status, r.mocked ?? false]]));
         expect(byPath).toEqual({ limit: [500, true], other: [500, true], real: [500, false] });
-        const traced = Object.fromEntries(traceSince().flatMap((e) => (e.kind === 'request' ? [[e.url.split('/v3/')[1], e.mocked ?? false]] : [])));
+        const traced = Object.fromEntries(traceSince().flatMap((e) => (e.kind === 'request' ? [[e.url.split('/v1/')[1], e.mocked ?? false]] : [])));
         expect(traced).toEqual({ limit: true, other: true, real: false });
       });
     } finally {

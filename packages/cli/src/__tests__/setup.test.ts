@@ -10,13 +10,18 @@ import type { Screen } from 'lynkeus-protocol';
 
 import { freePorts } from '../cases/portClaim.js';
 import { agentInstallCommand, headlessSpecs, importStyle, managerCommand, mountAgent, type PathProbe } from '../commands/init.js';
-import { runTargets } from '../commands/runTargets.js';
-import { ensureLynkeusIgnore, LYNKEUS_GITIGNORE } from '../config.js';
+import { caseCommands } from '../commands/cases.js';
+import { proposeCasesTargets } from '../commands/headless.js';
+import { fastsimRefusal } from '../commands/fastsim.js';
+import { appPlatforms, proposeTargets, runTargets, targetGap } from '../commands/runTargets.js';
+import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { appIdsOf, finishDevMenuOnboarding, onboardedPrefs, usesDevClient } from '../device/devMenu.js';
 import type { DeviceInfo } from '../device/devices.js';
-import { describeScreen, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, nativeCover } from '../device/driver.js';
+import { register } from '../registry.js';
 import { reactNative } from '../runtimes/react-native/index.js';
+import { execute } from '../runtime.js';
 
 const tmp = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
@@ -103,8 +108,8 @@ test('init does not mount the agent when installing it failed: the app would not
 });
 
 test('the mount follows the entry’s quotes and semicolons, after a multi-line import', () => {
-  assert.deepEqual(importStyle('import "a"\nimport { b } from "b" // why\n'), { quote: '"', semi: false });
-  assert.deepEqual(importStyle("import a from 'a';\nimport 'b';\n"), { quote: "'", semi: true });
+  assert.deepEqual(importStyle('import "a"\nimport { b } from "b" // why\n'), { quote: '"', semi: false, tight: false });
+  assert.deepEqual(importStyle("import a from 'a';\nimport 'b';\n"), { quote: "'", semi: true, tight: false });
   const root = tmp('lynkeus-quotes-');
   write(root, {
     'package.json': JSON.stringify({ name: 'shop', dependencies: { expo: '55.0.5' } }),
@@ -198,9 +203,12 @@ test('status lists where cases run, reverses Android to the port, and marks what
   const none = runTargets({ port: 8123, simulators: [], android: [], headless: { what: 'h', ok: false, fix: 'init' }, fastsim: [] });
   assert.ok(none.checks.every((c) => !c.ok && c.optional));
   assert.match(none.checks.find((c) => c.what.startsWith('Lynkeus FastSim'))!.what, /not installed/);
-  assert.match(none.advice, /^day to day: .*; in CI: headless/);
+  assert.match(
+    none.advice,
+    /^write cases on .*; a case is done when `case run --on targets` passes on the targets the project declared \(cases\.targets\); in CI: headless/,
+  );
   const up = runTargets({
-    attached: 'shop-trial',
+    attached: 'shop',
     port: 8200,
     simulators: [sim],
     android: [{ ...emulator, reversed: true }],
@@ -218,8 +226,96 @@ test('status lists where cases run, reverses Android to the port, and marks what
   );
   assert.equal(
     up.advice,
-    'day to day: the attached app (shop-trial); in CI: FastSim hosts side by side (`case run --jobs <n> --host-command`, see its README)',
+    'write cases on FastSim; a case is done when `case run --on targets` passes on the targets the project declared (cases.targets); in CI: FastSim hosts side by side (`case run --jobs <n> --host-command`, see its README)',
   );
+});
+
+test('status shows the declared targets and whether each runs here, or proposes them from FastSim and the app', () => {
+  const facts = {
+    port: 8123,
+    simulators: [sim],
+    android: [],
+    headless: { what: 'h', ok: false, fix: '`lynkeus headless init`' },
+    fastsim: [{ version: '0.9.0', variant: 'darwin-arm64-ios' }],
+  };
+  const declared = runTargets({
+    ...facts,
+    targets: { declared: ['ios', 'fastsim:ios', 'fastsim:android', 'headless'], platforms: ['ios', 'android'], kits: ['ios'], bundles: ['ios'] },
+  });
+  assert.deepEqual(
+    declared.declared.map((c) => `${c.ok ? '✓' : '○'} ${c.what}${c.fix ? ` — ${c.fix}` : ''}`),
+    [
+      '✓ ios: available here',
+      '✓ fastsim:ios: available here',
+      '○ fastsim:android: not available here — Lynkeus FastSim for android not installed (`lynkeus fastsim install --platform android`)',
+      '○ headless: not available here — not set up (`lynkeus headless init`)',
+    ],
+  );
+  assert.match(
+    declared.advice,
+    /a case is done when `case run --on targets` passes on the project's targets \(ios, fastsim:ios, fastsim:android, headless\); in CI: `lynkeus ci` runs the declared fastsim:ios, fastsim:android, headless \(ios need a device\)$/,
+  );
+  const proposing = runTargets({ ...facts, targets: { declared: undefined, platforms: ['ios', 'android'], kits: ['ios'], bundles: [] } });
+  assert.equal(proposing.declared.length, 1);
+  assert.match(
+    proposing.declared[0]!.fix ?? '',
+    /^propose \["fastsim:ios","fastsim:android"\] .* set "cases": \{ "targets": \["fastsim:ios","fastsim:android"\] \} in lynkeus\.config\.json$/,
+  );
+  assert.match(proposing.advice, /none are declared: ask the person which matter \(proposed: \["fastsim:ios","fastsim:android"\]\)/);
+  const wrong = runTargets({
+    ...facts,
+    targets: { declared: 'cases.targets in lynkeus.config.json: web is not a target', platforms: ['ios'], kits: [], bundles: [] },
+  });
+  assert.equal(wrong.declared[0]!.ok, false);
+  assert.equal(targetGap('ios', { ...facts, simulators: undefined }), 'not asked (--offline)');
+  assert.equal(
+    targetGap('fastsim:ios', { ...facts, targets: { declared: undefined, platforms: ['ios'], kits: ['ios'], bundles: [] } })?.startsWith('no ios bundle'),
+    true,
+  );
+});
+
+test('the proposed targets: FastSim for each of the app platforms when installed, else headless and the device platforms', () => {
+  assert.deepEqual(proposeTargets({ fastsim: ['android'], platforms: ['ios', 'android'] }), ['fastsim:ios', 'fastsim:android']);
+  assert.deepEqual(proposeTargets({ fastsim: [], platforms: ['android'] }), ['headless', 'android']);
+  const root = tmp('lynkeus-platforms-');
+  assert.deepEqual(appPlatforms(root), ['ios', 'android']);
+  fs.mkdirSync(path.join(root, 'android'));
+  assert.deepEqual(appPlatforms(root), ['android']);
+});
+
+test('init proposes cases.targets and writes them only when told, keeping the rest of the config; case init keeps them', async () => {
+  const root = tmp('lynkeus-init-targets-');
+  assert.equal(proposeCasesTargets(root, {}, []), undefined);
+  write(root, { 'package.json': '{}', 'ios/Podfile': '', 'lynkeus.config.json': JSON.stringify({ port: 8200 }) });
+  // Where a case must pass is the person's call, as status says: proposed, not written.
+  const proposed = proposeCasesTargets(root, { port: 8200 }, []);
+  assert.match(proposed ?? '', /^cases\.targets: none declared; proposed \["headless","ios"\] .*ask them, then write it \(`lynkeus init --targets proposed`/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'lynkeus.config.json'), 'utf8')), { port: 8200 });
+  assert.match(proposeCasesTargets(root, { port: 8200 }, [], 'headless,watch') ?? '', /^cases\.targets: not written, watch is not a target/);
+  const said = proposeCasesTargets(root, { port: 8200 }, [], 'proposed');
+  assert.match(said ?? '', /^wrote "cases": \{ "targets": \["headless","ios"\] \} to lynkeus\.config\.json: .*, as proposed from/);
+  const written = JSON.parse(fs.readFileSync(path.join(root, 'lynkeus.config.json'), 'utf8'));
+  assert.deepEqual(written, { port: 8200, cases: { targets: ['headless', 'ios'] } });
+  assert.equal(proposeCasesTargets(root, written, []), undefined);
+  assert.match(proposeCasesTargets(root, written, [], 'ios') ?? '', /^wrote "cases": \{ "targets": \["ios"\] \}/);
+  proposeCasesTargets(root, written, [], 'headless,ios');
+  register([...caseCommands]);
+  const caseInit = await execute(['case', 'init'], {
+    root,
+    config: loadConfig(root),
+    attached: true,
+    err: () => undefined,
+    graph: () => {
+      throw new Error('no graph');
+    },
+    device: async () => {
+      throw new Error('no app');
+    },
+  });
+  assert.match(caseInit.text ?? '', /added cases to lynkeus\.config\.json/);
+  const after = JSON.parse(fs.readFileSync(path.join(root, 'lynkeus.config.json'), 'utf8'));
+  assert.deepEqual(after.cases.targets, ['headless', 'ios']);
+  assert.equal(after.cases.dir, 'cases');
 });
 
 test('the dev menu is found by expo-dev-client, and the app’s ids from app.json, app.config or the native projects', () => {
@@ -303,4 +399,205 @@ test('every control covered at once is named as a native view over the app, not 
   assert.equal(nativeCover(screenOf([{ testId: 'next', covered: true }, { testId: 'back' }])), undefined);
   assert.equal(nativeCover(screenOf([{ testId: 'next', covered: true }], { i: 0, modal: true })), undefined);
   assert.equal(nativeCover(screenOf([{ kind: 'text', text: 'only text' }])), undefined);
+});
+
+test('a view the app did not draw is named for what Lynkeus can do with it', () => {
+  const frame = { x: 0, y: 0, w: 402, h: 874 };
+  const alert = {
+    ...screenOf([
+      { testId: 'delete', covered: true },
+      { kind: 'button', text: 'Cancel', system: true },
+    ]),
+    system: { frame },
+  };
+  assert.match(nativeCover(alert) ?? '', /its buttons are pressed by their text/);
+  const lines = describeScreen(alert).split('\n');
+  assert.match(lines[0] ?? '', /\+system/);
+  assert.ok(
+    lines.some((l) => /^button "Cancel" ~system$/.test(l)),
+    lines.join('\n'),
+  );
+  // Another process draws it (iOS's Save Password prompt): nothing to read, nothing a touch from the app reaches.
+  const remote = { ...screenOf([{ testId: 'login', covered: true }, { testId: 'signup' }]), system: { frame } };
+  assert.match(nativeCover(remote) ?? '', /drawn by another process.*relaunch the app/);
+});
+
+test('FastSim the organization cannot use, or the targets leave out, is not where status says to write cases', async () => {
+  const facts = {
+    port: 8123,
+    simulators: [],
+    android: [],
+    headless: { what: 'h', ok: true },
+    fastsim: [{ version: '2026.11.17', variant: 'darwin-arm64-ios' }],
+  };
+  const targets = { platforms: ['ios' as const], kits: ['ios' as const], bundles: [] };
+  assert.match(runTargets({ ...facts, targets: { ...targets, declared: undefined } }).advice, /^write cases on FastSim/);
+  assert.match(runTargets({ ...facts, targets: { ...targets, declared: ['headless', 'ios'] } }).advice, /^write cases on headless/);
+  const refused = runTargets({ ...facts, fastsimRefused: 'not enabled for this organization', targets: { ...targets, declared: undefined } });
+  assert.match(refused.advice, /^write cases on headless/);
+  assert.doesNotMatch(refused.advice, /fastsim/i);
+  assert.ok(refused.checks.some((c) => c.what === 'Lynkeus FastSim: installed, but it cannot start' && c.fix?.startsWith('not enabled for this organization')));
+
+  const kit = tmp('lynkeus-kit-');
+  write(kit, { 'share/licensed': 'darwin-arm64-ios\n' });
+  const env = { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME, LYNKEUS_CLOUD_KEY: process.env.LYNKEUS_CLOUD_KEY, FASTSIM_GRANT: process.env.FASTSIM_GRANT };
+  process.env.XDG_CACHE_HOME = tmp('lynkeus-cache-');
+  process.env.LYNKEUS_CLOUD_KEY = 'lyn_test';
+  delete process.env.FASTSIM_GRANT;
+  try {
+    const answering = (status: number, body: object) => ({
+      cloud: 'http://localhost:9',
+      fetchImpl: (async () => new Response(JSON.stringify(body), { status })) as typeof fetch,
+    });
+    assert.match(
+      (await fastsimRefusal([kit], answering(403, { error: 'this organization has no Lynkeus FastSim entitlement' }))) ?? '',
+      /no Lynkeus FastSim entitlement/,
+    );
+    assert.equal(await fastsimRefusal([kit], answering(500, {})), undefined);
+    assert.equal(await fastsimRefusal([tmp('lynkeus-dev-kit-')], answering(403, {})), undefined);
+    assert.equal(await fastsimRefusal([kit], answering(200, { grant: 'v1.x', expiresAt: new Date(Date.now() + 3_600_000).toISOString() })), undefined);
+  } finally {
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('a cover that goes once the screen lands is not called a native view', async () => {
+  const { confirmedScreen } = await import('../commands/drive.js');
+  const button = (covered: boolean) => ({
+    route: 'Home',
+    path: ['Home'],
+    elements: [{ i: 0, kind: 'button', covered, enabled: true, depth: 0, frame: { x: 0, y: 0, w: 1, h: 1 } }],
+  });
+  let reads = 0;
+  const device = { screen: async () => button(++reads < 3), idle: async () => ({ idle: true }), server: {} } as unknown as Device;
+  assert.equal(nativeCover(await confirmedScreen(device)), undefined);
+});
+
+test('init proposes no FastSim target to an organization that cannot start it', async () => {
+  const { proposeStartableTargets } = await import('../commands/headless.js');
+  const kits = tmp('lynkeus-init-kits-');
+  write(kits, {
+    '2026.1.1.1/darwin-arm64-ios/.sha256': '0',
+    '2026.1.1.1/darwin-arm64-ios/bin/fastsim-run': '',
+    '2026.1.1.1/darwin-arm64-ios/share/platform': 'ios',
+  });
+  const root = tmp('lynkeus-init-refused-');
+  write(root, { 'package.json': '{}', 'ios/Podfile': '' });
+  const before = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => 'not enabled for this organization')) ?? '', /proposed \["headless","ios"\]/);
+    assert.match((await proposeStartableTargets(root, {}, undefined, async () => undefined)) ?? '', /proposed \["fastsim:ios"/);
+  } finally {
+    if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = before;
+  }
+});
+
+test('a settled screen waits for a drawer to finish sliding in, with nothing covered', async () => {
+  const { settledScreen } = await import('../commands/drive.js');
+  const started = Date.now();
+  const screen = () => {
+    const x = Math.min(0, -200 + (Date.now() - started));
+    return { route: 'Showroom', path: [], elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x, y: 0, w: 200, h: 40 } }] };
+  };
+  const device = { screen: async () => screen(), idle: async () => ({ idle: true }), waitFor: async () => undefined, server: {} } as unknown as Device;
+  assert.equal((await settledScreen(device)).elements[0]!.frame.x, 0);
+});
+
+test('status calls headless ready only once a case passed on it, and recommends it for neither writing nor CI when none ever did', () => {
+  const facts = {
+    port: 8123,
+    simulators: [sim],
+    android: [],
+    headless: headlessReady,
+    fastsim: [],
+    targets: { declared: undefined, platforms: ['ios' as const], kits: [], bundles: [] },
+  };
+  const failing = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 9 } });
+  const line = failing.checks.find((c) => c.what.startsWith('headless'))!;
+  assert.equal(line.ok, false);
+  assert.match(line.what, /set up, and no case has passed on it \(9 failed\): it may not render this app/);
+  assert.match(failing.advice, /^write cases on a development build on iPhone 17 Pro;/);
+  assert.match(failing.advice, /in CI: nothing yet: headless has not rendered this app/);
+  assert.doesNotMatch(JSON.stringify(failing.declared), /headless/);
+  const fresh = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 0 } });
+  assert.match(fresh.checks.find((c) => c.what.startsWith('headless'))!.what, /set up, not yet seen running this app/);
+  const proven = runTargets({ ...facts, headlessRecord: { passed: 3, failed: 1 } });
+  assert.match(proven.checks.find((c) => c.what.startsWith('headless'))!.what, /ready, and cases passed on it/);
+  assert.match(proven.advice, /^write cases on headless/);
+});
+
+test('init writes the mount as the entry spaces its braces, and puts what it touched through the project’s ESLint', () => {
+  const root = tmp('lynkeus-lint-');
+  write(root, {
+    'package.json': JSON.stringify({ name: 'mm', dependencies: { 'react-native': '0.83.9' }, devDependencies: { eslint: '9.0.0' } }),
+    'index.tsx':
+      "import {AppRegistry, Platform} from 'react-native';\nimport {logInfo} from './app/utils/log';\n\nAppRegistry.registerComponent('ChatApp', () => App);\n",
+    'babel.config.js': "module.exports = {\n    presets: ['module:@react-native/babel-preset'],\n};\n",
+    'node_modules/.bin/eslint': `#!/bin/sh\necho "$@" > "${root}/eslint-args.txt"\n`,
+  });
+  fs.chmodSync(path.join(root, 'node_modules', '.bin', 'eslint'), 0o755);
+  const notes = mountAgent(root);
+  const text = fs.readFileSync(path.join(root, 'index.tsx'), 'utf8');
+  assert.match(text, /^import \{auto\} from 'lynkeus-agent\/auto';$/m);
+  assert.match(text, /^auto\(\{token: process\.env\.LYNKEUS_TOKEN\}\);$/m);
+  assert.equal(fs.readFileSync(path.join(root, 'eslint-args.txt'), 'utf8').trim(), '--fix index.tsx babel.config.js');
+  assert.ok(
+    notes.some((n) => n === "formatted index.tsx, babel.config.js with the project's eslint --fix"),
+    notes.join('\n'),
+  );
+});
+
+test('status calls FastSim ready only once a case passed on it, and says why when the app did not start on its last host', async () => {
+  const facts = {
+    port: 8123,
+    simulators: [],
+    android: [],
+    headless: { what: 'h', ok: false },
+    fastsim: [{ version: '2026.11.29.5', variant: 'darwin-arm64-ios' }],
+    targets: { declared: undefined, platforms: ['ios' as const], kits: ['ios' as const], bundles: [] },
+  };
+  const line = (r: ReturnType<typeof runTargets>) => r.checks.find((c) => c.what.startsWith('Lynkeus FastSim'))!;
+  // Installed, the host started, the app threw at module init, and status said ✓.
+  const died = runTargets({
+    ...facts,
+    fastsimRecord: { passed: 0, failed: 0 },
+    fastsimDied: 'TypeError: undefined is not a function (at runOnUISync ← init ← get)',
+  });
+  assert.equal(line(died).ok, false);
+  assert.match(line(died).what, /this app did not start on its last host: TypeError: undefined is not a function \(at runOnUISync/);
+  assert.doesNotMatch(died.advice, /write cases on FastSim/);
+  assert.doesNotMatch(died.advice, /proposed: \[[^\]]*fastsim/);
+  const fresh = runTargets({ ...facts, fastsimRecord: { passed: 0, failed: 0 } });
+  assert.equal(line(fresh).ok, false);
+  assert.match(line(fresh).what, /installed, not yet seen running this app/);
+  assert.match(fresh.advice, /^write cases on FastSim once one case passes there/);
+  const failing = runTargets({ ...facts, fastsimRecord: { passed: 0, failed: 4 } });
+  assert.match(line(failing).what, /no case has passed on it \(4 failed\)/);
+  const proven = runTargets({ ...facts, fastsimRecord: { passed: 2, failed: 1 }, fastsimDied: 'an old one' });
+  assert.equal(line(proven).ok, true);
+  assert.match(line(proven).what, /, and cases passed on it$/);
+  assert.match(proven.advice, /^write cases on FastSim;/);
+});
+
+test('the last FastSim host of a project is read for an app that never started, and a later host that started clears it', async () => {
+  const { fastsimNeverStarted } = await import('../commands/cases.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-died-'));
+  const bundle = path.join(root, '.lynkeus', 'fastsim', 'ios');
+  fs.mkdirSync(path.join(bundle, 'hosts'), { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'host.args'), '--platform ios');
+  const old = path.join(bundle, 'hosts', '8124.err');
+  fs.writeFileSync(
+    old,
+    'E1130 DefaultOnJsErrorHandler.h:18] [onJsError called]: ProcessedError {\n  .message = "TypeError: undefined is not a function"\n  .stack = [\n    StackFrame { .methodName = "runOnUISync" }\n  ]\n  .isFatal 1\n}\n',
+  );
+  assert.match(fastsimNeverStarted(root) ?? '', /^TypeError: undefined is not a function \(at runOnUISync\)/);
+  const later = path.join(bundle, 'hosts', '8125.err');
+  fs.writeFileSync(later, '[stub] RNTurboLog\n');
+  fs.utimesSync(old, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+  assert.equal(fastsimNeverStarted(root), undefined);
 });

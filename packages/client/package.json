@@ -26,6 +26,7 @@
     "url": "git+https://github.com/lynkeushq/lynkeus.git",
     "directory": "packages/client"
   },
+  "author": "Lynkeus <admin@lynkeus.io>",
   "license": "MIT",
   "engines": {
     "node": ">=22"

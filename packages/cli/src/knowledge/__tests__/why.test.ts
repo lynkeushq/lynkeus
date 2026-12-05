@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import * as whyModule from '../why.js';
 import { explain } from '../why.js';
 import type { Element, RequestRecord, Screen, TraceEvent } from 'lynkeus-protocol';
 
@@ -61,13 +62,13 @@ test('an answer the case mocked is not blamed on the backend', () => {
 });
 
 test('a request still in flight is named, with how long it has been open, even if it started before the command', () => {
-  const hung = { ...req(undefined, 'http://localhost:3000/api/mobile/v3/user/?x=1'), startedAt: 1_000 };
+  const hung = { ...req(undefined, 'http://localhost:3000/api/profile/?x=1'), startedAt: 1_000 };
   const found = explain({ screen: screen([el({}, 0)], 'Home'), requests: [], inFlight: 1, pending: [hung], now: 21_500 });
   const message = found.find((f) => f.rule === 'in-flight')?.message ?? '';
-  assert.match(message, /GET \/api\/mobile\/v3\/user\/ \(open 20\.5 s\)/);
+  assert.match(message, /GET \/api\/profile\/ \(open 20\.5 s\)/);
   // On a virtual clock the age would be nonsense: the request is still named, without it.
   const virtual = explain({ screen: screen([el({}, 0)], 'Home'), requests: [], inFlight: 1, pending: [hung], now: 1_800_000_000_000 });
-  assert.match(virtual.find((f) => f.rule === 'in-flight')?.message ?? '', /\(GET \/api\/mobile\/v3\/user\/\):/);
+  assert.match(virtual.find((f) => f.rule === 'in-flight')?.message ?? '', /\(GET \/api\/profile\/\):/);
   // Without the records, the count alone, as before.
   const bare = explain({ screen: screen([el({}, 0)], 'Home'), requests: [], inFlight: 2 });
   assert.match(bare.find((f) => f.rule === 'in-flight')?.message ?? '', /^2 request\(s\) still in flight when the command gave up:/);
@@ -98,5 +99,312 @@ test('a missing element whose screen got its data says so, when nothing else exp
   assert.match(found[0]!.message, /GET \/api\/orders 200, GET \/api\/me 304\): the data came/);
   assert.ok(
     !rules(explain({ screen: s, requests: [req(200, 'http://x/api/orders')], inFlight: 0, target: { text: 'No orders yet' } })).includes('requests-ok'),
+  );
+});
+
+test('a sought text that is not on screen names the closest one there, by edits, containment or shared words', () => {
+  const at = (texts: string[]) =>
+    screen(
+      texts.map((text, i) => el({ kind: 'text', text }, i)),
+      'Home',
+    );
+  const near = (texts: string[], text: string) =>
+    explain({ screen: at(texts), requests: [], inFlight: 0, target: { text } }).find((f) => f.rule === 'near-match')?.message;
+  assert.equal(near(['Articles', 'Meet the community'], 'Community'), '"Community" is not on screen; "Meet the community" is (the text may have changed)');
+  assert.equal(
+    near(['Sign in to continue', 'Help'], 'Sign in to your account'),
+    '"Sign in to your account" is not on screen; "Sign in to continue" is (the text may have changed)',
+  );
+  // The closest wins over the first close one.
+  assert.match(near(['Communities near you', 'Comunity'], 'Community') ?? '', /; "Comunity" is/);
+  assert.equal(near(['Articles', 'Settings'], 'Community'), undefined);
+  assert.equal(near(['Book'], 'ok'), undefined);
+});
+
+const DIFF = `diff --git a/app/i18n/en.ts b/app/i18n/en.ts
+index 1..2 100644
+--- a/app/i18n/en.ts
++++ b/app/i18n/en.ts
+@@ -3 +3 @@ const en = {
+-  common: { ok: "OK!" },
++  common: { ok: "Okay" },
+@@ -12 +12 @@ const en = {
+-    title: "Community",
++    title: "Meet the community",
+`;
+
+test('a diff that took the sought text out names its file and line, and what replaced it', () => {
+  const { textChangeIn } = whyModule;
+  assert.deepEqual(textChangeIn(DIFF, 'Community'), {
+    file: 'app/i18n/en.ts',
+    line: 12,
+    before: 'title: "Community",',
+    after: 'title: "Meet the community",',
+  });
+  // Still there in another case: nothing took it out. Gone in any case: the same line.
+  assert.equal(textChangeIn(DIFF, 'community'), undefined);
+  assert.equal(textChangeIn('+++ b/en.ts\n@@ -3 +3 @@\n-  ready: "Your app, almost ready",\n+  ready: "Ready",\n', 'your app, almost ready')?.line, 3);
+  assert.equal(textChangeIn(DIFF, 'Articles'), undefined);
+  const s = screen([el({ kind: 'text', text: 'Meet the community' }, 0)], 'Home');
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Community' }, sourceDiff: DIFF });
+  assert.equal(
+    found[0]?.message,
+    '"Community" is not on screen; "Meet the community" is (the text may have changed)\n    app/i18n/en.ts:12 changed it in the working tree: title: "Community", → title: "Meet the community",',
+  );
+  const elsewhere = explain({
+    screen: screen([el({ kind: 'text', text: 'Articles' }, 0)], 'Home'),
+    requests: [],
+    inFlight: 0,
+    target: { text: 'Community' },
+    sourceDiff: DIFF,
+  });
+  assert.equal(elsewhere[0]?.rule, 'text-changed');
+  assert.match(elsewhere[0]?.message ?? '', /^"Community" is not on screen; app\/i18n\/en\.ts:12 changed it/);
+});
+
+test('a 2xx the app logged an error about is named as a body of the wrong shape', () => {
+  const s = screen([el({ kind: 'text', text: 'So empty... so sad' }, 0)], 'ArticleList');
+  const feed = { ...req(200, 'http://x/v1/api.json'), mocked: true };
+  const found = explain({
+    screen: s,
+    requests: [feed],
+    inFlight: 0,
+    target: { text: 'Issue 1: Article' },
+    logs: [
+      { level: 'info', text: 'loaded' },
+      { level: 'error', text: 'Error fetching articles: bad-data\n  at getArticles' },
+    ],
+  });
+  assert.deepEqual(rules(found), ['bad-body']);
+  assert.match(found[0]!.message, /GET \/v1\/api\.json 200 \(mocked\) answered, and then the app logged "Error fetching articles: bad-data"/);
+  assert.match(found[0]!.message, /mocked body is the case’s own/);
+  // Without the console, a mocked 2xx still says the data came and that its body is the case's.
+  const quiet = explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Issue 1: Article' } });
+  assert.deepEqual(rules(quiet), ['requests-ok']);
+  assert.match(quiet[0]!.message, /mocked body is the case’s own/);
+  // A request that failed outright is that request's doing, not its body's.
+  assert.ok(
+    !rules(
+      explain({
+        screen: s,
+        requests: [req(500, 'http://x/v1/a'), req(200, 'http://x/v1/b')],
+        inFlight: 0,
+        target: { text: 'X' },
+        logs: [{ level: 'error', text: 'boom' }],
+      }),
+    ).includes('bad-body'),
+  );
+});
+
+test('a probe Lynkeus sends itself is never the last command that failed', () => {
+  const s = screen([el({}, 0)], 'Home');
+  const probe: TraceEvent = { seq: 1, t: 1, kind: 'command', method: 'memory', ms: 1, error: 'Unknown method memory' };
+  assert.deepEqual(rules(explain({ screen: s, requests: [], inFlight: 0, trace: [probe] })), []);
+  const own: TraceEvent = { seq: 2, t: 2, kind: 'command', method: 'signOut', ms: 1, error: 'Unknown method signOut' };
+  assert.deepEqual(rules(explain({ screen: s, requests: [], inFlight: 0, trace: [own, probe] })), ['last-error']);
+});
+
+test('a request a host with no network could not send says so and to mock it, not that the network failed', () => {
+  const s = screen([el({ kind: 'text', text: 'So empty... so sad' }, 0)], 'ArticleList');
+  const feed = req(0, 'https://api.rss2json.com/v1/api.json?rss_url=x', 'network error or aborted');
+  const local = req(0, 'http://localhost:3000/health', 'network error or aborted');
+  const found = explain({ screen: s, requests: [feed, local], inFlight: 0, target: { text: 'Article One' }, noNetwork: true });
+  assert.deepEqual(rules(found), ['host-offline', 'request-failed']);
+  assert.equal(
+    found[0]?.message,
+    'this host has no network: GET /v1/api.json never left it (it reaches only this machine); mock the request (app.mock: { route: "GET /v1/api.json", body: … })',
+  );
+  // Only the local request, which this host does send, is left for request-failed.
+  assert.match(found[1]?.message ?? '', /GET \/health network error or aborted failed/);
+  assert.doesNotMatch(found[1]?.message ?? '', /api\.json/);
+  // A mocked answer is the case's own; a host with network is not told it has none.
+  assert.ok(
+    !rules(explain({ screen: s, requests: [{ ...feed, mocked: true }], inFlight: 0, target: { text: 'Article One' }, noNetwork: true })).includes(
+      'host-offline',
+    ),
+  );
+  assert.ok(!rules(explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Article One' } })).includes('host-offline'));
+});
+
+test("React's act() warnings on the headless host are never given as why", () => {
+  const s = screen([el({ kind: 'text', text: 'Login' }, 0)], 'Login');
+  const act = {
+    level: 'error',
+    text: 'Warning: An update to ForwardRef(Screen) inside a test was not wrapped in act(...).\n\nWhen testing, code that causes React state updates should be wrapped into act(...)',
+  };
+  assert.deepEqual(rules(explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Welcome' }, logs: [act] })), []);
+  assert.deepEqual(
+    rules(explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Welcome' }, logs: [act, { level: 'error', text: 'TypeError: x is undefined' }] })),
+    ['app-logged'],
+  );
+});
+
+test('a missing item whose kind is on screen says the case points at another item, before blaming the body', () => {
+  const s = screen(
+    [
+      el({ kind: 'text', text: 'Issue 902 - Mocked Second Article' }, 0),
+      el({ kind: 'text', text: 'Issue 903 - Mocked Third Article' }, 1),
+      el({ kind: 'button', text: 'Log In' }, 2),
+    ],
+    'ArticleList',
+  );
+  const feed = { ...req(200, 'https://api.rss2json.com/v1/api.json'), mocked: true };
+  const logs = [{ level: 'error', text: 'Error fetching articles: {"kind":"server"}' }];
+  const found = explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Issue 901 - Mocked First Article' }, logs });
+  assert.deepEqual(rules(found), ['same-kind']);
+  assert.match(
+    found[0]!.message,
+    /^"Issue 901 - Mocked First Article" is not on screen, but others of its kind are \("Issue 902 - Mocked Second Article", "Issue 903 - Mocked Third Article"\): the data came/,
+  );
+  // Two words are not a kind: a missing "Log Out" is not put down to "Log In".
+  assert.ok(!rules(explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Log Out' } })).includes('same-kind'));
+});
+
+test('a missing control names the nearest ones on screen, so why needs no verbose', () => {
+  const s = screen(
+    [el({ kind: 'button', text: 'Log Out' }, 0), el({ kind: 'text', text: 'Welcome' }, 1), el({ kind: 'button', text: 'Settings' }, 2)],
+    'Welcome',
+  );
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Sign Out' } });
+  assert.equal(found.find((f) => f.rule === 'on-screen')?.message, '"Sign Out" is not on screen; nearest there: "Log Out" (button)');
+  const none = explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'zzz' } });
+  assert.equal(none.find((f) => f.rule === 'on-screen')?.message, '#zzz is not on screen; its controls are: "Log Out" (button), "Settings" (button)');
+});
+
+test('a request is judged by its latest answer: a failure asked again with success is not blamed', () => {
+  const s = screen([el({ kind: 'text', text: 'Article' }, 0)], 'Article');
+  const url = 'https://api.example.com/v1/api.json';
+  const offline = { ...req(0, url, 'Network request failed'), startedAt: 1 };
+  const mocked = { ...req(200, url), startedAt: 2, mocked: true, response: { body: '{"status":"ok","items":[]}' } };
+  const found = explain({ screen: s, requests: [offline, mocked], inFlight: 0, noNetwork: true, target: { testId: 'article-1' } });
+  assert.ok(!rules(found).includes('host-offline') && !rules(found).includes('request-failed'), rules(found).join());
+  assert.equal(
+    found.find((f) => f.rule === 'request-recovered')?.message,
+    '#article-1 is not on screen; GET /v1/api.json failed earlier and was then answered (mocked) 200 with 0 item(s): what the screen shows comes from that answer, not from the failure',
+  );
+  // The other order still blames it.
+  const later = explain({
+    screen: s,
+    requests: [
+      { ...mocked, startedAt: 1 },
+      { ...req(500, url), startedAt: 2 },
+    ],
+    inFlight: 0,
+    target: { testId: 'x' },
+  });
+  assert.ok(rules(later).includes('request-failed') && rules(later).includes('backend-error'));
+});
+
+test('a target scrolled out of the window is said to be, and which way', () => {
+  const s = { ...screen([el({ kind: 'text', text: 'Color', frame: { x: 0, y: 1400, w: 100, h: 20 } }, 0)], 'Home'), window: { w: 390, h: 844 } };
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Color' } });
+  assert.match(found.find((f) => f.rule === 'off-window')?.message ?? '', /^"Color" is in the tree but below the window/);
+});
+
+test('in CI, why reads the branch’s committed changes against its base', async () => {
+  const { changesSinceBase } = await import('../../runtime.js');
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-why-base-'));
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  fs.writeFileSync(path.join(root, 'en.ts'), 'ready: "Almost ready",\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(root, 'en.ts'), 'ready: "Ready",\n');
+  git('commit', '-qam', 'change');
+  assert.equal(changesSinceBase(root, undefined), '');
+  const found = explain({
+    screen: screen([], 'Home'),
+    requests: [],
+    inFlight: 0,
+    target: { text: 'Almost ready' },
+    sourceDiff: changesSinceBase(root, base),
+    sinceBase: true,
+  });
+  assert.ok(
+    found.some((f) => /en\.ts:1 changed it on this branch/.test(f.message)),
+    JSON.stringify(found),
+  );
+});
+
+test('only the latest request on a route speaks: offline, then a mocked 500 after a retry', () => {
+  const asked = [
+    { ...req(0, 'https://api.x.io/v1/api.json', 'Network request failed'), id: 1, startedAt: 10 },
+    { ...req(500, 'https://api.x.io/v1/api.json'), id: 2, startedAt: 20, mocked: true },
+  ];
+  const found = explain({
+    screen: screen([el({ kind: 'text', text: 'So empty' }, 0)], 'Article'),
+    requests: asked,
+    inFlight: 0,
+    noNetwork: true,
+    target: { text: 'Issue 101' },
+  });
+  assert.ok(!rules(found).includes('host-offline'), JSON.stringify(found));
+  assert.match(found.find((f) => f.rule === 'request-failed')?.message ?? '', /500.*mocked/);
+});
+
+test('a contains check finds the element that holds the text, not a changed one', () => {
+  const s = screen([el({ kind: 'text', text: 'Cards are useful for displaying related information in a contained way' }, 0)], 'Showroom');
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'cards are useful for displaying related information', contains: true } });
+  assert.ok(!rules(found).includes('near-match'), JSON.stringify(found));
+});
+
+test('an error logged before an answer came is not blamed on it', () => {
+  const asked = [
+    { ...req(503, 'http://x/v1/api.json'), id: 1, startedAt: 1000 },
+    { ...req(200, 'http://x/v1/api.json'), id: 2, startedAt: 5000, mocked: true },
+  ];
+  const found = explain({
+    screen: screen([el({ kind: 'text', text: 'So empty' }, 0)], 'Article'),
+    requests: asked,
+    inFlight: 0,
+    target: { testId: 'favorite-button-ep-1' },
+    logs: [{ level: 'error', text: 'Error fetching articles: {"kind":"server"}', at: 1020 }],
+  });
+  assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
+});
+
+test('one reworded heading is a changed text, not another item of a list', () => {
+  const s = screen([el({ kind: 'text', text: 'Your shop is almost ready to open!' }, 0)], 'Welcome');
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Your app, almost ready for launch!' } });
+  assert.deepEqual(rules(found), ['near-match']);
+  assert.match(found[0]!.message, /"Your shop is almost ready to open!" is \(the text may have changed\)/);
+});
+
+test('a connectivity probe and a missing translation are not named as a body of the wrong shape', () => {
+  const s = screen([el({ kind: 'text', text: 'No bookmarks yet' }, 0)], 'bookmarks');
+  const probe = { ...req(204, 'https://connectivitycheck.gstatic.com/generate_204'), method: 'HEAD' };
+  const found = explain({
+    screen: s,
+    requests: [probe],
+    inFlight: 0,
+    target: { text: 'Design review notes' },
+    logs: [{ level: 'warn', text: '[@formatjs/intl Error MISSING_TRANSLATION] Missing message: "bookmarks.empty.title"' }],
+  });
+  assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
+  assert.doesNotMatch(JSON.stringify(found), /not the shape the app reads/);
+});
+
+test('an app with a native HTTP client is told that what why says of requests covers only those it can see', () => {
+  const note = 'this app depends on @acme/react-native-network-client, a native HTTP client: …';
+  const none = explain({ screen: screen([el({}, 0)], 'bookmarks'), requests: [], inFlight: 0, target: { route: 'inbox' }, nativeHttp: note });
+  assert.match(
+    none.find((f) => f.rule === 'no-requests')?.message ?? '',
+    /no request was seen while this ran, and this app depends on @acme\/react-native-network-client/,
+  );
+  const other = explain({
+    screen: screen([el({ kind: 'text', text: 'x' }, 0)], 'bookmarks'),
+    requests: [],
+    inFlight: 0,
+    target: { text: 'Design review' },
+    nativeHttp: note,
+  });
+  assert.ok(
+    other.some((f) => f.rule === 'native-http'),
+    JSON.stringify(other),
   );
 });

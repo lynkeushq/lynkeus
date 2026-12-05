@@ -6,6 +6,7 @@ import { touch } from './native';
 import {
   blocksTouches,
   isA11yHidden,
+  isOpenDrawer,
   isUnrendered,
   layerKindOf,
   opaqueContainer,
@@ -94,6 +95,12 @@ const liveA11yProps = (fiber: Fiber): Record<string, unknown> | undefined => {
       try {
         const now = initial.updater() as Record<string, unknown> | null;
         if (now && typeof now === 'object') for (const key of A11Y_KEYS) if (key in now) live[key] = now[key];
+        // View renders `aria-hidden` as the two props below and never passes it on: what the first render made of it
+        // would keep an opened drawer's "Close drawer" hidden.
+        if (now && typeof now === 'object' && 'aria-hidden' in now) {
+          live.accessibilityElementsHidden = now['aria-hidden'];
+          live.importantForAccessibility = now['aria-hidden'] === true ? 'no-hide-descendants' : 'auto';
+        }
       } catch {
         // An updater that cannot run off the UI thread leaves React's props as the answer.
       }
@@ -203,6 +210,16 @@ const onScreen = (frame: Frame, window: { w: number; h: number }): boolean =>
 const aboveHeaderText = (kind: Element['kind'], frame: Frame, window: { w: number; h: number }): boolean =>
   kind === 'text' && frame.w > 0 && frame.h > 0 && frame.y + frame.h <= 0 && frame.x < window.w && frame.x + frame.w > 0;
 
+// Inside a control whose centre something else takes: a floating label sits over a field's middle, never all of it.
+const INNER = [
+  [0.85, 0.5],
+  [0.15, 0.75],
+  [0.85, 0.75],
+  [0.5, 0.85],
+  [0.15, 0.25],
+  [0.85, 0.25],
+] as const;
+
 // Hidden elements cannot be reached anyway, so only presented controls are asked about.
 const markCovered = (elements: Element[]): void => {
   const controls = elements.filter((e) => e.hidden === undefined && (e.kind === 'button' || e.kind === 'input') && e.tag !== undefined);
@@ -214,10 +231,55 @@ const markCovered = (elements: Element[]): void => {
     return;
   }
   if (!chains) return;
+  const missed: Element[] = [];
   controls.forEach((e, index) => {
     if (chains[index]?.includes(e.tag as number)) delete e.covered;
-    else e.covered = true;
+    else missed.push(e);
   });
+  // Covered only when no point inside reaches it (a field under its floating label read covered).
+  const points = missed.flatMap((e) => INNER.map(([fx, fy]) => ({ x: e.frame.x + e.frame.w * fx, y: e.frame.y + e.frame.h * fy })));
+  let inner: number[][] | null = null;
+  try {
+    inner = points.length ? touch.hitTest(points) : null;
+  } catch {
+    inner = null;
+  }
+  missed.forEach((e, index) => {
+    const at = inner ? INNER.findIndex((_, k) => inner![index * INNER.length + k]?.includes(e.tag as number)) : -1;
+    if (at === -1) {
+      e.covered = true;
+      return;
+    }
+    delete e.covered;
+    e.touchAt = points[index * INNER.length + at]!;
+  });
+};
+
+const rectOf = ([x = 0, y = 0, w = 0, h = 0]: number[]): Frame => ({ x, y, w, h });
+
+// What another window shows over the app is read as words with frames, after the app's own elements: the overlay
+// mechanism and a press by text then find an alert's buttons like any others.
+const addSystemViews = (elements: Element[]): Snapshot['system'] => {
+  let found: ReturnType<typeof touch.systemViews>;
+  try {
+    found = touch.systemViews();
+  } catch {
+    return undefined;
+  }
+  if (!found) return undefined;
+  for (const item of found.items) {
+    if (typeof item.text !== 'string' || !Array.isArray(item.frame)) continue;
+    elements.push({
+      i: elements.length,
+      kind: item.kind === 'button' ? 'button' : 'text',
+      frame: rectOf(item.frame),
+      enabled: true,
+      depth: 0,
+      text: item.text,
+      system: true,
+    });
+  }
+  return { frame: rectOf(found.frame) };
 };
 
 /**
@@ -246,10 +308,10 @@ export const moveToViews = (elements: Element[], frameOf: (tag: number) => numbe
 };
 
 // On Android a view can stand somewhere other than where the shadow tree puts
-// it (a status bar lower, in an app that draws under it), and a touch goes to
-// where the view is.
+// it (a status bar lower, in an app that draws under it), and on iOS inside a sheet (a pageSheet modal shows its
+// surface lower than its origin); a touch goes to where the view is. iOS answers nothing while no sheet is up.
 const placeAsViews = (elements: Element[]): void => {
-  if (Platform.OS !== 'android') return;
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
   const tags = elements.flatMap((e) => (e.tag === undefined ? [] : [e.tag]));
   let frames: (number[] | null)[] | null;
   try {
@@ -438,7 +500,8 @@ export const snapshotElements = (): Snapshot => {
   readFields(fields);
   const presenting = resolvePresentation(elements, layers);
   markCovered(elements);
-  return { elements, presenting };
+  const system = addSystemViews(elements);
+  return system ? { elements, presenting, system } : { elements, presenting };
 };
 
 type Pressable = {
@@ -468,6 +531,20 @@ export const pressHandlerFor = (testId: string): ((event: unknown) => void) | un
     if (typeof p.onClick === 'function') return p.onClick;
   }
   return undefined;
+};
+
+/** The `onClose` of the innermost open drawer in the tree (`isOpenDrawer`), composite components included. */
+export const openDrawerOnClose = (): (() => void) | undefined => {
+  let found: (() => void) | undefined;
+  const visit = (fiber: Fiber | null) => {
+    for (let node = fiber; node; node = node.sibling) {
+      const p = props(node);
+      if (isOpenDrawer(p)) found = p.onClose as () => void;
+      visit(node.child);
+    }
+  };
+  for (const root of rootFibers()) visit(root.child);
+  return found;
 };
 
 let commits = 0;

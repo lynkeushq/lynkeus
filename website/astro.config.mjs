@@ -35,7 +35,6 @@ export default defineConfig({
             'guides/fixtures',
             'guides/reports',
             'guides/backend-traces',
-            'guides/backend-relay',
             'guides/fastsim',
             'guides/analytics-events',
             'guides/lint-and-contrast',

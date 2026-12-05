@@ -262,11 +262,17 @@
     ]
   },
   "reverse/no adb": {
+    "result": [],
     "asked": []
   },
   "reverse/phones only": {
+    "result": [
+      "emulator-5554",
+      "R58M123ABC"
+    ],
     "asked": [
       "adb devices",
+      "adb -s emulator-5554 reverse tcp:8123 tcp:8123",
       "adb -s R58M123ABC reverse tcp:8123 tcp:8123"
     ]
   }

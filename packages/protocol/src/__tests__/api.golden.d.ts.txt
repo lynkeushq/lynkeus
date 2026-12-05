@@ -59,12 +59,17 @@ export type Element = {
     parent?: number;
     tag?: number;
     covered?: boolean;
+    touchAt?: {
+        x: number;
+        y: number;
+    };
     hidden?: HiddenReason;
     offscreen?: boolean;
     texts?: {
         text: string;
         frame: Frame;
     }[];
+    system?: boolean;
 };
 export type Screen = {
     route?: string;
@@ -81,6 +86,9 @@ export type Screen = {
         i: number;
         modal: boolean;
         testId?: string;
+    };
+    system?: {
+        frame: Frame;
     };
     costMs: number;
 };
@@ -195,6 +203,7 @@ export type RequestRecord = {
     ms?: number;
     error?: string;
     mocked?: boolean;
+    via?: string;
     request?: Exchange;
     response?: Exchange;
 };
@@ -205,6 +214,7 @@ export type CoreMethods = {
             pong: true;
             native: boolean;
             commands: string[];
+            js?: JsAge;
         };
     };
     screen: {
@@ -222,6 +232,7 @@ export type CoreMethods = {
             y: number;
             element?: Element;
             mode: 'native' | 'js';
+            opened?: string;
         };
     };
     type: {
@@ -263,6 +274,7 @@ export type CoreMethods = {
         params: undefined;
         result: {
             route?: string;
+            closed?: string;
         };
     };
     waitFor: {
@@ -335,14 +347,15 @@ export type Request = {
 };
 export type Response = {
     id: number;
+    method?: string;
+} & ({
     result: unknown;
 } | {
-    id: number;
     error: {
         message: string;
         code?: string;
     };
-};
+});
 export type HelloEvent = {
     event: 'hello';
     protocolVersion: number;
@@ -352,10 +365,16 @@ export type HelloEvent = {
     commands: string[];
     route?: string;
     app?: Record<string, unknown>;
+    appId?: string;
     locale?: string;
     nonce?: string;
     proof?: string;
     appState?: string;
+    js?: JsAge;
+};
+export type JsAge = {
+    loadedMs: number;
+    refreshedMs?: number;
 };
 export type NavigationEvent = {
     event: 'navigation';
@@ -402,20 +421,24 @@ export type RunBackendSpan = {
     error?: string;
     attributes?: Record<string, string | number | boolean>;
 };
+export type RunStepPhase = 'marks' | 'target' | 'action' | 'settle' | 'wait' | 'look' | 'events' | 'relaunch';
 export type RunStep = {
     step: string;
     status: RunStepStatus;
     ms: number;
+    phases?: Partial<Record<RunStepPhase, number>>;
     error?: string;
     section?: 'setup' | 'steps';
     heading?: string;
     events?: RunEvent[];
     screenshot?: string;
+    baseScreenshot?: string;
     videoS?: number;
     backend?: RunBackendSpan[];
     requests?: RequestRecord[];
     logs?: RunLogLine[];
     looked?: RunLooked;
+    noShot?: string;
 };
 export type RunLooked = {
     listing: string;
@@ -451,6 +474,17 @@ export type RunLogLine = {
     text: string;
     stack?: string;
 };
+export type RunEventChange = {
+    id: string;
+    lost: string[];
+    added: string[];
+    errors: string[];
+    against: {
+        at: string;
+        commit?: string;
+        url?: string;
+    };
+};
 export type RunCase = {
     id: string;
     title?: string;
@@ -464,6 +498,7 @@ export type RunCase = {
     };
     file: string;
     attempt: number;
+    version?: string;
     result: 'passed' | 'failed' | 'unsupported';
     startedAt: string;
     ms: number;
@@ -475,6 +510,12 @@ export type RunCase = {
         why?: string;
     };
     video?: string;
+    gif?: string;
+    videoParts?: {
+        file: string;
+        fromStep: number;
+    }[];
+    warnings?: string[];
 };
 export type RunLaunchFact = 'seed' | 'locale' | 'timeZone' | 'epoch';
 export type RunLaunch = {
@@ -499,6 +540,7 @@ export type RunManifest = {
     finishedAt?: string;
     platform?: string;
     native?: boolean;
+    target?: string;
     git?: {
         branch?: string;
         localBranch?: string;
@@ -520,4 +562,5 @@ export type RunManifest = {
         unsupported: number;
         retried: number;
     };
+    eventChanges?: RunEventChange[];
 };

@@ -2,7 +2,7 @@
 
 How a case prepares and reads a backend. Lynkeus knows nothing about any backend: a project writes a **fixtures
 server** in whatever language its backend speaks, and Lynkeus talks to it through the contract on this page.
-qa-tools (Rails, for one product) is one such server; `lynkeus case init` writes a small one to start from.
+`lynkeus case init` writes a small one to start from.
 
 Protocol version: **1** (`FIXTURES_PROTOCOL` in `lynkeus-protocol`, with the types below).
 
@@ -24,8 +24,8 @@ may print anything to stderr. Lynkeus closes stdin when the run ends; the server
 Every step a case writes that is not Lynkeus's own (`app.*`, `assert`, `exec`, a macro) goes to the server:
 
 ```
-→ {"command": "create_user", "params": {"country": "ar", "as": "u"}, "env": {"COUNTRY": "ar", "AS": "u"}, "case": "sign-up"}
-← {"ok": true, "user_id": "u_1", "phone": "+5491100000000"}
+→ {"command": "create_user", "params": {"role": "member", "as": "u"}, "env": {"ROLE": "member", "AS": "u"}, "case": "sign-up"}
+← {"ok": true, "user_id": "u_1", "email": "ana@example.com"}
 ```
 
 - `params`: the step as the case wrote it, after `{{alias.field}}` and `{{env.X}}` are filled in. `env`: the same,
@@ -49,13 +49,13 @@ what it can do:
     "inspect",
     {
       "name": "create_user",
-      "summary": "A user who can sign in, in the given country and state",
+      "summary": "A user who can sign in, with the given role and status",
       "params": {
-        "country": { "values": ["ar", "mx", "co"], "required": true },
-        "status": { "values": ["ok", "banned", "frozen"], "default": "ok" }
+        "role": { "values": ["member", "admin"], "required": true },
+        "status": { "values": ["active", "suspended"], "default": "active" }
       },
-      "example": { "country": "ar" },
-      "answers": ["user_id", "phone"],
+      "example": { "role": "member" },
+      "answers": ["user_id", "email"],
       "changes": true
     }
   ]
@@ -78,8 +78,7 @@ answer is ignored; a server that does not know it may answer anything.
 ## Safety
 
 A fixtures server changes a database. It must refuse anything that is not a local, disposable one: check the
-database's host and name before the first command, and refuse to run inside a web server or a console. qa-tools
-does this in `commands/lib/qa.rb`.
+database's host and name before the first command, and refuse to run inside a web server or a console.
 
 ## Checking a server
 

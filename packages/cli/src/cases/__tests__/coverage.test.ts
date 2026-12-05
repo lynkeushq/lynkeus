@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { coverageOf, impactOf, routesNamed } from '../coverage.js';
+import { coverageOf, impactOf, routesNamed, UNRECORDED, withTextScreens, withUnrecorded } from '../coverage.js';
+import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
 const c = (id: string, steps: Case['steps']): Case => ({ file: `${id}.md`, id, meta: {}, setup: [], teardown: [], steps });
@@ -17,6 +18,22 @@ test('a case touches the routes it goes to, waits for or checks', () => {
   assert.deepEqual(routesNamed(k), ['Home.Main', 'Pay.Main', 'Pay.Done']);
 });
 
+test('a case touches the routes its macros reach, through nested macros and their params', () => {
+  const macros = {
+    'app.inDemo': ['app.signedIn', { 'app.wait': 'Demo' }, { 'app.wait': '{{param.screen}}' }],
+    'app.signedIn': [{ do: [{ 'app.nav': 'Welcome' }], unless: 'x' }],
+    'app.loop': ['app.loop', { 'app.nav': 'Loop' }],
+  };
+  const k = c('showroom', [
+    { verb: 'app.inDemo', value: { screen: 'DemoShowroom' } },
+    { verb: 'app.loop', value: null },
+  ]);
+  assert.deepEqual(routesNamed(k), []);
+  assert.deepEqual(routesNamed(k, macros), ['Welcome', 'Demo', 'DemoShowroom', 'Loop']);
+  const cov = coverageOf([k], ['Welcome', 'DemoShowroom'], {}, { macros });
+  assert.deepEqual(cov.covered, ['Welcome', 'DemoShowroom']);
+});
+
 test('coverage counts named and seen routes, and flags names the app does not know', () => {
   const cov = coverageOf(
     [c('a', [{ verb: 'app.nav', value: 'Home.Main' }]), c('b', [{ verb: 'app.nav', value: 'Old.Screen' }])],
@@ -26,6 +43,17 @@ test('coverage counts named and seen routes, and flags names the app does not kn
   assert.deepEqual(cov.covered, ['Home.Main', 'Pay.Main']);
   assert.deepEqual(cov.uncovered, ['Pay.Done']);
   assert.deepEqual(cov.unknown, ['Old.Screen']);
+});
+
+test('a route only a passing run went through is not "named by a case, unknown to the app"', () => {
+  // Expo Router's root navigator, `__root`, is on every run's path and in no graph or step.
+  const cov = coverageOf(
+    [c('sign-in', [{ verb: 'app.see', value: { route: 'inbox' } }]), c('typo', [{ verb: 'app.see', value: { route: 'inbx' } }])],
+    ['inbox', 'welcome'],
+    { 'sign-in': ['__root', '(authenticated)', 'inbox'], typo: ['__root'] },
+  );
+  assert.deepEqual(cov.unknown, ['inbx']);
+  assert.deepEqual(cov.byRoute.__root, ['sign-in', 'typo']);
 });
 
 test('impact runs the cases that touch a reached screen, nearest first, and lists reached screens nobody covers', () => {
@@ -46,4 +74,84 @@ test('impact runs the cases that touch a reached screen, nearest first, and list
     ['near', 'far'],
   );
   assert.deepEqual(impact.untested, ['Pay.Done']);
+});
+
+test('a change to the app entry reaches every case, with the reason', () => {
+  const cov = coverageOf([c('a', [{ verb: 'app.nav', value: 'Home.Main' }]), c('b', [{ verb: 'app.nav', value: 'Pay.Main' }])], ['Home.Main', 'Pay.Main']);
+  const impact = impactOf([], cov, 'index.tsx starts the app, so every screen runs through it');
+  assert.deepEqual(
+    impact.cases.map((x) => x.id),
+    ['a', 'b'],
+  );
+  assert.equal(impact.reason, 'index.tsx starts the app, so every screen runs through it');
+  assert.deepEqual(impactOf([], coverageOf([], ['About']), 'index.tsx starts the app').untested, ['About']);
+  assert.deepEqual(impactOf([], cov).cases, []);
+});
+
+test('a navigator is neither covered nor uncovered, and a change reaching it lists no untested screen', () => {
+  const cov = coverageOf([c('a', [{ verb: 'app.nav', value: 'Articles' }])], ['Demo', 'Articles', 'Welcome'], {}, { navigators: ['Demo'] });
+  assert.equal(cov.routes, 2);
+  assert.deepEqual(cov.covered, ['Articles']);
+  assert.deepEqual(cov.uncovered, ['Welcome']);
+  assert.deepEqual(cov.navigators, ['Demo']);
+  assert.deepEqual(cov.unknown, []);
+  const impact = impactOf(
+    [
+      { route: 'Demo', distance: 1, via: 'x.ts', through: [] },
+      { route: 'Articles', distance: 1, via: 'x.ts', through: [] },
+    ],
+    cov,
+  );
+  assert.deepEqual(impact.untested, []);
+  assert.deepEqual(
+    impact.cases.map((x) => x.id),
+    ['a'],
+  );
+});
+
+test('a capitalized target: that is no route is a text, not a screen the app lacks', () => {
+  const k = parseCase(
+    '---\nid: demos\n---\nsteps:\n  - app.wait: { target: "Button", scroll: true }\n  - app.wait: { target: Welcome }\n  - app.wait: Articles\n',
+    'demos.md',
+  );
+  const cov = coverageOf([k], ['Welcome'], {});
+  assert.deepEqual(cov.unknown, ['Articles']);
+  assert.deepEqual(cov.covered, ['Welcome']);
+});
+
+test('a case with no record of its screens runs when the change reaches one: a press alone can lead there', () => {
+  const cases = [
+    c('named', [{ verb: 'app.nav', value: 'List' }]),
+    c('pressed', [{ verb: 'app.press', value: 'Article' }]),
+    c('recorded', [{ verb: 'app.press', value: 'x' }]),
+  ];
+  // A record with no screen counts as none.
+  const seen = { recorded: ['Home'], pressed: [] };
+  const coverage = coverageOf(cases, ['Home', 'List'], seen);
+  const impact = impactOf([{ route: 'List', distance: 0, via: 'List.tsx', through: [] }], coverage);
+  const told = withUnrecorded(impact, coverage, seen, true);
+  assert.deepEqual(
+    told.cases.map((x) => [x.id, x.via]),
+    [
+      ['named', 'List.tsx'],
+      ['pressed', UNRECORDED],
+    ],
+  );
+  assert.deepEqual(told.unrecorded, ['pressed']);
+  assert.deepEqual(withUnrecorded(impactOf([], coverage), coverage, seen, false).cases, []);
+});
+
+test('a screen a changed string reaches is touched by no case only when coverage says so; else its cases are named as not checking it', () => {
+  const cov = coverageOf([c('genres', [{ verb: 'app.nav', value: 'Genres' }])], ['Genres', 'Settings', 'Books']);
+  const impact = withTextScreens(
+    { cases: [], untested: [] },
+    [
+      { route: 'Genres', distance: 1, via: 'strings.ts', through: [] },
+      { route: 'Settings', distance: 1, via: 'strings.ts', through: [] },
+    ],
+    [],
+    cov,
+  );
+  assert.deepEqual(impact.untested, ['Settings']);
+  assert.deepEqual(impact.unchecked, ['Genres']);
 });

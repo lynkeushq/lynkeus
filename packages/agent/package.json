@@ -52,6 +52,7 @@
     "build": "bob build",
     "typecheck": "tsc",
     "test": "jest",
+    "check:android": "scripts/check-android.sh 0.76.9 latest",
     "clean": "del-cli lib"
   },
   "keywords": [
@@ -71,7 +72,7 @@
     "url": "git+https://github.com/lynkeushq/lynkeus.git",
     "directory": "packages/agent"
   },
-  "author": "Jonathan Mischener <jmischener@gmail.com> (https://github.com/jonamischener)",
+  "author": "Lynkeus <admin@lynkeus.io>",
   "license": "MIT",
   "homepage": "https://github.com/lynkeushq/lynkeus#readme",
   "publishConfig": {

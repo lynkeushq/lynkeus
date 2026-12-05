@@ -95,8 +95,16 @@ export const caseArtifactId = (id: string) => {
 export const parseCase = (text: string, file: string): Case => {
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   if (!match) throw new Error(`${file}: no frontmatter (a case starts with --- and its id)`);
-  const meta = (parse(match[1]!) ?? {}) as Record<string, unknown>;
-  const body = (parse(match[2]!) ?? {}) as Record<string, unknown>;
+  // YAML's own error names a line and column but no file, and one bad case stops the suite that reads them all.
+  const yaml = (text: string): Record<string, unknown> => {
+    try {
+      return (parse(text) ?? {}) as Record<string, unknown>;
+    } catch (error) {
+      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const meta = yaml(match[1]!);
+  const body = yaml(match[2]!);
   const id = typeof meta.id === 'string' ? meta.id : file.replace(/^.*\//, '').replace(/\.md$/, '');
   return {
     file,
@@ -157,6 +165,42 @@ export const dig = (json: unknown, dotted: string): unknown => {
   return current;
 };
 
+/** `{{param.x}}` in a macro's step as the case passed it; anything else stays as written. */
+export const fillParams = (value: unknown, given: Record<string, unknown>): unknown => {
+  if (typeof value === 'string')
+    return value.replace(/\{\{\s*param\.([\w.*-]+)\s*\}\}/g, (ref, at: string) => {
+      const found = dig(given, at);
+      return found === undefined || found === null ? ref : typeof found === 'object' ? JSON.stringify(found) : String(found);
+    });
+  if (Array.isArray(value)) return value.map((v) => fillParams(v, given));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fillParams(v, given)]));
+  return value;
+};
+
+/**
+ * Steps with every macro opened into the steps it stands for, through macros that call macros, `{{param.*}}` filled with
+ * what the caller passed. Every `do` block counts, whatever its `when`/`unless`/`on`: what a case may run, not what one run did.
+ */
+export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = {}, within: string[] = []): Step[] =>
+  steps.flatMap((step) => {
+    const body = macros[step.verb];
+    if (!body || within.includes(step.verb)) return [step];
+    const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
+    const inner = body.flatMap((raw) => {
+      const entry = raw as Record<string, unknown> | null;
+      const items = entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]) : [raw];
+      return items.flatMap((item) => {
+        try {
+          const sub = stepOf(item);
+          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(step.on ? { on: step.on } : {}) }];
+        } catch {
+          return [];
+        }
+      });
+    });
+    return [step, ...expandMacros(inner, macros, [...within, step.verb])];
+  });
+
 export type Scope = Record<string, unknown>;
 
 /** Where a seeded case keeps how far its random values have gone; no alias can be named this. */
@@ -198,6 +242,7 @@ export const interpolate = <T>(value: T, scope: Scope): T => {
     const lookup = (name: string, path: string): unknown => {
       if (name === 'random') return random(path, scope);
       if (name === 'env') return process.env[path];
+      if (name === 'todo' && !(name in scope)) throw new Error('a recorded draft left this value to fill: write what the case should type here');
       if (!(name in scope)) throw new Error(`no alias '${name}' (add \`as: ${name}\` to the step that creates it)`);
       return dig(scope[name], path);
     };

@@ -73,7 +73,9 @@ steps:
 
 A property matches when its value, read as text, equals the one you wrote. Properties you do not name are ignored. `absent: true` asserts that no such event was sent.
 
-Like `app.see`, the step waits up to 3 seconds for the event before it fails (`timeoutMs` changes that). A failure reads `no signup_started event with {"source":"home"}`.
+The event can come from `qa.event` or from an analytics SDK: what Lynkeus saw an SDK being told (Mixpanel's `track`, AppsFlyer's `logEvent`, Firebase's `logEvent`, Datadog's actions as `action: <name>`, Sentry's errors as `error: <type>: <message>` and messages as `message: <text>`), and what a JavaScript SDK such as PostHog or Segment sent in its requests. `sdk: mixpanel` narrows the check to one service. A failure lists the events the case did see.
+
+Like `app.see`, the step waits up to 3 seconds for the event before it fails (`timeoutMs` changes that). A failure reads `no signup_started event with {"source":"home"}; the case saw mixpanel signup_opened`.
 
 You can also put an event inside a wider assertion: `app.see: { route: Home.Main, event: signup_completed }` requires both at once.
 
@@ -150,6 +152,17 @@ When the contract is broken, the line says how, and the command exits with code 
 The possible problems are `never happened`, `happened, but before the step it should follow`, a property that `is missing`, and a property of the wrong type (`step is string, the funnel needs number`).
 
 `--run` takes a run folder or `last`, which is the default. The folder `case run --events <dir>` wrote for a case, `<dir>/<case id>`, is a run folder too, so a funnel can be checked against a case as well as a flow.
+
+## When an event stops being sent
+
+A passing run can still send less than it did. Each time a case passes in a run with `--out`, Lynkeus compares its analytics events (who they went to, and their names) and the errors it met with its last pass on the same target, and says what changed:
+
+```text
+⚠ sign-in no longer sends mixpanel: Login Succeeded (compared with its pass of 2026-11-27 18:04 UTC at 4f2a9c1)
+⚠ checkout new errors: GET /feed/* failed: * (compared with its pass of 2026-11-27 18:04 UTC at 4f2a9c1)
+```
+
+Errors are failed requests, error lines in the app's logs, crashes and errors reported to SDKs, and backend spans that failed. Ids, dates, hashes and long numbers in a name read as `*`, so a name that carries one stays the same event. Only cases that passed both times are compared: a failure says its own story. The run says it in its summary, `run.json` (`eventChanges`) and `report.html`; on this machine the last passes are kept in `.lynkeus/events-baseline.json`. Pushed runs are compared by the hosted service against its last pass of each case on the same project and target, which is how a CI run, with no history of its own, says it in the pull request comment. `--no-app-events` keeps no events, so it compares nothing.
 
 ## Compare two builds
 

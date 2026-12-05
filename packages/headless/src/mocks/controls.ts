@@ -71,6 +71,18 @@ const launchOffset = (): number => {
 // steps of its own and swaps Date for its own, which would fight the epoch and the offsets Date answers with.
 const ADVANCE_RUN_LIMIT = 100_000;
 
+// A device hands an error thrown by a timer to React Native's global handler, which a crash reporter (Sentry,
+// Datadog) and the agent's log wrap; under jest it would vanish without a trace.
+const reportUncaught = (error: unknown) => {
+  const errors = (globalThis as { ErrorUtils?: { getGlobalHandler?: () => (e: unknown, fatal?: boolean) => void } }).ErrorUtils;
+  log(`uncaught exception: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  try {
+    errors?.getGlobalHandler?.()(error, true);
+  } catch {
+    // Jest's handler throws the error again: it is reported above.
+  }
+};
+
 type VirtualTimer = {
   id: number;
   callback: (...args: unknown[]) => void;
@@ -117,6 +129,15 @@ class VirtualHandle {
   }
 }
 
+let frameClock = (): number => performance.now();
+
+/**
+ * The time a frame callback is handed: performance.now's timebase, which reanimated starts its animations on
+ * (`_getAnimationTimestamp`), moved on by what `clock --advance` ran. Handing it Date.now mixed two clocks, and once
+ * Date started at a launch epoch an animation never reached its end: a drawer stayed shut.
+ */
+export const frameNow = (): number => frameClock();
+
 // Installed before the app loads, so a module that captures `Date` or `setTimeout` captures these.
 const installClock = () => {
   const RealDate = Date;
@@ -142,6 +163,7 @@ const installClock = () => {
   let skewMs = 0;
   let frozenTimerMs: number | null = null;
   const timerNow = () => frozenTimerMs ?? RealDate.now() + skewMs;
+  frameClock = () => performance.now() + timerNow() - RealDate.now();
   const timers = new Map<number, VirtualTimer>();
   let nextId = 1;
   let nextSeq = 0;
@@ -169,7 +191,12 @@ const installClock = () => {
     timer.real = null;
     // An interval that was blocked for a while runs once, not once for every turn it missed.
     if (timer.periodMs !== null) timer.dueMs = Math.max(timer.dueMs, timerNow());
-    fire(timer);
+    // On real time nobody waits for this callback; during an advance its error goes back to that command.
+    try {
+      fire(timer);
+    } catch (error) {
+      reportUncaught(error);
+    }
   };
   const forget = (timer: VirtualTimer) => {
     disarm(timer);

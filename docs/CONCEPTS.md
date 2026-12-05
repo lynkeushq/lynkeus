@@ -71,7 +71,7 @@ text or label, an input's **value** (masked for `secureTextEntry`),
 placeholder, focus.
 
 Three flags matter more than the rest. **disabled** means the control will not
-answer a touch. **covered** means a touch at its centre would land on
+answer a touch. **covered** means a touch at its center would land on
 something else, as the platform's own hit test reports. **hidden** means the
 app is not presenting it at all — it belongs to another tab, or to the screen
 a sheet is covering — and says which of those it is. An app keeps far more
@@ -145,7 +145,7 @@ token, all of it is a build product: safe to delete, cheap to regenerate.
 | `runs/` | artifacts of runs, smokes, crawls, recordings and snapshot diffs |
 | `token` | the secret the app's bundle and the driver share, made by `lynkeus init` and kept out of git; deleting it means a new one and a Metro `--reset-cache` |
 | `flakes.json` | the ledger of how each case did across runs: flaky cases, and how long each took when it last passed |
-| `seen/`, `prepared/` | what `case run --seen` and `--prepared` keep: the screens a passing run went through, setups made ahead |
+| `seen/`, `prepared/` | what `case run` and `case prepare` keep: the screens a passing run went through and the screen after each of its steps (read by `case coverage` and `case new`), setups made ahead |
 | `fixtures-described.json` | what the fixtures server last described ([FIXTURES.md](FIXTURES.md)) |
 | `last-run.json`, `last-run.progress.ndjson` | the last `case run`: where its progress is, for `lynkeus case status` |
 | `funnels/` | analytics funnels a run is checked against (`<name>.json`), written by hand |
@@ -194,5 +194,5 @@ in `lynkeus.config.json` rather than in the tool:
 | What a route means, what state a case needs | your own tooling; Lynkeus never fabricates state |
 | Which of your screens is worth reaching first | `crawl --to <Route>`; without one it explores everything, in the order the app renders it |
 
-If you find product knowledge baked into Lynkeus itself, that is a bug: open
-an issue.
+If you find product knowledge baked into Lynkeus itself, that is a bug: write to
+admin@lynkeus.io.

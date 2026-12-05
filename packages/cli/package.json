@@ -14,6 +14,7 @@
   },
   "files": [
     "lib",
+    "skill",
     "src",
     "!**/__tests__"
   ],
@@ -31,6 +32,7 @@
     "url": "git+https://github.com/lynkeushq/lynkeus.git",
     "directory": "packages/cli"
   },
+  "author": "Lynkeus <admin@lynkeus.io>",
   "license": "MIT",
   "engines": {
     "node": ">=22"

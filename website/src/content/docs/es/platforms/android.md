@@ -45,7 +45,7 @@ El registro nativo del teléfono (`logcat`) se guarda en la evidencia de un caso
 
 Leer la pantalla, tocar y esperar no requieren elegir nada: esos pedidos viajan por la conexión que abrió la app. El dispositivo importa para lo que el CLI hace desde afuera, con `adb`, como `lynkeus screenshot`.
 
-Al conectarse, la app dice en qué plataforma corre. Cuando dice Android, el CLI busca su dispositivo con `adb devices` y sigue esta regla:
+Al conectarse, la app dice en qué plataforma corre y cuál es su identificador. Cuando dice Android, el CLI busca su dispositivo con `adb devices`. Si hay más de uno listo, usa aquel donde la app tiene un proceso (`adb shell pidof`): las capturas y el video de un caso salen de ahí, nunca de un simulador de iOS encendido al lado. Si la app conectada cambia, vuelve a buscar. Cuando varios corren la app, o no puede saberlo:
 
 1. Si `--device` o la variable `LYNKEUS_DEVICE` nombran un número de serie que `adb devices` lista como listo, usa ese.
 2. Si no, usa el primero que esté listo.
@@ -87,13 +87,9 @@ Si la app no es depurable, las llamadas al módulo fallan con este mensaje:
 Lynkeus is only available in debuggable builds
 ```
 
-Del lado de JavaScript, además, el cliente del agente solo se carga cuando `enabled` es verdadero, y su valor por defecto es `__DEV__`.
+Del lado de JavaScript, además, el cliente del agente solo se carga cuando `enabled` es verdadero, y por defecto solo lo es en desarrollo y en Lynkeus FastSim, nunca en un build de tienda.
 
 ## Lo que el sistema le entrega a la app
-
-:::caution
-`lynkeus launch` y los comandos `os` de esta sección no se ejecutaron en Android durante la verificación de esta documentación. Lo que sigue describe lo que hace el código. En el emulador se comprobaron la conexión del agente, la lectura de la pantalla y `lynkeus screenshot`.
-:::
 
 Los comandos del grupo `os` actúan sobre el emulador desde afuera, a través de `adb`. En Android hay cuatro disponibles, además de `os deeplink`:
 
@@ -114,10 +110,10 @@ npx lynkeus os permissions grant android.permission.ACCESS_FINE_LOCATION --app c
 
 En el primer ejemplo, `camera` se convierte en `android.permission.CAMERA`.
 
-Los comandos `os push` y `os language` no están disponibles en Android. Si los ejecutas, el mensaje es:
+`os language` fija el idioma propio de la app en Android 13 (API 33) y posteriores, con `cmd locale set-app-locales`; por debajo falla diciéndolo. El comando `os push` no está disponible en Android. Si los ejecutas, el mensaje es:
 
 ```
-"push" is not available on Android through lynkeus; permissions, appearance, location and appstate are
+"push" is not available on Android through lynkeus; permissions, appearance, location, language and appstate are
 ```
 
 ## Capturas de pantalla y píxeles
@@ -174,7 +170,7 @@ Si actualizaste el CLI sin recompilar la app, Lynkeus avisa que las versiones di
 
 - **Un teléfono por USB** funciona como un emulador (ver [Un teléfono por USB](#un-teléfono-por-usb)). Lo que el CLI hace desde afuera pasa por `adb` sobre el dispositivo.
 - **Video.** `case run --video` filma solo donde el host ofrece un comando `record`. Una sesión de emulador no lo ofrece: la ejecución conserva sus capturas y no tiene película.
-- **Notificaciones push e idioma.** No hay comando para entregarlas o cambiarlo en Android.
+- **Notificaciones push.** No hay comando para entregarlas en Android. El idioma de la app se fija con `os language` solo desde Android 13.
 - **Respuestas simuladas.** `lynkeus mock` y el paso `app.mock` funcionan en un emulador: contesta el agente dentro de la app (con `lost` incluido, y sin `--sticky`).
 - **Builds de producción.** El agente no funciona en uno, y es intencional.
 

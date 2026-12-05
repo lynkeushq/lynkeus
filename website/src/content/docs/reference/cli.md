@@ -53,6 +53,8 @@ Before 0.3.0 quotes that reached Lynkeus stayed in the text, so `press '"Next"'`
 
 Where a command accepts a route or a target (`wait`, `see`, `why`), a word that looks like a route name is read as a route: words that start with a capital letter, joined by dots, such as `Settings.Main` or `Home`. A route that does not start with a capital, as expo-router's do, is written with the `route:` prefix: `route:index` (since 0.3.0).
 
+In a case step, an explicit `target:` key always names an element: `app.wait: { target: TextField, scroll: true }` waits for the text `TextField` unless the app has a route of that name. A bare scalar (`app.wait: TextField`) is still a route.
+
 :::caution
 This rule also catches a one-word label that starts with a capital letter. `lynkeus wait Continue` waits for a route named `Continue`, not for a button. Wait for such a control by its `testID`, or quote the text: `lynkeus wait '"Continue"'`.
 :::
@@ -106,7 +108,7 @@ Puts a finger on an element.
 | `--nth <n>` | Take the nth match, counted from 0. |
 | `--hold <ms>` | Keep the finger down this long. About 600 is a long press. |
 | `--js` | Call the element's `onPress` directly instead of synthesizing a touch. |
-| `--settle` | Wait for the app to stop committing, then print the screen. |
+| `--settle` | Wait for the app to stop committing and for nothing on screen to move, then print it. |
 
 ```bash
 lynkeus press '#like-message-button' --in 'hi from Ana'
@@ -134,7 +136,7 @@ Types into the focused input. With a target, taps it first.
 | `--clear` | Clear the field first. |
 
 ```bash
-lynkeus type "1124888418" '#phone-input' --clear --submit
+lynkeus type "1155550123" '#phone-input' --clear --submit
 ```
 
 ### `lynkeus swipe`
@@ -171,7 +173,7 @@ lynkeus swipe --from 40,400 --to 340,400
 lynkeus back
 ```
 
-Pops the current route.
+Goes back as a person does. An open drawer closes first: a React Navigation drawer navigator's; a `react-native-drawer-layout` `Drawer` an app renders itself, told open by its own props (`open`, `onClose`, `renderDrawerContent`) and closed through its `onClose`, since its overlay changes on the UI thread where the tree does not see it; or a control labelled "Close drawer" or "Close menu". The route stays and the answer says what closed. With nothing open, it pops the current route.
 
 ### `lynkeus nav`
 
@@ -184,7 +186,9 @@ Jumps straight to a route. This is a teleport, not something a user does: use it
 | Argument | Meaning |
 |---|---|
 | `route` | The route name, such as `Settings.Main`. |
-| `params` | Optional. The route's params, as JSON. |
+| `params` | Optional. The route's params, as JSON. `{"screen":"Inner"}` opens a nested screen of a navigator route. |
+
+A screen inside a nested navigator can be named on its own. Lynkeus goes through its parent navigators, which it knows from the path a run last saw the screen at or from the route graph. The answer gives the screen it lands on as `route`, and the parents it went through as `via`.
 
 ```bash
 lynkeus nav Checkout.Confirm '{"id":"abc"}'
@@ -208,7 +212,7 @@ Waits until a route or an element appears (or leaves), until any of several targ
 | `--nth <n>` | | Take the nth match, counted from 0. |
 | `--anyOf <target>` | | Accept the first of several targets that is present. Repeat the flag for each one. `--gone` cannot be combined with it, because it is not clear which target should leave. |
 | `--gone` | | Wait until it leaves the screen. |
-| `--scroll` | | Scroll until the target is in the window. |
+| `--scroll` | | Scroll until the target is in the window. A swipe stays along the target's own column; if it closes a drawer, the wait fails. |
 | `--enabled` | | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields or a control on a pager page still landing. |
 | `--timeout <ms>` | `10000` | Give up after this long. |
 | `--since <seq>` | | A trace mark, taken from `lynkeus trace`. A route the app reached after it counts, even if the app has already left it. |
@@ -340,10 +344,14 @@ Relaunches the app and waits for the agent.
 ### `lynkeus why`
 
 ```bash
-lynkeus why [target] [--route <Route>]
+lynkeus why [target] [--route <Route>] [--on <lane>]
 ```
 
 Explains why the last thing failed, by reading the screen, the requests and the trace as rules. It runs by itself after a failed `press`, `wait`, `type`, `swipe` or `nav`. Give it what you were looking for to sharpen the answer.
+
+With no target, `why` explains the last failed case of the most recent `case run`, whichever lane it ran on: a FastSim host, the headless host, a Simulator, an emulator or a phone. The answer names the lane (`[FastSim iOS] the last failed case of the last run (sign-in, on FastSim iOS) failed at …`) and gives what the run read at the failure, because a host the run started is gone by then. After a command of your own (`press`, `wait`), `why` is about that command and the attached app again. When the last run failed nothing, it says so instead of explaining an older failure. A target is looked for on a live app; `--on ios` or `android` with the other platform's app attached reads that platform's app, and says so when none is attached; with `--on` a host the run has stopped, the answer says so and gives that kept failure.
+
+When a text is gone and nothing on screen is close to it (`"Log Out"` became `"Sign Out"`), `why` offers the controls of the same kind that are new on the screen, nearest first to where the old one was when Lynkeus kept its frame (`.lynkeus/screens`): `maybe it is now: "Sign Out" (button, same place)`.
 
 | Argument | Meaning |
 |---|---|
@@ -352,9 +360,11 @@ Explains why the last thing failed, by reading the screen, the requests and the 
 | Flag | Meaning |
 |---|---|
 | `--route <Route>` | The route that was expected. |
+| `--on <lane>` | The lane to explain: `ios`, `android`, `fastsim:ios`, `fastsim:android` or `headless`. Useful when a run covered several lanes, or two apps share the port. |
 
 ```bash
 lynkeus why 'Log in'
+lynkeus why --on fastsim:android
 lynkeus why --route Settings.Main
 ```
 
@@ -412,14 +422,16 @@ Reports what React spent rendering, per route, as measured by the Profiler that 
 ### `lynkeus init`
 
 ```bash
-lynkeus init [--no-install]
+lynkeus init [--no-install] [--no-skill] [--targets <proposed|list>]
 ```
 
-Sets Lynkeus up in the app, in a React Native or an Expo app: it installs `lynkeus-agent`, mounts the agent from the app's entry file and makes the project's token. Run it from the app's folder. It does not need the app to be running.
+Sets Lynkeus up in the app, in a React Native or an Expo app: it installs `lynkeus-agent`, mounts the agent from the app's entry file and makes the project's token. It also tells Metro to leave `.lynkeus/` alone (`resolver.blockList` in `metro.config.js`, which it writes for an Expo app without one): Lynkeus writes there as the app runs, and Metro watching it shows "Refreshing..." over the app. Restart Metro after. Run it from the app's folder. It does not need the app to be running.
 
 | Flag | Meaning |
 |---|---|
 | `--no-install` | Do not add `lynkeus-agent` to the app. Mount it only. |
+| `--no-skill` | Do not install the Lynkeus skill or its subagents. `LYNKEUS_NO_SKILL=1` does the same. |
+| `--targets <proposed\|list>` | Write `cases.targets`: the proposed ones, or a list such as `headless,ios`. Without it, `init` only proposes them when none are declared, since where a case must pass is the person's call. |
 
 What it does, in order:
 
@@ -433,6 +445,7 @@ What it does, in order:
 | Expo Router (`"main": "expo-router/entry"`, no entry file) | Writes an `index.js` that mounts the agent and then loads the router, and points `main` in `package.json` at it. Writes the token to `.env.local` as above. No Babel plugin. |
 
 3. **Makes the project's token** in `.lynkeus/token`, kept out of git. The CLI, `lynkeus mcp`, the Babel plugin and the headless host all read that file, so nobody has to set `LYNKEUS_TOKEN`. See [Environment variables](/reference/environment-variables/#lynkeus_token).
+4. **Installs the Lynkeus skill** in `.claude/skills/lynkeus` and its Claude Code subagents (`lynkeus-setup`, `lynkeus-runner`) in `.claude/agents`, as [`lynkeus skill install`](#lynkeus-skill-install) does. Commit them with the project.
 
 It prints one line per change. The agent has native code, so afterward build the app again (`npx react-native run-ios`, `npx expo run:ios`) and restart Metro once with `--reset-cache`. An Expo app needs a development build, not Expo Go. Run [`lynkeus status`](#lynkeus-status) to see what is left.
 
@@ -449,11 +462,12 @@ Says what the project has of Lynkeus and what is missing, and where cases can ru
 - `lynkeus-agent` is a dependency and is installed.
 - The app's entry mounts the agent, and in a React Native CLI app `babel.config.js` has `lynkeus-agent/babel`.
 - The project has a token, and in an Expo app Expo is given it.
-- An app is attached, and on which port Lynkeus listens. This is the only check that waits, and it runs only when everything above holds.
+- An app is attached, and on which port Lynkeus listens. This is the only check that waits, and it runs only when everything above holds. When several apps dial the port (the iOS Simulator's and the emulator's development builds), the line lists each with its device, says which one this session drives and which one it turns away, and how to drive the other: `case run --on android` and `why --on android`, or close the driven app so the other attaches.
 - There are cases to run. `lynkeus case init` writes an example.
-- Runs can be pushed to the report service: `LYNKEUS_REPORTS_KEY` is set. Optional.
+- CI runs the cases on pull requests, and with `gh` how its last run ended. Optional.
+- Runs can be pushed to the report service. With a key (`LYNKEUS_REPORTS_KEY`, or `.lynkeus/reports.env`), one call checks that the service takes it and that the organization's plan takes this project, and the line says why when not: refused, or the organization's plan not taking another project. Without a key it is optional, unless the configuration says runs are pushed. The key is never printed.
 
-Then, under **Where cases can run on this machine**: the booted iOS Simulators, the Android emulators and phones `adb devices` lists, whether the app can run headless (jest, Testing Library and `lynkeus-headless` installed and the entry written), and whether Lynkeus FastSim is installed. The last line recommends one for day-to-day work and one for CI. Without `--offline`, `status` also:
+Then, under **Where cases can run on this machine**: the booted iOS Simulators, the Android emulators and phones `adb devices` lists, whether the app can run headless (jest, Testing Library and `lynkeus-headless` installed and the entry written), and whether Lynkeus FastSim is installed. With FastSim installed, one call checks with lynkeus.io that this machine may start it: a FastSim the organization cannot use, or with nothing to sign in with, is said with the reason and not recommended. The last line recommends one for day-to-day work and one for CI, and FastSim only when the project's targets, if declared, include it. Without `--offline`, `status` also:
 
 - runs `adb reverse tcp:<port> tcp:<port>` on every Android emulator and phone, so the app reaches Lynkeus at `localhost` as well as at `10.0.2.2`, and says which it reversed;
 - in an app with `expo-dev-client`, marks the dev menu's onboarding sheet as seen and hides its floating button on each booted simulator and emulator where the app is installed. Both are native views over the app that no step can press through. They take effect at the app's next launch. The same happens once when an app attaches on a simulator or emulator.
@@ -461,6 +475,50 @@ Then, under **Where cases can run on this machine**: the booted iOS Simulators, 
 | Flag | Meaning |
 |---|---|
 | `--offline` | Check the files only. Do not wait for a running app. |
+
+### `lynkeus setup`
+
+```bash
+lynkeus setup [--platform <name>] [--device <name>] [--rebuild] [--targets <proposed|list>]
+```
+
+Takes an app from nothing to attached in one command, and is what an AI agent calls instead of running builds, Metro and `simctl` or `adb` through its shell. In order:
+
+1. **`init`**, when [`lynkeus status`](#lynkeus-status) finds the agent not set up. Its whole answer goes to `.lynkeus/runs/setup/init.txt`.
+2. **The device**, for each platform: `--platform` (`ios`, `android`, or both), else the `ios` and `android` in `cases.targets`, else the platforms the app builds for (iOS only on a Mac). It takes a booted Simulator, or a running emulator or phone, preferring the one `--device` or the configuration names. With none up, it boots only the one the project names: `device` (a Simulator's name or udid) or `avd` (an emulator) in `lynkeus.config.json`, or `--device`. It says what it booted, with the command that shuts it down. It never wipes a device.
+3. **Metro**, when nothing answers on port 8081 (`RCT_METRO_PORT`): `npx expo start --dev-client` or `npx react-native start`, with a clean cache after `init` changed the app, its log in `.lynkeus/runs/setup/metro.log`. A Metro that was already running when `init` changed the app is not restarted for you: it would hand the app a bundle without the token.
+4. **The development build**, with the project's own command: `npx expo run:ios --device <udid> --no-bundler`, `npx expo run:android --device <avd> --no-bundler`, `npx react-native run-ios --udid <udid> --no-packager` or `npx react-native run-android --deviceId <serial> --no-packager`. Its log is `.lynkeus/runs/setup/build-<platform>.log`. When the build `setup` made last is installed and nothing it depends on changed (the dependencies, `app.json`, `.env.local`), it launches that build instead; `--rebuild` builds anyway.
+5. **The launch and the attach**: the build opens the app; when it does not attach within two minutes, `setup` launches it once more and waits again.
+6. **`status`**, whose gaps and advice end the answer; the whole of it is in `.lynkeus/runs/setup/status.txt`.
+
+An app of the platform that is already attached skips the device's build and launch, so running `setup` again is cheap. The answer is a line per step. A failed step answers with the last lines of its log that say why, at most 15, and the log's path. Over MCP, the long steps send progress notifications to a client that asks for them.
+
+| Flag | Meaning |
+|---|---|
+| `--platform <name>` | `ios`, `android`, or both (repeat the flag or separate with commas). |
+| `--device <name>` | With one platform: the Simulator (name or udid), emulator (AVD name or `adb` serial) or phone (serial) to use. One that is not up is booted, a Simulator or an AVD. |
+| `--rebuild` | Build again even when the build `setup` made last is installed. |
+| `--targets <proposed\|list>` | Write `cases.targets`, once the person has said where cases must pass. Without it, `setup` only proposes them, as `status` does. |
+
+### `lynkeus guide`
+
+```bash
+lynkeus guide [topic] [section]
+```
+
+Prints one section of the Lynkeus skill. With a topic (`cases`, `targets`, `evidence`, `ci`, `determinism` or `troubleshooting`) and no section, it prints the topic's sections, one line each. With both, it prints that section only: `lynkeus guide cases mocks`. Without a topic, it prints the index: the cheap way to write a case and each topic's sections. Over MCP it is the `guide` tool, for clients that do not load skills. See [AI agents](/guides/ai-agents/#the-lynkeus-skill).
+
+### `lynkeus skill install`
+
+```bash
+lynkeus skill install [--force]
+```
+
+Installs the Lynkeus skill in `.claude/skills/lynkeus` and its Claude Code subagents `lynkeus-setup` and `lynkeus-runner` in `.claude/agents`, or updates them to this CLI's version. [`lynkeus init`](#lynkeus-init) runs it too. Each keeps a list of the files it wrote and their contents: `.lynkeus-skill.json` for the skill, `.claude/agents/.lynkeus-agents.json` for the subagents. When a file changed or went missing since, or when Lynkeus did not write it, that part is left as it is, and the output says so. See [Subagents for routine work](/guides/ai-agents/#subagents-for-routine-work).
+
+| Flag | Meaning |
+|---|---|
+| `--force` | Replace the skill and the subagents even when their files were changed. |
 
 ## os
 
@@ -638,10 +696,10 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 | `--list` | | Show the rules and gates, and what is held and for how long. |
 
 ```bash
-lynkeus mock 'GET /v3/accounts' --status 500 --delay 3000
-lynkeus mock '/v3/accounts' --body '[]' --times 1
-lynkeus mock 'POST /v3/payments' --lost
-lynkeus mock 'GET /v3/accounts' --hold     # the screen shows its loading state, and keeps it
+lynkeus mock 'GET /api/orders' --status 500 --delay 3000
+lynkeus mock '/api/orders' --body '[]' --times 1
+lynkeus mock 'POST /api/checkout' --lost
+lynkeus mock 'GET /api/orders' --hold     # the screen shows its loading state, and keeps it
 lynkeus mock --release                      # the request goes on and the list arrives
 lynkeus mock --clear
 ```
@@ -702,14 +760,19 @@ lynkeus os location <where>
 ### `lynkeus os language`
 
 ```bash
-lynkeus os language [tag]
+lynkeus os language [tag] [--app <bundleId>]
 ```
 
-**Simulator (iOS only).** Relaunches the app in a locale.
+**Simulator and Android.** Acts on the device the app is attached to. On an iOS Simulator it relaunches the app in a locale, and every later relaunch Lynkeus makes of that app on that Simulator (`app.relaunch`, the relaunch before a case, bringing the app back to the front) passes the same launch arguments, kept in `~/.cache/lynkeus/launch-args/`; on an Android emulator or phone it sets the app's own locale with `cmd locale set-app-locales`, which needs Android 13 (API 33) or later and fails with that reason below it; the app is stopped and launched again either way. A host (headless, FastSim) has no language to switch: the language it already runs in passes, and another is unsupported there (pin it with `launch.locale`).
 
 | Argument | Meaning |
 |---|---|
 | `tag` | Optional. A language tag such as `de-DE` or `en-US`. Without it, the locale in `lynkeus.config.json`. |
+
+| Flag | Meaning |
+|---|---|
+| `--app <bundleId>` | The app to relaunch. Without it, the app in `lynkeus.config.json`. Over MCP it is the `app` argument of `os_language`. |
+| `--device <udid\|name\|serial>` | The simulator or the emulator or phone (adb serial) to act on, when more than one is up. Without it, the device the app is attached to. Over MCP it is the `device` argument; the other `os` commands that act on a simulator or emulator take it too. |
 
 ## map
 
@@ -722,6 +785,8 @@ lynkeus map build [--as-base]
 ```
 
 Reads the source once and writes routes, `testID`s and navigations to `.lynkeus/graph.json`. Most other `map` commands need this file.
+
+You rarely need to run it. A command that reads the graph builds it first when the file is missing. It builds it again when a source file the graph was read from has changed or gone, or when a folder holding one has a new file. The check only reads file dates. Run `map build` yourself to see what was read and what could not be, or to keep a base for `map check`.
 
 | Flag | Meaning |
 |---|---|
@@ -741,7 +806,7 @@ Lists every route in the graph, and every route a run has actually opened.
 lynkeus map show <route>
 ```
 
-Lists the `testID`s and navigations a screen is likely to have, as read from source.
+Lists the `testID`s and navigations a screen is likely to have, as read from source. It also says how often the screen was read on a running app, or, when it was not, which cases went through it on their last passing run.
 
 | Argument | Meaning |
 |---|---|
@@ -753,7 +818,7 @@ Lists the `testID`s and navigations a screen is likely to have, as read from sou
 lynkeus map paths <route>
 ```
 
-Lists what leads to a route: edges observed in runs first, then edges read from source.
+Lists what leads to a route: edges observed in runs first, then edges read from source. Observed edges come from crawls and from every press a case, a flow, a session or an MCP client makes that lands on another route or opens or closes a sheet.
 
 | Argument | Meaning |
 |---|---|
@@ -804,7 +869,7 @@ Writes `.github/workflows/lynkeus-map-check.yml` in the app. On every pull reque
 | Flag | Default | Meaning |
 |---|---|---|
 | `--force` | | Overwrite the workflow if it exists. |
-| `--depth <n>` | `2` | How many imports away the check looks. |
+| `--depth <n>` | `4` | How many imports away the check looks. |
 
 ### `lynkeus map check`
 
@@ -856,7 +921,7 @@ Replays a flow (a JSON file of steps) with variables, and reports per-step timin
 | `--events` | Keep the app's analytics events per step, in `events.jsonl` in the run folder. This empties the app's event buffer. |
 
 ```bash
-lynkeus run flows/login.json --var phone=1124888418 --diff --screenshots
+lynkeus run flows/login.json --var phone=1155550123 --diff --screenshots
 ```
 
 ### `lynkeus events`
@@ -953,7 +1018,7 @@ lynkeus flake flows/login.json --times 10
 lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Opens every route that needs no params (or only the routes under the prefixes given) and records what renders.
+Opens every route not known to require params (or only the routes under the prefixes given) and records what renders. Which ones require them is read from the app's `…ParamList` types (`--params`, else `app/navigation/types.d.ts`, else wherever the sources declare them): a route typed `undefined` or with only optional keys is opened, and so is one whose params cannot be read, which then shows as a problem if it needs them. It jumps with `app.nav`, so sign in first for the screens behind it. A route that throws while rendering leaves a red box and no navigation: the route after it then finds none, so smoke names the error the app logged on the route that threw, relaunches the app without clearing its data (a session stays signed in) and opens the next route again, up to five times in one run. Each screen is written under `.lynkeus/runs/smoke/<time>`, with `summary.json`. Over MCP it is the `smoke` tool: it answers how many screens are clean, the ones with problems and where the files are.
 
 | Argument | Meaning |
 |---|---|
@@ -977,6 +1042,14 @@ Presses every control it finds and learns where each one leads. What it learns f
 The crawl finishes a screen before it goes anywhere, and remembers in `.lynkeus/frontier.jsonl` what it did not get to, so a second run continues instead of repeating.
 
 It is read-only by default. Every press happens, but the moment one makes the app write (a `POST`, `PUT`, `PATCH` or `DELETE`) the crawl reports it, stops exploring past it, and never presses that control again. Controls that must not be pressed at all go under `crawl.never` in `lynkeus.config.json`. Lynkeus ships no list of its own, because which controls are irreversible depends on the app.
+
+A press that sends the app to the background, such as a link that opens in the browser or a control that opens another app, leads outside the app. The crawl records what it opened, never presses that control again, and brings the app back to the front the way Lynkeus launches it (`simctl launch` on a simulator, the launcher intent on Android), so the app keeps its state. Only when the app does not come back is it relaunched. It needs the app's bundle id or application id: `app` in `lynkeus.config.json` or `--app`.
+
+A press that signs out (a Log Out button) leaves the way back behind the sign-in: the app's root then holds only the sign-in screens, and the screen the crawl came from is not mounted. With `crawl.login` in `lynkeus.config.json`, a macro from `cases.macros` that signs in (such as `app.signIn`), the crawl runs that macro there, goes back and carries on; it also signs in first when it starts on the screen the macro waits for. A screen that only a signed-out app shows (Login itself) is pressed through once and then left, since the crawl never signs out to return to it. Without `crawl.login`, the crawl stops at the sign-in and its summary says so, naming the key to set.
+
+A crawl stays on the app it started on: another app dialing the port (a second device's development build) is turned away until it ends, even while the crawled app is behind the browser or restarting. Interactive sessions drop a press whose way back is not known, so no edge is recorded across a switch of app.
+
+Over MCP, `crawl` is one of the default tools. A call there stops after one level and 12 presses unless it passes `depth` or `max`. It answers with a summary: the screens it stood on, the new edges, the problems, the presses it did not explore past because they wrote, and the presses that left the app and what they opened. It never sends one line per press.
 
 | Argument | Meaning |
 |---|---|
@@ -1003,12 +1076,16 @@ It is read-only by default. Every press happens, but the moment one makes the ap
 ### `lynkeus record`
 
 ```bash
-lynkeus record [--out <flow.json>] [--so-far] [--screenshots]
+lynkeus record [start|stop] [id] [--write] [--title <text>] [--out <flow.json>] [--so-far] [--screenshots]
 ```
 
-Watches what a person does in the app. Ctrl-C writes a flow with each step and what it caused.
+Watches what a person does in the app.
 
-Touches are traced on device builds mounted with `auto()`. A headless host records routes and requests only. Lines typed on stdin run as commands meanwhile.
+In a terminal, Ctrl-C writes a flow with each step and what it caused; lines typed on stdin run as commands meanwhile.
+
+Over MCP (the `record` tool) or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop [id]` drafts a case: a step per touch on its testID or text (with `nth` when several match), what was typed into the focused field (a masked one is left to fill), `app.wait` for each screen it led to and each write the app sent, the way to where the recording began, and a few `app.see` of where it ended. A touch that scrolled a list, or landed on nothing with a testID or text, is kept as a comment. `--write` saves it in the cases folder; run it with `case run` before relying on it. Commands other tools run meanwhile are recorded too. A view another process draws over the app (iOS's Save Password prompt after a typed sign-in) is handled as a case run handles it: a prompt with a Not Now button is answered, one with no words is relaunched past on the Simulator, and the draft gets an `on: ios` block that relaunches the app and waits for the screen under it. When nothing gets past it, `record stop` says so and what the person can do.
+
+Touches are traced on Simulator and emulator development builds mounted with `auto()`. A headless host records routes and requests only; `record start` refuses it, and Lynkeus FastSim, saying so.
 
 | Flag | Meaning |
 |---|---|
@@ -1040,7 +1117,7 @@ The tree is the screen as nested lines: kinds, labels, `testID`s, values and sta
 ### `lynkeus case run`
 
 ```bash
-lynkeus case run [files]… [--host] [--host-heap <percent>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--progress <json|none>]
+lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--progress <json|none>]
 ```
 
 Runs cases: the setup through fixtures, the steps against the app, and the evidence when one fails. The file format is in the [Case format reference](/reference/case-format/).
@@ -1053,29 +1130,34 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 
 | Flag | Default | Meaning |
 |---|---|---|
+| `--on <targets>` | | Run the cases on several targets at the same time. `targets` runs each case on the targets the project declared (`cases.targets`, or the case's own `targets:`); a declared target this machine does not have makes the check incomplete and fails the run. `all` runs every target this machine has, and one it does not have is named with the reason without failing the run. Or name them, separated by commas: `headless`, `fastsim:ios`, `fastsim:android`, `ios` (the app on the iOS Simulator), `android` (the app on the Android emulator or a phone), `fastsim` (the last bundle, either platform). The iOS and Android apps run side by side on the same driver port, each on its own connection. `simulator` (also `emulator`, `device`) is whichever device app is attached. The answer is one line per case per target; a case that fails on any target that ran fails the run. Cannot be combined with `--host`, `--host-command`, `--keep-hosts` or `--ports`. See [Where a case must pass](/guides/writing-cases/#where-a-case-must-pass). |
+| `--bundle <dir>` | the last bundle under `.lynkeus` of the target's platform | With `--on` and a FastSim target: the folder `fastsim-bundle` made. |
 | `--host` | | Start `lynkeus headless start` for the run and stop it afterwards. If the host dies during a case, or its app stops answering, it is started again before the next case. See [Hosts that die](#hosts-that-die). |
 | `--host-heap <percent>` | `60` | With `--host` or `--keep-hosts`: before each case, ask the host how full its heap is, and start it again when it is past this percent of its limit. |
 | `--once` | | No second chance for a case that fails. |
 | `--seed <text>` | `launch.seed`, then `LYNKEUS_SEED` | Makes `{{random.letters}}` and `{{random.digits}}` repeat from run to run, and tells a host the run starts. See [Launch facts](#launch-facts). |
-| `--locale <tag>` | `launch.locale`, then `LYNKEUS_LOCALE` | The language tag a host the run starts launches with, such as `es-AR`. |
+| `--locale <tag>` | `launch.locale`, then `LYNKEUS_LOCALE` | The language tag a host the run starts launches with, such as `fr-FR`. |
 | `--time-zone <zone>` | `launch.timeZone`, then `LYNKEUS_TIME_ZONE` | The IANA time zone a host the run starts launches with, such as `Europe/Madrid`. |
 | `--epoch <iso>` | `launch.epoch`, then `LYNKEUS_EPOCH` | The instant the app's clock starts at on a host the run starts, as ISO 8601 or milliseconds since 1970. |
 | `--continue` | | Keep running a case's steps after one fails. A failed setup still stops the case. |
-| `--seen <dir>` | | Write `<dir>/<case id>.json` with the screens each passing case went through, for a coverage map. |
+| `--seen <dir>` | `.lynkeus/seen` | Where to write `<case id>.json` with the screens each passing case went through and the screen after each step. [`case coverage`](#lynkeus-case-coverage) and [`case new`](#lynkeus-case-new) read it. |
 | `--report <file>` | | Append one JSON line per case to this file. |
 | `--events <dir>` | | Keep what the app told its analytics, per case, as `<dir>/<case id>/events.jsonl`. |
 | `--out <dir>` | | Write the run as a directory a report can read: `run.json` and `cases.jsonl`, one line per attempt, and `progress.ndjson`. |
 | `--no-app-events` | | With `--out`: leave the app's own event list unread. Reading it can turn on the app's tracking debug, which may draw on the screen, and frames that two runs compare should not have it. |
 | `--screenshots` | | With `--out`: a frame of the screen after every app step. |
-| `--settle <ms>` | `150` | With `--screenshots`: how long the screen must stay still before a frame is taken. Use 700 for frames that two runs are compared by. |
-| `--frames-on-change` | | With `--screenshots`: a step that only looks (`app.see`, `app.wait`) on an unchanged screen shares the last frame. |
+| `--settle <ms>` | `150` | With `--screenshots`: how long the screen must stay still before a frame is taken. Use 700 for frames that two runs are compared by. Over MCP, `case_run` takes `settle`, `still` and `frames` too. |
+| `--frames-on-change` | | With `--screenshots`: a step that only looks (`app.see`, `app.wait`) on an unchanged screen shares the last frame. Frames are the slow part of a run on a Simulator or emulator; a run that spends much of its time on them says so, and one that repeats cases already run there suggests headless or Lynkeus FastSim for iterating, keeping the device for the final check. |
+| `--keep-frames <dir>` | | With `--screenshots`: keep each passing case's frames here, to compare a later failure with. |
+| `--base-frames <dir>` | | With `--out`: put the frame kept there of a failed step beside it in the run. |
 | `--still <ms>` | | With `--screenshots`, on a simulator or an emulator: take each frame again until two in a row match, this many ms apart. For a native transition the agent cannot see. |
-| `--frames <avif\|png>` | `avif` | With `--screenshots`: `avif` is about a fifth of a PNG's bytes where the host writes it (Lynkeus FastSim), and about 4 % where the CLI encodes a simulator's or an emulator's PNG again. `png` is exact, and only for frames that two runs compare pixel for pixel. |
-| `--video` | | With `--out`: film each case, where the host offers a `record` command (it names it in `hello`). The built-in headless host and a simulator or emulator session offer none, so a run there keeps its screenshots and no film. A host on another machine, such as FastSim in a Linux VM or on a server, films there, and the CLI fetches the film. Each step says at what second it began. |
+| `--frames <avif\|png>` | `avif` | With `--screenshots`: `avif` is about a fifth of a PNG's bytes where the host writes it (Lynkeus FastSim), and a few percent where the CLI encodes a simulator's or an emulator's PNG again, at most 804 px wide (twice an iPhone's points). `png` is exact, and only for frames that two runs compare pixel for pixel. |
+| `--video` | | With `--out`: film each case. A host that offers a `record` command (it names it in `hello`) films it; a Simulator is filmed with `xcrun simctl io recordVideo` and an emulator or Android phone with `adb shell screenrecord` (3 minutes at most), pulled when the case ends. The built-in headless host draws nothing, so a run there keeps no film. A host on another machine films there, and the CLI fetches the film. Each step says at what second it began. With ffmpeg installed, each film is then encoded again as H.264 at most 804 px wide, kept only when smaller (a Simulator film comes out at about a tenth). |
 | `--traces` | | Listen for the backend's OpenTelemetry traces (OTLP over HTTP) and keep, under each step, what the backend did for it. Point the backend's `OTEL_EXPORTER_OTLP_ENDPOINT` at `http://localhost:<traces-port>`. |
 | `--traces-port <port>` | `4318` | Where `--traces` listens. |
-| `--push` | | With `--out`: upload the run to the report service and print the report's address. The report is made when the run starts and fills case by case, so the address works from the first case. See [Reports](/guides/reports/). |
-| `--project <name>` | the app's folder name | With `--push`: the project the run is filed under. |
+| `--push` | | With `--out`: upload the run to the report service and print the report's address. The report is made when the run starts and fills case by case, so the address works from the first case. On by itself with `report.push.caseRun`; then `--out` defaults to a folder under `.lynkeus/runs/push/`. An upload that fails, or a missing key, leaves the results and the exit code as the cases made them, and a line says how to retry. See [Reports](/guides/reports/). |
+| `--no-push` | | Do not upload this run, whatever `report.push` says. |
+| `--project <name>` | `report.project`, else the app's folder name | The project the run is filed under when it is uploaded. |
 | `--video-fps <n>` | `30` | Frames per second of the film. |
 | `--video-scale <n>` | | Pixels per point of the film, where the host can choose one. FastSim takes 1 to 3 and uses 2 unless told. |
 | `--flakes <file>` | `.lynkeus/flakes.json` | The ledger of how each case did across runs. |
@@ -1083,15 +1165,18 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--jobs <n>` | `1` | How many cases run at once, each on its own host. Needs `--ports`. |
 | `--ports <list>` | | The driver port of each job, comma-separated: where its host dials in. |
 | `--host-command <command>` | | A command that starts a fresh host for every case; Lynkeus stops it afterwards. `{port}` is replaced by the port the host must dial, `{job}` by the job's number, and `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` by the run's [launch facts](#launch-facts) (empty when the run sets none). |
-| `--keep-hosts` | | With `--host-command`: start each job's host once and keep it for that job's cases, instead of a fresh host per case. It is started again before a case when it exited, its app stopped answering, or its heap is past `--host-heap`. A case that failed because its host died says so. |
-| `--host-timeout <ms>` | `600000` | With `--keep-hosts`: how long a host may take to attach. It builds the app first, which is the slow part. |
+| `--keep-hosts` | | With `--host-command`: start each job's host once and keep it for that job's cases, instead of a fresh host per case. It is started again before a case when it exited, its app stopped answering, or its heap is past `--host-heap`. A case that failed because its host died says so. A FastSim host (`fastsim-run`) is started for every case anyway, since nothing would reset the app a kept one holds. |
+| `--host-timeout <ms>` | `600000` | How long a host this run starts may take to attach, kept or started for a case (a headless host builds the app first, which is the slow part). One that doesn't attach in time ends its job, and the cases left are not run. |
 | `--in-order` | | With `--jobs`: take the cases in the order given, not the longest first. |
 | `--ahead <n>` | `0` | Make up to this many setups ahead of their cases while others run. `0` makes none. |
 | `--idle <share>` | `0.25` | With `--ahead`: start a setup only while this share of the CPU is idle. |
 | `--dry-run` | | Parse the cases and list their steps without running them. Nothing is written. |
+| `--brief` | | With `--on`: only the cases that did not pass (or passed on a retry), each target's count, and each target's notes cut to their first line. For a suite on several targets, where thirty green lines say nothing. |
+| `--verbose` | | Print a failed case whole: its full error, the whole screen at the failure and every request. Without it the screen is cut to what a check can name (rows of a list counted, testIDs and controls first), only requests that failed, never answered or were mocked are listed, and a notice the last run in the same process gave word for word is one line. `cases.jsonl`, `--report` and `--json` always keep everything. |
+| `--budget <s>` | | Stop the run after this many seconds, as `case stop` does: no case starts after it, and the answer names the cases it didn't reach. Over MCP it is 1500 unless the caller passes another value; `0` means no limit. |
 | `--progress <json\|none>` | | How the run says where it is, besides `progress.ndjson`. `json` prints one event per line on stdout, and the summary then goes to stderr. `none` leaves out the live status line. See [Progress](#progress). |
 
-`--screenshots`, `--video` and `--push` all need `--out`. `--jobs` above 1 and `--host-command` need one port per job in `--ports`. A case with `exclusive: true` in its frontmatter runs alone under `--jobs`: it waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases that were asked for after it, and the run prints `… <id> runs alone: waiting for the cases in flight to end`.
+`--screenshots`, `--video` and `--push` all need `--out`. `--jobs` above 1 and `--host-command` need one port per job in `--ports`. When `--host-command` starts a [Lynkeus FastSim](/guides/fastsim/) `fastsim-run` on a bundle older than the app's code, the bundle is made again with the `fastsim-bundle` beside it before any host starts; if that cannot be done, the run exits 1 with the command to run. A case with `exclusive: true` in its frontmatter runs alone under `--jobs`: it waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases that were asked for after it, and the run prints `… <id> runs alone: waiting for the cases in flight to end`.
 
 ```bash
 lynkeus case run cases/gift.md --host
@@ -1111,9 +1196,13 @@ A long run says where it is, in three places.
 
 #### Hosts that die
 
+A host that runs out of memory or crashes in the middle of a case takes the app with it, and every case after it would fail with `No app attached`. With `--host`, or with `--host-command` and `--keep-hosts` (one host per job), the run asks before each case whether the host is still there, and starts it again when it is not. The case that lost the host still fails, and its reasons say how the host ended, with its last words and the path of its log. A host started again writes a log of its own (`lynkeus-headless-<pid>-2.log` in the temporary folder, the first being `lynkeus-headless-<pid>.log`), so the one that died keeps what explains it.
+
+Before each case the run also asks the host how full its heap is, and writes one line (`host: heap 1240 MB of 4096 MB`). Past `--host-heap` percent of the limit, it starts the host again, so a case does not begin on a host about to run out. `lynkeus call memory` gives the same reading by hand.
+
 #### Launch facts
 
-A run can pin four facts the app would otherwise take from the machine it runs on: a `seed` for random values, the `locale`, the `time zone`, and the `epoch`, the instant the app's clock starts at. Each one comes from its flag, else from `launch` in [`lynkeus.config.json`](/reference/configuration/#launch), else from its environment variable. A value that cannot be used (`--time-zone Mars/Olympus`) stops the run before it starts, with exit code `2`.
+A run can pin four facts the app would otherwise take from the machine it runs on: a `seed` for random values, the `locale`, the `time zone`, and the `epoch`, the instant the app's clock starts at. Each one comes from its flag, else from `launch` in [`lynkeus.config.json`](/reference/configuration/#launch), else from its environment variable. A value that cannot be used (`--time-zone Mars/Base`) stops the run before it starts, with exit code `2`.
 
 What each host does with them:
 
@@ -1121,17 +1210,37 @@ What each host does with them:
 |---|---|---|---|---|
 | Headless (`--host`) | `Math.random` repeats from the same place at launch and after each case | `react-native-localize` answers it | the host process runs in it (`TZ`) | `Date` starts there and runs on; `lynkeus clock --reset` returns to it |
 | `--host-command` | passed in the environment and in `{seed}` | `{locale}` | `{time-zone}` | `{epoch}` |
-| Simulator or emulator, attached | the cases' own `{{random.*}}` values | not applied | not applied | not applied |
+| Lynkeus FastSim (`--on fastsim:*`, a `fastsim-run` host command) | as `--host-command` | applied at launch | as `--host-command` | as `--host-command` |
+| Simulator or emulator, attached | the cases' own `{{random.*}}` values only; the app's `Math.random` is its own, so `seed` is listed as unsupported | not applied | not applied | not applied |
 
 A host started with `--host-command` receives `LYNKEUS_SEED`, `LYNKEUS_LOCALE`, `LYNKEUS_TIME_ZONE` (and `TZ`) and `LYNKEUS_EPOCH` in its environment, and the placeholders in the command. [Lynkeus FastSim](/guides/fastsim/) reads them as its defaults. A simulator or emulator that is only attached keeps the Mac's time zone and clock, so the run says on stderr which facts it could not pass on, and lists them under `launch.unsupported` in `run.json`. A run without the flags and without `launch` records nothing.
 
 ```bash
-lynkeus case run --host --out run --seed 1 --locale es-AR --time-zone America/Argentina/Buenos_Aires --epoch 2026-03-01T09:00:00Z
+lynkeus case run --host --out run --seed 1 --locale fr-FR --time-zone Europe/Paris --epoch 2026-03-01T09:00:00Z
 ```
 
-A host that runs out of memory or crashes in the middle of a case takes the app with it, and every case after it would fail with `No app attached`. With `--host`, or with `--host-command` and `--keep-hosts` (one host per job), the run asks before each case whether the host is still there, and starts it again when it is not. The case that lost the host still fails, and its reasons say how the host ended, with its last words and the path of its log. A host started again writes a log of its own (`lynkeus-headless-<pid>-2.log` in the temporary folder, the first being `lynkeus-headless-<pid>.log`), so the one that died keeps what explains it.
+### `lynkeus evidence`
 
-Before each case the run also asks the host how full its heap is, and writes one line (`host: heap 1240 MB of 4096 MB`). Past `--host-heap` percent of the limit, it starts the host again, so a case does not begin on a host about to run out. `lynkeus call memory` gives the same reading by hand.
+```bash
+lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push]
+```
+
+Runs cases with everything a person reviews (a frame after every step, a film of each case and `report.html`) and answers only what points at it:
+
+- the path of each `report.html`, one per target with `--on`;
+- one line per case with its result on each target, and for a failure, the target, the step and the first line of its error;
+- the frames that look wrong: an action (`app.press`, `app.type`, `app.swipe`, `app.back`, `app.nav`, `app.deeplink`) whose frame is identical to the step before's, which means it changed nothing on screen; and a frame taken while the app was inactive or in the background on a Simulator or emulator, which shows a system view or another app instead of the app, or while a view the app did not draw was in front of an active app (iOS's Save Password sheet); and a frame a host took while its screen still moved. Before each frame, a host that keeps its own clock (Lynkeus FastSim) is asked to wait until its screen stands still, at most 1.5 s on its clock, which costs no real time: the tree can be settled while a keyboard inset or a layout animation is still being drawn. A frame whose screen never stood still is named here. And for a case run on two targets, the first step whose screen sits lower on one than on the other, as if a band such as a navigation header is drawn on one and not the other (between two platforms, only a band as tall as a header counts).
+
+It is `case run --out <dir> --screenshots --video` underneath, on the targets `--on` names (as in [`case run`](#lynkeus-case-run)), on the attached app, or headless with `--host`. The run goes to `.lynkeus/runs/evidence/<time>` unless `--out` says otherwise, and the run's whole answer is kept as `answer.txt` there. Each case also gets a contact sheet, `<case>/contact.jpg`: its frames downscaled and numbered by step, small enough for an agent to read instead of the frames (needs `sharp`, installed by default where it builds).
+
+| Flag | Meaning |
+|---|---|
+| `--on <targets>` | As `case run --on`. Without it, the attached app. |
+| `--host` | Host the app in Node for the run. Not with `--on`. |
+| `--out <dir>` | Where the run goes. |
+| `--no-video` | Frames only, no film. |
+| `--push` | Upload the run to the reports service and print its address. On by itself with `report.push.evidence`. |
+| `--no-push` | Do not upload, whatever `report.push` says. |
 
 ### `lynkeus case status`
 
@@ -1197,12 +1306,14 @@ lynkeus case coverage [--route <Route>] [--seen <dir>]
 
 Says which of the app's screens the cases touch, which none does, and which screens a case names that the app no longer has.
 
-A screen counts as touched when a case goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run --seen <dir>`). The screens come from the route graph, so run `lynkeus map build` first.
+A screen counts as touched when a case goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (kept by `case run` in `.lynkeus/seen`). The screens come from the route graph, which is built or rebuilt first when it is missing or older than the source.
+
+When three or more case files open their setup or their steps with the same app steps (two or more, the same but for key order, spacing and `timeoutMs`), it ends with one hint: the cases, how many steps, and the entry to put under `cases.macros` so each case calls them in one step. If a declared macro already has those steps, the hint names it. Without such a repetition there is no hint.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--route <Route>` | | Only this screen: the cases that touch it. |
-| `--seen <dir>` | `.lynkeus/seen` | Where `case run --seen` kept the screens of passing cases. |
+| `--seen <dir>` | `.lynkeus/seen` | Where `case run` kept the screens of passing cases. |
 
 ### `lynkeus case impact`
 
@@ -1214,11 +1325,19 @@ Lists the cases a branch's changes reach, so that you can run only those, and th
 
 It takes the screens that the diff against `--base` touches or imports, as [`map check`](#lynkeus-map-check) finds them, and crosses them with what each case covers, as [`case coverage`](#lynkeus-case-coverage) finds it.
 
+A changed string table (a file of object literals of strings, lists of strings in them included, such as the app's translations) reaches only the cases whose steps (or the macros they call) name a changed text, old or new, or a testID written on the element that shows a changed key. The other cases on the screens that show it are not listed; a screen showing it that no such case is on is listed as reached and touched by no case. When a changed key is not named anywhere by its whole key, or the file holds a value that is not a string (a number, a computed value), every importer counts and a line says why. A file whose change is only testIDs, accessibility labels, comments or formatting reaches no screen; it reaches the cases whose steps (or macros) name a changed testID, old or new, or a changed label's text. `map check`, `map impact` and `ci --affected` narrow string tables and testIDs the same way.
+
+When git cannot make the diff (a `--base` that is not a ref in the checkout, or a shallow checkout that does not hold where the branch left its base), `case impact`, `map check` and `ci --affected` fail with exit code 1 and say why: git's own message, then the fix (`git fetch origin <branch>`, `git fetch --unshallow`, or `fetch-depth: 0` in `actions/checkout`). Over MCP, `case_impact` answers with that error. They never report that nothing changed, which would pass a branch nobody tested.
+
+Cases the diff edits itself run too, whatever screens they cover: case files changed or new, cases calling a macro whose steps changed in `lynkeus.config.json`, and every case when that file changes what they run with (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` and the like) or a fixtures server or headless entry does. Reports-only settings (`report`, `ci`, `device`) change nothing. `lynkeus ci --affected` does the same.
+
+When the change reaches any screen, a case with no record in `--seen`, or one that kept no screen (it never passed here, or the checkout is fresh), is listed too, as `no record of the screens it passes`: a case can reach a screen by pressing, which its source does not say. `ci --affected` does the same.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `--base <ref>` | `main` | The git ref to diff against. |
 | `--depth <n>` | `4` | How many imports away a change still reaches a screen. |
-| `--seen <dir>` | `.lynkeus/seen` | Where `case run --seen` kept the screens of passing cases. |
+| `--seen <dir>` | `.lynkeus/seen` | Where `case run` kept the screens of passing cases. |
 | `--files` | | Print only the case files, one per line. |
 
 ```bash
@@ -1234,8 +1353,8 @@ lynkeus case new <id> [--to <Route>] [--from <Route>] [--title <text>] [--write]
 Drafts a case for a screen, for you to finish. It prints:
 
 - the frontmatter, with the questions a reader needs answered;
-- the setup that the project's fixtures server offers (from `lynkeus.describe`), commented out, because what state the case needs is your call;
-- the presses from `--from` to the screen, as [`map plan`](#lynkeus-map-plan) knows them (without a known way, an `app.nav` and a hint to run `lynkeus crawl --to`);
+- one comment naming the fixtures the project's server offers (from `lynkeus.describe`), because what state the case needs is your call; none while the server is still the example `case init` wrote;
+- the way to the screen. When an existing case reaches it, that case's way, under a comment that names the case: its setup and its steps up to the screen, or with `--from` only the steps after that screen. A case reaches the screen when its last passing run was on it after a step (`.lynkeus/seen`), or when a step goes to it, waits for it or checks it. The shortest way wins. Otherwise, the presses from `--from` as [`map plan`](#lynkeus-map-plan) knows them (without a known way, an `app.nav` and a hint to run `lynkeus crawl --to`). Without `--from`, a project macro that can start from anywhere (its first step is an app command, a relaunch, a jump or a fixture) and lands on the screen, or on one with no more presses left than the whole way, is used instead, with the presses from where it lands. A testID the source no longer writes is never drafted: an edge or a case way that names one is left out. Waits are written `app.wait: { target: <Route>, timeoutMs }`, and a layer that opens `app.see: { layer: true }`;
 - the checks left to write.
 
 | Argument | Meaning |
@@ -1244,8 +1363,8 @@ Drafts a case for a screen, for you to finish. It prints:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--to <Route>` | | Required. The screen the case is about. It must be in the route graph, so run `lynkeus map build` first. |
-| `--from <Route>` | `cases.start` | Where the case begins. One of the two is required. |
+| `--to <Route>` | | Required. The screen the case is about. It must be in the route graph, which is built or rebuilt first when it is missing or older than the source. |
+| `--from <Route>` | `cases.start` | Where the case begins. Without either, the screen an attached app shows (in a session or over MCP), else the first screen the navigator declares; a comment in the draft says which. |
 | `--title <text>` | | What a person can do there, as the report will title it. |
 | `--write` | | Save it as `<cases dir>/<id>.md` instead of printing it. It never overwrites a file that is there. |
 
@@ -1255,7 +1374,7 @@ Drafts a case for a screen, for you to finish. It prints:
 lynkeus case here <id> [--title <text>] [--write] [--host]
 ```
 
-Drafts a case from the screen the app shows now, with checks that pass as it is. It reads the attached app's screen and writes a case that goes to its route (`app.nav`, when it has one) and sees up to three things on it, `testID`s first and then texts. Use it for a project's first case that runs green at once, or as the start of one for a screen.
+Drafts a case from the screen the app shows now, with checks that pass as it is. It reads the attached app's screen and writes a case that goes there the way `case new` drafts it: the steps of a case that reaches that screen, sign-in included, else the route map's presses from `cases.start`, else `app.nav` to its route with a note that a jump works only where the route is mounted (a signed-in screen cannot be jumped to from a signed-out app). Then it sees up to three things on it, `testID`s first and then texts. Use it for a project's first case that runs green at once, or as the start of one for a screen.
 
 | Argument | Meaning |
 |---|---|
@@ -1275,26 +1394,46 @@ lynkeus case run --host
 ### `lynkeus ci`
 
 ```bash
-lynkeus ci [--affected] [--base <ref>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run]
+lynkeus ci [--affected] [--base <ref>] [--on-diff-error <fail|all>] [--jobs <n>] [--out <dir>] [--keep-up] [--dry-run] [--push] [--no-push]
 ```
 
 Runs the suite the way a CI job does: it brings the backend up, runs the cases across N headless hosts, reports, and tears everything down. It runs `case run` with `--host-command` and `--keep-hosts`, so a host that dies takes one case with it, not every case after it. The exit code is the suite's.
 
-It reads the `ci` section of `lynkeus.config.json` (see [CI configuration](/reference/configuration/#ci)): the commands that start and stop your backend, a URL to wait for, how many hosts to run and the command that starts one, whether to push, and more `case run` flags. Lynkeus knows no backend, so it runs only what you give it. The hosts' ports start at `LYNKEUS_PORT` or `port` in the configuration (8123 unless told) and count up by one per host. It always runs `case run` with `--jobs`, `--ports`, `--host-command`, `--keep-hosts`, `--out` and `--screenshots`. When `GITHUB_STEP_SUMMARY` is set, it appends the run's summary there.
+It reads the `ci` section of `lynkeus.config.json` (see [CI configuration](/reference/configuration/#ci)): the commands that start and stop your backend, a URL to wait for, how many hosts to run and the command that starts one, whether to push, and more `case run` flags. Lynkeus knows no backend, so it runs only what you give it. The hosts' ports are the free ones from `LYNKEUS_PORT` or `port` in the configuration up (8123 unless told): a port another process listens on or another case run claims is passed over, and the run says so. Every host the run started is stopped when it ends, fails or gets SIGINT or SIGTERM, also when `case run` itself died. It always runs `case run` with `--jobs`, `--ports`, `--host-command`, `--keep-hosts`, `--out` and `--screenshots`. When `GITHUB_STEP_SUMMARY` is set, it appends the run's summary there. It also writes a pull request comment to `<out>/comment.md`: the failed cases with their step, screen and report link when the run was pushed.
 
 | Flag | Default | Meaning |
 |---|---|---|
+| `--keep-base-frames` | | On the base branch: keep each passing case's frames in `.lynkeus/base-frames`, for a pull request's failure to be shown beside the same step there. |
 | `--affected` | | Run only the cases that the changes against `--base` reach, as `case impact` finds them. It builds the route graph first if there is none. With no case to run, it says so and exits with 0. |
 | `--base <ref>` | `origin/main` | The git ref `--affected` diffs against. |
+| `--on-diff-error <fail\|all>` | `fail` | What `--affected` does when git cannot diff against `--base` (an unknown ref, a shallow checkout without the base): fail the job with git's message and the fix, or run every case. |
 | `--jobs <n>` | `ci.hosts.count`, else `2` | How many hosts, and so how many cases at once. |
 | `--out <dir>` | `lynkeus-run` | Where the run goes. |
 | `--keep-up` | | Leave the backend up afterwards. The hosts end with the run. |
 | `--dry-run` | | Say what it would do and run nothing. |
+| `--push` | | Upload the runs. On by itself with `ci.push` or `report.push.ci`. |
+| `--no-push` | | Upload nothing. |
+
+An upload that fails is said in the job summary, with how to retry, and changes no exit code.
 
 ```bash
 lynkeus ci --dry-run
 lynkeus ci --affected --base origin/main
 ```
+
+### `lynkeus ci setup`
+
+```bash
+lynkeus ci setup [--write] [--force]
+```
+
+Proposes how CI runs the cases on each pull request: the CI found (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the targets, the runner, about how long, the backend need and the secrets with the commands that set them. Writes nothing without `--write`. See [Running on CI](/guides/ci/#let-ci-setup-write-the-workflow). Over MCP, the `ci_setup` tool.
+
+| Flag | Meaning |
+|---|---|
+| `--write` | Write `.github/workflows/lynkeus.yml`. |
+| `--force` | Overwrite it, or write it beside another workflow that runs Lynkeus. |
+| `--base-frames` | Run the cases on pushes to the default branch too, so the comment shows a failure beside how that step looked there. One more job per merge. |
 
 ### `lynkeus fixtures describe`
 
@@ -1318,6 +1457,38 @@ lynkeus fixtures check
 
 Tells whether the project's fixtures server keeps the fixtures protocol. It starts the server, asks `lynkeus.describe` and checks the answer: a list of commands, no name twice, a protocol version this Lynkeus knows, and whether the server says it is up. It changes nothing in the backend. See [Fixtures](/guides/fixtures/).
 
+### `lynkeus reports`
+
+```bash
+lynkeus reports <setup|list|history|flaky|push> [what] [--project <name>] [--push-on <list>] [--runs <n>]
+```
+
+One command for the reports service, and the `reports` tool over MCP.
+
+| Action | What it does |
+|---|---|
+| `setup` | Writes `report` in `lynkeus.config.json` and makes an empty key file, `.lynkeus/reports.env`, that git ignores, then says where you make a key and paste it. A key file that is there is never written over. |
+| `list` | As `report list`. |
+| `history <case>` | As `report history`. |
+| `flaky` | As `report flakes`. |
+| `push <run dir>` | As `report push`. |
+
+No argument takes the key and nothing prints it.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--project <name>` | `report.project`, else the app's folder name | The project (`list`: only its runs; without it, all). |
+| `--push-on <list>` | what `report.push` has, else `evidence,ci` | `setup`: which runs upload by themselves: `case-run`, `evidence`, `ci`, comma-separated, or `none`. |
+| `--runs <n>` | per action | `list`, `history`, `flaky`: how many runs to read. |
+
+### `lynkeus cloud`
+
+```bash
+lynkeus cloud [tool] [--args <json>]
+```
+
+Asks the reports service (lynkeus.io) one of its MCP tools with the project's reports key (`LYNKEUS_REPORTS_KEY`, else `.lynkeus/reports.env`), which nothing prints. With no tool it lists the service's tools with their arguments: today `pass_rate_trend`, `case_durations`, `flaky_trend`, `events_and_errors`, `usage`, and the report readers (`list_runs`, `get_run`, `get_case`, `get_step`, `get_frame`, `case_history`, `flaky_cases`). With one, it calls it with `--args`, a JSON object, and prints its answer on one line; an image a tool answers is saved under `.lynkeus/cloud/` and its path printed. A tool that takes `project` gets `report.project` (else the app's folder name) unless the arguments name one; `"project": ""` asks about the whole organization. A tool the service adds appears with no new CLI. Exit code 1 when the service refuses the key or the tool fails, 2 for bad arguments or an unknown tool. Over MCP it is the `cloud` tool.
+
 ### `lynkeus report push`
 
 ```bash
@@ -1326,7 +1497,7 @@ lynkeus report push <dir> [--project <name>]
 
 Uploads a run to the report service and prints the report's address. It uploads what `case run --out <dir>` wrote: the run, its cases, and every frame and film they name.
 
-The service's address and the organization's key come from `LYNKEUS_REPORTS_URL` and `LYNKEUS_REPORTS_KEY`. The address must be HTTPS (loopback is allowed), the upload follows no redirects, and a symlink or hard link in the run folder that points outside it is refused. A film the organization's plan does not keep is left out, and the command says so.
+The service's address comes from `LYNKEUS_REPORTS_URL`, and the organization's key from `LYNKEUS_REPORTS_KEY` or `.lynkeus/reports.env`. The address must be HTTPS (loopback is allowed), the upload follows no redirects, and a symlink or hard link in the run folder that points outside it is refused. A film the organization's plan does not keep is left out, and the command says so.
 
 | Argument | Meaning |
 |---|---|
@@ -1334,19 +1505,20 @@ The service's address and the organization's key come from `LYNKEUS_REPORTS_URL`
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project <name>` | the app's folder name | The project the run is filed under. |
+| `--project <name>` | `report.project`, else the app's folder name | The project the run is filed under. |
 
 ### `lynkeus report list`
 
 ```bash
-lynkeus report list [--limit <n>]
+lynkeus report list [--limit <n>] [--project <name>]
 ```
 
-Lists the organization's reports, newest first. Each line shows when the run started, its project and platform, how many cases passed, and the report's address.
+Lists the organization's reports, newest first. Each line shows when the run started, its project and target, how many cases passed, and the report's address.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--limit <n>` | `20` | How many runs to list. At most 100. |
+| `--project <name>` | all | Only this project's runs. |
 
 ### `lynkeus report plan`
 
@@ -1354,12 +1526,12 @@ Lists the organization's reports, newest first. Each line shows when the run sta
 lynkeus report plan [--upgrade] [--manage]
 ```
 
-Shows the organization's plan. Free keeps frames for 7 days and one project. Team keeps films too, for 90 days, and any number of projects.
+Shows the organization's plan. See the plans at https://lynkeus.io/pricing.
 
 | Flag | Meaning |
 |---|---|
-| `--upgrade` | Print the Stripe checkout address for the Team plan. |
-| `--manage` | Print the Stripe portal address for a paying organization: the card, the invoices and canceling. |
+| `--upgrade` | Print the address where an owner changes the plan. |
+| `--manage` | Print the address where an owner manages billing. |
 
 ### `lynkeus report flakes`
 
@@ -1367,11 +1539,11 @@ Shows the organization's plan. Free keeps frames for 7 days and one project. Tea
 lynkeus report flakes [--project <name>] [--runs <n>]
 ```
 
-Lists the cases that do not always pass at the first try, across the project's last runs, the least reliable first. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where the case went wrong. A case that failed its last three runs is reported as broken rather than flaky. Needs the Team plan.
+Lists the cases that do not always pass at the first try, across the project's last runs, the least reliable first. Each line shows the recent runs newest first (✓ passed, ↻ passed on a retry, ✗ failed) and the last report where the case went wrong. A case that failed its last three runs is reported as broken rather than flaky. Your organization's plan must include it.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project <name>` | the app's folder name | The project. |
+| `--project <name>` | `report.project`, else the app's folder name | The project. |
 | `--runs <n>` | `30` | How many of the latest runs to read. |
 
 ### `lynkeus report history`
@@ -1388,7 +1560,7 @@ Shows how one case came out in each of the project's last runs, newest first: �
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--project <name>` | the app's folder name | The project. |
+| `--project <name>` | `report.project`, else the app's folder name | The project. |
 | `--runs <n>` | `50` | How many of the latest runs to read. |
 
 ### `lynkeus report prune`
@@ -1415,21 +1587,24 @@ lynkeus report prune runs --older 3d --dry-run
 ### `lynkeus relay`
 
 ```bash
-lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--ttl <seconds>]
+lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--headers <list>] [--ttl <seconds>]
 ```
 
-Lets an app that runs away from your machine reach a backend that listens only on loopback. It creates a short-lived session on the report service, opens one outbound WebSocket to it and forwards the app's requests to the backend. Nothing listens for inbound connections. See [Backend relay](/guides/backend-relay/).
+Lets an app that runs away from your machine reach a backend that listens only on loopback. It creates a short-lived session on the report service, opens one outbound WebSocket to it and forwards the app's requests to the backend. Nothing listens for inbound connections.
 
-It needs `LYNKEUS_REPORTS_KEY` (or `LYNKEUS_CLOUD_KEY`). It prints `relay listening: <API_URL> (expires <time>)` on stderr, where `API_URL` ends in `/api/mobile/` and is what the app calls. It then stays in the foreground until Ctrl-C or until the session expires, and prints `relay closed`.
+It needs `LYNKEUS_REPORTS_KEY` (or `LYNKEUS_CLOUD_KEY`). It prints `relay listening: <API_URL> (expires <time>)` on stderr, where `API_URL` is the address the app calls. It then stays in the foreground until Ctrl-C or until the session expires, and prints `relay closed`.
+
+Which paths and request headers cross the relay is configurable. By default every path is forwarded with every request header except hop-by-hop ones; `--prefix` limits the paths to one prefix and `--headers` limits the headers to the ones it names.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--cloud <url>` | `LYNKEUS_REPORTS_URL`, else `https://lynkeus.io` | The relay service. TLS is required outside loopback. |
 | `--backend <url>` | `http://127.0.0.1:3000` | The backend. HTTP(S) on `localhost`, `127.0.0.1` or `::1` only. |
-| `--prefix <path>` | `/api/mobile/` | The path prefix forwarded. It must start with `/api/mobile/`. |
+| `--prefix <path>` | `/` | The path prefix forwarded. Requests outside it are refused. |
+| `--headers <list>` | all but hop-by-hop | Comma-separated request headers to forward; the rest are dropped. |
 | `--ttl <seconds>` | `900` | Session lifetime, at most `3600`. |
 
-Exits with `2` when there is no key, and with `1` when the session cannot be created, the service gives no socket secret (it is older than the CLI) or the connection cannot open.
+Exits with `2` when there is no key, and with `1` when the session cannot be created or the connection cannot open.
 
 ### `lynkeus login`
 
@@ -1437,13 +1612,13 @@ Exits with `2` when there is no key, and with `1` when the session cannot be cre
 lynkeus login [--cloud <url>] [--no-browser]
 ```
 
-Signs you in to lynkeus.io from a browser, so a member of an organization with a Lynkeus FastSim seat can download FastSim without an API key. It opens the service's sign-in page, where you sign in and pick the organization, and a listener on `127.0.0.1` receives the answer: one request, on a random port, for at most 15 minutes. The sign-in uses PKCE, and the CLI registers itself with the service for each login. With `--no-browser`, or when no browser opens, it prints the address instead. The browser page answers only once the code is exchanged for tokens: it names the organization and the account you signed in with, or says why the sign-in did not finish (you chose Deny, the answer was for another sign-in, or the service refused it) and how to try again.
+Signs you in to lynkeus.io from a browser, so commands that need the service, such as [`lynkeus fastsim install`](#lynkeus-fastsim-install), work without an API key. It opens the service's sign-in page, where you sign in and pick the organization. With `--no-browser`, or when no browser opens, it prints the address to open instead.
 
-It saves the tokens in `~/.config/lynkeus/credentials.json` (`XDG_CONFIG_HOME` moves the folder), readable only by you, with one entry per service address, so several services can coexist. It prints which service, account and organization you signed in to and where the file is, never the tokens. `lynkeus fastsim install` uses the sign-in when `LYNKEUS_CLOUD_KEY` is not set and renews it before it expires. Exits with `1` when the sign-in fails or is refused; if you chose Deny, the terminal says so in one line (`You chose Deny on lynkeus.io: not signed in. To try again: lynkeus login`), and any other error from the service is shown as it sends it. It is not an MCP tool: a browser sign-in is a person's step.
+It saves the sign-in in `~/.config/lynkeus/credentials.json` (`XDG_CONFIG_HOME` moves the folder), readable only by you, and renews it as it expires. It prints which account and organization you signed in to, never the tokens. Commands use it when `LYNKEUS_CLOUD_KEY` is not set. Exits with `1` when the sign-in fails or is refused. It is not an MCP tool: a browser sign-in is a person's step.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--cloud <url>` | `LYNKEUS_REPORTS_URL`, else `https://lynkeus.io` | The service. HTTPS is required outside loopback. |
+| `--cloud <url>` | `https://lynkeus.io` | The service. HTTPS is required outside loopback. |
 | `--no-browser` | | Print the sign-in address instead of opening it. |
 
 ### `lynkeus logout`
@@ -1452,63 +1627,47 @@ It saves the tokens in `~/.config/lynkeus/credentials.json` (`XDG_CONFIG_HOME` m
 lynkeus logout [--cloud <url>]
 ```
 
-Removes the saved sign-in for that service from this machine. The tokens stay valid on the service until they expire. It is not an MCP tool.
+Removes the saved sign-in for that service from this machine. It is not an MCP tool.
 
 ### `lynkeus fastsim install`
 
 ```bash
-lynkeus fastsim install [--version <version>] [--platform ios|android] [--variant <name>] [--cloud <url>] [--force] [--no-browser]
+lynkeus fastsim install [--platform ios|android] [--version <version>] [--force] [--no-browser]
 ```
 
-Downloads Lynkeus FastSim, the simulator that draws the app on a Mac or Linux without Xcode's simulator or an emulator, for organizations whose plan includes it. It asks lynkeus.io which releases your organization may install, downloads the build for this machine and `--platform`, checks its SHA-256 and its Ed25519 signature, and unpacks it into `~/.cache/lynkeus/fastsim/<version>/<variant>/` (`LYNKEUS_FASTSIM_DIR` moves it). Lynkeus signs every package, and the CLI carries the public key: a release with no signature, or one that does not match the bytes, is refused with `fastsim <version> is not signed by Lynkeus: not installed`, and nothing is written. The README inside the package says how to start a host for your app. The [fastsim guide](/guides/fastsim/) covers the whole flow.
-
-Lynkeus FastSim is part of the Team plan (plans at <https://lynkeus.io/pricing>); when the service refuses for a missing plan or seat, the message ends with where to get it. It needs `LYNKEUS_CLOUD_KEY`, an API key an owner of your organization made with **May download Lynkeus FastSim**; other keys get `this key may not download Lynkeus FastSim`. Without that variable it uses the sign-in [`lynkeus login`](#lynkeus-login) saved for the service, which works for a member with a FastSim seat; with neither, a person at a terminal (stdin and stderr are terminals, `CI` unset) is signed in first, as `lynkeus login` does, and the install goes on; a sign-in the service refuses (ended or revoked) is renewed the same way, once. Scripts, CI and the MCP server never open a browser: they exit with `2` and need the key, and a refused sign-in says to run `lynkeus login` again. `--no-browser` prints the sign-in address instead of opening it. It prints where the release went. Running it again for a release you already have keeps it, unless you pass `--force`. Install each platform you test on its own. Over MCP the same command is the `fastsim_install` tool.
-
-| Machine | `--platform ios` | `--platform android` |
-|---|---|---|
-| Apple Silicon Mac | `darwin-arm64-ios` (about 8 MB) | `darwin-arm64-android` (about 65 MB) |
-| Linux x64 or arm64 | `linux-<arch>-ios` | `linux-<arch>-android` |
-
-On Windows, run Lynkeus inside WSL2, where it installs the Linux build. Intel Macs are not supported.
+Installs Lynkeus FastSim, which runs the app without Xcode's simulator or an emulator, for one platform. Running FastSim on your own machines is enabled by Lynkeus for specific organizations on request (write to admin@lynkeus.io). It needs access to lynkeus.io and either `LYNKEUS_CLOUD_KEY` or a sign-in saved by [`lynkeus login`](#lynkeus-login). With neither, a person at a terminal is signed in first and the install goes on; scripts, CI and the MCP server never open a browser and exit with `2`. It prints the folder it installed into. Install each platform you test on its own. On Windows, run Lynkeus inside WSL2; Intel Macs are not supported. Over MCP it is the `fastsim_install` tool. The [FastSim guide](/guides/fastsim/) covers the whole flow.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--version <version>` | `latest` | The release to install, such as `2026.11.17`. |
-| `--platform <ios\|android>` | `ios` | The platform the build draws. |
-| `--variant <name>` | this machine's build | A build by name, which overrides the machine's: `darwin-arm64-ios`, `linux-x64-android`. |
-| `--cloud <url>` | `LYNKEUS_REPORTS_URL`, else `https://lynkeus.io` | The service. HTTPS is required outside loopback. |
-| `--force` | | Download and unpack again. |
+| `--platform <ios\|android>` | `ios` | The platform to install. |
+| `--version <version>` | `latest` | The release to install. |
+| `--force` | | Install again even when that release is already installed. |
+| `--no-browser` | | When a sign-in is needed, print its address instead of opening it. |
 
-`LYNKEUS_FASTSIM_DIR` moves the install folder. Exits with `2` when there is neither a key nor a sign-in, and with `1` when your organization has no FastSim entitlement, the release does not exist or the download arrives damaged or unsigned.
+`LYNKEUS_FASTSIM_DIR` moves the install folder. Exits with `2` when there is neither a key nor a sign-in, and with `1` when the service refuses or the download fails.
 
 ### `lynkeus fastsim grant`
 
 ```bash
-lynkeus fastsim grant [--platform ios|android] [--variant <name>] [--print] [--cloud <url>]
+lynkeus fastsim grant [--platform ios|android]
 ```
 
-Prints the grant a Lynkeus FastSim host needs to start. [`lynkeus case run`](#lynkeus-case-run) fetches it itself before starting hosts with a Lynkeus FastSim `bin/fastsim-run` and passes it in `FASTSIM_GRANT` (unless that is already set), so this command is for checking that it works and for running `bin/fastsim-run` by hand, which falls back to `npx --no-install lynkeus fastsim grant --variant <variant>` and needs lynkeus installed. It picks the build as [`lynkeus fastsim install`](#lynkeus-fastsim-install) does, and uses the same credentials: `LYNKEUS_CLOUD_KEY`, or else the saved [sign-in](#lynkeus-login), renewed when it expires. With neither, it signs you in only when stdin and stderr are terminals and `CI` is unset; otherwise it exits with `2`, so `fastsim-run` in a script never waits for a browser. A redirect from the service is not followed.
-
-A grant is valid for one hour. The command keeps it in `~/.cache/lynkeus/fastsim/grants/<service>/<variant>.json` (`XDG_CACHE_HOME` moves the folder; the file is readable only by you) and reuses it while it has more than 5 minutes left. When a script reads it (stdout is not a terminal), it prints only the grant on stdout and messages go to stderr. At a terminal it prints a summary instead, a check mark with the build and until when the grant is valid, so the token does not sit on the screen; `--print` shows the token there too, and `--json` always carries it. Exits with `2` when there is neither a key nor a sign-in, and with `1` when the service refuses (no entitlement, a key or sign-in it does not accept, no grants set up) or cannot be reached. It is not an MCP tool.
+Checks that this machine may start Lynkeus FastSim: it asks lynkeus.io with the same key or sign-in as [`lynkeus fastsim install`](#lynkeus-fastsim-install). [`lynkeus case run`](#lynkeus-case-run) does this by itself before it starts FastSim hosts, so you only need this command to check access. Exits with `2` when there is neither a key nor a sign-in, and with `1` when the service refuses or cannot be reached. It is not an MCP tool.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--platform <ios\|android>` | `ios` | The platform the build draws. |
-| `--variant <name>` | this machine's build | A build by name, which overrides the machine's. |
-| `--print` | off | Print the token even at a terminal. |
-| `--cloud <url>` | `LYNKEUS_REPORTS_URL`, else `https://lynkeus.io` | The service. HTTPS is required outside loopback. |
+| `--platform <ios\|android>` | `ios` | The platform to check. |
 
 ### `lynkeus fastsim start`
 
 ```bash
-lynkeus fastsim start <bundle> [--kit <dir>] [--timeout <ms>]
+lynkeus fastsim start <bundle> [--timeout <ms>]
 ```
 
-Starts a Lynkeus FastSim host on a bundle made with the package's `bin/fastsim-bundle` and attaches the session to it, so you can explore the app on FastSim before writing a case: [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` and the other commands drive it from then on. It is meant for an MCP client (`fastsim_start`) or a [`lynkeus session`](#lynkeus-session); from a shell, start `bin/fastsim-run <bundle> <port>` yourself. The host listens on the session's driver port and replaces any app attached before; close a Simulator's app first, or it dials back in. It uses the newest installed FastSim that draws the bundle's platform unless `--kit` names one, gets its grant as [`lynkeus case run`](#lynkeus-case-run) does, and waits up to `--timeout` for the app to attach. The answer gives the host's log (`<bundle>/hosts/<port>.err`), and warns when the bundle is older than the app's code or when its app offers no screenshot, film or clock (a bundle made before `fastsim-bundle` added FastSim's controls, or `lynkeus-agent` older than 0.7.6).
+Starts a Lynkeus FastSim host on a bundle made with `fastsim-bundle` and attaches the session to it, so you can explore the app on FastSim before writing a case: [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` and the other commands drive it from then on. It is meant for an MCP client (`fastsim_start`) or a [`lynkeus session`](#lynkeus-session). It uses the newest installed FastSim for the bundle's platform and waits up to `--timeout` for the app to attach. A bundle older than the app's code is bundled again first, as [`lynkeus case run`](#lynkeus-case-run) does; when that fails, no host starts and the answer gives the command to run. The answer gives the host's log (`<bundle>/hosts/<port>.err`).
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--kit <dir>` | newest installed for the bundle's platform | The Lynkeus FastSim folder whose `bin/fastsim-run` starts the host. |
 | `--timeout <ms>` | `60000` | How long to wait for the app to attach. |
 
 ### `lynkeus fastsim stop`
@@ -1608,11 +1767,11 @@ The first line it prints is `{"ok": true, "out": "attached (<name>)"}`, once the
 lynkeus mcp [--full]
 ```
 
-Serves commands as MCP tools over stdio, for an AI agent. Without flags it serves the core: `status`, `init`, `screen`, `press`, `type`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan`, `case run`, `case status`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `fixtures describe`, `fixtures check`, `headless init` and `headless doctor`. See [AI agents](/guides/ai-agents/).
+Serves commands as MCP tools over stdio, for an AI agent. Without flags it serves the core: `status`, `init`, `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan`, `crawl`, `case run`, `case status`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `fixtures describe`, `fixtures check`, `headless init`, `headless doctor`, `reports` and `ci setup`. See [AI agents](/guides/ai-agents/).
 
 | Flag | Meaning |
 |---|---|
-| `--full` | Serve every command that needs the app or the graph, at about five times the tokens per turn. |
+| `--full` | Serve every command that needs the app or the graph, at more tokens per turn (see [AI agents](/guides/ai-agents/)). |
 
 When `language` or `locale` is set in `lynkeus.config.json`, the server also offers an `app_locale` tool that reports them.
 

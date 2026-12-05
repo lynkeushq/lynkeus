@@ -2,294 +2,316 @@
 
 ## Unreleased
 
+### Breaking
+
+- `lynkeus relay` forwards every path and every request header except hop-by-hop ones by default; pass `--prefix <path>` to limit the paths and `--headers <list>` to limit the headers.
+- `on: headless` now matches only the headless host, not FastSim. Write `on: host` for either host, or `on: fastsim`.
+- `--on all` now means `ios`, `android`, `fastsim:ios`, `fastsim:android` and `headless`. `simulator`, `emulator` and `device` still mean whichever device app is attached.
+- `app.see: { testId, text }` checks the whole text (case aside). Add `contains: true` to match part of it.
+- `app.call` of a command the app never registered fails the case (it was `unsupported`). Register the command or drop the step.
+- `lynkeus ci` fails when `cases.targets` names no target a CI job can run. Add `headless` or a FastSim target.
+- A Simulator or emulator still running JavaScript older than the source after one relaunch fails the run before any case. Reload the app (`r` in Metro).
+- `init` and `setup` only propose `cases.targets`. Write them with `init --targets proposed` or `--targets headless,ios`.
+- An expired or refused sign-in with nobody at a terminal exits 2 (was 1). Run `lynkeus login` in a terminal.
+- `case run --push` without a reports key runs the cases and keeps their exit code (it exited 2); a failed upload ends with `⚠ report not uploaded`.
+- The pull request comment's download link points at the uploaded artifact. Regenerate the workflow with `ci setup --write --force`.
+
+### Added
+
+- `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.
+- `lynkeus setup [--platform] [--rebuild] [--targets]` connects an app in one call: init, device, Metro, CocoaPods, dev build, launch and `status`. New `avd` config key.
+- `cases.targets` declares where cases must pass (a case's `targets:` frontmatter overrides it); `case run --on targets` runs each case there and nowhere else.
+- `case run --on` takes `ios`, `android`, `fastsim:ios`, `fastsim:android`, `headless` or a list, runs them side by side, and answers one line per case per target; `--brief` lists only failures.
+- `lynkeus evidence` runs cases with a frame per step, a film and `report.html`, flags frames that look wrong, and writes a `contact.jpg` sheet per case.
+- Every `case run --out` writes an offline `report.html` (`lynkeus report html <dir>`, `report_html`; `--embed` inlines frames, `--embed-film` the film), and `--video` now films Simulators, emulators and phones.
+- `lynkeus ci setup` (`ci_setup`) plans and, with `--write`, writes a CI workflow; `map ci --cases` adds a `ci --affected` job; `ci --affected --on-diff-error fail|all` handles a diff git cannot make.
+- The CI pull request comment leads with what broke and why, groups failures by cause, and shows a GIF of a filmed failure; `ci setup --base-frames`, `ci --keep-base-frames` and `case run --keep-frames`/`--base-frames` compare with the base branch.
+- `lynkeus reports setup` (`reports` tool) writes `report.project`, `report.push.caseRun|evidence|ci` and a git-ignored `.lynkeus/reports.env`; runs then push on their own (`--no-push` skips); `report list --project`.
+- Event changes: a passing case is compared with its last pass by events sent and errors met (`eventChanges` in `run.json`, the report, the CI comment); `app.event` asserts SDK calls, narrowed by `sdk:`.
+- `cases.nativeHttp` names native HTTP client modules so request checks, `why` and reports see their requests, with the response shape `app.mock` answers in.
+- `smoke`, `crawl` and `record start`/`record stop` are served over MCP; `record stop` drafts a full case, and the `crawl.login` config key names a macro that gets a crawl past a sign-in.
+- The Lynkeus skill ships in the package with two subagents (`lynkeus-setup`, `lynkeus-runner`): `init` or `lynkeus skill install` installs them (`--no-skill`, `LYNKEUS_NO_SKILL=1`); `lynkeus guide [topic] [section]` and `guide capabilities` read it.
+- New MCP tools `swipe` and `os_appstate`; `case_run` takes `frames`, `settle`, `still` and `budget`; `why --on` (`on`) picks a lane, FastSim and headless included.
+- Long runs: MCP calls send progress at least every 20 s, `--budget <s>` stops a run and names the cases left, `cases.stepCeilingMs` fails a hung step, and each step records its `phases`.
+- On FastSim: `app.see: { browser: "<url>" }` checks an in-app browser, `cases.nativeViews` maps a custom native view to a built-in one, and `cases.nativeMocks` answers calls with `{ "result": r, "sync": true }` or `ASWebAuthenticationSession.callbackURL`.
+- `press` answers an OS prompt over the app on the iOS Simulator through [AXe](https://github.com/cameroncooke/AXe) when `axe` is on PATH; `os permissions grant notifications` works on Android.
+- `app.see: { scroll: false }` checks only the visible window; `app.see: { request }` takes `answered: false` and `status: 0`; `cases.interruptions` `see` takes `{ testId }` or `{ text, contains }`.
+- The route map reads Expo Router routes from their files, learns edges from ordinary presses (`.lynkeus/edges.jsonl`), and rebuilds itself when a source changes.
+- `case run` keeps passing cases' screens in `.lynkeus/seen` without `--seen`; `case new` reuses the way an existing case takes and the project's macros; `case coverage` suggests a macro for repeated opening steps.
+- `headless doctor` flags Nitro packages; `--fix` writes a `react-native-nitro-modules` mock and `--explain` gives the cause and fix.
+- `status` lists every app on the driver port and the process holding a taken port; an app with another project's token gets a `wrong-token` error.
+- `os` commands take `--device`; `os language` takes `--app`, works on Android, and on iOS survives every relaunch (`LYNKEUS_LAUNCH_ARGS_DIR` moves the store).
+- The agent sends the app id in its hello, so relaunches no longer need `app` or `--app`; `lynkeus-agent` exports `enabledByDefault`.
+- Protocol (optional fields): `HelloEvent.appId`, `js: { loadedMs, refreshedMs }` in hello and ping, `Response.method`, `RunStep.phases`, `RunCase.warnings`, `NavigationAdapter.declares`.
+
+### Changed
+
+- `app.see` on a device or FastSim scrolls to its target and fails when it is covered or under a tab bar.
+- Each case on FastSim gets a host of its own; a headless host is kept per job and reset between cases (storage, mocks, clock, the app's `reset`).
+- A case's `app.mock` rules last the whole case, through an app `reset` or `app.relaunch`; a relaunch on a kept headless host remounts in place, about 10× faster.
+- The flaky warning compares only runs on the same target, commit and launch facts.
+- `case impact` and `ci --affected` narrow by changed strings (JSON translation files and ICU plurals included), testIDs (navigator options such as `tabBarButtonTestID` too), changed cases and macros; a change to the app entry reaches every case.
+- `case run` answers are shorter over MCP (`verbose` gives everything), and `case_run` and `evidence` stream a progress line per step.
+- `init` adds a Metro `blockList` for `.lynkeus/`, runs the project's `eslint --fix` or `prettier --write` on what it changed, and says what to commit; `lynkeus mcp` rereads `lynkeus.config.json` when it changes.
+- `fastsim_start` gives its host its own port and drives only it until `fastsim_stop`; each answer names its lane (`[FastSim iOS]`, `[iOS Simulator]`…).
+- Report media is smaller: frames at most 804 px wide, films re-encoded when smaller, and `report html --embed` embeds each picture once.
+- `lynkeus-agent`'s Android module compiles on React Native 0.76 to 0.88.
+- `login` and `fastsim install` use lynkeus.io or the service you signed in to, not `LYNKEUS_REPORTS_URL`; `--cloud` names another.
+
+### Fixed
+
+- `why` reads only the current case's logs and each route's latest answer, explains unusable mocked bodies, names the closest text or control on screen, and says when a target scrolled out or a FastSim request never left.
+- Two devices on one port no longer steal it from each other; screenshots, films and `os` commands follow the attached app's device, and replies reach the call that asked.
+- Presses inside iOS sheets, fields with floating labels, Android modals and headless `zIndex`/`box-none` layers no longer miss or read `~covered`; iOS's Save Password prompt, Expo's dev-menu sheet and the "Refreshing..." banner no longer block cases.
+- `nth`, `--in`, partial label matches (now warned), `app.nav` into nested navigators, `back` on open drawers, `wait { scroll: true }` under a tab bar and `smoke` on crashing routes behave as on a device.
+- Headless: virtualized lists scroll, drawers can be driven, expo-localization follows the launch locale, `require.context` and `fetch` work, and the jest cache stays warm on any port.
+- FastSim and films: crashes at load are reported at once, bundles are rebuilt when stale or missing the token, and Android and relaunched films play.
+- Commands wait up to 60 s for a reloading app; concurrent sign-in renewals no longer log you out; `setup` follows a React Native CLI app's own scripts.
+
 ## 0.7.6
 
-- `press` over MCP and in a session waits, as a case's press does, for a control a screen is still sliding over (up to 3 s), but not for one only the keyboard covers. Pressed right after a `wait` for the new route, the tap landed during the transition and was lost, and the next `wait` timed out.
-- `lynkeus-agent` lets the host it runs in add its own commands: when the agent starts it calls `globalThis.__lynkeusHostControls({ qa, host, countHeldFrom, native })` once if the host defines it (`HostControls` is exported). A Lynkeus FastSim bundle made with a current `fastsim-bundle` uses it to give any app `screenshot`, `record`, `clock`, `still`, `alert`, `netmock` holds and the rest; before, only bundles made inside FastSim's own repository had them, so a customer's app ran with no frames, no film and no virtual clock. Nothing changes where no host defines it, and a hook that throws only logs a warning.
-- `lynkeus case run` no longer falls back to `simctl` or `adb` for a step's frame when the run started the host itself (`--host-command`, `--host`): the picture was of whatever Simulator or emulator happened to be booted. When `--screenshots` kept no frame, the summary now says so (as `--video` already did), and on a host the run started both warnings name the fix: `lynkeus-agent` 0.7.6 or newer and a bundle made again with a current `fastsim-bundle`.
-- `lynkeus case run` warns when the Lynkeus FastSim bundle a `fastsim-run` host command runs is older than the app's code (`the bundle at … is older than app/screens/Home.tsx; run fastsim-bundle again`), once at the start and again in the summary, so a run over MCP sees it too. It reads the app from the bundle's `bundle.json`, or the project folder for an older bundle, and leaves out `node_modules`, the native projects, tests and the cases folder.
-- `lynkeus fastsim start <bundle>` and `lynkeus fastsim stop` (`fastsim_start` and `fastsim_stop` over MCP) start a Lynkeus FastSim host for a session or an MCP server and attach to it, so an agent can explore the app on FastSim with `screen`, `press` and `type` before writing a case. It picks the newest installed FastSim for the bundle's platform unless `--kit` names one, and warns when the bundle is stale or its app offers no screenshot.
-- In `lynkeus session` and over MCP, a first connection that failed (no app attached yet) is tried again on the next command instead of failing every command after it.
-- A `case_run` that the MCP client cancelled (for example after it moved a long run to the background) kept running, and `case_status` still said "running" minutes later. Cancelling now stops the run: no step starts after the current one, the hosts it started are stopped, its port is let go, and `case_status` says it was stopped.
-- There was no way to stop a case run from an MCP client. The new `case stop` (`case_stop` over MCP) stops the runs of the server, or the project's last run from a terminal. `case status` of a running run says how to stop it.
-- A second `case_run` while one was running on the same app was accepted, and the runs drove the simulator interleaved. It is now refused with a message naming the running run and how to wait for it or stop it.
-- When the app crashed, `status` still said "✓ an app is attached" and each case waited its first step's full timeout (80 s). Calls to an app that disconnected now fail within 10 s with "the app is gone (crashed or closed)", later ones at once. `status` asks the app again and says it is gone.
-- `status` named the app from the first one that attached, so switching from an iOS to an Android app on the same connection kept the old label. It now names the app and platform from the app's latest hello.
-- When a step sent the app to the background (a link opening Safari), Lynkeus said only "screen timed out after 20000ms" and "(no evidence available)", after waiting out more reads. The agent now tells the driver when the app's state changes, so the step says "the app went to the background (another app is in front)", and no evidence is read from a suspended app. A call that hears nothing at all from the app says so too.
-- A failed case's summary (CLI and MCP) showed "why: (no evidence available)" or "(nothing in the evidence explains it…)" and hid the step's own error, such as "No navigation adapter configured". The summary now opens with the failing step and its error.
-- `why` could give a stale cause from an older command ("the last command that failed was memory: Unknown method memory"). It now reads only the last case or command run on the app, and names the step that failed.
-- `lynkeus init` installs `lynkeus-agent` at the CLI's own version with the project's package manager, and in a pnpm project with the pnpm that made `node_modules` (from `node_modules/.modules.yaml`), not the latest one corepack would download. That latest one failed with `ERR_PNPM_PUBLIC_HOIST_PATTERN_DIFF`. When the install fails, the agent is not mounted, since the app would not build.
-- `lynkeus headless init` adds `lynkeus-headless` at the CLI's version and `jest-expo` at the range the app's Expo SDK lists.
-- `init` writes the agent's import with the entry's own quotes and semicolons, after imports that span several lines.
-- In an Expo app whose `.gitignore` does not cover `.env.local` (Ignite's does not), `init` adds `.env*.local` and says so, so the token is not committed.
-- `.lynkeus/.gitignore` keeps everything out of git except `snapshots/`, `funnels/`, `lint/` and `lint.json`: runs, FastSim bundles (which contain the token), jest caches, flakes and the route map no longer show in `git status`. An existing token-only file is upgraded.
-- `lynkeus status` marks optional misses with `○` instead of `✗`, and never `✓` for something missing ("FastSim is not installed" read as a pass). It lists where cases can run on this machine (attached app, booted Simulators, emulators and phones, headless, FastSim), recommends one for day to day and one for CI, and names the port Lynkeus listens on.
-- `adb reverse tcp:<port>` now covers every Android device and emulator, not only phones, when Lynkeus listens and on `status`. An emulator never attached until it was run by hand.
-- In an app with `expo-dev-client`, `status` (and the first attach on a Simulator or emulator) marks the dev menu's onboarding sheet as seen and hides its floating button, so neither covers the app from its next launch.
-- `case run --jobs`/`--host-command` without `--ports` picks free driver ports and prints them, instead of failing with "--jobs and --host-command need a driver port per job".
-- A press, see or wait that fails while every control reads covered says a native view outside React Native covers the app.
-- `lynkeus map ci` writes a workflow pinned to `npx --yes lynkeus@<version>`.
-- The "no analytics event" warning appears only when the app depends on an analytics SDK Lynkeus keeps, and names it.
-- A case no longer meets a mock it did not set: the runner clears the app's netmock rules and holds before each case's first step, and again after a case that set one. A case whose mocked route no longer matched could pass on a rule an earlier run left installed, and driving the app by hand after a run still got the case's answers. `app.mock: { clear: true }` is now documented in the README `case init` writes.
-- An element's text is no longer cut at 200 characters, so `app.wait` or `see` on the exact text of a long paragraph matches. Only printouts (`screen`, a failure's listing) shorten it.
-- With `--screenshots`, an action step's frame (press, type, swipe, back, nav, deeplink, a macro) waits for a commit past the one the step began on before it is taken. A press frame could show the screen from before the press, one step behind.
-- `call reset` (and `app.call: { command: reset }`) on an app that registered no `reset` now fails with `no command reset registered; registered: …` instead of answering `null`. A host that remounts the app on a reset (headless) still resets it.
-- Text is read as the platform draws it: `textTransform` uppercase, lowercase and capitalize apply to an element's text on a device and on the headless host. Text matching ignores letter case everywhere (`app.see { text }` now too), so both "TAP TO LOG IN!" and "Tap to log in!" find it.
-- A text input can be targeted by its placeholder.
-- `case here` checks testIDs and short texts and skips paragraphs. When the device's locale differs from the app's `language` in lynkeus.config.json it says so in the draft. The agent now sends the device locale in its hello (`HelloEvent.locale`, optional).
-- `why` links a missing element to a failed request ("#x is not on screen and GET /api/orders 500 (mocked) failed: the screen is likely showing its empty or error state instead"). When nothing else explains a failure, it says which of the screen's requests answered.
-- `type` with a target (MCP and CLI) waits for the field to be uncovered first, as a case's `app.type` does. Right after a reset it failed with "No focused text input".
-- `press --settle` waits for a native screen transition to finish before printing the screen. It printed the next screen's controls as `~covered` while it was still sliding in.
-- `app.wait { request }` failing says it waited for a 2xx, and what the request answered instead, with a hint to pass `status`. The README `case init` writes documents the 2xx default.
-- The flake ledger starts a case's history again when its steps change. It no longer counts "No app attached" or errors that fail the same every time (an unknown step, a missing command) as flakes.
-- An element inside a view that Reanimated's `useAnimatedProps` hides or shows (react-native-drawer-layout's drawer) is presented as it is now. An open drawer's items read as "not presented (a11y)" because React's props kept the value from the first render.
-- `lynkeus headless` runs any React Native app without hand-written mocks. It was tuned on one app: its default mocks were that app's dependencies, and a fresh Ignite app failed on one missing module after another. A native module that no mock provides is now answered empty by default, and every run and `headless doctor` say which modules were answered that way and how to give a better answer (a `jest.mock` in the headless entry, or `cases.nativeMocks`).
-- A native library's own jest mock or jest setup file (react-native-keyboard-controller, react-native-gesture-handler, …) is used automatically under `headless`.
-- `headless` works with React Native Testing Library 12 and 13 as well as 14 (`lynkeus-headless` now declares `>=12.0.0`), and `headless doctor` checks the installed version. With RNTL 13, Ignite's default, every press and check on a Pressable failed with "'container' property has been renamed to 'UNSAFE_root'".
-- `headless init` runs the app's own entry and takes the component it registers (named or default, matching the file's case), finds React Navigation by itself (`app.nav` failed with "No navigation adapter configured"), and no longer refuses an API address that is not local: the network fence keeps the app off non-local hosts.
-- `headless` gives the app what a development build has: `XMLHttpRequest` (axios and Reactotron work, through the network fence and `netmock`), the Expo app config for `expo-constants` and `expo-linking`, and Metro's script URL.
-- A request a case mocks is answered even when its host is outside `networkHosts`.
-- The headless host file no longer runs in the app's own `jest`; `headless start` takes back the unit-test mocks of the app's jest setup unless that setup reads `LYNKEUS_HEADLESS`.
-- `headless` detects the env var the app reads its API address from (no `API_URL` is assumed) and the packages jest must transpile (no fixed list), and puts a new headless entry next to the cases (an existing `qa/headless.tsx` is kept).
-- `headless doctor` lists every native dependency and how the host answers it, and prints a host's startup error whole instead of its first line.
-- Breaking: the react-native-biometrics, in-app-review, vision-camera, image-picker, video, fast-image and vector-icons mocks are no longer defaults; pass them from `lynkeus-headless/mocks` in `installDefaultMocks({ overrides })`. The stand-in screens for an identity-verification SDK and a messenger are no longer defaults either: an app lists its SDKs in `cases.nativeMocks`.
-- The MCP instructions now lead with the cheapest way to write a case: `case_coverage` for the screens no case reaches, `case_new` or `case_here` for a draft, `map_plan` for the way between screens, and only then driving the app and reading its source. They say where to run cases (a dev build while writing them; headless or Lynkeus FastSim for suites and CI) and that `case_impact` with `base` picks the cases a code change reaches. An agent in a trial found none of `case_new`, `case_coverage` or `case_impact` from the old text and spent most of its tokens driving the app and reading source.
-- `mock`, `back` and `os language` are served over MCP by default. An agent writing cases needed them, and the CLI cannot run beside the MCP server, which holds the driver port ("Port 8123 is already taken").
-- `lynkeus-agent` turns itself on when it runs on a Lynkeus FastSim host, with no `enabled` to set. `auto()` and `<Lynkeus>` defaulted to `__DEV__`, and `fastsim-bundle` makes a release bundle (`__DEV__` false), so with the entry `init` writes the agent never dialed in on FastSim and every case failed in 0 s with "No app attached ... Is a dev build running with <Lynkeus>?". The default is now `__DEV__` or a FastSim host (the host sets `__fastsimDevice` before the app's code runs; no device or store build has it), and it works with the FastSim builds already released. An explicit `enabled` still wins.
-- A case whose host (`--host-command`, `--keep-hosts`) is still running but whose app never attached now says why in its diagnosis: the host is running the app and no Lynkeus agent dialed in, so the bundle has the agent off or left out. Before, only the client's hint about a dev build was shown, while the host's log looked healthy.
-- A case's press no longer waits out its 3 s timeout when the keyboard of a focused field covers the control. The runner waited for the control to stop being covered, but the agent only closes the keyboard as part of the press, so it never cleared: a submit right after a validation message pushed the button under the keyboard took about 3 s instead of about 20 ms. A control the keyboard covers is now pressed as soon as it is enabled and still; a control covered by anything else is waited for as before.
-- The route map finds an app's navigators wherever they are. It read only `app/navigation/**/*.tsx`, a path no option could change, so an app that keeps them elsewhere (Ignite's `app/navigators/`, `src/navigation/`, `src/routes/`) got an empty map, and `map show`, `map plan`, `case new`, `case coverage` and `case impact` answered as if it had no screens. A navigator is now any file outside `node_modules`, tests and declaration files that declares a screen (`<Stack.Screen name=…>` or a static `{ screen: … }` config), and first-party code is the whole project rather than `app/`.
-- An empty route map says why. `map build` prints the extractor's warnings and exits 1 when it found no screen, and a command that needs screens (`map show`, `map plan`, `case new`, `case coverage`, `case impact`) fails with the reason instead of answering for an app with none. An Expo Router app is named as such: the map does not read file-based routes yet. A saved map with no screen is built again the next time one of those commands runs.
-- `ci --affected` runs every case when the route map has no screen. It answered "no case to run" and passed, so a workflow built on it let every pull request through untested, a renamed testID that broke all cases included. A saved empty map is also built again first.
-- Each fixtures request a case sends names the case: `"case": "<case id>"` beside `command`, `params` and `env` (docs/FIXTURES.md). A run keeps one fixtures connection from case to case, so a server that derives values from what it was asked before (how many users it has made) gave a case other values after other cases than when it ran alone; it can now start each case afresh. A server that does not read the field is unaffected.
-- A host that `--host-command` starts for a case is seeded with the run's seed and the case's id (`<seed>:<case id>`, plus `:<attempt>` on a retry), in `LYNKEUS_SEED` and `{seed}`. With the run's seed alone every case drew the same `Math.random` values, so an id the app keeps for its install repeated from case to case, and a backend that ties accounts to that id saw every case's user on one phone; a Simulator or emulator installs afresh for each case and draws a new one. Each case still draws the same values on every run with the same seed. `run.json` keeps recording the run's seed. A kept host (`--keep-hosts`) and `--host` still use the run's seed for every case.
-- A control that holds more than one piece of text (a card with a name next to a balance) now lists each piece and its frame in an optional `texts` field of its element (`Element.texts` in `lynkeus-protocol`). The pieces are not elements, so `see`, `find`, reports and MCP answers match what they matched before; the field only lets a comparison find where each text sits. A control with one text has no `texts`.
+### Breaking
+
+- The biometrics, in-app-review, camera, image-picker, video, fast-image and vector-icons mocks are no longer headless defaults. Pass them from `lynkeus-headless/mocks` in `installDefaultMocks({ overrides })`, and list third-party SDK screens in `cases.nativeMocks`.
+
+### Added
+
+- `lynkeus fastsim start <bundle>` and `lynkeus fastsim stop` (`fastsim_start`, `fastsim_stop`) start a FastSim host and attach to it for exploring; `--kit` picks the install.
+- `lynkeus case stop` (`case_stop`) stops a run; cancelling an MCP `case_run` stops it too, and a second run on the same app is refused.
+- `mock`, `back` and `os language` are served over MCP by default.
+- `headless` runs any React Native app without hand-written mocks: unknown native modules are answered empty and listed, and libraries' own jest mocks are used.
+- `headless` works with React Native Testing Library 12 to 14 and provides `XMLHttpRequest`, the Expo config and Metro's script URL.
+- A text input can be targeted by its placeholder; elements with several texts list them in `texts`.
+- Each fixtures request carries the case id (`"case"`), and `--host-command` hosts are seeded per case (`<seed>:<case id>`).
+
+### Changed
+
+- The agent turns itself on on a FastSim host with no `enabled` to set; an explicit `enabled` still wins.
+- `init` installs `lynkeus-agent` at the CLI's version with the project's package manager, adds `.env*.local` to `.gitignore`, and `.lynkeus/.gitignore` ignores everything but snapshots, funnels and lint files.
+- `status` marks optional misses with `○`, lists where cases can run, and recommends a target for daily work and one for CI.
+- The runner clears mock rules and holds before each case; text matching ignores letter case and follows `textTransform`.
+- The route map finds navigators anywhere in the project; an empty map says why, and `ci --affected` runs every case when the map has no screen.
+- `case run --jobs`/`--host-command` without `--ports` picks free ports.
+
+### Fixed
+
+- A crashed app is reported within 10 s instead of each case waiting out its timeout.
+- Presses no longer get lost during transitions or wait on a control only the keyboard covers; frames wait for the step's commit.
+- `why` opens with the failing step's error and links a missing element to a failed request.
+- `adb reverse` covers emulators as well as phones; `call reset` without a registered `reset` fails clearly.
 
 ## 0.7.5
 
-- `app.appstate background` on a Simulator or emulator no longer drives the suspended app: the runner stops calling its agent while it is in the background, and `lynkeus os appstate` gives the agent 3 s before it falls back to simctl or adb. Coming back to the front took 60 s (each call waited for its 20 s timeout) and long enough for an app with an idle lock to ask for its PIN; it now takes about half a second.
-- `on: has:<command>` (and a macro that branches on it, such as a project's `app.login`) is decided against the commands the app has now, asked once per connection, not only the ones its hello listed. An app that registers a command after it connects was treated as lacking it, so such a login took its fallback route. The case log says when `has:` reads false or when the app's commands differ from its hello.
-- A case can end with `teardown`: steps that put back what it changed outside the app (a Simulator's enrolled face, a setting), run after its steps whether they passed, failed or were skipped. A teardown step that fails is logged as a warning and does not change the result or the step count; a run cut by a timeout never reaches it. A run's report and `--out` do not list teardown steps.
-- `lynkeus clock --advance <ms>` (`app.clock: { advance: ms }` in a case) now runs the timers and intervals that fall due inside those milliseconds, as `jest.advanceTimersByTime` does, instead of only moving what `Date` answers: a 5 s `setTimeout` fires on `--advance 5000` and not on `--advance 4000`, with no waiting. Timers run in due order, each at its own due time (`Date` answers that instant in the callback), and promise work a callback sets off runs before the next timer. It answers `advancedMs` and `nextDueMs` on every host. A timer that keeps setting itself again stops the advance after 100,000 runs with an error that names the cause. With `--settle` the order is advance, then settle. The headless host keeps real timers for everything else (a countdown still ticks in real seconds) and records each one's due time to run it early; Lynkeus FastSim moves its virtual clock. A Simulator or emulator has no `clock` command, so a case step there stays `unsupported`; a host older than this change only moves `Date`, and the command fails saying so.
-- Launch facts: `lynkeus case run` takes `--seed`, `--locale`, `--time-zone` and `--epoch` (or `launch.seed`, `launch.locale`, `launch.timeZone` and `launch.epoch` in `lynkeus.config.json`, or `LYNKEUS_SEED`, `LYNKEUS_LOCALE`, `LYNKEUS_TIME_ZONE` and `LYNKEUS_EPOCH`; a flag wins over the config, the config over the environment) and records them in `run.json` as `launch` (`RunManifest.launch`, `RunLaunch` in `lynkeus-protocol`; a field only added, the schema stays 1). A host the run starts (`--host`, `--host-command`) receives them in its environment (and `TZ`), and `--host-command` also fills `{seed}`, `{locale}`, `{time-zone}` and `{epoch}`. The headless host makes `Math.random` repeat from the same place at launch and after each case, answers `react-native-localize` with the locale and time zone, and starts `Date` at the epoch (`lynkeus clock --reset` returns to it). An app that is only attached (a Simulator or emulator) keeps its own zone and clock: the run prints which facts it could not pass on and lists them under `launch.unsupported`. A value that cannot be used (`--time-zone Mars/Olympus`) stops the run with exit code 2. `case_run` over MCP takes the same four.
-- `lynkeus clock --settle` (`app.clock: { settle: true }` in a case, after any `--now`, `--advance` or `--reset`) runs everything pending to idle without letting time pass: microtasks, timers due at this instant and queued renders, but not work due later. It is a mode of the `clock` command, not a new one, and answers `settled` (false when something keeps re-arming itself, like a `requestAnimationFrame` loop), `inFlight` (the requests the app still waits for) and, on Lynkeus FastSim, `nextDueMs` and `advancedMs`. `idle` is the other way to wait: it lets time pass until the screen is quiet. The headless host, whose timers are real, takes a few event-loop turns and stops once the screen has not committed for three in a row; Lynkeus FastSim runs its pump with the virtual clock held. A Simulator or emulator has no `clock` command, so a case step there is `unsupported`; a host older than this option answers without `settled` and the command fails saying so. `lynkeus-agent` now exports `requestsInFlight`.
-- Requests can be held and released on demand, for a loading state that has to stay on screen: `lynkeus mock 'GET /v3/accounts' --hold` (`app.mock: { route: "GET /v3/accounts", hold: true }` in a case) makes matching requests wait, as far as the app can tell still in flight, before any rule or the network sees them, and `lynkeus mock --release ['GET /v3/accounts']` (`app.mock: { release: true }`) lets them go on, oldest first, to a rule or the network. The gate stays for the next requests (`--times n` holds only the first n; `--sticky` keeps it across an app reset on the headless host). `--clear` and an app reset release whatever is held, so nothing hangs, and a request the app aborted while held is not sent. `--list` shows the gates and what is held, and for how long. It is a new action of `netmock` (`hold`, `release`), so it works on the headless host and, through the agent, on a Simulator or emulator; Lynkeus FastSim has its own half. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, since the point is to look at the loading state, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight` (`lynkeus-agent` exports `requestsHeld`; the `requests` answer gains `held`). A host older than this answers `netmock: unknown action "hold"`.
-- A run now says which native values the app read that its host could not answer. Lynkeus FastSim answers an unknown native property with a function (it reads as true) and headless with `undefined`; both hosts now record each such read once and answer a new `nativeValues` command with `{ module, property, platform, host, readAs, called }`. `lynkeus case run` prints the list after the run (what read as true or undefined, with a `nativeMocks` snippet to paste), the MCP answer carries it, and `run.json` keeps it as `nativeValues` (`RunNativeValue` in `lynkeus-protocol`). A FastSim function the app called is left out of the summary: only properties read and never called are listed.
-- `cases.nativeMocks` can set native constants: `"Module.name": { "value": … }`, `{ "ios": …, "android": … }` per platform, or `{ "absent": true }` (or a list of platforms) for a property that platform's module does not have. The CLI hands them to the host in `LYNKEUS_NATIVE_VALUES` so they are in place before the app's first read, on Lynkeus FastSim (needs the matching build) and under `lynkeus headless start`. Headless's `installDefaultMocks` applies them to `NativeModules` and `TurboModuleRegistry`. A `set` during a case changes only what the app has not read yet. Methods that return a value synchronously are not covered.
+### Added
+
+- `teardown` steps in a case run after its steps whatever the result; a failing teardown step is a warning.
+- Launch facts: `case run --seed`, `--locale`, `--time-zone`, `--epoch` (or `launch.*` in the config, or `LYNKEUS_SEED`, `LYNKEUS_LOCALE`, `LYNKEUS_TIME_ZONE`, `LYNKEUS_EPOCH`), recorded in `run.json` as `launch`.
+- `lynkeus clock --advance <ms>` (`app.clock: { advance }`) runs the timers that fall due; `clock --settle` (`app.clock: { settle: true }`) runs pending work without letting time pass.
+- `lynkeus mock '<route>' --hold` and `mock --release` (`app.mock: { hold: true }` / `{ release: true }`) keep a loading state on screen.
+- A run lists the native values the host could not answer (`nativeValues` in `run.json`) with a `cases.nativeMocks` snippet; `cases.nativeMocks` can set constants per platform or mark them `absent`.
+
+### Fixed
+
+- `on: has:<command>` reads the commands the app has now, not only those in its hello.
+- `app.appstate background` and back on a Simulator or emulator takes about half a second instead of a minute.
 
 ## 0.7.4
 
-- The error `lynkeus fastsim install`, `lynkeus fastsim grant` and `fastsim_install` give when there is no key and no sign-in now leads with `lynkeus login` for a person at a terminal and names `LYNKEUS_CLOUD_KEY` second, for CI (`no way to sign in to https://lynkeus.io: run lynkeus login in a terminal to sign in as a member with a FastSim seat; in CI, set LYNKEUS_CLOUD_KEY to an API key ...`). Exit code 2 as before; the MCP descriptions list the sign-in first too.
-- `lynkeus login` waits 15 minutes for the browser instead of 5, so there is time to read the consent page and pick an organization before the listener goes away.
-- When you click Deny on the sign-in page, `lynkeus login` prints one line, `You chose Deny on lynkeus.io: not signed in. To try again: lynkeus login`, like the browser page, instead of `the sign-in was refused: access_denied`. Exit code 1 as before; other errors from the service keep showing the service's text.
-- Cases run on Lynkeus FastSim even when lynkeus is not installed in the project or globally, as with the documented `npx -y lynkeus mcp` setup: before it starts the hosts, `lynkeus case run` (and `case_run` over MCP) gets the grant itself, with the same key or sign-in and cache as `lynkeus fastsim grant`, and gives it to each host as `FASTSIM_GRANT`. Before, every case failed in 0 s with "No app attached" because `bin/fastsim-run` could not find lynkeus. An existing `FASTSIM_GRANT` is kept, and a host command that is not Lynkeus FastSim gets nothing. When the grant cannot be had the run stops with the same message `lynkeus fastsim grant` prints (exit code 2 without a key or sign-in, 1 when the service refuses), so the person knows to run `lynkeus login` or see https://lynkeus.io/pricing.
-- `lynkeus fastsim install` and `grant` send a random install id (`x-lynkeus-machine`), kept in `~/.config/lynkeus/machine-id` (`XDG_CONFIG_HOME` moves it), so lynkeus.io can count the machines and CI hosts a plan includes (Team: 5 and 4). The id names an install, not a person, and is not in the cache folder, so a restored CI cache does not make parallel runners one host. When the service warns that the organization is past its plan, `lynkeus fastsim grant` prints it to stderr.
-- In a run with `--frames-on-change` and `--still` (pixel comparisons against a reference), the `app.see` steps right after a step now run before that step's settle and picture and share it, so a toast the step shows is still on screen when it is looked at. Runs without both flags are unchanged.
+### Added
+
+- Cases run on FastSim even when `lynkeus` is not installed in the project (as with `npx -y lynkeus mcp`).
+- `fastsim install` and `fastsim grant` send a random install id kept in `~/.config/lynkeus/machine-id`; it names an install, not a person.
+
+### Changed
+
+- With no key or sign-in, FastSim commands lead with `lynkeus login` and name `LYNKEUS_CLOUD_KEY` for CI.
+- `lynkeus login` waits 15 minutes for the browser, and choosing Deny prints one plain line.
+- With `--frames-on-change` and `--still`, `app.see` steps right after a step share its frame.
 
 ## 0.7.3
 
-- The MCP instructions and `fastsim_install` say Lynkeus FastSim is optional and paid (Team plan, https://lynkeus.io/pricing) and what to do when the service refuses: tell the person, point them to the plans or to Members, and carry on with headless or the Simulator. `lynkeus fastsim install` and `grant` add `Plans: https://lynkeus.io/pricing` to a refusal for no entitlement and `An owner gives seats under Members on lynkeus.io` to one for no seat, and `lynkeus status` says whether Lynkeus FastSim is installed.
-- fastsim is now called Lynkeus FastSim in help, messages (`installed Lynkeus FastSim 2026.11.17 (...)`), MCP tool descriptions and the docs. Command, flag and tool names (`lynkeus fastsim install`, `fastsim_install`), file names, paths and environment variables (`LYNKEUS_FASTSIM_DIR`) are unchanged. The brand is written Lynkeus in prose, help and messages; commands, packages, paths and environment variables stay lowercase.
-- `lynkeus fastsim grant` at a terminal shows a summary instead of the token: a check mark, the build and until when the grant is valid (colored unless `NO_COLOR` is set). Scripts that read its stdout, such as Lynkeus FastSim's `bin/fastsim-run`, still get only the grant; `--print` shows it at a terminal and `--json` always carries it.
-- `app.wait` and `lynkeus wait` with `enabled` also wait until the target takes touches: a control under a view that blocks them (a pager whose last page has not landed) reads as enabled but inert, and the wait returned while a swipe on it would still be refused.
-- The page `lynkeus login` shows in the browser is new: it answers only after the code is exchanged for tokens, so a failed exchange shows "The sign-in did not finish" instead of "signed in". When the service sends them, it names the organization and the account, and `lynkeus login` prints `signed in to <cloud> as <email> in <organization> (fastsim:download); saved in <path>` and saves both with the sign-in. It uses no web fonts or outside requests, follows the system's light or dark setting, and shows the command that started the sign-in.
-- A failed `app.see`, or `app.wait` for a target, keeps what is needed to tell a button off the window from one not mounted yet or one covered. Its step in `cases.jsonl` (and `RunStep.looked` in `lynkeus-protocol`) holds `looked.listing`, the whole screen at the failure as `lynkeus screen --all` lists it (off the window, hidden with its reason, covered; up to 150 elements), `looked.scrolls`, the scrolls the step made (direction, when, whether the content moved, and the first and last element listed before and after; at most 20, with `scrollsTotal`), and `looked.target`, whether the target was ever in the tree, its last state and how it changed (at most 8). The error says it too: `not on screen: {"testId":"how-it-works-button"} (found, below the window, hidden (behind-modal), after 2 scrolls)` or `(never in the tree, after 2 scrolls)`. A step that passes keeps nothing extra.
+### Changed
+
+- fastsim is now called Lynkeus FastSim in help, messages and docs; command, tool, path and environment variable names are unchanged.
+- `lynkeus fastsim grant` at a terminal shows a summary; `--print` shows the token and `--json` always carries it. Refusals point to https://lynkeus.io/pricing.
+- `lynkeus login` shows a new browser page and prints the account and organization signed in to.
+- `app.wait` and `lynkeus wait` with `enabled` also wait until the target takes touches.
+
+### Added
+
+- A failed `app.see` or `app.wait` records `looked` in `cases.jsonl` (the screen at the failure, the scrolls made, the target's history).
 
 ## 0.7.2
 
-- `lynkeus fastsim install` and `lynkeus fastsim grant` start the browser sign-in themselves when there is no `LYNKEUS_CLOUD_KEY` and no saved sign-in, so a person runs one command: at a terminal (stdin and stderr are TTYs, `CI` unset) they print `No key or sign-in for <cloud>: opening the browser to sign in (lynkeus login)…`, sign in as `lynkeus login` does and carry on. A saved sign-in the service refuses (401) is renewed the same way, once. `fastsim install --no-browser` prints the address instead of opening it. Scripts, CI and the MCP server never open a browser: they keep exit code 2 and the same message.
+### Added
+
+- `lynkeus fastsim install` and `fastsim grant` open the browser sign-in themselves at a terminal; `fastsim install --no-browser` prints the address instead.
 
 ## 0.7.1
 
-- `fastsim install`, its help and MCP's `fastsim_install` say which key may download fastsim: one an owner of the organization made with "May download fastsim" (lynkeus.io now refuses other keys with `this key may not download fastsim`), or a member's own sign-in with a seat.
-- `lynkeus login [--cloud <url>] [--no-browser]` and `lynkeus logout [--cloud <url>]` let a member of an organization with a fastsim seat download fastsim with their own sign-in instead of an API key. `login` opens the service's sign-in page (OAuth with PKCE, answered on a one-request listener on `127.0.0.1`) and saves the tokens in `~/.config/lynkeus/credentials.json` (mode 0600, one entry per service; `XDG_CONFIG_HOME` moves it). `fastsim install` and the `fastsim_install` MCP tool use that sign-in when `LYNKEUS_CLOUD_KEY` is not set, renew it before it expires, and exit 2 naming both ways when there is neither. Neither command is an MCP tool: a browser sign-in is a person's step. It needs a reports service that supports the sign-in.
-- `fastsim install` verifies the package before unpacking it: each release carries an Ed25519 signature of the archive, made offline with lynkeus's release key, and the CLI checks it against the public key built into it (no environment variable changes the trusted key). A release with no signature or a wrong one is refused with `fastsim <version> is not signed by lynkeus: not installed`, and nothing is written. It needs a reports service that sends signatures.
-- New `lynkeus fastsim grant [--platform ios|android] [--variant <name>] [--cloud <url>]` fetches the grant a fastsim host needs to start (valid for one hour) with the same key or sign-in as `install`, caches it in `~/.cache/lynkeus/fastsim/grants/` (mode 0600; `XDG_CACHE_HOME` moves it) while it has more than 5 minutes left, and prints only the grant on stdout for scripts such as fastsim's `fastsim-run`. Exit code 2 without credentials, 1 when the service refuses. Not an MCP tool. fastsim now needs to reach lynkeus.io when a host starts.
+### Added
+
+- `lynkeus login [--cloud <url>] [--no-browser]` and `lynkeus logout [--cloud <url>]` sign a member in with the browser instead of an API key; credentials live in `~/.config/lynkeus/credentials.json`.
+- `lynkeus fastsim grant [--platform ios|android] [--variant <name>] [--cloud <url>]` prints the access token a FastSim host needs, for scripts.
+- `fastsim install` verifies the release's signature before unpacking and refuses an unsigned one.
 
 ## 0.7.0
 
-- The agent and the driver prove they hold the project token to each other, and neither sends it any more. Before, the driver's first message carried `LYNKEUS_TOKEN` in the clear, so any local process listening on port 8123 read it, and any process that connected could pose as the driver. Now the driver sends a random nonce, the app answers `hello` with an HMAC of both nonces, and only a driver that checked that proof sends its own (`verified`); the app serves no request before it. The protocol is version 2 (`PROTOCOL_VERSION`, docs/PROTOCOL.md). The agent and the CLI of different releases no longer attach to each other when the app has a token: update `lynkeus-agent` and `lynkeus` together.
-- A connection that has not yet proved the token no longer replaces the app that is attached: a local process that connected in a loop used to knock the real app off the driver. At most 8 connections may be proving the token at once, each for 5 s, a refused one is closed at once, and frames from an unproven peer are capped at 64 KiB (32 MiB for the app once proven).
-- An app started with no `token` option no longer serves whoever connects: the agent stays off and logs why, as it already did for an empty token (the log line now says both: `the app passed a token and it is empty (or no token at all)`). `allowUnauthenticated: true` turns this off for an isolated test environment only. If the agent went quiet after the update, check that Metro starts with `LYNKEUS_TOKEN` set (`EXPO_PUBLIC_LYNKEUS_TOKEN` in Expo) and the `lynkeus-agent/babel` plugin is in `babel.config.js`.
-- Secrets no longer show up in what a run keeps. A value is replaced with `…` in the app's request log and traces, console and error lines (with their stacks), analytics events and store changes when its name reads as a secret: `password`, `pwd`, `passphrase`, `pin`, `otp`, `token`, `secret`, `apiKey`, `accessToken`, `sessionId`, `authCode`, `seed`/`recovery` phrases, `cvv`, `iban` and similar, in any spelling (`access_token`, `accessToken`, `x-api-key`). Names that only contain such a word (`item`, `cache`, `sort`, `monkey`, `status code`) stay readable. It also covers what used to leak: values inside strings (a URL's query, JSON kept as text, `name=value` pairs), header lists written as name and value objects, `Authorization: Basic` and `Bearer` credentials, JWTs and `Bearer` tokens inside any string, credentials in a URL (`user:pass@host`), the value after a path word such as `token`, `key`, `code`, `otp`, `pin` or `session` in a URL's path (12 characters or more, or 4 to 8 digits for a code, `otp` or `pin`), and encoded names (`%3D`). A report that showed a value you need, such as a code a case types, now shows `…`; read it from the case's own steps or from the backend.
-- Report uploads are stricter. `--push` and the `report` commands refuse a reports URL that is not HTTPS (loopback is allowed for a local service) or that embeds credentials, and they no longer follow a redirect, so a service that moved cannot send your key somewhere else. If a push now fails with "the reports service must use HTTPS outside loopback", fix `LYNKEUS_REPORTS_URL` to the address the service answers on directly.
-- A run's files are read safely when a report is uploaded: a symlink or hard link inside the run folder that points outside it is refused (`file path escapes the run directory`) instead of its target being sent. Case ids can no longer name a path: an id with a slash or `..` (and one that starts with a dot) is written as a folder or file name inside `--out`, `--events` and `--seen` with the odd characters replaced by `_`. A funnel name must be letters, digits, dots, dashes and underscores, so `funnel check` and `funnel report` cannot read a JSON file outside `.lynkeus/funnels`.
-- Large runs upload in parts that stay under the service's size limit: a case's frames go up in bundles of at most 64 MiB, and a frame too big for a bundle is sent on its own.
-- The headless host's network fence checks every hop of a redirect against `networkHosts`: a request to an allowed host that redirected to another one reached it, because the underlying fetch followed the redirect without asking. A redirect to a host that is not allowed fails with "network to <host> is off", at most 5 redirects are followed, and the `authorization` and `cookie` headers are dropped when a redirect changes origin. The WebSocket fence refuses anything that is not `ws:` or `wss:` (a Unix socket path was let through) and follows no redirects. If an app now fails on a redirect, add the host it lands on to `networkHosts`.
-- `lynkeus relay [--cloud <url>] [--backend <url>] [--prefix <path>] [--ttl <seconds>]` lets an app that runs away from your machine (a device in a cloud farm, a runner on another network) call a backend that listens only on loopback. It opens one outbound WebSocket to the reports service with `LYNKEUS_REPORTS_KEY` (or `LYNKEUS_CLOUD_KEY`), prints the URL to give the app as its API address, and forwards only `/api/mobile/` requests to `localhost`, `127.0.0.1` or `::1`; nothing listens for inbound connections. The session lasts 15 minutes unless `--ttl` says more (3600 at most). It needs a reports service that supports it. See the new guide "Backend relay".
-- `wait` takes `--anyOf` (repeatable) to accept the first of several targets that is present, and `--enabled` to wait until the target is there and enabled, such as a form button that waits on its fields. `what` is optional when `--anyOf` is given, and `--gone` with `--anyOf` is refused with a message, because it is not clear which target should leave. In a case, `app.wait: { anyOf: [...] }` takes strings or `{ testId }` and `{ text, nth? }` objects; before, a target written as an object in that list was read as the text `[object Object]`. `waitFor` has an `enabled` parameter in the protocol.
-- A wait that matches a request tolerates a trailing slash: `app.wait: { request: GET /api/items }` and an app that calls `/api/items/` now meet.
-- `lynkeus screenshot <file>` works on a host that draws the app itself (fastsim): the host captures its own frame instead of asking `simctl`, which found no simulator there. It writes only inside the output folders the host allows. The headless host still renders nothing to capture.
-- `why` and a failed case's reasons name the requests that were still in flight when a command gave up, with how long each had been open (`GET /api/mobile/v3/user/ (open 20.5 s)`), including ones that started before the command. A request that never comes back is now told from a slow screen. On a host with a virtual clock (fastsim) the age is left out.
-- The agent waits for a control that is still becoming interactive. A pager's last page arriving or a sheet sliding in reads as disabled for a moment, and a native tree that changes while it is read can answer twice differently: `press` and `swipe` used to fail with "is not presented (inert)" on a loaded machine, and now keep looking until the settle deadline. On a host with a virtual clock the settle also lasts at least 30 looks, since its deadline ran out before the native side moved. The case runner waits for a swipe's target on the wall clock for the same reason.
-- `swipe` with a target keeps the finger inside the target: the start moved to force the requested distance put it on the outer pager for small cards and swiped the wrong thing. It starts at the near edge, and the end is clipped at the window. On the headless host a swipe on an element with no gesture of its own drags the scroller under it, as on a device, instead of failing with "No GestureDetector near the element".
-- Optional presses (`optional: true`) skip a one-time sheet that went away between the check and the press, instead of failing with "No element matches". A keypad key that moves less than a point (a native transform's jitter) counts as still, so a flow no longer waits on a key it can already press.
-- On Android, `type` goes through the keyboard's input connection, so a controlled React input sees every character, and `clear` empties the whole field when the caret was in the middle of the text (the suffix used to stay). Frames, field texts and hit tests are read on the main thread, so a view hierarchy that changes mid-read no longer breaks the read, and an element whose header text sits above the window (a title centered in a taller header) is kept as an offscreen assertion target, so `app.see` finds it while gestures refuse it.
-- `lynkeus fastsim install --platform ios|android` downloads fastsim, the simulator that draws the app on a Mac or Linux without Xcode's simulator or an emulator, for an organization whose plan includes it: it asks lynkeus.io with `LYNKEUS_CLOUD_KEY` which releases the organization may install, checks the archive's SHA-256 and unpacks the build for this machine and platform into `~/.cache/lynkeus/fastsim/<version>/<variant>/` (`LYNKEUS_FASTSIM_DIR` moves it). It installs `darwin-arm64-<platform>` on an Apple Silicon Mac and `linux-<arch>-<platform>` on Linux x64 or arm64, including inside WSL2 on Windows; Intel Macs have no build, and `--variant` overrides the machine's build. iOS matches the simulator pixel for pixel only on a Mac. Over MCP it is the `fastsim_install` tool. The package's README says how to start a host for the app.
-- A driver call waits for the app to reattach, up to the call's timeout, instead of failing at once with "No app attached" while the app reloads. The agent also answers a request resent on a reconnect once, not twice: a press sent again while its first copy was still running was done two times.
+### Breaking
+
+- Protocol version 2: the agent and the driver prove the project token to each other instead of sending it. Update `lynkeus-agent` and `lynkeus` together.
+- An app started with no `token` keeps the agent off. Make sure Metro starts with `LYNKEUS_TOKEN` (`EXPO_PUBLIC_LYNKEUS_TOKEN` in Expo) and `lynkeus-agent/babel` is in `babel.config.js`; `allowUnauthenticated: true` is for isolated tests only.
+- Report uploads require HTTPS outside loopback and no longer follow redirects. Point `LYNKEUS_REPORTS_URL` at the service's direct address.
+- The headless network fence checks every redirect hop. Add the hosts a redirect lands on to `networkHosts`.
+
+### Added
+
+- `lynkeus fastsim install --platform ios|android [--variant]` (`fastsim_install`) installs Lynkeus FastSim, which runs the app without Xcode's simulator or an emulator, on an Apple Silicon Mac or Linux. It is enabled for specific organizations on request (admin@lynkeus.io); `LYNKEUS_FASTSIM_DIR` moves the install.
+- `lynkeus relay [--cloud] [--backend] [--prefix] [--ttl]` lets an app off your machine reach a backend that listens only on loopback, through one outbound connection.
+- `wait --anyOf` (repeatable) and `--enabled`; `app.wait: { anyOf: [...] }` takes strings or `{ testId }`/`{ text, nth }`.
+- `lynkeus screenshot` works on hosts that draw the app themselves; `why` names requests still in flight when a command gave up.
+
+### Changed
+
+- Secrets are replaced with `…` in request logs, traces, console lines, events and store changes, by name and inside strings, URLs and tokens.
+- Run files are read safely on upload; case ids and funnel names can no longer name a path outside the run folder.
+- Large runs upload in parts under the service's size limit.
+
+### Fixed
+
+- Request waits tolerate a trailing slash; `swipe` keeps the finger inside its target; optional presses skip a sheet that went away.
+- On Android, `type` reaches controlled inputs and `clear` empties the whole field.
+- A driver call waits for a reloading app to reattach, and a request resent on reconnect runs once.
 
 ## 0.6.0
 
-- `lynkeus headless start` no longer runs out of memory in a long suite. Every `jest.fn()` an app's mocks are made of (the jest preset's native modules, AsyncStorage, the app's own) keeps the arguments and result of each call for a test to read; a host runs for hours and nothing reads them, so its heap grew some 20 MB per sign-in and screen in a large app and hit node's 4 GB limit after about 30 cases, failing the case it was in. The host clears those records every 10 s; the mocks keep their implementations and once-queues. Measured on that app with no backend, 40 sign-out-and-Home cycles: the heap grew 1 GB before, 40 MB now, and flat once react-query's 5-minute cache window fills.
-- `lynkeus call memory` on the headless host reads the heap after a collection, with no `--expose-gc` (which `NODE_OPTIONS` refuses), and says where the heap stops (`heapLimitMb`): a runner can compare a reading with the next case's and with the limit.
-- On a device, `app.mock` with `lost: true` sends the request and loses only its answer, as the hosts do: it failed the request without sending it, so the server never acted on it (a provider link the app thinks failed is still saved), and cases checking that ran differently on a phone.
-- A failed case's reasons no longer blame the backend for an answer the case mocked: a step's `app.mock` of a 500 read as "the backend answered 500 … a server error, not the app", and sent people to reproduce with curl what the case itself had made. A request a mock answered (or lost) is marked `mocked` in the app's request log and trace, its line in the evidence says `(mocked)`, and the backend rules (5xx, 401, 403, 429) read only what the server answered. The agent marks what its own `netmock` answers; a layer below it (the headless host's network fence, a host's own netmock) marks its answers with the `x-lynkeus-mocked` header.
-- `case run --host` starts the host again when it died during a case (out of memory, a crash) or its app stopped answering: the cases after it all failed with "No app attached" and never reached the app. The case that lost the host still fails, and its reasons now say how the host ended, with its last words and its log; a host started again writes a log of its own. Before each case the run also asks the host how full its heap is (one line in the log) and starts it again past `--host-heap` percent of its limit (60 unless told), so a case does not begin on a host about to run out.
-- The headless host's real network hands the app a body that is not JSON as the app's own `SyntaxError`: Node's fetch parsed it in Node's realm, so `error instanceof SyntaxError` inside jest's sandbox was false, and an app that reads an empty 404 that way (a Rails `head :not_found`) retried the request and stayed on its loading state where a phone shows "not found".
-- `--video` keeps the film of a host on another machine (fastsim in a Linux VM or on a server): it filmed there, at a path that was this machine's, and the report had no video. The host's `record { stop }` says how big the film is and `record { read }` hands it over a piece at a time.
-- A case can say it runs alone: `exclusive: true` in its frontmatter. Under `case run --jobs` it waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. Cases side by side share one backend, and one that changes what every case sees (a global feature flag, a setting for all users) broke the cases running beside it: a sign-in that should have been refused was let in while another case had the flag on. A case waiting to run alone goes before the cases asked for after it.
-- A long run says where it is. `case run` writes `progress.ndjson` as it goes (in `--out`, else `.lynkeus/last-run.progress.ndjson`): the run with every case and how long each took when it last passed, each case as it starts and ends with its job and host, and each step with its place and the numbered section it is in (`# 3 A wrong PIN` in the case). `--progress json` writes the events to stdout too.
-- In a terminal, a run keeps a status line under its output: cases done and failed, time spent and left, and what each job runs and in which section. The time left comes from the cases' past times, else from this run's. `--progress none` leaves it out.
-- `lynkeus case status [dir]` reads where a run is, during or after it, from any terminal (`--json` for a program); a run whose process is gone without finishing says so. Over MCP it is the `case_status` tool, and `case_run` sends MCP progress notifications to a client that passes a progress token.
-- With `--push`, the report is made when the run starts and fills case by case, so its address works from the first case; a send that fails is tried again at the end. A reports service from before this gets the whole run at the end, as it did.
-- A report says which numbered section of the case each step is in: a run file's step carries `heading` (`3 A wrong PIN`) from the comment that opens the section (`# 3 A wrong PIN` in the case's steps), so a report can group a long case's steps the way the case does. A step before the first numbered comment, and every setup step, has none.
-- Over MCP, `case_run` takes `video` and `traces`, which the server's instructions told a model to pass and the tool refused, and `jobs`, `ports`, `host_command` and `in_order`, so a client can run a suite side by side and `exclusive` cases mean something there. The instructions a client gets on connecting cover numbered sections, long suites (`case_status`, progress notifications) and mocked answers.
-- `lynkeus requests` and `lynkeus trace` mark a request a mock answered `(mocked)`, as the evidence of a failed case does.
-- The format `case init` writes explains numbered sections and `app.mock` (with `lost: true`), and its example case uses sections.
-- An Android phone on USB works as an emulator does. The CLI runs `adb reverse` for each phone it finds when it starts listening, and an Android app with no `host` set tries the emulator's address (10.0.2.2) and then localhost until one answers, so a phone reaches the driver with no setup; its native log (logcat) is kept as an emulator's is. An iPhone is not supported yet: simctl drives only simulators.
-- `case run --keep-hosts` with `--host-command` starts each job's host once and keeps it for the job's cases, starting it again before a case when it exited, its app stopped answering, or its heap is past `--host-heap` percent; `--host-timeout` is how long a host may take to attach. A case that failed because its host died says so.
-- `lynkeus ci` runs its hosts that way, so a host that dies takes one case with it, not every case after it; it reads the first port from `LYNKEUS_PORT` or `port` in the config (8123 unless told) instead of always 8123. `--keep-up` now leaves the backend up; the hosts end with the run.
-- `lynkeus mock --lost` refuses `--status`, `--body` and `--delay`: a lost request gets no answer to shape, and they were dropped without a word.
+### Added
+
+- `exclusive: true` in a case's frontmatter runs it alone under `case run --jobs`.
+- `case run` writes `progress.ndjson`, keeps a status line in a terminal (`--progress json|none`), and `lynkeus case status [dir]` (`case_status`) reads where a run is.
+- `case run --keep-hosts` with `--host-command` keeps one host per job, restarted when it dies or passes `--host-heap` percent; `--host-timeout` sets how long it may take to attach.
+- Steps carry the numbered section they are in (`heading`, from `# 3 A wrong PIN` comments).
+- Android phones on USB work as emulators do.
+- Over MCP, `case_run` takes `video`, `traces`, `jobs`, `ports`, `host_command` and `in_order`.
+
+### Changed
+
+- With `--push`, the report is created when the run starts and fills case by case.
+- A request a mock answered is marked `(mocked)` in requests, traces and evidence, and backend rules ignore it.
+- `lynkeus ci` keeps hosts per job, reads the first port from `LYNKEUS_PORT` or `port`, and `--keep-up` leaves the backend up.
+- `lynkeus mock --lost` refuses `--status`, `--body` and `--delay`.
+
+### Fixed
+
+- The headless host no longer runs out of memory in long suites; `call memory` reports `heapLimitMb`.
+- `case run --host` restarts a host that died, and the case that lost it says how.
+- On a device, `app.mock` with `lost: true` sends the request and loses only the answer.
+- `--video` keeps the film of a host on another machine; non-JSON bodies throw the app's own `SyntaxError` headless.
 
 ## 0.5.1
 
-- An `on: device` block goes on after a step that sends the app to the background (`app.appstate: background`, then a wait and `active`). Its later steps asked the app what kind of host it was, and an app in the background has let go of the driver, so they were skipped and the app stayed away. The kind of host is now what the app said when it last attached.
-- `type` with a target waits for the field to stop moving after the tap before typing. A screen that makes room for the keyboard (a header collapsing) slides the field up meanwhile, and text that arrived mid-slide left the field's box sized where it was then: one pixel taller on a fast host than on an emulator, which types slower. On Android the P2P search box frames went from 0.11 % against fastsim to identical.
-- `lynkeus headless start` no longer stops a busy screen as a render loop: the guard counted every component's updates together and never cleared them on a reset, so a remount followed by a fast login (dozens of components, a few hundred updates each) crossed 2000 in 5 seconds and the case failed with "broke a render loop" in whichever component came last. It now counts each component on its own and starts again on every reset; a real loop, one component updating without end, still breaks.
-- On Android, closing the keyboard (`dismissKeyboard`, and a press that has to close it first) takes the keyboard down: it only took the focus away, and the keyboard stayed up over the screen with no field focused.
-- A `navigate` step (`app.nav`, a flow's `navigate`) right after a launch waits up to 10 s for the app to mount its navigation container: on an emulator it came a few hundred milliseconds after the launch returned, and the step failed with "Navigation container not found yet".
+### Added
 
-- A case or flow that launches the app on an emulator no longer fails at once with `monkey` exiting on "SYS_KEYS has no physical keys": the launch turns system-key events off, as `os appstate active` already did.
-- On Android the agent no longer lists an element whose view stands outside the window though the shadow tree puts it inside (a footer a native animation moved down, a pager's other page): `app.see` passed on a button nobody could see, where iOS and the hosts scrolled to it first.
-- `lynkeus case here <id>` drafts a case from the screen the app shows now: its route (`app.nav`, when it has one) and up to three of what is on it, testIDs first, then texts. The case passes as it is, so a project's first case needs no template to fill. `--host` brings up the headless host for the read and stops it after, as `case run --host` does for a run; over MCP it is the `case_here` tool.
-- The headless entry `headless init` writes no longer refuses to start without a local backend: with `API_URL` unset, an app with no backend of its own runs, its network still fenced to local hosts. A set value that is not local is refused as before.
-- A command that reads the route graph (`case new`, `smoke`, the `map` commands) builds it the first time instead of asking for `lynkeus map build`.
-- `init` and `headless init` end with the way to a first green case with no native build: `headless init`, then `case here … --host --write` and `case run --host`. The Expo guide opens with that path; measured on a new Expo app, two minutes from `create-expo-app` to a passing case.
+- `lynkeus case here <id>` (`case_here`, `--host`) drafts a passing case from the screen the app shows now.
+- `init` and `headless init` end with the way to a first green case with no native build.
+
+### Fixed
+
+- `on: device` blocks continue after the app goes to the background; `app.nav` right after a launch waits for navigation to mount.
+- `type` waits for a moving field; Android closes the keyboard for real and hides elements outside the window.
+- The headless render-loop guard counts per component; emulator launches no longer fail on `SYS_KEYS`.
+- The headless entry starts without a local backend; route-graph commands build the graph the first time.
 
 ## 0.5.0
 
-- `os biometrics --available FaceID|TouchID|none` (and `app.biometrics` in a case) sets a simulator's enrollment, through `notifyutil`, when the app does not answer it itself. What the next prompts answer stays a host's: on a device the person in front answers them.
+### Added
 
-- `os appstate background|active` (and `app.appstate` in a case) works on a simulator and an emulator too, through the OS: another app in front sends the app to the background, launching it again brings it back. A case using it ran only on fastsim and headless before.
+- `lynkeus ci` brings up the backend (`ci.backend.up`, `ci.backend.ready`), starts hosts (`ci.hosts.command`), runs and pushes (`ci.push`); `--affected` and `--dry-run`.
+- `lynkeus case new <id> --to <Route> [--from <Route>] [--write]` drafts a case; `cases.start` names where drafts begin.
+- `lynkeus case coverage [--seen]` and `case impact --base <ref> [--files]` show which screens cases touch and which cases a branch reaches.
+- The fixtures protocol is a written contract (docs/FIXTURES.md); `lynkeus fixtures describe` and `fixtures check` inspect a project's server.
+- `os biometrics --available FaceID|TouchID|none` and `os appstate` work on Simulators and emulators.
+- `case run --screenshots --still <ms>` retakes a frame until the screen stops moving; `wait --since <seq>` counts a screen already left.
+- Runs with `--out` keep console lines and uncaught errors per step (`RunStep.logs`), request headers and bodies with secrets masked, and analytics events.
+- Analytics and error SDK calls are recorded on devices and the headless host for many common services, each labeled with its destination.
+- `cases.appEvents.provider`, `cases.serverEvents` and `case run --no-app-events` control event sources.
+- `report.afterPush: "delete"` and `lynkeus report prune <dir> [--older 7d] [--dry-run]` clean up run folders; `run.json` records `git.remote`, `git.pushed`, `git.localBranch` and `git.changed`.
+- Cases take `why`, `given` and `ticket` frontmatter; `case run <dir>` runs a folder, subfolders included.
 
-- `case run --screenshots --still <ms>`: on a simulator, an emulator or a host (PNG frames), each frame is taken again until two in a row are the same, that many ms apart, so a native transition the agent cannot see (a screen sliding in) is not caught half-way. The frame's JSON says whether the screen stopped (`still`). On iOS it took the frames over 0.01 % against fastsim from 6 to 3 of 90.
+### Changed
 
-- `lynkeus headless start` sets `LYNKEUS_HEADLESS=1`, so an app's jest setup that stubs a native SDK for its unit tests can leave it real for a host, where `nativeMocks` stands in for its screen (docs/HEADLESS.md). Reanimated's `withRepeat` calls its completion callback headless, and `withSequence` ends at its last value: a screen that moves on when a repeat ends stayed put.
+- Over MCP, a non-zero exit is an error and unknown tool arguments are refused; `case coverage`, `case impact`, `case new` and `fixtures` are served to every client.
+- Simulator and emulator frames are kept as AVIF (`--frames png` keeps them exact); pushes send one archive per case.
+- `headless start` sets `LYNKEUS_HEADLESS=1`, keeps a jest cache per `apiEnv` value, and stops with its command.
+- Backend traces leave database spans out.
 
-- A step that waits for a screen counts it when the app reached it after the last action and has already left it: a success screen that closes itself could come and go while the step before waited for its frame to settle or for a request, and the wait timed out on a device. `waitFor` takes `since` (a trace mark) for this; `lynkeus wait --since <seq>` too.
+### Fixed
 
-- When no app attaches, the CLI says why it can tell: an app that connected and never answered has another token (start Metro with the driver's `LYNKEUS_TOKEN`, with `--reset-cache`). `LYNKEUS_DEVICE` set to an adb serial no longer fails with "No booted simulator", which hid the attach error.
-
-- `lynkeus headless start` loads the app's React when `lynkeus-headless` would load another copy (a linked package, a workspace, pnpm); the app's hooks failed with "Invalid hook call" and the host showed an empty screen. With mappings of its own in the app's jest config, it says what to add instead. A headless host that fails on Node older than 22.12 with `ERR_REQUIRE_ESM` says to update Node.
-
-- The MCP server's instructions say to press with `settle: true` to read the screen a press led to: a screen read right after a press can still be the one it left.
-
-- `lynkeus ci` runs a suite the way a CI job does: brings the project's backend up with its own command (`ci.backend.up`, waiting for `ci.backend.ready`), starts N hosts of the app (headless unless `ci.hosts.command` says otherwise), runs the cases across them, uploads the run with `ci.push`, writes the job summary to `$GITHUB_STEP_SUMMARY`, and tears everything down. `--affected` runs only the cases a branch's changes reach; `--dry-run` says what it would do.
-
-- Over MCP, a command that ends with a non-zero code (a case that failed, a fixtures server that does not keep the contract) comes back as an error, with all it said; it used to read as success. `case coverage`, `case impact`, `case new`, `fixtures check` and `fixtures describe` are served to every MCP client, not only with `mcp --full`.
-
-- `lynkeus case new <id> --to <Route> [--from <Route>]` drafts a case to finish: the frontmatter's questions, the setup the project's fixtures server describes (commented out: what state a case needs is its author's call), the presses to the screen as `map plan` knows them, and the checks left to write; `--write` saves it in the cases folder, never over a file. `cases.start` in the config names where drafts begin. An MCP tool.
-
-- `lynkeus case coverage` says which of the app's screens the cases touch (by what they name in `app.nav`, `app.wait` and `app.see: { route }`, and what passing runs went through with `--seen`), which none does, and which a case names that the app no longer has. `lynkeus case impact --base <ref>` crosses a branch's changes with that coverage: the cases to run, nearest first, and the screens reached that no case covers; `--files` prints the case files for `case run`. Both are MCP tools.
-
-- The fixtures protocol is a written contract ([FIXTURES.md](docs/FIXTURES.md), version 1, types in `lynkeus-protocol`). `lynkeus.describe` may answer descriptions as well as names: a summary, parameters, an example, what the answer carries and whether the command only reads; servers that answer names keep working. `lynkeus fixtures describe` lists what a project's server can do and `lynkeus fixtures check` says whether it keeps the contract, telling a server that never answers from one that answers wrong. Both are MCP tools.
-
-- A run says whether its branch and commit are on the remote (`git.pushed`, from the clone's remote-tracking refs), so a report links only what the forge has: a branch that lives only on this machine was a 404. Such a branch is named by the remote branch that holds the commit (the tracked one first), and `git.localBranch` keeps the local name.
-
-- After a push, the CLI says how much the run's folder holds on disk; with `"report": { "afterPush": "delete" }` in `lynkeus.config.json` it deletes the folder once the service has taken every file (never when one was refused). `lynkeus report prune <dir> [--older 7d] [--dry-run]` deletes the runs left in a folder that ended longer ago than that, touching nothing that is not a run.
-
-- A run that keeps evidence (`--out`) keeps what the app printed under the step that printed it: every `console.debug/log/info/warn/error` call and every error nobody caught (with its stack), from the agent, on any host. Each line still reaches the console. `RunStep.logs` in `lynkeus-protocol`; the agent answers a `logs` command. On a simulator or an emulator, with `app` in `lynkeus.config.json` and one job, the app's native log is kept too (`source: native`): on iOS its errors and what its own code and React Native's native side log, on Android every line of its uid; React Native's console lines are left to the agent, which has their stacks.
-
-- On a simulator, an emulator or a phone the agent keeps the app's calls to Sentry, Datadog (RUM, logs, traces), Intercom and Crashlytics too, named as fastsim names them (`addAction: TAP`, `logEvent: opened_help`), and passes each on to the SDK. Calls that only read from the SDK (`get…`, `fetch…`) are left out. As before, the agent runs only in development builds unless told otherwise.
-
-- A run that keeps evidence says when it ends what it could not keep: no analytics event from the app in any case or, with `--video`, no film (only fastsim films). The cases docs gain "A run with everything", a table of what turns on each part of a report, and the MCP server's instructions say the same. The drive and protocol docs no longer say requests never keep bodies.
-
-- The agent keeps what the app tells Mixpanel, AppsFlyer and Firebase Analytics on a simulator, an emulator or a phone too, not only on fastsim and the headless host: it wraps those SDKs' native modules, keeps each call, and lets it go on to the SDK. A report then shows the app's Mixpanel events under each step next to the backend's. A module the runtime keeps frozen cannot be wrapped and stays unseen.
-- A report opens as soon as its cases are in, says how its frames are coming along, and a run's cases go up in parts of about 256 KB: with every request's headers and bodies a run file is megabytes, more than the service reads in one request.
-- After `app.refresh` (or any reload of the app's JavaScript) a step's requests are kept again: the agent's request ids started over at 1, and the runner asked for ids after the last one it had seen.
-
-- Pushing a run is a request per case, not per file: `report push` (and `case run --push`) sends each case's frames as one tar, four cases at once, retrying what fails on the way, and the reports service reads it into storage as it arrives. A suite of 1,707 frames took over 20 minutes to send a file at a time. Films still go on their own. A service from before this answers 404 and the CLI sends the files one by one.
-- A simulator's or emulator's frames are kept as AVIF too, not only fastsim's: they come as PNG (neither `simctl` nor `screencap` writes AVIF), and the CLI encodes each again while the case goes on, about 4% of the PNG's bytes in some 70 ms (sharp, an optional dependency; without it the PNG stays). `--frames png` keeps them exact, for comparing two runs pixel for pixel.
-
-- An MCP tool call with an argument the tool does not take is refused, naming the ones it takes. It used to be dropped: `case_run` with `cases` instead of `files` ran every case in the project.
-- `case run --host` keeps everything the headless host prints in `$TMPDIR/lynkeus-headless-<pid>.log` and names the file when the host is up. It was read only to see the host start, so the render error a failed step points at was nowhere to be found.
-- When the headless host fails to start because the app's entry throws while jest loads it, `case run --host` says what was thrown, not jest's summary line.
-- `lynkeus-headless` answers the cases config's `nativeMocks` as fastsim does: a native SDK the host cannot run (Sumsub's launch, Intercom's messenger) gets a stand-in module whose mocked methods resolve with the configured result, or put up a page whose buttons (`#native-mock-<label>`) each resolve it with theirs.
-
-- Backend traces leave database queries out: a span with `db.system` is not filed under a step nor sent with a report, and no `db.*` attribute is kept. Their statements name the backend's tables and columns.
-- A run says where its commit lives and what it had that no commit has: `git.remote` (the repository's web address, credentials left out) and `git.changed` (up to 20 files with uncommitted changes, `changedCount` all of them), so a report can link the commit, compare it with the run before, and say the app was not exactly that commit.
-- `case run <dir>` runs every case under that directory, and the cases directory is read with its subfolders, so a suite can keep its cases in folders (`qa/cases/login/`). A name that is not there says so instead of failing with `EISDIR`.
-- A fixtures command that ends twice without answering (a wrong path, a backend that is not up) is not started again for every case: the cases after fail at once with its error, instead of each waiting out its start. Writing to a fixtures command that already ended no longer stops the CLI with `EPIPE`.
-- When a different app attaches on the driver's port while it runs (two hosts or apps dialing the same port, which take turns without an error), the CLI says so once, with both apps' names.
-- Stopping `lynkeus headless start` (Ctrl-C, `kill`) stops the host with it. The host ran under `npx jest` and outlived the command, still dialing the port, where a later run's driver could take it for the app it meant to drive.
-- The headless host says once per address when the backend did not answer (`network: http://localhost:3000 did not answer (ECONNREFUSED)`), with a hint about `apiEnv`. An app that took its default API base because the env var was not set used to show only screens that never loaded.
-- `headless start` keeps a jest cache per value of the `apiEnv` variable (`.lynkeus/jest-cache/<key>`). Babel inlines `process.env` and jest kept that output, so a host started with a new API address still called the first one.
-- `cases.appEvents: { provider }` names the service the app's own event list feeds, so a report shows those events under it (Mixpanel) instead of "App". A run file keeps a backend event's origin as `server`, which a report marks.
-- What the backend told its own analytics shows under each step too. `cases.serverEvents` names a fixture that, asked with the step's start, answers the events the backend sent since (an Olympus that hands Mixpanel events to background jobs reads them back from those jobs); a report lists them with the app's, under the service they went to.
-- `case run --no-app-events` leaves the app's own event list unread while a run keeps a report. Reading it can turn on an app's tracking debug, which may draw on the screen; frames that two runs compare should not have it.
-- Where the host records SDK calls (fastsim, the headless host), a run no longer asks the app for its event list as well.
-- Events are recognized from the analytics services most apps use. By host, on every target: RudderStack and Customer.io (read as Segment batches), Google Analytics, Google Tag Manager, Meta, TikTok, Iterable, MoEngage, Kochava, Singular, Embrace, Instabug (Luciq), Smartlook, Airship, Snowplow, FullStory, mParticle, Pendo, LogRocket, New Relic, Hotjar and Countly, next to the ones before. By native module, in `lynkeus-headless`: Meta app events, Iterable, MoEngage, Kochava, Singular, Embrace, Instabug, Airship, Snowplow, FullStory, mParticle, Pendo, New Relic, Countly, Heap and PostHog.
-- A report shows what each request sent and got. While a run keeps evidence (`--out`), the agent keeps each request's headers and body and its response's, with secrets replaced by `…` (passwords, codes, PINs, tokens, card numbers, `Authorization`, cookies) and bodies cut at 16 KB, and the runner files them under the step that sent them. It comes from the app, so it works on fastsim, a simulator, an emulator and headless, with or without backend traces. Outside a run the agent still keeps only method, address, status and time.
-- Each analytics event says which service it went to. `lynkeus-headless` stands in for the native modules of Mixpanel, AppsFlyer, Intercom, Sentry, Datadog, Firebase Analytics and Crashlytics, Amplitude, Braze, Branch, Adjust, Bugsnag, CleverTap and OneSignal and records their calls per SDK, as fastsim does; and on any host, requests to Segment, Amplitude, PostHog, Mixpanel, Sentry, Datadog, Firebase, AppsFlyer, Branch, Braze, OneSignal, Intercom, Bugsnag, Adjust, CleverTap, Heap, Statsig and LaunchDarkly become the events their bodies carry.
-- Report frames are AVIF where the host writes it (fastsim on a Mac does): about a fifth of a PNG's bytes, in the same time. A host that cannot falls back to PNG. `--frames png` keeps them exact, for frames two runs are compared by.
-- Analytics events are kept with every run that keeps a report (`--out`), not only with `--events`.
-- A case can say why it matters (`why`), what is true when it starts (`given`) and the ticket it covers (`ticket`); the report shows them, with `description` and `expected`, above the steps.
+- The CLI says why no app attached (another token, Node too old, a second React copy).
+- Requests are kept after `app.refresh`; a fixtures command that keeps failing fails the next cases at once.
 
 ## 0.4.0
 
-- `lynkeus headless init` installs what the Node host runs on (jest, `@testing-library/react-native`, `lynkeus-headless`) when the app lacks it, and is served over MCP. `headless start` says what is missing instead of failing inside `npx jest`, and when the app's jest configuration does not set them it passes the React Native preset and the `transformIgnorePatterns` that let React Native, React Navigation, Expo and the like through, so an app with no jest setup of its own runs headless as it is. `status` says whether the app can run headless. A package manager is found by the lockfile above the app too, as in a monorepo.
-- `lynkeus mcp` can set a project up and test it, not only drive an app that is already attached. It serves `init` (which now also installs `lynkeus-agent`, with Expo's installer or the project's package manager), `status` (new: what the project has and, for each thing missing, what fixes it), `case init` and `case run`, and tells the model that connects the order to do things in. `LYNKEUS_REPORTS_URL` defaults to `https://lynkeus.io`, so pushing a run needs `LYNKEUS_REPORTS_KEY` alone. `init` adds the Babel plugin to a config written on one line.
-- `lynkeus init` makes the project's token and nobody sets a variable for it: it writes a random one to `.lynkeus/token` (kept out of git by `.lynkeus/.gitignore`), and the CLI, `lynkeus mcp`, `lynkeus headless start` and `lynkeus-agent/babel` read it from there. An Expo app gets it as `EXPO_PUBLIC_LYNKEUS_TOKEN` in `.env.local`. `LYNKEUS_TOKEN` in the environment still wins, so nothing changes for a setup that sets it.
-- `case run --video-scale <n>` asks the host for a film of that many pixels per point. fastsim films at 2 unless told, and takes 1 to 3: sharper costs time and bytes (one case took 34 s at 3, 22 s at 2 and 21 s at 1; 15 s with no film).
-- `case run --screenshots` waits 150 ms of a still screen before each frame, where it waited 700 ms: the wait is paid on every step and was half the time of a filmed run (three cases at once took 133 s, and 68 s without it). `--settle <ms>` sets it; `--settle 700` gives the frames two runs can be compared by, pixel for pixel.
-- Setting an app up over MCP, tried on a bare project and on a copy of a React Native app with Redux and styled-components: a failed install says why (the peer range that does not match) instead of where npm keeps its logs; `headless init` makes the project's token too, since `headless start` refuses to run without one and an app tested only headless never runs `init`; `apiUrl` in `lynkeus.config.json` gives the host its local backend when the environment does not, because an agent cannot export a variable; Redux Toolkit, React Redux, Redux, Reselect and Immer are let through jest's transform, as they ship ES modules to React Native; and `case run --host` reports the host's own explanation of a crash, where it cut it off at jest's code frame.
-- An Expo Router app runs on the headless host. It has no root component, so `headless init` writes an entry that renders the router over the app's route files with `expo-router/testing-library` and mounts the agent with `auto()`, which then knows the routes. For an Expo app it installs `jest-expo` (with Expo's installer), and `headless start` gives Jest that preset, maps style sheets to an empty module and maps the `tsconfig.json` aliases, the longest first. On React Native 0.86 and later, which moved its Jest preset out of `react-native`, `headless init` installs `@react-native/jest-preset` of the same version. A new Expo SDK 57 app, set up and tested only over MCP, passes a case in under half a second.
-- `headless doctor` is served over MCP (`headless_doctor`), so an agent setting up headless sees which native modules still need a mock, and the server's instructions give the headless order of things. It no longer counts a mock or a native module named only in a comment: the generated entry's example `jest.mock('some-native-package', …)` was listed as mocked.
-- `lynkeus mcp` exits when its client closes the connection. It used to stay, holding the driver's port, and the next server or `case run` could not bind it.
-- `lynkeus-headless` mocks `react-native-vector-icons`' native module, so a screen that renders an icon to an image (`getImageSourceSync`) loads in the Node host instead of failing to render.
-- A failed `app.see` with its own `timeoutMs` takes about that long. On an app that says it is native, a text that was not on screen got a last look of 20 s whatever the step asked, so a step of 1.5 s failed after 22 s; the 20 s stay for a step that names no timeout.
+### Added
+
+- `lynkeus mcp` serves `init`, `status`, `case init`, `case run`, `headless init` and `headless_doctor`, so a project can be set up and tested over MCP.
+- `lynkeus init` writes a random project token to `.lynkeus/token` and installs `lynkeus-agent`; `LYNKEUS_TOKEN` still wins.
+- `lynkeus headless init` installs jest, Testing Library and `lynkeus-headless`; Expo Router apps run headless.
+- `case run --video-scale <n>` and `--settle <ms>`; `apiUrl` in the config gives the host its backend.
+- `LYNKEUS_REPORTS_URL` defaults to `https://lynkeus.io`.
+
+### Changed
+
+- `case run --screenshots` waits 150 ms of still screen before a frame (was 700 ms); `--settle 700` gives the old behavior.
+
+### Fixed
+
+- `lynkeus mcp` exits when its client disconnects; a failed `app.see` honors its own `timeoutMs`; icon images render headless.
 
 ## 0.3.0
 
-- `lynkeus-agent`: a token that the app passes and that arrives empty keeps the agent off, with a line in the app's log saying why. It used to mean "no token", and the agent served any driver that connected. In a React Native app that was every app that followed the README, because `process.env.LYNKEUS_TOKEN` is undefined inside a bundle. **An app that passes `token` now needs the value to reach it**: `lynkeus-agent/babel`, a Babel plugin, writes `LYNKEUS_TOKEN` into a development bundle (never a release one), and `lynkeus init` adds it to `babel.config.js`. `auto()` with no `token` at all still serves without one.
-- An app that says it runs on Android has its device found through `adb devices`. With an iOS simulator booted beside the emulator, the CLI took the simulator's id for it, and a screenshot, a launch or an `os` command went to `adb` with an id it did not know.
-- `wait` and `see` take `route:<name>` for a route that does not start with a capital, as Expo Router's do (`route:index`): a lowercase word alone is still a text to look for.
-- `lynkeus init` mounts the agent from the app's entry. In an Expo app it reads the token from `EXPO_PUBLIC_LYNKEUS_TOKEN`, the only kind of variable Expo passes to the app, and an Expo Router app, which has no entry of its own, gets an `index.js` that mounts the agent and then loads the router. Tried on a new Expo SDK 57 project: a development build attaches, lists the screen and names Expo Router's routes; no config plugin is needed.
-- A target in quotes is the text inside them: `press '"Next"'` used to look for a label with the quotes in it and find nothing. Quoted, a word is never a route, an index or a testID, so `wait '"Next"'` waits for the button and not for a route called `Next`.
-- Cases: `app.press` and any step that takes a `target` take `testId` in its place, `app.press` takes `{ text }`, and `app.type` takes `timeoutMs` for how long its field may take to arrive. Each was refused with `press has no testId`, `app.press needs a target` or `type has no timeoutMs`.
-- `lynkeus lint --baseline` knows a finding again by its rule, its testId and what it is about, not by its message. The message carries what was measured, so a target that went from 32 to 30 points came back as new. A baseline saved before this still matches on the message it kept; save it again to get the new behavior.
-- `qa.observe` works with a Redux store. It read the new state from the listener's argument, which Zustand passes and Redux does not, so every key of a Redux store was traced as changing to nothing. It now reads the state from the store.
-- The store changes in the trace no longer carry a secret or a payload: a key named like one (`token`, `password`, `session`…) is traced as `…`, and a string longer than 80 characters is cut. A trace is part of what a report uploads.
-- `lynkeus-agent`: importing the package no longer evaluates the client. `start`, `createHandlers` and `dispatch` were re-exported from the entry, so an app that imported `<Lynkeus>` and left it disabled, as a release build does, still evaluated everything that reads the screen unless Metro inlined its requires. They are now required when called.
-- Docs: the protocol's handshake as it is (the driver's `auth` always comes first and carries a `session`; `hello` answers it), how the app paces its dials, the `trace` method, and what was unsaid about physical devices, film and Expo Router on the headless host. Node 22 is the oldest supported everywhere it is named.
-- `lynkeus-agent`: an input's `value` is what its native field holds. It was read from React's props, so a field the app does not control (no `value` prop) read as empty after typing, and one with a `defaultValue` went on reading as that. The native module answers `texts(tags)`; an app has to be rebuilt to get it, and until then the agent reads the props as before.
-- `lynkeus-agent` on Android: a control is covered only by what a touch would stop at. The agent's own search took any visible view over the point, and React Native lays an invisible debugging overlay over every dev build, so every control read `~covered` and a case waited out its deadline before each press. It now asks React Native's search for a touch's target. An app has to be rebuilt to get it.
-- `lynkeus lint` measures the contrast of every text against what is behind it, on the pixels of a screenshot, and reports what falls short of WCAG 2 AA (4.5 to 1, or 3 to 1 for large text) as `low-contrast`. Elements say the size and weight of their text (`font`, optional in the protocol). `lint.contrast` in the config sets the ratios, leaves testIDs out or turns it off; `--no-contrast` skips it once. A host that takes no screenshots says so and reports the rest.
-- `lynkeus-agent` on Android: an element is where its view stands, not where the shadow tree puts it. In an app that draws under the status bar the two were a status bar apart, so a press landed above its target. The native module answers `frames(tags)`; an app has to be rebuilt to get it, and until then the agent behaves as before.
-- Cases: `on:` takes `has:<command>` (the app registered that command, as a hosted build often does and a store build does not) and `!` in front of any condition, so one case or macro carries the way each host does a thing. `app.press` waits half a second for a target that is not listed and then scrolls to it, instead of spending its whole deadline first, and waits for a disabled control through the app rather than by sleeping, which lets a host with its own clock move on.
-- `case run` on a device, or a host that lists only its window: `app.see` and `app.press` scroll to what they look for, and `app.see` gives a missing target a short wait, a scroll and a long wait before its deadline counts. A case no longer needs a swipe written before each element below the fold.
-- Fixtures: before the first case lynkeus sends `{"command": "lynkeus.describe"}` to the project's fixtures command. A server that answers `{"commands": [...]}` has its cases checked first, and one that names a fixture missing from the list is refused before anything runs. A server that answers `"ok": false` is left unchecked. `case init`'s server answers it.
-- A case step the host cannot do (the app or host answers `Unknown method`) is reported as `unsupported` instead of failed. The case stops there with result `unsupported`, is not retried, and does not fail the run: `3/5 passed, 2 cannot run on this host`.
-- `case run --out <dir>` writes the run as a directory: `run.json` (when, on what, totals) and `cases.jsonl` (a line per attempt, each step with its section, outcome and the analytics events it caused). `lynkeus-protocol` exports its types (`RunManifest`, `RunCase`, `RunStep`, `RunEvent`) and `RUN_SCHEMA`, the contract for whatever reads a run.
+### Breaking
+
+- A token the app passes that arrives empty keeps the agent off. Add `lynkeus-agent/babel` to `babel.config.js` (`lynkeus init` does).
+- `lynkeus lint --baseline` matches findings by rule and target, not message. Save the baseline again.
+
+### Added
+
+- `lynkeus lint` checks text contrast against WCAG 2 AA (`lint.contrast`, `--no-contrast`).
+- `on:` takes `has:<command>` and `!`; `wait` and `see` take `route:<name>`; a quoted target is always a text.
+- Steps take `testId` in place of `target`, `app.press` takes `{ text }`, and `app.type` takes `timeoutMs`.
+- `case run --out <dir>` writes `run.json` and `cases.jsonl`; `lynkeus-protocol` exports the run types and `RUN_SCHEMA`.
+- Fixtures servers are asked `lynkeus.describe` before the first case; steps a host cannot do are `unsupported`.
+
+### Changed
+
+- `init` mounts the agent from the app's entry, Expo Router included; `app.see` and `app.press` scroll to their targets on devices.
+- Store changes in traces mask secrets; importing `lynkeus-agent` no longer evaluates the client.
+
+### Fixed
+
+- Android finds its device through `adb`, places elements where their views are, and stops reading every control as covered.
+- Input values come from the native field; `qa.observe` works with Redux.
 
 ## 0.2.0
 
-- `lynkeus`: commands regrouped. Static knowledge is `lynkeus map build|screens|show|paths|plan|impact|check|changes` (was `graph`, `screens`, `screen-info`, `paths`, `plan`, `impact`, `check`). What the OS hands the app is `lynkeus os deeplink|appstate|clock|biometrics|scan|gallery|permissions|push|appearance|location|language` (was the bare names and `lynkeus device …`). The host is `lynkeus headless start|init|doctor` (was `headless`, `init`, `doctor`). `lynkeus mock` is unchanged. The old spellings still work as aliases.
-- New commands: `see` (assert a route or element is on screen now), `hello` (what the app said about itself), `screen --tree` (the screen as nested lines of meaning, no geometry), `snapshot <name>` (a tree baseline by default; `--pixels` adds the screenshot), `flake` (the same flow n times), `why` (why the last step failed, from the screen, requests and trace), `record` (a flow from what a person does in the app), `lint --save` / `--baseline` (only the findings that are new).
-- `lynkeus.config.json` in the app's folder holds what was repeated as flags: `entry`, `apiEnv`, `port`, `device`, `app`, `attachTimeout`, `lintBaseline`. Flags win over the environment, the environment over the file.
-- Global flags: `--root`, `--device`, `--app`, `--launch`, `--attach-timeout`, `--json`, `--help`.
-- The token env var is `LYNKEUS_TOKEN`. `lynkeus headless start` refuses to run without one.
-- Headless respects what a device would refuse: a swipe on an element the platform is not presenting fails; a swipe across a scroller scrolls it (a pager turns its page), and frames follow the scroll. Percentage widths and heights are laid out.
-- `screen` lists only what is presented and counts the rest in the header (`--all` lists it), prints coordinates only with `--frames` and read stats only with `--verbose`; states read `!disabled`, `~covered`, `~inert`. About half the tokens per screen; an icon inside a button is not listed. Recorded screens keep only what is presented.
-- `lynkeus mcp` serves nine core tools (about 750 tokens a turn, against 4,200 for all of them); `--full` serves all of them.
-- Targets can be scoped: `press '#like' --in 'hi from Ana'`, `--nth 2` (protocol: optional `within`). `wait <target> --scroll` swipes until it is in the window; a device press brings an offscreen target in first. `type … --submit` sends the return key.
-- Every app answers `events` (what `qa.event` recorded) and `stores` (the state of what `qa.observe` exposed). `run --events` keeps each step's events; `events`, `events diff`, `funnel check` and `funnel report` read them against `.lynkeus/funnels/`.
-- `map check` and `map impact` follow a named import through a barrel to the file that defines it: a changed hook reaches the screens that use it, not every screen that imports from the barrel.
-- `case run` runs cases written as markdown: `app.*` steps drive the app, any other step is a fixture answered by a command the project declares (JSON lines), `assert` reads the backend, and `cases.macros` names steps of the project's own. `case init` writes an example, the reference and a fixtures server to start from.
-- `map ci` writes a workflow that comments on each pull request which screens its diff reaches.
-- A command outside a session attaches in about 100 ms (it was 120 ms to 1.8 s): the agent redials every 100 ms for 3 s after a drop, the driver listens before asking the OS for simulators, and the source extractor loads only for `map build`. The crawl returns to where it began instead of a fixed route. `debug` names the component that blocks a touch.
-- Linted with Biome in CI; `lynkeus-client` and the protocol's shapes are tested; no product names in the sources, and a test keeps it so.
-- Docs split: the README is a landing page; the manual lives in `docs/` (CONCEPTS, DRIVE, HEADLESS, KNOWLEDGE, TROUBLESHOOTING) next to the generated COMMANDS and PROTOCOL.
+### Breaking
+
+- The token variable is `LYNKEUS_TOKEN`, and `lynkeus headless start` refuses to run without it.
+
+### Added
+
+- New commands: `see`, `hello`, `screen --tree`, `snapshot`, `flake`, `why`, `record`, `lint --save`/`--baseline`.
+- `lynkeus.config.json` holds `entry`, `apiEnv`, `port`, `device`, `app`, `attachTimeout`, `lintBaseline`; global flags `--root`, `--device`, `--app`, `--launch`, `--attach-timeout`, `--json`.
+- `case run` runs markdown cases with fixtures, `assert` and `cases.macros`; `case init` writes an example.
+- Scoped targets (`--in`, `--nth`), `wait --scroll`, `type --submit`; `events`, `events diff`, `funnel check` and `funnel report`.
+- `map ci` writes a workflow that comments the screens a pull request reaches.
+
+### Changed
+
+- Commands regrouped under `lynkeus map …`, `lynkeus os …` and `lynkeus headless start|init|doctor`; old spellings stay as aliases.
+- `screen` lists only what is presented (`--all`, `--frames`, `--verbose` show more); `lynkeus mcp` serves nine core tools, `--full` all of them.
+- Commands attach in about 100 ms; `map check` and `map impact` follow imports through barrels.
 
 ## 0.1.2
 
@@ -302,8 +324,6 @@
 First release.
 
 - `Lynkeus` component and `qa.register` for app commands (`reset`, `busy`, anything else).
-- Screen snapshot from the fiber tree with Fabric measurement and native hit-test visibility.
-- Native touch and key synthesis (iOS, Android), long press via `holdMs`, swipes.
-- `waitFor`, `idle`, `navigate`/`back` through a navigation adapter, deep links, request log.
-- Protocol v1 with optional token handshake; `batch` for several calls per round trip.
-- Node client package `lynkeus-client`.
+- Screen snapshot from the fiber tree, native touch and key synthesis on iOS and Android, long press and swipes.
+- `waitFor`, `idle`, `navigate`/`back` through a navigation adapter, deep links and a request log.
+- Protocol v1 with an optional token handshake and `batch`; Node client package `lynkeus-client`.

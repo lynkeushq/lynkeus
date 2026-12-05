@@ -10,7 +10,7 @@ El primer paso para arreglarlo es dejar de tratarlo como una impresión ("ese fa
 ## Antes de empezar
 
 - Tienes casos que corren ([guía](/es/guides/writing-cases/)).
-- Para la última sección, ejecuciones subidas al servicio de reportes con el plan Team ([reportes](/es/guides/reports/)).
+- Para la última sección, ejecuciones subidas al servicio de reportes ([reportes](/es/guides/reports/)); esta parte depende del plan de tu organización.
 
 ## 1. El reintento: la primera señal
 
@@ -23,6 +23,8 @@ Un caso que falla se ejecuta una vez más antes de contarse como fallido. Si pas
 ```
 
 La ejecución termina bien, pero esa marca es información: algo en ese caso no es estable. No la dejes pasar.
+
+Entre paréntesis, después de la marca, va en qué paso falló el primer intento y con qué error. Si en ese paso el primer intento estaba en otra pantalla que el reintento, la línea lo dice; y si era el primer paso, avisa que el caso empezó en otro estado. Eso casi nunca es un test intermitente: algo quedó de antes, como datos guardados por la app, datos del backend o un host compartido con otra ejecución.
 
 Cuando estás investigando, el reintento estorba, porque oculta justo el fallo que quieres ver. Quítalo con `--once`:
 
@@ -41,6 +43,10 @@ Con ese historial, el resumen avisa cuando los resultados recientes de un caso s
 ```
 
 La condición es precisa. Un caso que falló o necesitó reintento en *algunas* de sus últimas ejecuciones es intermitente. Uno que falló en *todas* no recibe el aviso: no es intermitente, está roto.
+
+El aviso tampoco mezcla versiones ni roturas reales. Cuando cambia lo que el caso ejecuta (sus pasos, o un macro de `lynkeus.config.json` que usan), el historial vuelve a empezar; cambiar solo la descripción no lo borra. Y un fallo que se repite no cuenta ni para un lado ni para el otro: el que volvió a fallar en el reintento, o el que falló en el mismo paso y con el mismo error en otra ejecución guardada. Un caso que se rompió y después se arregló no es intermitente. Además, cada ejecución se compara solo con las del mismo destino y el mismo código de la app. El historial anota quién corría la app (`ios`, `android`, `fastsim:ios`, `host:android`, según lo que dijo la app al conectarse) y un hash del commit más los cambios sin commitear, sin contar los casos ni `.lynkeus/`. Así, un caso que pasa en headless y falla en Android, o que falla desde que cambió la app, no recibe el aviso, y cuando lo recibe dice dónde (`is flaky on ios`). Una ejecución con datos de arranque distintos de los del proyecto (`--locale es-ES` para revisar un idioma, u otro `--seed`, `--time-zone` o `--epoch`) se compara solo con las que recibieron los mismos: un caso que lee textos en inglés no pasa a ser intermitente por haberlo probado una vez en español. Si la app nunca se conectó (el puerto del driver estaba ocupado, no había app corriendo), el caso no llegó a correr y no queda anotado.
+
+El servicio de reportes sigue la misma regla con las ejecuciones subidas: `report flakes` (`reports` con `flaky`) cuenta solo las de la última versión de cada caso.
 
 `--flakes <archivo>` cambia dónde se guarda. El historial es un archivo local, así que un runner de CI que arranca limpio cada vez empieza sin él. Para ese caso está el historial alojado, más abajo.
 
@@ -62,7 +68,7 @@ Para medir un recorrido concreto, `flake` lo repite varias veces y resume dónde
 ```
 
 ```bash
-npx lynkeus flake flows/login.json --times 10 --var phone=1124888418
+npx lynkeus flake flows/login.json --times 10 --var phone=1155550123
 ```
 
 Deberías ver cuántas veces pasó, la duración mediana y un renglón por cada forma de fallo:
@@ -91,7 +97,7 @@ npx lynkeus why Settings.Main
 
 ## 5. El historial del equipo: reportes alojados
 
-Si subes las ejecuciones con `--push`, el servicio conserva el historial de todos los runners. Dos comandos lo consultan (plan Team):
+Si subes las ejecuciones con `--push`, el servicio conserva el historial de todos los runners. Dos comandos lo consultan, si el plan de tu organización incluye el historial de intermitencia:
 
 ```bash
 npx lynkeus report flakes --project mi-app
@@ -111,7 +117,7 @@ Para seguir un solo caso:
 npx lynkeus report history checkout-gift --project mi-app
 ```
 
-Muestra cada ejecución de ese caso con su resultado, su duración, la rama y el commit desde los que se hizo, y el reporte para abrir.
+Muestra cada ejecución de ese caso con su resultado, su duración, la rama y el commit desde los que se hizo, y el reporte para abrir. Si la ejecución se hizo con archivos sin commitear, dice cuántos eran (`+2 uncommitted`): dos ejecuciones del mismo commit pueden haber corrido código o casos distintos, y el reporte de cada una lista esos archivos.
 
 ## Intermitente o roto
 
@@ -129,7 +135,7 @@ Un caso roto tiene un commit culpable: `report history` te lo señala y se arreg
 
 **Estado que sobrevive entre casos.** Una caché de consultas que quedó del caso anterior es la causa más común de errores entre tests. Registra en la app un comando `reset` que cierre la sesión y limpie el almacenamiento y las cachés; `npx lynkeus launch --clean` lo ejecuta, y tus casos pueden llamarlo con `app.call: { command: reset }`.
 
-**Esperar un tiempo en lugar de un hecho.** `app.wait: 2000` pasa en tu máquina y falla en un runner más lento. Espera la ruta, el elemento o la petición: `app.wait: { request: "POST /v3/session" }`.
+**Esperar un tiempo en lugar de un hecho.** `app.wait: 2000` pasa en tu máquina y falla en un runner más lento. Espera la ruta, el elemento o la petición: `app.wait: { request: "POST /api/session" }`.
 
 **Actuar mientras los datos siguen llegando.** Si la app registra un comando `busy`, que responde `true` mientras está cargando, quien la maneja puede esperar a los datos y no a un reloj. `npx lynkeus idle` espera a que la app deje de renderizar.
 

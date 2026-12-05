@@ -1,56 +1,103 @@
 {
   "answer": {
     "code": 1,
-    "text": "✅ count\n✅ list\n❌ missing\n❌ FAILED  ✅ 1  ❌ 1  ⏭️ 1  — 2.1s\n— screen at the failure:\n    Home\n    text \"Welcome\"\n    text \"Count: 2\"\n    button #increment \"Increment\"\n    input #name value=\"\"\n    button #send \"Send code\"\n    text \"Picked Item 40\"\n    button #open-list \"Open list\"\n    button #open-settings \"Settings\"\n    button #delete \"Delete everything\"\n    button #later \"Later\"\n    button #late \"Late\"\n    button #footer \"Footer\"\n— why:\n      (nothing in the evidence explains it: the screen, requests and trace look ordinary)\n2/3 passed\nrun kept in <run>",
+    "text": "✅ count\n✅ list\n❌ missing\n— failed at step 2 of 3: app.press target: #missing, timeoutMs: 400\n    No element matches {\"testId\":\"missing\"}\n— screen at the failure:\n    Home\n    text \"Welcome\"\n    text \"Count: 2\"\n    button #increment \"Increment\"\n    input #name value=\"\"\n    button #send \"Send code\"\n    text \"Picked Item 40\"\n    button #open-list \"Open list\"\n    button #open-settings \"Settings\"\n    button #delete \"Delete everything\"\n    button #later \"Later\"\n    button #late \"Late\"\n    button #footer \"Footer\"\n— why:\n      • #missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)\n2/3 passed\nlaunch: seed not applied on this target (run.json lists them under launch.unsupported)\nrun kept in <run>\nreport: <run>/report.html (open it in a browser, offline)",
     "json": [
       {
         "id": "count",
         "title": "Counts to two",
         "file": "<root>/cases/count.md",
         "result": "passed",
-        "ms": 1527,
+        "ms": 1536,
         "steps": [
           {
             "step": "app.call command: reset",
             "status": "passed",
-            "ms": 6,
-            "screenshot": "<run>/count/01-app-call-command-reset.png"
+            "ms": 8,
+            "phases": {
+              "marks": 3,
+              "action": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/count/01-app-call-command-reset.png",
+            "route": "Home"
           },
           {
             "step": "app.press #increment",
             "status": "passed",
-            "ms": 112,
-            "screenshot": "<run>/count/02-app-press-increment.png"
+            "ms": 113,
+            "phases": {
+              "marks": 2,
+              "target": 56,
+              "action": 1,
+              "settle": 51,
+              "events": 2
+            },
+            "screenshot": "<run>/count/02-app-press-increment.png",
+            "route": "Home"
           },
           {
             "step": "app.press #increment",
             "status": "passed",
-            "ms": 112,
-            "screenshot": "<run>/count/03-app-press-increment.png"
+            "ms": 113,
+            "phases": {
+              "marks": 2,
+              "target": 56,
+              "action": 1,
+              "settle": 51,
+              "events": 2
+            },
+            "screenshot": "<run>/count/03-app-press-increment.png",
+            "route": "Home"
           },
           {
             "step": "app.see text: Count: 2",
             "status": "passed",
             "ms": 3,
-            "screenshot": "<run>/count/04-app-see-text-count-2.png"
+            "phases": {
+              "look": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/count/04-app-see-text-count-2.png",
+            "route": "Home"
           },
           {
             "step": "app.type target: #name, text: Ana",
             "status": "passed",
-            "ms": 107,
-            "screenshot": "<run>/count/05-app-type-target-name-text-ana.png"
+            "ms": 109,
+            "phases": {
+              "marks": 2,
+              "target": 102,
+              "action": 2,
+              "events": 2
+            },
+            "screenshot": "<run>/count/05-app-type-target-name-text-ana.png",
+            "route": "Home"
           },
           {
             "step": "app.press #send",
             "status": "passed",
-            "ms": 112,
-            "screenshot": "<run>/count/06-app-press-send.png"
+            "ms": 113,
+            "phases": {
+              "marks": 2,
+              "target": 56,
+              "action": 1,
+              "settle": 51,
+              "events": 2
+            },
+            "screenshot": "<run>/count/06-app-press-send.png",
+            "route": "Home"
           },
           {
             "step": "app.wait request: POST /api/code",
             "status": "passed",
             "ms": 3,
-            "screenshot": "<run>/count/07-app-wait-request-post-api-code.png"
+            "phases": {
+              "wait": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/count/07-app-wait-request-post-api-code.png",
+            "route": "Home"
           }
         ],
         "events": [
@@ -62,70 +109,126 @@
             "step": 6,
             "route": "Home"
           }
-        ]
+        ],
+        "routes": [],
+        "version": "5f4bb480e3cd"
       },
       {
         "id": "list",
         "file": "<root>/cases/list.md",
         "result": "passed",
-        "ms": 1105,
+        "ms": 1111,
         "steps": [
           {
             "step": "app.call command: reset",
             "status": "passed",
-            "ms": 6,
-            "screenshot": "<run>/list/01-app-call-command-reset.png"
+            "ms": 8,
+            "phases": {
+              "marks": 3,
+              "action": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/list/01-app-call-command-reset.png",
+            "route": "Home"
           },
           {
             "step": "app.press #open-list",
             "status": "passed",
-            "ms": 112,
-            "screenshot": "<run>/list/02-app-press-open-list.png"
+            "ms": 113,
+            "phases": {
+              "marks": 2,
+              "target": 56,
+              "action": 1,
+              "settle": 51,
+              "events": 2
+            },
+            "screenshot": "<run>/list/02-app-press-open-list.png",
+            "route": "List"
           },
           {
             "step": "app.see text: Items",
             "status": "passed",
             "ms": 3,
-            "screenshot": "<run>/list/03-app-see-text-items.png"
+            "phases": {
+              "look": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/list/03-app-see-text-items.png",
+            "route": "List"
           },
           {
             "step": "app.wait target: Item 40, scroll: true",
             "status": "passed",
             "ms": 3,
-            "screenshot": "<run>/list/04-app-wait-target-item-40-scroll-true.png"
+            "phases": {
+              "wait": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/list/04-app-wait-target-item-40-scroll-true.png",
+            "route": "List"
           },
           {
             "step": "app.press Item 40",
             "status": "passed",
-            "ms": 59,
-            "screenshot": "<run>/list/05-app-press-item-40.png"
+            "ms": 60,
+            "phases": {
+              "marks": 2,
+              "target": 3,
+              "action": 1,
+              "settle": 51,
+              "events": 2
+            },
+            "screenshot": "<run>/list/05-app-press-item-40.png",
+            "route": "Home"
           },
           {
             "step": "app.see text: Picked Item 40",
             "status": "passed",
             "ms": 3,
-            "screenshot": "<run>/list/06-app-see-text-picked-item-40.png"
+            "phases": {
+              "look": 1,
+              "events": 2
+            },
+            "screenshot": "<run>/list/06-app-see-text-picked-item-40.png",
+            "route": "Home"
           }
         ],
-        "events": []
+        "events": [],
+        "routes": [
+          "Home",
+          "List"
+        ],
+        "version": "cfe14149727e"
       },
       {
         "id": "missing",
         "file": "<root>/cases/missing.md",
         "result": "failed",
-        "ms": 2123,
+        "ms": 841,
         "steps": [
           {
             "step": "app.press #increment",
             "status": "passed",
-            "ms": 113,
+            "ms": 116,
+            "phases": {
+              "marks": 3,
+              "target": 56,
+              "action": 1,
+              "settle": 51,
+              "events": 2
+            },
             "screenshot": "<run>/missing.2/01-app-press-increment.png"
           },
           {
             "step": "app.press target: #missing, timeoutMs: 400",
             "status": "failed",
-            "ms": 1703,
+            "ms": 415,
             "error": "No element matches {\"testId\":\"missing\"}",
+            "phases": {
+              "marks": 2,
+              "target": 407,
+              "action": 5
+            },
             "screenshot": "<run>/missing.2/02-app-press-target-missing-timeoutms-400.png"
           },
           {
@@ -135,15 +238,17 @@
           }
         ],
         "events": [],
+        "routes": [],
         "evidence": {
           "screen": "Home\ntext \"Welcome\"\ntext \"Count: 2\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\ntext \"Picked Item 40\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
           "requests": [],
-          "why": "  (nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+          "why": "  • #missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
         },
         "diagnosis": [
-          "(nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+          "#missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
         ],
-        "retried": true
+        "retried": true,
+        "version": "6b4c112c4ca7"
       }
     ]
   },
@@ -153,28 +258,48 @@
       "title": "Counts to two",
       "file": "cases/count.md",
       "attempt": 1,
+      "version": "5f4bb480e3cd",
       "result": "passed",
       "startedAt": "<iso>",
-      "ms": 1527,
+      "ms": 1536,
       "steps": [
         {
           "step": "app.call command: reset",
           "status": "passed",
-          "ms": 6,
+          "ms": 8,
+          "phases": {
+            "marks": 3,
+            "action": 1,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "count/01-app-call-command-reset.png"
         },
         {
           "step": "app.press #increment",
           "status": "passed",
-          "ms": 112,
+          "ms": 113,
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "count/02-app-press-increment.png"
         },
         {
           "step": "app.press #increment",
           "status": "passed",
-          "ms": 112,
+          "ms": 113,
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "count/03-app-press-increment.png"
         },
@@ -182,20 +307,37 @@
           "step": "app.see text: Count: 2",
           "status": "passed",
           "ms": 3,
+          "phases": {
+            "look": 1,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "count/04-app-see-text-count-2.png"
         },
         {
           "step": "app.type target: #name, text: Ana",
           "status": "passed",
-          "ms": 107,
+          "ms": 109,
+          "phases": {
+            "marks": 2,
+            "target": 102,
+            "action": 2,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "count/05-app-type-target-name-text-ana.png"
         },
         {
           "step": "app.press #send",
           "status": "passed",
-          "ms": 112,
+          "ms": 113,
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "events": [
             {
@@ -213,6 +355,10 @@
           "step": "app.wait request: POST /api/code",
           "status": "passed",
           "ms": 3,
+          "phases": {
+            "wait": 1,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "count/07-app-wait-request-post-api-code.png"
         }
@@ -222,21 +368,34 @@
       "id": "list",
       "file": "cases/list.md",
       "attempt": 1,
+      "version": "cfe14149727e",
       "result": "passed",
       "startedAt": "<iso>",
-      "ms": 1105,
+      "ms": 1111,
       "steps": [
         {
           "step": "app.call command: reset",
           "status": "passed",
-          "ms": 6,
+          "ms": 8,
+          "phases": {
+            "marks": 3,
+            "action": 1,
+            "events": 2
+          },
           "section": "setup",
           "screenshot": "list/01-app-call-command-reset.png"
         },
         {
           "step": "app.press #open-list",
           "status": "passed",
-          "ms": 112,
+          "ms": 113,
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "heading": "1 Open the list",
           "screenshot": "list/02-app-press-open-list.png"
@@ -245,6 +404,10 @@
           "step": "app.see text: Items",
           "status": "passed",
           "ms": 3,
+          "phases": {
+            "look": 1,
+            "events": 2
+          },
           "section": "steps",
           "heading": "1 Open the list",
           "screenshot": "list/03-app-see-text-items.png"
@@ -253,6 +416,10 @@
           "step": "app.wait target: Item 40, scroll: true",
           "status": "passed",
           "ms": 3,
+          "phases": {
+            "wait": 1,
+            "events": 2
+          },
           "section": "steps",
           "heading": "2 Pick a row",
           "screenshot": "list/04-app-wait-target-item-40-scroll-true.png"
@@ -260,7 +427,14 @@
         {
           "step": "app.press Item 40",
           "status": "passed",
-          "ms": 59,
+          "ms": 60,
+          "phases": {
+            "marks": 2,
+            "target": 3,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "heading": "2 Pick a row",
           "screenshot": "list/05-app-press-item-40.png"
@@ -269,6 +443,10 @@
           "step": "app.see text: Picked Item 40",
           "status": "passed",
           "ms": 3,
+          "phases": {
+            "look": 1,
+            "events": 2
+          },
           "section": "steps",
           "heading": "2 Pick a row",
           "screenshot": "list/06-app-see-text-picked-item-40.png"
@@ -279,21 +457,34 @@
       "id": "missing",
       "file": "cases/missing.md",
       "attempt": 1,
+      "version": "6b4c112c4ca7",
       "result": "failed",
       "startedAt": "<iso>",
-      "ms": 2123,
+      "ms": 841,
       "steps": [
         {
           "step": "app.press #increment",
           "status": "passed",
-          "ms": 113,
+          "ms": 116,
+          "phases": {
+            "marks": 3,
+            "target": 56,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "missing/01-app-press-increment.png"
         },
         {
           "step": "app.press target: #missing, timeoutMs: 400",
           "status": "failed",
-          "ms": 1703,
+          "ms": 415,
+          "phases": {
+            "marks": 2,
+            "target": 407,
+            "action": 5
+          },
           "error": "No element matches {\"testId\":\"missing\"}",
           "section": "steps",
           "screenshot": "missing/02-app-press-target-missing-timeoutms-400.png"
@@ -306,33 +497,46 @@
         }
       ],
       "diagnosis": [
-        "(nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "#missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       ],
       "evidence": {
         "screen": "Home\ntext \"Welcome\"\ntext \"Count: 1\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\ntext \"Picked Item 40\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
         "requests": [],
-        "why": "  (nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "why": "  • #missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       }
     },
     {
       "id": "missing",
       "file": "cases/missing.md",
       "attempt": 2,
+      "version": "6b4c112c4ca7",
       "result": "failed",
       "startedAt": "<iso>",
-      "ms": 2123,
+      "ms": 841,
       "steps": [
         {
           "step": "app.press #increment",
           "status": "passed",
-          "ms": 113,
+          "ms": 116,
+          "phases": {
+            "marks": 3,
+            "target": 56,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          },
           "section": "steps",
           "screenshot": "missing.2/01-app-press-increment.png"
         },
         {
           "step": "app.press target: #missing, timeoutMs: 400",
           "status": "failed",
-          "ms": 1703,
+          "ms": 415,
+          "phases": {
+            "marks": 2,
+            "target": 407,
+            "action": 5
+          },
           "error": "No element matches {\"testId\":\"missing\"}",
           "section": "steps",
           "screenshot": "missing.2/02-app-press-target-missing-timeoutms-400.png"
@@ -345,12 +549,12 @@
         }
       ],
       "diagnosis": [
-        "(nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "#missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       ],
       "evidence": {
         "screen": "Home\ntext \"Welcome\"\ntext \"Count: 2\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\ntext \"Picked Item 40\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
         "requests": [],
-        "why": "  (nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "why": "  • #missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       }
     }
   ],
@@ -2792,7 +2996,7 @@
     "path": [
       "Home"
     ],
-    "commit": 13,
+    "commit": 8,
     "busy": false,
     "window": {
       "w": 390,
@@ -2973,7 +3177,7 @@
     "path": [
       "Home"
     ],
-    "commit": 18,
+    "commit": 8,
     "busy": false,
     "window": {
       "w": 390,
@@ -3335,7 +3539,7 @@
     "path": [
       "Home"
     ],
-    "commit": 12,
+    "commit": 7,
     "busy": false,
     "window": {
       "w": 390,
@@ -3560,7 +3764,7 @@
       "section": "steps",
       "step": "app.call command: reset",
       "status": "passed",
-      "ms": 6
+      "ms": 8
     },
     {
       "type": "step",
@@ -3582,7 +3786,7 @@
       "section": "steps",
       "step": "app.press #increment",
       "status": "passed",
-      "ms": 112
+      "ms": 113
     },
     {
       "type": "step",
@@ -3604,7 +3808,7 @@
       "section": "steps",
       "step": "app.press #increment",
       "status": "passed",
-      "ms": 112
+      "ms": 113
     },
     {
       "type": "step",
@@ -3648,7 +3852,7 @@
       "section": "steps",
       "step": "app.type target: #name, text: Ana",
       "status": "passed",
-      "ms": 107
+      "ms": 109
     },
     {
       "type": "step",
@@ -3670,7 +3874,7 @@
       "section": "steps",
       "step": "app.press #send",
       "status": "passed",
-      "ms": 112
+      "ms": 113
     },
     {
       "type": "step",
@@ -3701,7 +3905,7 @@
       "job": 0,
       "attempt": 1,
       "result": "passed",
-      "ms": 1527
+      "ms": 1536
     },
     {
       "type": "case-start",
@@ -3731,7 +3935,7 @@
       "section": "setup",
       "step": "app.call command: reset",
       "status": "passed",
-      "ms": 6
+      "ms": 8
     },
     {
       "type": "step",
@@ -3755,7 +3959,7 @@
       "heading": "1 Open the list",
       "step": "app.press #open-list",
       "status": "passed",
-      "ms": 112
+      "ms": 113
     },
     {
       "type": "step",
@@ -3827,7 +4031,7 @@
       "heading": "2 Pick a row",
       "step": "app.press Item 40",
       "status": "passed",
-      "ms": 59
+      "ms": 60
     },
     {
       "type": "step",
@@ -3860,7 +4064,7 @@
       "job": 0,
       "attempt": 1,
       "result": "passed",
-      "ms": 1105
+      "ms": 1111
     },
     {
       "type": "case-start",
@@ -3890,7 +4094,7 @@
       "section": "steps",
       "step": "app.press #increment",
       "status": "passed",
-      "ms": 113
+      "ms": 116
     },
     {
       "type": "step",
@@ -3912,7 +4116,7 @@
       "section": "steps",
       "step": "app.press target: #missing, timeoutMs: 400",
       "status": "failed",
-      "ms": 1703
+      "ms": 416
     },
     {
       "type": "case-end",
@@ -3921,7 +4125,7 @@
       "job": 0,
       "attempt": 1,
       "result": "failed",
-      "ms": 2123,
+      "ms": 841,
       "retrying": true
     },
     {
@@ -3952,7 +4156,7 @@
       "section": "steps",
       "step": "app.press #increment",
       "status": "passed",
-      "ms": 113
+      "ms": 116
     },
     {
       "type": "step",
@@ -3974,7 +4178,7 @@
       "section": "steps",
       "step": "app.press target: #missing, timeoutMs: 400",
       "status": "failed",
-      "ms": 1703
+      "ms": 416
     },
     {
       "type": "case-end",
@@ -3983,7 +4187,7 @@
       "job": 0,
       "attempt": 2,
       "result": "failed",
-      "ms": 2123
+      "ms": 841
     },
     {
       "type": "run-end",
@@ -3998,11 +4202,15 @@
     "schema": 1,
     "startedAt": "<iso>",
     "launch": {
-      "seed": "goldens"
+      "seed": "goldens",
+      "unsupported": [
+        "seed"
+      ]
     },
     "finishedAt": "<iso>",
     "platform": "ios",
     "native": true,
+    "target": "ios",
     "totals": {
       "cases": 3,
       "passed": 2,
@@ -4052,6 +4260,7 @@
     "missing/02-app-press-target-missing-timeoutms-400.json",
     "missing/02-app-press-target-missing-timeoutms-400.png",
     "progress.ndjson",
+    "report.html",
     "run.json"
   ]
 }

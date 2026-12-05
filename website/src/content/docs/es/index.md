@@ -54,7 +54,7 @@ En el simulador y el emulador la capa nativa es real. En el host sin pantalla es
 
 ### Los reportes alojados
 
-Una ejecución puede escribirse como un directorio (`lynkeus case run --out`) y subirse al servicio de reportes de [lynkeus.io](https://lynkeus.io) con `--push`. El reporte muestra cada caso paso a paso, con sus capturas de pantalla o su video, los eventos que envió la app y por qué falló lo que falló. Este servicio es de pago en su plan Team y tiene un plan gratuito; el resto de Lynkeus funciona sin él. Los detalles están en [Reportes](/es/guides/reports/).
+Una ejecución puede escribirse como un directorio (`lynkeus case run --out`) y subirse al servicio de reportes de [lynkeus.io](https://lynkeus.io) con `--push`. El reporte muestra cada caso paso a paso, con sus capturas de pantalla o su video, los eventos que envió la app y por qué falló lo que falló. Es un servicio aparte, con sus planes en [lynkeus.io/pricing](https://lynkeus.io/pricing); el resto de Lynkeus funciona sin él. Los detalles están en [Reportes](/es/guides/reports/).
 
 ## Paquetes
 
