@@ -325,8 +325,13 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     const file = path.join(dir, 'init.txt');
     fs.writeFileSync(file, said);
     const still = runtime.setupChecks(ctx.root).filter((c) => !c.ok && !c.optional);
+    // A failed install says why and what to do in its own line; the checks alone would only say it is missing.
+    const install = said.split('\n').find((l) => l.startsWith('could not install'));
     if (r.error || still.length)
-      return fail('init', `${still.map((c) => `${c.what}${c.fix ? ` (${c.fix})` : ''}`).join('; ') || r.error} — init said: ${rel(ctx.root, file)}`);
+      return fail(
+        'init',
+        `${install ?? (still.map((c) => `${c.what}${c.fix ? ` (${c.fix})` : ''}`).join('; ') || r.error)} — init said: ${rel(ctx.root, file)}`,
+      );
     changed = true;
     done(
       'init',
