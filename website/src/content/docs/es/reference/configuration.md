@@ -266,6 +266,7 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.refs` | objeto | ninguno | Qué parámetros apuntan a algo que creó un paso anterior. Ver abajo. |
 | `cases.macros` | objeto | ninguno | Pasos propios del proyecto: un nombre y la lista de pasos que representa. |
 | `cases.interruptions` | lista | ninguno | Lo que la app puede poner en medio de cualquier paso, y cómo quitarlo. |
+| `cases.ignoreErrorHosts` | lista de textos | ninguno | Servidores, con sus subdominios, cuyas peticiones fallidas nunca entran en la lista de errores nuevos de un caso que pasó: un servicio de geolocalización por IP, el endpoint de un SDK de analítica. Los fallos contra cualquier otro servidor que no sea el backend de la app (local, o el de `apiUrl`) recién se consideran nuevos cuando aparecen en dos pasadas seguidas. |
 | `cases.nativeHttp` | objeto | ninguno | La forma de la respuesta de un cliente HTTP nativo, para que `app.mock` responda sus llamadas. |
 | `cases.nativeMocks` | objeto | ninguno | Qué responden los SDK nativos que un host sin pantalla no puede ejecutar, y el valor de las constantes nativas que el host no conoce. |
 | `cases.nativeViews` | objeto | ninguno | Vistas nativas que Lynkeus FastSim no tiene, dibujadas como un componente que sí conoce (`"TextInput"`). |

@@ -299,7 +299,7 @@ export const osCommands = [
       device: deviceFlag,
     },
     details:
-      'Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+.',
+      'Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+. Every relaunch Lynkeus makes keeps it (iOS gets the same launch arguments again). A language the app stores itself (an in-app picker saved in its storage) wins over it: reset that in the app too, or the app keeps the language it saved.',
     needs: 'app',
     run: async (ctx) => {
       const tag = ctx.args[0] ?? ctx.config.locale?.languageTag ?? ctx.config.language;

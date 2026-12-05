@@ -155,3 +155,19 @@ test('a run given other launch facts is not compared with the case’s usual run
   ledger.note(report('failed'), new Date(), undefined, { launch: 'locale=es-ES' });
   assert.deepEqual(ledger.flaky(['pay']), []);
 });
+
+test('a case that passed its last three runs is said to have been flaky, not to be, on that app source or a newer one', () => {
+  const ledger = new Flakes(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flakes-')), 'flakes.json'));
+  ledger.note(report('passed'), new Date(), 'v', { where: 'ios', app: 'a1' });
+  ledger.note(report('failed'), new Date(), 'v', { where: 'ios', app: 'a1' });
+  ledger.note(report('passed'), new Date(), 'v', { where: 'ios', app: 'a1' });
+  assert.deepEqual(ledger.flaky(['pay']), ['⚠ pay is flaky on ios: 1 of its last 3 runs failed or needed a second chance']);
+  ledger.note(report('passed'), new Date(), 'v', { where: 'ios', app: 'a1' });
+  ledger.note(report('passed'), new Date(), 'v', { where: 'ios', app: 'a1' });
+  assert.deepEqual(ledger.flaky(['pay']), ['ℹ pay was flaky on ios (1 of 5 kept runs failed or needed a second chance) and passed the last 3 in a row']);
+  // A pass on a newer app source counts toward the run of passes too.
+  const moved = new Flakes(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flakes-')), 'flakes.json'));
+  for (const r of ['passed', 'failed', 'passed'] as const) moved.note(report(r), new Date(), 'v', { where: 'ios', app: 'a1' });
+  for (let i = 0; i < 3; i++) moved.note(report('passed'), new Date(), 'v', { where: 'ios', app: 'a2' });
+  assert.match(moved.flaky(['pay'])[0] ?? '', /^ℹ pay was flaky on ios .* passed the last 4 in a row$/);
+});

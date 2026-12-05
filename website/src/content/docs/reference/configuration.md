@@ -260,6 +260,7 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.start` | string | none | The route a case begins on, such as the first screen a signed-in person sees. `lynkeus case new` draws its way to the case's screen from here when `--from` is not given. |
 | `cases.macros` | object | none | Steps of your own: a name, and the list of steps it stands for. |
 | `cases.interruptions` | array | none | What the app may put in the way of any step, and the steps that get past it. |
+| `cases.ignoreErrorHosts` | array of strings | none | Hosts (subdomains included) whose failed requests a run does not list among a passing case's new errors, such as a geo-IP lookup or an analytics endpoint. A failure on any other host besides the app's backend (local, or `apiUrl`'s host) counts as new only once two passes in a row met it. |
 | `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
 | `cases.nativeViews` | object | none | Native views Lynkeus FastSim does not have, drawn as a host component it knows (`"TextInput"`). |

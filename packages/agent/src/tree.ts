@@ -232,9 +232,18 @@ const markCovered = (elements: Element[]): void => {
   }
   if (!chains) return;
   const missed: Element[] = [];
+  const byTag = new Map(elements.filter((e) => e.tag !== undefined).map((e) => [e.tag as number, e]));
+  // The chain runs from the view a touch reaches up through its ancestors: the first listed one is what is on top.
+  const coverOf = (chain: number[] | undefined, e: Element) => chain?.map((t) => byTag.get(t)).find((x) => x !== undefined && x !== e)?.i;
+  const covers = new Map<Element, number | undefined>();
   controls.forEach((e, index) => {
-    if (chains[index]?.includes(e.tag as number)) delete e.covered;
-    else missed.push(e);
+    if (chains[index]?.includes(e.tag as number)) {
+      delete e.covered;
+      delete e.coveredBy;
+    } else {
+      missed.push(e);
+      covers.set(e, coverOf(chains[index], e));
+    }
   });
   // Covered only when no point inside reaches it (a field under its floating label read covered).
   const points = missed.flatMap((e) => INNER.map(([fx, fy]) => ({ x: e.frame.x + e.frame.w * fx, y: e.frame.y + e.frame.h * fy })));
@@ -248,9 +257,13 @@ const markCovered = (elements: Element[]): void => {
     const at = inner ? INNER.findIndex((_, k) => inner![index * INNER.length + k]?.includes(e.tag as number)) : -1;
     if (at === -1) {
       e.covered = true;
+      const by = covers.get(e);
+      if (by !== undefined) e.coveredBy = by;
+      else delete e.coveredBy;
       return;
     }
     delete e.covered;
+    delete e.coveredBy;
     e.touchAt = points[index * INNER.length + at]!;
   });
 };

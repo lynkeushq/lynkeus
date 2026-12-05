@@ -5,6 +5,7 @@ import {
   coverageOf,
   impactOf,
   readSeenRuns,
+  pruneSeen,
   SEEN_DIR,
   unrecordedNote,
   withChangedCases,
@@ -43,7 +44,9 @@ const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown
   if (typeof files === 'string') return files;
   const cases = files.flatMap(readCases);
   const graph = ctx.graph();
-  const seen = readSeenRuns(path.resolve(ctx.root, typeof seenFlag === 'string' ? seenFlag : SEEN_DIR));
+  const seenDir = path.resolve(ctx.root, typeof seenFlag === 'string' ? seenFlag : SEEN_DIR);
+  pruneSeen(seenDir, new Set(cases.map((c) => c.id)));
+  const seen = readSeenRuns(seenDir);
   const routes = Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, s.routes]));
   return {
     cases,

@@ -36,6 +36,7 @@ import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/even
 import { leafOf } from '../knowledge/nesting.js';
 import { type Base, type Command, find } from '../registry.js';
 import { parseFor } from '../registry.js';
+import { coverName } from '../knowledge/why.js';
 import { execute, laneLabel, markLogs, noteCaseEnd, notePrinted, onPhone, platformOf, scopeWhy, targetOf, unreachable, whyFor } from '../runtime.js';
 import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
@@ -112,6 +113,12 @@ export type CasesConfig = {
   macros?: Record<string, unknown[]>;
   /** What the app may put in the way of a step and the steps that get past it; a step whose own words match `unless` is about it, and is left alone. */
   interruptions?: { see: string | { testId: string } | { text: string; contains?: boolean }; do: unknown[]; unless?: string }[];
+  /**
+   * Hosts whose failed requests a run does not list among a passing case's new errors (a geo-IP lookup, an analytics
+   * SDK's endpoint), subdomains included. Other hosts than the app's backend (local, or `apiUrl`'s) count as new only
+   * after two passes in a row met the failure.
+   */
+  ignoreErrorHosts?: string[];
   /**
    * What the backend told its own analytics while a step ran, for a report: after each app step the fixture is
    * asked with `{ since }` (the step's start, ISO) and answers `{ events: [{ name | event, props | payload,
@@ -650,9 +657,14 @@ const outOfWindow = (screen: Screen, el: Element): boolean => {
   return !!el.offscreen || x < 0 || y < 0 || x > screen.window.w || y > screen.window.h;
 };
 
-/** Why a listed element is not one a person sees, on a host that draws: something over it, or (`scroll: false`) its middle out of the window. */
+/**
+ * Why a listed element is not one a person sees, on a host that draws: something unlisted over it (a header, a native
+ * view), under the tab bar, or (`scroll: false`) its middle out of the window. Covered by a control the app lists (a
+ * transparent pressable over a card) is not unseen: it stays in plain view, and whether a touch reaches it is the
+ * press's question.
+ */
 const unseenBecause = (screen: Screen, el: Element, here: boolean): string | undefined => {
-  if (el.covered) return 'covered: something is over it';
+  if (el.covered && !screen.elements.some((e) => e.i === el.coveredBy)) return 'covered: something is over it';
   const bar = tabBarOver(screen, el);
   if (bar !== undefined && el.frame.y + el.frame.h / 2 >= bar) return 'under the tab bar';
   if (here && outOfWindow(screen, el)) return 'outside the window';
@@ -660,7 +672,7 @@ const unseenBecause = (screen: Screen, el: Element, here: boolean): string | und
 };
 
 /** Where a found element stands: in the window, outside it, hidden for a reason, covered or inert. */
-const stateOf = (found: Element | null, window: { w: number; h: number }): string => {
+const stateOf = (found: Element | null, window: { w: number; h: number }, elements: Element[] = []): string => {
   if (!found) return NOT_IN_TREE;
   const top = found.frame.y;
   const bottom = top + found.frame.h;
@@ -674,7 +686,7 @@ const stateOf = (found: Element | null, window: { w: number; h: number }): strin
   else if (top < 0 || bottom > window.h) facts.push('cut by the window edge');
   if (found.hidden === 'inert') facts.push('inert');
   else if (found.hidden) facts.push(`hidden (${found.hidden})`);
-  if (found.covered) facts.push('covered');
+  if (found.covered) facts.push(coverName(elements, found));
   return facts.join(', ') || 'on screen';
 };
 
@@ -715,6 +727,23 @@ const sameFile = (a: string, b: string): boolean => {
 /** The route and the layer over it: a scroll that changes them closed something or left. */
 const layerOf = (screen: Screen): string => `${screen.route ?? ''}|${screen.presenting ? (screen.presenting.testId ?? `layer${screen.presenting.i}`) : ''}`;
 const fingerprint = (screen: Screen): string => JSON.stringify(presented(screen).map((e) => [e.testId, textOf(e), Math.round(e.frame.y)]));
+
+// Swipes in a row that move nothing before a scroll search gives up: one may land on a control that swallows it.
+const UNMOVED_SCROLLS = 2;
+
+/** Whether a swipe moved the page: an element listed on both screens stands elsewhere, or none of them stayed. */
+const scrolled = (before: Screen, after: Screen): boolean => {
+  const key = (e: Element) => `${e.testId ?? ''}|${textOf(e)}|${e.kind}`;
+  const was = new Map(presented(before).map((e) => [key(e), Math.round(e.frame.y)]));
+  let shared = 0;
+  for (const e of presented(after)) {
+    const y = was.get(key(e));
+    if (y === undefined) continue;
+    shared += 1;
+    if (Math.abs(y - Math.round(e.frame.y)) > 1) return true;
+  }
+  return shared === 0 && was.size > 0;
+};
 
 const edgesOf = (screen: Screen): RunEdges => {
   const shown = presented(screen);
@@ -1067,6 +1096,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let requestsAfter: number | undefined;
   let markedByHand = false;
   let why: string | undefined;
+  // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
+  // is most often its doing, whatever the requests say.
+  let noEffect: { n: number; step: string } | undefined;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
@@ -1252,9 +1284,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   let trail: Trail | undefined;
   const startTrail = (): Trail => (trail = { startedMs: Date.now(), scrolls: [], scrollsTotal: 0, seen: [], found: false });
-  const note = (found: Element | null, window: { w: number; h: number }) => {
+  // A positive see passes on a covered element (it is in view); what covers it is said once, for the press after it.
+  const saidCovered = new Set<string>();
+  const coveredSeen = (target: unknown, el: Element, elements: Element[]) => {
+    const key = `${JSON.stringify(target)}|${el.coveredBy ?? ''}`;
+    if (saidCovered.has(key)) return;
+    saidCovered.add(key);
+    const t = target as { testId?: string; text?: string };
+    const named = t.testId ? `#${t.testId}` : t.text !== undefined ? JSON.stringify(t.text) : JSON.stringify(target);
+    warn(`${named} is seen but ${coverName(elements, el)}: a press on it reaches that instead`);
+  };
+  const note = (found: Element | null, window: { w: number; h: number }, elements: Element[] = []) => {
     if (!trail) return;
-    const state = stateOf(found, window);
+    const state = stateOf(found, window, elements);
     if (state !== NOT_IN_TREE) {
       trail.found = true;
       trail.last = state;
@@ -1308,13 +1350,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const matches = await containing(screen, target);
       // Present: the first that holds it. Absent: any of them still seen is enough to say it is there.
       const found = (params.absent === true ? matches.find((e) => !unseen(e)) : undefined) ?? matches[0] ?? null;
-      note(found, screen.window);
+      note(found, screen.window, screen.elements);
       if (!found) return `not on screen: ${JSON.stringify(target)} (inside any text)`;
       const why = unseen(found);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
+      if (params.absent !== true && found.covered && found.coveredBy !== undefined) coveredSeen(target, found, screen.elements);
     } else if (target) {
       const found = (await d.server.call('find', target)) as Element | null;
-      note(found ?? hiddenMatch(screen, target), screen.window);
+      note(found ?? hiddenMatch(screen, target), screen.window, screen.elements);
       if (!found || (found.hidden && found.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
       // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
       const listed = elements.find((e) => (found.tag !== undefined ? e.tag === found.tag : e.i === found.i)) ?? found;
@@ -1322,6 +1365,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // `find` may answer the one scrolled away while another like it is in view.
       const why = params.absent === true && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
+      if (params.absent !== true && listed.covered && listed.coveredBy !== undefined) coveredSeen(target, listed, screen.elements);
       const holds = params.contains === true ? says : saysAll;
       if (text !== undefined && !holds(found, text) && !elements.some((e) => e.parent === found.i && holds(e, text))) {
         const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
@@ -1377,7 +1421,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const layer = layerOf(start);
     let moves = 0;
     const pull = async (from: number, to: number, times: number, direction: RunScroll['direction']): Promise<boolean> => {
-      let before: string | undefined;
+      let before: Screen | undefined;
+      let unmoved = 0;
       for (let i = 0; i < times; i++) {
         if (await there()) return true;
         if (until !== undefined && Date.now() > until) return false;
@@ -1388,10 +1433,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           searchClosed = { screen: start, now: shown };
           return false;
         }
-        const now = fingerprint(shown);
-        if (now === before) return false;
-        if (before !== undefined && direction === 'down') moves += 1;
-        before = now;
+        // Moved is what stood on screen before the swipe and stands elsewhere now: a ticking text or a carousel
+        // turning by itself changes the screen without a scroll, and kept a screen that does not scroll searched 42 times.
+        if (before !== undefined) {
+          // The same screen to the pixel: the end of the page, as before.
+          if (fingerprint(shown) === fingerprint(before)) return false;
+          if (scrolled(before, shown)) {
+            unmoved = 0;
+            if (direction === 'down') moves += 1;
+          } else if (++unmoved >= UNMOVED_SCROLLS) return false;
+        }
+        before = shown;
         const edges = trail ? edgesOf(shown) : undefined;
         await execute(['swipe', '--from', `${x},${from}`, '--to', `${x},${to}`], base);
         await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
@@ -1608,6 +1660,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // In the tree but not in the window, or on a screen that never went quiet (an auto-advancing carousel): moving,
         // not absent. It gets the wait a press gets for its control to hold still before it is skipped.
         const inTree = await treeHolds(d, target);
+        // Asked to scroll for it: further down the page is not absent.
+        if (!inTree && params.scroll === true && (await scrollTo(() => treeHolds(d, target), false, Date.now() + optionalWait))) return true;
         if (!inTree && quiet?.idle !== false) return false;
         const found = await d.waitFor({ target, timeoutMs: optionalWait }).then(
           () => true,
@@ -1622,7 +1676,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!there) return 'skipped';
     }
     await timed('target', () => pressable(d, target, params));
-    const { optional: _optional, timeoutMs: _timeout, ...rest } = params;
+    const { optional: _optional, timeoutMs: _timeout, scroll: _scroll, ...rest } = params;
     try {
       const outcome = await timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
       const { part, moved, commit } = (outcome.json ?? {}) as { part?: unknown; moved?: Parameters<typeof movedNote>[0]; commit?: unknown };
@@ -1675,9 +1729,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // Not listed at all: arriving, or further down a page that only lists its window. A short wait, then
     // a scroll, rather than spending the whole deadline on something that is below the fold.
     const listed = async () => !!(await d.server.call('find', target));
+    // `scroll: false` presses only what is already there; by default (or `scroll: true`) it searches as app.see does.
+    const scrolls = params.scroll !== false;
     if (!(await listed())) {
       await d.waitFor({ target, timeoutMs: Math.min(500, asked ?? 500) }).catch(() => undefined);
-      if (!(await listed())) await scrollTo(listed, false, given);
+      if (!(await listed()) && scrolls) await scrollTo(listed, false, given);
     }
     // Listed, but scrolled out of the window, cut by its edge or under the header or tab bar (a page left
     // further down than the control): towards it, until it is clear.
@@ -1692,7 +1748,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (bottom > h || (found.covered && bottom > h * 0.8)) return 'below';
       return undefined;
     };
-    const side = await outside();
+    const side = scrolls ? await outside() : undefined;
     if (side) await scrollTo(async () => (await outside()) === undefined, side === 'above', given);
     // The control may still be disabled while what it depends on loads. The waits go through the app,
     // so a host with its own clock moves it on instead of standing still while this one sleeps.
@@ -1769,12 +1825,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   let handling = false;
-  const interrupted = async (value: StepValue): Promise<void> => {
+  /** Clears each configured interruption on screen; `after` a wait, not one the wait itself named (it waited for it). */
+  const interrupted = async (value: StepValue, after = false): Promise<void> => {
     if (handling || !config.interruptions?.length) return;
     const d = await device();
     const about = JSON.stringify(value ?? '');
     for (const one of config.interruptions) {
       if (one.unless && new RegExp(one.unless, 'i').test(about)) continue;
+      const named =
+        typeof one.see === 'string'
+          ? one.see.replace(/^#/, '')
+          : String((one.see as { text?: string; testId?: string }).text ?? (one.see as { testId?: string }).testId ?? '');
+      if (after && named && about.toLowerCase().includes(named.toLowerCase())) continue;
       const target = typeof one.see === 'string' ? parseTarget(one.see) : (one.see as Target);
       // `{ text, contains: true }`, as app.see takes it: any element whose text holds it.
       const part = typeof one.see === 'object' && 'text' in one.see && one.see.contains === true ? one.see.text : undefined;
@@ -1899,6 +1961,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             );
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
+        }
+        // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
+        // look. It is handled before the next step reads, whatever kind of wait this was (a route, a request, time).
+        if (config.interruptions?.length && !away) {
+          await d.idle({ quietMs: 150, timeoutMs: 1000 }).catch(() => undefined);
+          await interrupted(value, true);
         }
         return undefined;
       }
@@ -2173,11 +2241,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return hello?.platform === on;
   };
 
+  // Each step's value as it ran, its `{{alias.path}}` filled: what a failure says it looked for is that, not the template
+  // (filled again, a `{{random.*}}` would draw another value).
+  const filledValues = new WeakMap<Step, StepValue>();
   const perform = async (step: Step): Promise<'skipped' | undefined> => {
     if (step.on && !(await runsHere(step.on))) return 'skipped';
     ran.add(step.verb);
     if (!['assert', 'app.see', 'app.wait'].includes(step.verb)) inspected.clear();
     const value = interpolate(step.value, scope);
+    filledValues.set(step, value);
     const custom = config.macros?.[step.verb];
     if (custom) {
       await macro(custom, value, step.verb);
@@ -2683,10 +2755,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         lastFrame = { file, shape };
         // The app's tree can stay as it was while the picture changes (dots a keypad draws, a canvas): only a frame
         // whose pixels are the step before's too is one where nothing happened.
-        if (unchanged && previous && ![file, previous].some((f) => encoding.includes(f)) && sameFile(previous, file))
+        if (unchanged && previous && ![file, previous].some((f) => encoding.includes(f)) && sameFile(previous, file)) {
+          noEffect = { n: index, step: report.step };
           warn(
             `${FRAME_UNCHANGED} at step ${index} (${report.step}): the app's screen read as before the step ${EFFECT_WAIT_MS} ms after it, so the action changed nothing the app lists, or its effect came later than the frame`,
           );
+        }
         // The OS tells the agent when something covers the app (a permission prompt, another app): a frame then is
         // not of the app. Read from what the app last said, so it costs no call.
         const state = onPhone(d.server) ? d.server.appState : undefined;
@@ -2930,8 +3004,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         : undefined;
     pressedCommit = undefined;
     trail = undefined;
+    if (acts) noEffect = undefined;
+    // A swipe is checked without frames too: one that moved nothing is what a failure after it most often comes from.
+    const swiping = !commitBefore && step.verb === 'app.swipe' && !away ? await device().catch(() => undefined) : undefined;
+    const swipeBefore = swiping && onWallClock(swiping) ? await swiping.screen().then(contentOf, () => undefined) : undefined;
     try {
       const outcome = await performClear(step);
+      if (swipeBefore !== undefined && outcome !== 'skipped') {
+        const d = await device().catch(() => undefined);
+        // The swipe step already waited for the scroll to stop coasting: one read says whether anything moved.
+        if (d && (await d.screen().then(contentOf, () => undefined)) === swipeBefore) noEffect = { n: steps.length + 1, step: text };
+      }
       // A render before the tap (an earlier step's, arriving late) is not this step's effect.
       if (commitBefore && pressedCommit !== undefined && pressedCommit > commitBefore.commit) commitBefore = { ...commitBefore, commit: pressedCommit };
       await unshapedMock();
@@ -2965,7 +3048,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         ended('unsupported');
         continue;
       }
-      if (!failed && !why) sought = soughtBy(step);
+      if (!failed && !why) sought = soughtBy(filledValues.has(step) ? { ...step, value: filledValues.get(step)! } : step);
       failed = true;
       if (index < setupLength) setupFailed = true;
       const broke: StepReport = { step: text, status: 'failed', ms: Date.now() - t0, error: message, ...phased(phases) };
@@ -3144,6 +3227,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (prompt) why = `  • ${promptNote(prompt)}${seen}`;
     else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}${other ? `; in front: ${other}` : ''}${seen}`;
     else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
+    // Said first: a request error the app shrugged off reads as the cause when the gesture before did nothing.
+    if (noEffect && !prompt && !away)
+      why = [
+        `  • the step before it changed nothing on screen (step ${noEffect.n}, ${noEffect.step}): it touched something that does not move or answer, so what came after it never showed. Check that step's target first`,
+        why,
+      ]
+        .filter(Boolean)
+        .join('\n');
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
     const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
     if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');

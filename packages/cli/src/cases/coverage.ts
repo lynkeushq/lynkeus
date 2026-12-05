@@ -71,6 +71,24 @@ export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
   return seen;
 };
 
+/**
+ * Removes from `dir` what `case run` kept for cases no longer in the project (a deleted or renamed case): their screens
+ * would still count as covered. Answers the ids removed.
+ */
+export const pruneSeen = (dir: string | undefined, known: Set<string>): string[] => {
+  if (!dir || !fs.existsSync(dir)) return [];
+  const removed: string[] = [];
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+    try {
+      const { id } = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { id?: unknown };
+      if (typeof id !== 'string' || known.has(id)) continue;
+      fs.rmSync(path.join(dir, file), { force: true });
+      removed.push(id);
+    } catch {}
+  }
+  return removed.sort();
+};
+
 /** What `case run` kept in `dir`: each passing case's screens, by case id. */
 export const readSeen = (dir: string | undefined): Record<string, string[]> =>
   Object.fromEntries(Object.entries(readSeenRuns(dir)).map(([id, s]) => [id, s.routes]));

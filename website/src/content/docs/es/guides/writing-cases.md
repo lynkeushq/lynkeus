@@ -204,6 +204,8 @@ Desde la versión 0.3.0, con la variable `LYNKEUS_SEED` definida, cada caso saca
 
 Si usas un alias que nadie creó, el caso falla con `` no alias 'u' (add `as: u` to the step that creates it) ``.
 
+Cuando hace falta un valor que el backend nunca haya visto, como el email de un registro o un nombre de usuario, ármalo con una de esas expresiones: `email: "qa-{{random.letters}}@example.com"`. Ten en cuenta que con `LYNKEUS_SEED` el valor se repite en cada ejecución. Si el backend guarda lo que el caso crea, bórralo en el `teardown` del caso o corre sin semilla.
+
 ## Un caso, varias entradas
 
 Cuando el mismo recorrido debe probarse con varias combinaciones, decláralas en el encabezado:
@@ -422,6 +424,8 @@ Con `--host`, si el host muere a mitad de la ejecución o su app deja de contest
 **`has do without on`.** Un bloque `do` necesita su `on`.
 
 **`no cases under cases`.** No hay casos en la carpeta configurada. `cases.dir` en `lynkeus.config.json` dice dónde buscar.
+
+**Un caso que cambia de usuario sigue mostrando datos del primero.** Entrar como otra persona con un enlace de dev-login, o iniciar sesión dos veces en el mismo caso, puede dejar en la app el estado del usuario anterior: pantallas en caché, ajustes guardados, un flujo a medio terminar. Empieza el caso con `app.relaunch` (el almacenamiento se conserva) o con el comando de reset de la propia app (`app.call: { command: reset }`) antes del enlace, y comprueba en pantalla el nombre del nuevo usuario antes de seguir.
 
 **Los casos viven en otro repositorio.** `LYNKEUS_CONFIG` nombra un segundo archivo de configuración que se lee encima del de la app; las rutas bajo su clave `cases` son relativas a ese archivo.
 

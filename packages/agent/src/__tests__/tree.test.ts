@@ -510,6 +510,21 @@ describe('snapshotElements', () => {
     expect(username.covered).toBe(true);
     expect(username.touchAt).toBeUndefined();
   });
+
+  it('names the listed element a touch reaches instead, a transparent pressable over it', () => {
+    install(
+      composite([
+        host('RCTView', { testID: 'pay', onClick: () => null, accessibilityRole: 'button' }, [20, 300, 300, 50]),
+        host('RCTView', { testID: 'card-overlay', onClick: () => null, accessibilityRole: 'button' }, [0, 200, 390, 300]),
+      ]),
+    );
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(() => [2]));
+    const { elements } = snapshotElements();
+    const pay = elements.find((e) => e.testId === 'pay')!;
+    const overlay = elements.find((e) => e.testId === 'card-overlay')!;
+    expect(pay.covered).toBe(true);
+    expect(pay.coveredBy).toBe(overlay.i);
+  });
 });
 
 describe('controlAt', () => {

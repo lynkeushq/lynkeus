@@ -138,5 +138,25 @@
   "surface/help/record": {
     "why": "The help says touches are named after the control the native hit test reached (a sheet before what it covers), a touch past 10 points is a drag, a tool's target swipe becomes app.swipe, a press just before start is kept, and the drafted way only goes through pressable controls.",
     "now": "84ef32e9c6a51b37"
+  },
+  "wire/interruptions": {
+    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step.",
+    "now": "8aaf0aeb0a0c87b7"
+  },
+  "surface/help/os language": {
+    "why": "os language says that a language the app stores itself wins over it.",
+    "now": "18f3eb6f7e58d105"
+  },
+  "surface/help/status": {
+    "why": "status says whether the signed-in organization has FastSim when it is not installed.",
+    "now": "3d5272d155731bcb"
+  },
+  "surface/mcp/tool/os_language": {
+    "why": "os language says that a language the app stores itself wins over it.",
+    "now": "82b5c0a777af6a4b"
+  },
+  "surface/mcp/tool/status": {
+    "why": "status says whether the signed-in organization has FastSim when it is not installed.",
+    "now": "34b7d8983cb406ef"
   }
 }

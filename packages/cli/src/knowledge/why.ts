@@ -57,6 +57,19 @@ const OWN_PROBES = new Set([
   'clock',
 ]);
 
+/** What a touch at a covered element's centre reaches instead, named as a step would: a testId, a text, else its kind and place. */
+export const coverName = (elements: Element[], el: Element): string => {
+  const by = el.coveredBy === undefined ? undefined : elements.find((e) => e.i === el.coveredBy);
+  if (!by) return 'covered: something is over it';
+  const f = by.frame;
+  const named = by.testId
+    ? `#${by.testId}`
+    : (by.text ?? by.value ?? by.accessibilityLabel ?? '')
+      ? JSON.stringify((by.text ?? by.value ?? by.accessibilityLabel ?? '').slice(0, 40))
+      : `a ${by.kind}`;
+  return `covered by ${named} at ${Math.round(f.x)},${Math.round(f.y)} ${Math.round(f.w)}×${Math.round(f.h)}`;
+};
+
 export type Finding = { rule: string; message: string };
 
 // React's test renderer warns about updates outside act() on the headless host: the host's doing, never why a step failed.
@@ -400,7 +413,7 @@ export const explain = (e: Evidence): Finding[] => {
     if (sought?.covered)
       out.push({
         rule: 'covered',
-        message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but covered: a sheet or overlay is over it. Close it, or press what covers it.`,
+        message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but ${sought.coveredBy === undefined ? 'covered: a sheet or overlay is over it' : coverName(els, sought)}. Close it, or press what covers it.`,
       });
     if (sought && !sought.enabled)
       out.push({

@@ -168,6 +168,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. |
+| `scroll` | boolean | | Leave it out and a target that is not listed, or is outside the window, is scrolled to as `app.see` does. `scroll: true` also makes an `optional` press look down the page before it skips the step. `scroll: false` presses only what is already there, without scrolling. |
 | `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
 | `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
@@ -308,7 +309,9 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 
 On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. Inside a bottom sheet or a modal it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
 
-There, what a person cannot see does not count: an element something is over (`covered`), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. `absent` still asks only whether the app lists it.
+There, what a person cannot see does not count: an element under a view the app does not list (a header, a native view), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. An element under a control the app lists, such as a transparent pressable laid over a card, is still in view, so the step passes. The case's warnings then name what covers it (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), because a press would land on that control. `absent` still asks only whether the app lists it.
+
+A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
 
 ### `app.nav`
 
@@ -734,7 +737,7 @@ An **interruption** is something the app may put in the way of any step: a lock 
 | `do` | list of steps | The steps that get past it. Macros are allowed. |
 | `unless` | string | Optional. A regular expression, matched without regard to case against the step's own value. A step that matches is about the interruption itself, and is left alone. |
 
-The runner checks for interruptions before a press, a type, a swipe or a see, and while an `app.wait` is waiting. If the steps in `do` fail but the interruption is gone anyway, the case goes on.
+The runner checks for interruptions before a press, a type, a swipe or a see, while an `app.wait` is waiting, and once more right after any `app.wait` ends, whether it waited for a route, a request or a time. A wait is where a sheet a screen opens on arrival shows up most. The check after a wait leaves alone an interruption the wait itself named. If the steps in `do` fail but the interruption is gone anyway, the case goes on.
 
 ## Retries
 

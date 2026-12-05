@@ -35,7 +35,7 @@ import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, runTargetOf, whereOf } from '../cases/flakes.js';
 import { headlessEntryOf } from './appEntry.js';
-import { SEEN_DIR } from '../cases/coverage.js';
+import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
@@ -745,6 +745,15 @@ const ATTACH_PROBE_MS = 250;
 // How long `--on` gives a FastSim host to bring its app, unless --host-timeout says otherwise.
 const FASTSIM_ATTACH_MS = 30_000;
 
+/** The app backend's host, from `apiUrl`: its failed requests are the app's own errors, not a third party's. */
+const backendHosts = (apiUrl: string | undefined): string[] => {
+  try {
+    return apiUrl ? [new URL(apiUrl).hostname] : [];
+  } catch {
+    return [];
+  }
+};
+
 /** One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on` runs it beside others. */
 const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<SuiteResult> => {
   const config = ctx.config.cases ?? {};
@@ -765,7 +774,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           : undefined;
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
-  const cases = files.flatMap(readCases).filter((c) => {
+  const read = files.flatMap(readCases);
+  const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
     if (skip) left.push(`⏭️ ${c.id}: ${skip}`);
     return !skip;
@@ -804,6 +814,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       `launch: ${notApplied.join(', ')} not applied: the app is attached, not started by this run (start the host with them, or use --host or --host-command)${notApplied.includes('seed') ? "; the seed still makes the cases' {{random.*}} repeatable, not the app's Math.random" : ''}${notApplied.includes('locale') ? `; for the app's language on a Simulator or emulator run \`os language ${launch.locale}\` once, which every relaunch Lynkeus makes keeps` : ''}`,
     );
   const seenDir = dry ? undefined : typeof ctx.flags.seen === 'string' ? path.resolve(ctx.flags.seen) : path.join(ctx.root, SEEN_DIR);
+  // A run of every case knows them all: what a deleted or renamed case left there would still count as covered.
+  if (seenDir && ctx.args.length === 0) pruneSeen(seenDir, new Set(read.map((c) => c.id)));
   const out =
     typeof ctx.flags.out === 'string' && !dry
       ? new RunFile(path.resolve(ctx.flags.out), ctx.root, new Date(), recordLaunch(launch, startsHost, hostIgnores))
@@ -1541,7 +1553,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       const target = runTargetOf(seen);
       // Without the app's events kept, every event of the last pass would read as gone.
       if (target && events && !halt.signal.aborted)
-        eventChanges = compareWithLastPass(ctx.root, target, [...lastLines.values()], { at: out.current.startedAt, commit: out.current.git?.commit });
+        eventChanges = compareWithLastPass(
+          ctx.root,
+          target,
+          [...lastLines.values()],
+          { at: out.current.startedAt, commit: out.current.git?.commit },
+          { own: backendHosts(ctx.config.apiUrl), ignore: ctx.config.cases?.ignoreErrorHosts },
+        );
       out.finish({
         platform: seen?.platform,
         native: seen?.native,

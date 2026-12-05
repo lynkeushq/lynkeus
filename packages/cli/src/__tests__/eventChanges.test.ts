@@ -11,7 +11,7 @@ import { caseCommands } from '../commands/cases.js';
 import { commentOf } from '../commands/ciComment.js';
 import { driveCommands } from '../commands/drive.js';
 import { Device } from '../device/driver.js';
-import { changesFrom, compareWithLastPass, keysOf, steady } from '../knowledge/eventChanges.js';
+import { changesFrom, compareWithLastPass, describeEventChanges, keysOf, steady } from '../knowledge/eventChanges.js';
 import { type Base, register } from '../registry.js';
 import { execute } from '../runtime.js';
 import { FakeApp, VirtualClock } from './goldens/fakeApp.js';
@@ -52,6 +52,7 @@ test('a case is compared by who heard what and by the errors it met', () => {
         requests: [{ id: 1, method: 'GET', url: 'https://api.x.io/feed/999?t=1', status: 503 } as never],
       },
     ),
+    { own: ['x.io'] },
   );
   assert.deepEqual(changesFrom('sign-in', { ...before, at: '2026-11-28T10:00:00Z', commit: 'abc' }, now), {
     id: 'sign-in',
@@ -74,6 +75,34 @@ test('the ledger compares only passes, each target apart', () => {
     run('ios', 'passed', []).map((c) => c.lost),
     [['mp: Paid']],
   );
+});
+
+test('a failed request to a third-party host is new only once two passes in a row met it; a listed host never', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-third-'));
+  const failing = (...urls: string[]) => ({
+    ...line([], { requests: urls.map((url, id) => ({ id, method: 'GET', url, status: 429 }) as never) }),
+    id: 'home',
+    result: 'passed' as const,
+  });
+  const hosts = { own: ['api.shop.example'], ignore: ['analytics.example.org'] };
+  const run = (...urls: string[]) => compareWithLastPass(root, 'ios', [failing(...urls) as RunCase], { at: '2026-12-05T10:00:00Z' }, hosts);
+  assert.deepEqual(run(), []);
+  // A geo lookup that fails one pass and not the next never reads as new.
+  assert.deepEqual(run('https://geo.example.net/json'), []);
+  assert.deepEqual(run(), []);
+  assert.deepEqual(run('https://geo.example.net/json', 'https://sdk.analytics.example.org/v1/batch'), []);
+  const twice = run('https://geo.example.net/json');
+  assert.deepEqual(
+    twice.map((c) => c.errors),
+    [['third-party: GET geo.example.net/json failed: 429']],
+  );
+  assert.deepEqual(run('https://geo.example.net/json'), [], 'said once while it lasts');
+  // The app's own backend: new at once.
+  assert.deepEqual(
+    run('https://geo.example.net/json', 'https://api.shop.example/cart').map((c) => c.errors),
+    [['GET /cart failed: 429']],
+  );
+  assert.match(describeEventChanges(twice)[0]!, /new third-party errors \(two passes in a row\): GET geo\.example\.net\/json failed: 429/);
 });
 
 test('case run says what a passing case stopped sending, in its answer, run.json, report and PR comment', async () => {

@@ -39,6 +39,8 @@ export type Element = {
   tag?: number;
   /** A touch at its centre would not reach it: something is on top. */
   covered?: boolean;
+  /** When covered, the `i` of the listed element a touch at its centre reaches instead (a transparent pressable, an overlay). */
+  coveredBy?: number;
   /** Where a touch reaches it when its centre does not (a floating label drawn over a field's middle): presses go there. */
   touchAt?: { x: number; y: number };
   /** Not presented at all, and why. A hidden element is not on screen. */

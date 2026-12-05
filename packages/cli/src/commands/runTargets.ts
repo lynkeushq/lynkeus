@@ -78,6 +78,8 @@ export type RunFacts = {
   fastsimRefused?: string;
   /** Installed, but whether it may start was not asked (`--offline`). */
   fastsimUnchecked?: boolean;
+  /** Whether the signed-in organization has Lynkeus FastSim, as lynkeus.io said; undefined when it could not be asked. */
+  fastsimEntitled?: boolean;
   /** The FastSim folder those were read from, with the variable that moved it. */
   fastsimCache?: string;
   /** What `cases.targets` says and what to propose without it; left out, status says nothing of the project's targets. */
@@ -245,13 +247,37 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
                 ok: true,
                 group,
               }
-            : {
-                what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}`,
-                ok: false,
-                optional: true,
-                group,
-                fix: '`lynkeus fastsim install --platform ios|android` when your organization has Lynkeus FastSim enabled (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
-              },
+            : facts.fastsimUnchecked && facts.fastsimEntitled === undefined
+              ? {
+                  what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}`,
+                  ok: false,
+                  optional: true,
+                  group,
+                  fix: '`lynkeus fastsim install --platform ios|android` when your organization has Lynkeus FastSim enabled (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
+                }
+              : facts.fastsimEntitled === true
+                ? {
+                    what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}; your organization has it`,
+                    ok: false,
+                    optional: true,
+                    group,
+                    fix: '`lynkeus fastsim install --platform ios|android`',
+                  }
+                : facts.fastsimEntitled === false
+                  ? {
+                      what: 'Lynkeus FastSim: your organization does not have it enabled',
+                      ok: false,
+                      optional: true,
+                      group,
+                      fix: 'to ask for it, write to admin@lynkeus.io; headless and a Simulator or emulator cover the same cases',
+                    }
+                  : {
+                      what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}; whether your organization has it is not known here`,
+                      ok: false,
+                      optional: true,
+                      group,
+                      fix: '`lynkeus login` (the person, in a terminal) lets status ask lynkeus.io; with Lynkeus FastSim enabled, `lynkeus fastsim install --platform ios|android` (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
+                    },
   );
   const device = facts.simulators?.[0]?.name ?? facts.android?.[0]?.name;
   // Write where a run is cheapest and has no system prompts or browsers to wander into; a device when the case needs

@@ -12,6 +12,8 @@ import type { Case } from './format.js';
 import type { CaseReport } from './runner.js';
 
 const KEPT = 20;
+// Clean passes in a row, latest last, after which a case that was flaky is no longer called so: it was.
+const STEADY_PASSES = 3;
 
 /**
  * `where`: what ran the app (`ios`, `android`, `fastsim:ios`, `host:android`…), and `app`: the app's source when it ran
@@ -185,7 +187,16 @@ export class Flakes {
   flaky(ids: string[]): string[] {
     return ids.flatMap((id) => {
       const groups = new Map<string, Outcome[]>();
-      for (const o of (this.ledger[id]?.last ?? []).filter(countsForFlakiness)) {
+      const counted = (this.ledger[id]?.last ?? []).filter(countsForFlakiness);
+      // The clean passes in a row at the end of a target's runs, whatever app source they ran: the latest say how the
+      // case does now, an older source's mix of results only how it did.
+      const passedSince = (where: string | undefined, launch: string | undefined): number => {
+        const runs = counted.filter((o) => o.where === where && o.launch === launch);
+        let n = 0;
+        for (let i = runs.length - 1; i >= 0 && runs[i]!.result === 'passed' && !runs[i]!.retried; i--) n += 1;
+        return n;
+      };
+      for (const o of counted) {
         const key = `${o.where ?? ''}|${o.app ?? ''}|${o.launch ?? ''}`;
         groups.set(key, [...(groups.get(key) ?? []), o]);
       }
@@ -195,11 +206,19 @@ export class Flakes {
           o.result === 'failed' && (o.retried || kept.some((other) => other !== o && other.result === 'failed' && same(other, o)));
         const last = kept.filter((o) => !reproduced(o));
         const shaky = last.filter((o) => o.result === 'failed' || o.retried).length;
-        return shaky === 0 || shaky === last.length ? [] : [{ shaky, of: last.length, where: kept[0]?.where }];
+        if (shaky === 0 || shaky === last.length) return [];
+        const since = passedSince(kept[0]?.where, kept[0]?.launch);
+        return [{ shaky, of: last.length, where: kept[0]?.where, since: since >= STEADY_PASSES ? since : 0 }];
       });
-      const worst = verdicts.sort((a, b) => b.shaky / b.of - a.shaky / a.of)[0];
+      // One still flaky comes before one that has passed since; the worst of each first.
+      const worst = verdicts.sort((a, b) => Number(a.since > 0) - Number(b.since > 0) || b.shaky / b.of - a.shaky / a.of)[0];
       if (!worst) return [];
-      return [`⚠ ${id} is flaky${worst.where ? ` on ${worst.where}` : ''}: ${worst.shaky} of its last ${worst.of} runs failed or needed a second chance`];
+      const on = worst.where ? ` on ${worst.where}` : '';
+      if (worst.since > 0)
+        return [
+          `ℹ ${id} was flaky${on} (${worst.shaky} of ${worst.of} kept runs failed or needed a second chance) and passed the last ${worst.since} in a row`,
+        ];
+      return [`⚠ ${id} is flaky${on}: ${worst.shaky} of its last ${worst.of} runs failed or needed a second chance`];
     });
   }
 

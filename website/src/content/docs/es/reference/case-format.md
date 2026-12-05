@@ -153,6 +153,7 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
 | `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. |
+| `scroll` | booleano | ninguno | Si no lo indicas, un objetivo que no está en el listado o queda fuera de la ventana se busca desplazando la página, igual que en `app.see`. Con `scroll: true`, un `optional` también baja por la página a buscarlo antes de omitir el paso. Con `scroll: false` solo se pulsa lo que ya está a la vista, sin desplazarse. |
 | `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |
@@ -287,7 +288,9 @@ Dos comportamientos que conviene conocer:
 
 - Mientras la app tiene peticiones en curso, `app.see` sigue esperando más allá de `timeoutMs`, hasta un tope de 12 segundos. Una pantalla que todavía está cargando no es una pantalla equivocada.
 - En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Dentro de una hoja inferior o de un modal nunca sube más de lo que bajó, porque si el scroll de la hoja pasa de su borde superior la hoja se cierra. Si aun así la búsqueda cierra la hoja o cambia de pantalla, el paso se detiene ahí y el fallo muestra la pantalla como estaba antes de buscar. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`. Headless calcula la pantalla solo de forma aproximada y no se desplaza: ahí, un paso con `scroll: false` sobre algo que su cálculo deja fuera de la ventana queda como no soportado.
-- Ahí no cuenta lo que una persona no puede ver: un elemento con algo encima (`covered`) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
+- Ahí no cuenta lo que una persona no puede ver: un elemento tapado por una vista que la app no lista (un encabezado, una vista nativa) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
+- Distinto es el caso de un elemento que tiene encima un control que la app sí lista, por ejemplo un pressable transparente sobre una tarjeta. Se sigue viendo, así que el paso pasa. Eso sí, las advertencias del caso dicen qué lo tapa (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), porque un toque ahí caería en ese control.
+- La búsqueda con desplazamiento se rinde tras dos deslizamientos seguidos que no mueven nada. Así, una pantalla que no se desplaza, o en la que solo cambia un contador o un carrusel que avanza solo, no recibe decenas de deslizamientos antes de que el paso falle.
 
 ### `app.nav`
 
@@ -663,7 +666,7 @@ Una **interrupción** es algo que la app puede poner en medio de cualquier paso:
 | `do` | Los pasos que la resuelven. Pueden ser macros. |
 | `unless` | Opcional. Una expresión regular, sin distinción de mayúsculas. Si el valor del paso en curso coincide, ese paso trata justamente de la interrupción y se deja en paz. |
 
-Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, y mientras un `app.wait` espera. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
+Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, mientras un `app.wait` espera y otra vez justo cuando termina cualquier `app.wait`, sea de una ruta, de una petición o de un tiempo fijo. Es al terminar una espera cuando más suele aparecer la hoja que una pantalla abre al llegar. Esa última revisión no toca una interrupción que la propia espera nombró. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
 
 En el ejemplo, `unless: "keypad"` evita un ciclo: un caso que prueba el teclado de desbloqueo con `app.press: "#unlock-keypad-1"` no se interrumpe a sí mismo.
 

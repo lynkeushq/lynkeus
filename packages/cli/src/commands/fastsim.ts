@@ -479,6 +479,58 @@ export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchI
   }
 };
 
+const ENTITLEMENT_TTL_MS = 24 * 3600_000;
+
+export type Entitlement = { enabled: boolean; at: string };
+
+const entitlementFile = (cloud: string): string =>
+  path.join(
+    process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache'),
+    'lynkeus',
+    'fastsim',
+    'entitlement',
+    `${crypto.createHash('sha256').update(serviceBase(cloud)).digest('hex').slice(0, 16)}.json`,
+  );
+
+/**
+ * Whether the signed-in organization (or the key's) has Lynkeus FastSim, as lynkeus.io answers its release list:
+ * asked once a day and kept, so `status` says it without FastSim installed. Undefined with nothing to sign in with,
+ * offline, or on an answer that says neither. Never opens a browser.
+ */
+export const fastsimEntitlement = async (o: { cloud?: string; fetchImpl?: typeof fetch; now?: number } = {}): Promise<Entitlement | undefined> => {
+  const cloud = o.cloud ?? fastsimCloud(undefined);
+  const file = entitlementFile(cloud);
+  const now = o.now ?? Date.now();
+  try {
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Entitlement>;
+    if (typeof kept.enabled === 'boolean' && typeof kept.at === 'string' && now - Date.parse(kept.at) < ENTITLEMENT_TTL_MS) return kept as Entitlement;
+  } catch {
+    // not asked yet, or a file this cannot read: ask
+  }
+  const asked: typeof fetch = (input, init) => (o.fetchImpl ?? fetch)(input, { ...init, signal: AbortSignal.timeout(4000) });
+  try {
+    const key = environmentKey(cloud) ?? (await signedInToken(cloud, asked));
+    if (!key) return undefined;
+    const response = await asked(`${serviceBase(cloud)}/v1/fastsim/releases`, {
+      headers: { authorization: `Bearer ${key}`, [MACHINE_HEADER]: machineId() },
+      redirect: 'manual',
+    });
+    let enabled: boolean | undefined;
+    if (response.ok) enabled = true;
+    else if (response.status === 403) {
+      const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
+      if (accessHint(typeof body?.error === 'string' ? body.error : '')) enabled = false;
+    }
+    if (enabled === undefined) return undefined;
+    const answer: Entitlement = { enabled, at: new Date(now).toISOString() };
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, `${JSON.stringify(answer)}\n`, { mode: 0o600 });
+    return answer;
+  } catch {
+    return undefined;
+  }
+};
+
 export type HostGrantOptions = { deps?: SignInDeps; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number };
 
 /**

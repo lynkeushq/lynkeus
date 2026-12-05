@@ -245,7 +245,7 @@ React Native or Expo (an Expo Router app gets an entry of its own). Safe to run 
 
 What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports
 
-The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.
+The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended; without it, whether the signed-in organization has it (asked once a day and kept). `--offline` skips waiting for the app and those calls.
 
 | Flag | |
 |---|---|
@@ -457,7 +457,7 @@ Simulator: where the device is
 
 Simulator: relaunch the app in a locale; Android (API 33+): set the app’s own locale
 
-Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+.
+Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+. Every relaunch Lynkeus makes keeps it (iOS gets the same launch arguments again). A language the app stores itself (an in-app picker saved in its storage) wins over it: reset that in the app too, or the app keeps the language it saved.
 
 | Argument | |
 |---|---|

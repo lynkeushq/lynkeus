@@ -484,7 +484,7 @@ test('a call to a command the app never registered fails and lists what it has; 
   assert.match(why.text ?? '', /• clock: .*this host has no clock/);
 });
 
-test('see does not count what the tab bar or another view covers, and scroll: false takes only what is in the window', async () => {
+test('see does not count what the tab bar or an unlisted view covers, passes on a control under a listed pressable naming it, and scroll: false takes only what is in the window', async () => {
   const { runCase } = await import('../cases/runner.js');
   const { parseCase } = await import('../cases/format.js');
   const el = (i: number, kind: string, text: string, x: number, y: number, w: number, more: object = {}) => ({
@@ -508,9 +508,10 @@ test('see does not count what the tab bar or another view covers, and scroll: fa
       el(0, 'text', 'Shown', 0, 100, 200),
       el(1, 'text', 'Description', 0, 841, 300),
       el(2, 'text', 'Peeking', 0, 860, 300),
-      el(3, 'button', 'Save', 0, 300, 100, { covered: true }),
+      el(3, 'button', 'Save', 0, 300, 100, { covered: true, coveredBy: 6 }),
       el(4, 'button', 'Components', 0, 795, 200),
       el(5, 'button', 'Profile', 200, 795, 200),
+      el(6, 'button', '', 0, 250, 400, { testId: 'card-overlay', frame: { x: 0, y: 250, w: 400, h: 200 } }),
     ],
   };
   const app = {
@@ -529,12 +530,22 @@ test('see does not count what the tab bar or another view covers, and scroll: fa
     command: async () => ({}),
   } as unknown as Device;
   const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
-  const see = async (params: string) =>
-    (await runCase(parseCase(`---\nid: see\n---\nsteps:\n  - app.see: { ${params}, scroll: false, timeoutMs: 20 }\n`, 'see.md'), { base, config: {} }))
-      .steps[0]!;
+  const seeing = (params: string) =>
+    runCase(parseCase(`---\nid: see\n---\nsteps:\n  - app.see: { ${params}, scroll: false, timeoutMs: 20 }\n`, 'see.md'), { base, config: {} });
+  const see = async (params: string) => (await seeing(params)).steps[0]!;
   for (const ok of ['text: Shown', 'text: Profile', 'target: Components']) assert.equal((await see(ok)).status, 'passed', ok);
   assert.match((await see('text: Description')).error ?? '', /not on screen: "Description" \(under the tab bar\)/);
+  // A transparent pressable over a control leaves it in view: see passes, and says what a press would reach.
+  const saveEl = screen.elements[3] as { coveredBy?: number };
+  delete saveEl.coveredBy;
   assert.match((await see('target: Save')).error ?? '', /\(covered: something is over it\)/);
+  saveEl.coveredBy = 6;
+  const save = await seeing('target: Save');
+  assert.equal(save.steps[0]!.status, 'passed');
+  assert.ok(
+    save.warnings?.some((w) => w === '"Save" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead'),
+    JSON.stringify(save.warnings),
+  );
   screen.elements.splice(4);
   assert.equal((await see('text: Description')).status, 'passed');
   assert.match((await see('text: Peeking')).error ?? '', /\(outside the window\)/);
@@ -1331,4 +1342,88 @@ test('cases.nativeViews reaches each FastSim host as LYNKEUS_NATIVE_VIEWS, is re
   const run = await execute(argv, { ...p.base, config: { cases: { nativeViews: { RichTextInput: 'TextInput' } } }, forPort: forPort as never });
   assert.equal(fs.readFileSync(got, 'utf8'), '{"RichTextInput":"TextInput"}');
   assert.match(run.text ?? '', /⚠ RichTextInput is a native view with a TextInput's props that FastSim does not have/);
+});
+
+test('a scroll search gives up after two swipes that move nothing, even on a screen whose text keeps changing', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  let tick = 0;
+  let swipes = 0;
+  const screen = () => ({
+    route: 'Wallet',
+    path: ['Wallet'],
+    commit: 1,
+    busy: false,
+    costMs: 1,
+    window: { w: 400, h: 874 },
+    elements: [
+      { i: 0, kind: 'text', text: 'Balance', frame: { x: 0, y: 100, w: 200, h: 40 }, enabled: true, depth: 1, tag: 1 },
+      // A countdown that changes on every read, and a page that does not scroll.
+      { i: 1, kind: 'text', text: `Offer ends in ${60 - (tick++ % 60)} s`, frame: { x: 0, y: 160, w: 200, h: 40 }, enabled: true, depth: 1, tag: 2 },
+    ],
+  });
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => screen(),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    swipe: async () => {
+      swipes += 1;
+    },
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = await runCase(parseCase('---\nid: offer\n---\nsteps:\n  - app.see: { text: "Redeem", timeoutMs: 30000 }\n', 'offer.md'), { base, config: {} });
+  assert.equal(run.result, 'failed');
+  // It used to go on to 12 swipes down and 30 up: every read differed.
+  assert.ok(swipes > 0 && swipes <= 4, `swiped ${swipes} times`);
+});
+
+test('app.press takes scroll: true to search down for its target as app.see does, and scroll: false to press only what is there', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  let swipes = 0;
+  const pressed: unknown[] = [];
+  const pay = { i: 1, kind: 'button', testId: 'pay', frame: { x: 0, y: 600, w: 200, h: 40 }, enabled: true, depth: 1, tag: 2 };
+  const elements = () => [
+    { i: 0, kind: 'text', text: `Row ${swipes}`, frame: { x: 0, y: 100 - swipes * 300, w: 200, h: 40 }, enabled: true, depth: 1, tag: 1 },
+    ...(swipes > 0 ? [pay] : []),
+  ];
+  const app = {
+    server: {
+      connected: true,
+      hello: { platform: 'ios', native: true, commands: [] },
+      port: nextPort++,
+      call: async (_: string, t: { testId?: string }) => elements().find((e) => 'testId' in e && e.testId === t.testId) ?? null,
+    },
+    info: { type: 'simulator' },
+    screen: async () => ({ route: 'Cart', path: ['Cart'], commit: 1, busy: false, costMs: 1, window: { w: 400, h: 874 }, elements: elements() }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => {
+      throw new Error('timed out');
+    },
+    idle: async () => ({ idle: true }),
+    swipe: async () => {
+      swipes += 1;
+    },
+    press: async (params: unknown) => {
+      if (swipes === 0) throw new Error('No element matches #pay');
+      pressed.push(params);
+      return { x: 100, y: 620, mode: 'native' };
+    },
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = (step: string) => runCase(parseCase(`---\nid: pay\n---\nsteps:\n  - app.press: ${step}\n`, 'pay.md'), { base, config: {} });
+  const still = await run('{ target: "#pay", scroll: false, timeoutMs: 300 }');
+  assert.equal(still.result, 'failed');
+  assert.equal(swipes, 0);
+  const found = await run('{ target: "#pay", scroll: true }');
+  assert.equal(found.result, 'passed', JSON.stringify(found.steps));
+  assert.ok(swipes >= 1);
+  assert.equal(pressed.length, 1);
 });

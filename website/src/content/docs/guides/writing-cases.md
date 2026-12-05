@@ -197,6 +197,8 @@ A value that is one reference keeps its type, so `{{u.points}}` stays a number. 
 Since 0.3.0, set `LYNKEUS_SEED` to any value and each case draws the same random values on every run, and different ones from the case beside it. Use it when you compare the screenshots of two runs.
 :::
 
+For a value the backend must never have seen before, such as a sign-up email or a username, build it from one of these: `email: "qa-{{random.letters}}@example.com"`. With a seed those values repeat from run to run. A backend that keeps them then needs the case's `teardown` to delete what the case made, or runs without a seed.
+
 ## Run a case over several inputs
 
 `matrix` in the frontmatter runs the case once per combination of values.
@@ -437,6 +439,8 @@ The runner also absorbs what only a device does. After a swipe on a device it wa
 **`app.wait: Next` times out on a screen where the Next button is plainly there.** A capitalized word is a route to `app.wait`. Quote the text, `app.wait: '"Next"'`, or use the element's `testId`.
 
 **A request assertion passes for the wrong request.** A `request` counts only what the app asked for after the step before it began. To look further back, put `app.requests: mark` where the counting should start.
+
+**A case that switches users ends up with the first user's data on screen.** Signing in as someone else through a dev-login link, or a second sign-in inside one case, can leave the first user's state in the app: cached screens, stored settings, a flow left halfway. Start the case with `app.relaunch` (storage stays) or the app's own reset command (`app.call: { command: reset }`) before the link, and check the new user's name on screen before going on.
 
 **The cases live in another repository.** Set `LYNKEUS_CONFIG` to a second configuration file. It is read over the app's, and the paths under its `cases` are relative to it.
 

@@ -604,6 +604,28 @@ test('what the app puts in the way of a step is dealt with before it, unless the
   assert.equal(calls.filter((call) => call.method === 'press').length > 0, true);
 });
 
+test('what shows up during or right after any wait is dealt with before the next step, unless the wait named it', async () => {
+  const interruptions = [{ see: '#refresh', do: [{ 'app.press': '#refresh' }] }];
+  // A wait of a fixed time never looked for interruptions before.
+  for (const wait of ['app.wait: 20']) {
+    const { base, calls } = fakeApp();
+    const c = parseCase(`---\nid: t\n---\nsteps:\n  - ${wait}\n`, 't.md');
+    const report = await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+    assert.equal(calls.filter((call) => call.method === 'press').length, 1, wait);
+  }
+  // A wait for the interruption itself: cleared by the wait's own looks as before, not again after it.
+  const { base, calls } = fakeApp();
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { target: "#refresh", timeoutMs: 500 }\n', 't.md');
+  const report = await runCase(c, {
+    base,
+    config: { ...config, interruptions: [{ see: '#refresh', unless: 'nothing', do: [{ 'app.press': '#refresh' }] }] },
+    fixtures,
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
 test('a dry run names the step nobody answers and the argument a command does not take', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: t\n---\nsteps:\n  - app.teleport: somewhere\n  - app.clock: { sideways: 1 }\n  - app.clock: { advanceMs: 1000 }\n', 't.md');

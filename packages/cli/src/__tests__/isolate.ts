@@ -15,6 +15,8 @@ if (!process.env.LYNKEUS_LOCK_DIR) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-test-locks-'));
   process.env.LYNKEUS_LOCK_DIR = dir;
   process.env.LYNKEUS_PICK_PORTS_FROM = String(40_000 + Math.floor(Math.random() * 10_000));
+  // Nor the person's sign-in: a command that asks lynkeus.io with it (status asks whether FastSim is enabled) asks nothing.
+  process.env.XDG_CONFIG_HOME ??= path.join(dir, 'config');
   process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 }
 

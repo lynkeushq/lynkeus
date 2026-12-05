@@ -154,3 +154,61 @@ test("a failed case's why reads only what the app logged during that case, not a
   assert.match(own.evidence?.why ?? '', /Failed to parse feed item/);
   assert.doesNotMatch(own.evidence?.why ?? '', /Error fetching articles/);
 });
+
+test('a failure right after a swipe that changed nothing names that swipe first, before an unrelated request error', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const { register } = await import('../registry.js');
+  const { driveCommands } = await import('../commands/drive.js');
+  register(driveCommands);
+  const elements = [{ i: 0, kind: 'text', text: 'Offers', frame: { x: 0, y: 100, w: 300, h: 200 }, enabled: true, depth: 1, tag: 1 }];
+  const swiped: unknown[] = [];
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: 19_995, call: async () => null },
+    screen: async () => ({ route: 'Home', path: ['Home'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({
+      inFlight: 0,
+      requests: [{ id: 1, method: 'GET', url: 'https://geo.example.net/json', status: 429, startedAt: Date.now(), endedAt: Date.now() }],
+    }),
+    swipe: async (o: unknown) => {
+      swiped.push(o);
+    },
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as ScreenGraph, device: async () => device };
+  const c = parseCase(
+    '---\nid: offers-carousel\n---\nsteps:\n  - app.swipe: left\n  - app.see: { text: "Second offer", timeoutMs: 50 }\n',
+    'offers-carousel.md',
+  );
+  const report = await runCase(c, { base, config: {} });
+  assert.equal(report.result, 'failed');
+  assert.deepEqual(swiped[0], { direction: 'left' });
+  const why = report.evidence?.why ?? '';
+  assert.match(why.split('\n')[0]!, /^ {2}• the step before it changed nothing on screen \(step 1, app\.swipe left\)/);
+});
+
+test('why names what a step looked for with its references filled, not the template', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  process.env.LYNKEUS_WHY_USER = 'ana_lopez';
+  const elements = [{ i: 0, kind: 'text', text: 'ana_lopes', frame: { x: 0, y: 0, w: 100, h: 20 }, enabled: true, depth: 1, tag: 1 }];
+  const device = {
+    server: { connected: true, hello: null, port: 19_994, call: async () => null },
+    screen: async () => ({ route: 'Profile', path: ['Profile'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as ScreenGraph, device: async () => device };
+  const c = parseCase('---\nid: profile-name\n---\nsteps:\n  - app.see: { text: "{{env.LYNKEUS_WHY_USER}}", timeoutMs: 50 }\n', 'profile-name.md');
+  const report = await runCase(c, { base, config: {} });
+  delete process.env.LYNKEUS_WHY_USER;
+  assert.equal(report.result, 'failed');
+  assert.match(report.evidence?.why ?? '', /"ana_lopez" is not on screen/);
+  assert.doesNotMatch(report.evidence?.why ?? '', /\{\{/);
+});

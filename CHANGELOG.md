@@ -74,6 +74,17 @@
 ### Fixed
 
 - `smoke` no longer opens a route whose screen reads `route.params` with no default (`route.params.id`, `const { id } = route.params`, `'id' in route.params`), whatever its params type says. A route that threw a TypeError when opened without params is counted with those that need params and named with the error, not as a failure.
+- `why` names an action that changed nothing first: when a swipe (checked on every run) or another action (checked when frames are kept) left the screen as it was, the next failure's reasons start with "the step before it changed nothing on screen (step N, …)", before any request error.
+- A positive `app.see` passes on an element covered by a control the app lists, such as a transparent pressable over a card, and the case's warnings name what covers it. An element under a view the app does not list still does not count. The agent reports what covers a control (`coveredBy`), and failures and `why` name it: "covered by #card-overlay at 0,250 400×200".
+- A scroll search stops after two swipes in a row that move nothing. A ticking text or a carousel turning by itself no longer keeps a screen that does not scroll searched up to 42 times.
+- `app.press` takes `scroll`: `false` presses only what is in view, and `true` lets an `optional` press look down the page before it skips. Leaving it out keeps the scroll search a press already did.
+- `cases.interruptions` are checked right after every `app.wait` ends, whether it waited for a route, a request or a time, except one the wait named.
+- What a failure says it looked for has the step's `{{alias.path}}` and `{{env.*}}` filled, not the template.
+- A flaky case that passed its last three runs in a row on that target is said to have been flaky ("ℹ … was flaky on ios … and passed the last 3 in a row"), across app source changes too.
+- `case coverage`, and `case run` over every case, remove what `.lynkeus/seen` kept for cases that no longer exist.
+- A passing case's new errors list a failed request on a host other than the app's backend (local, or `apiUrl`'s) only once two passes in a row met it, as "new third-party errors". `cases.ignoreErrorHosts` lists hosts never to report.
+- `status` without FastSim installed says whether the signed-in organization has it, asked once a day and kept.
+- The guides cover a unique value in a case (`{{random.letters}}`, and how a seed repeats it), switching users inside a case (relaunch or reset first), and what `os language` sets: an app's own stored language wins over it.
 - `smoke` opens a screen inside a tab or stack that is not open yet through its parent navigator (`navigate(parent, { screen })`), from the route graph's nesting, and when the graph cannot place it, through each navigator route in turn, instead of failing "No mounted navigator has a screen named X".
 - `smoke` reports a system alert or permission prompt a screen raises as that route's problem, naming what it asks for ("it asks for camera permission"), closes it before the next route (its deny button when listed, else a relaunch, which does not count toward the five), and leaves none in front at the end, so the next case run does not find the app inactive.
 - A route that crashes the app when `smoke` opens it ("App disconnected mid-call") is counted with those that need params, "crashed when opened without params", and smoke starts the app again and goes on.

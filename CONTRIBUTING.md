@@ -23,7 +23,7 @@ pnpm build         # builds every package
 
 The example app picks up JavaScript changes through Metro. Native changes in `packages/agent/ios` or `packages/agent/android` need a rebuild: `pnpm example ios` or `pnpm example android`.
 
-The CLI's tests never meet a real Lynkeus run on the same machine: the test script loads `src/__tests__/isolate.ts` first. It moves port claims to a folder of the test run's own (`LYNKEUS_LOCK_DIR`), picks free ports far from the real ones (`LYNKEUS_PICK_PORTS_FROM`), and fails a test that listens on 8123, 8765 or 8081. Load it too when you run one file:
+The CLI's tests never meet a real Lynkeus run on the same machine: the test script loads `src/__tests__/isolate.ts` first. It moves port claims to a folder of the test run's own (`LYNKEUS_LOCK_DIR`), picks free ports far from the real ones (`LYNKEUS_PICK_PORTS_FROM`), fails a test that listens on 8123, 8765 or 8081, and points `XDG_CONFIG_HOME` at an empty folder so no test signs in to lynkeus.io as you. Load it too when you run one file:
 
 ```sh
 cd packages/cli && node --import tsx --import ./src/__tests__/isolate.ts --test src/__tests__/jobs.test.ts
