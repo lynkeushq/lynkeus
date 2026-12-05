@@ -365,6 +365,18 @@ test('a macro is the steps a project gave a name to, with what the case passed',
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('a step that fails inside a macro is named in the failure, through a macro the macro calls', async () => {
+  const c = parseCase('---\nid: m\n---\nsteps:\n  - app.enter: null\n', 'm.md');
+  const { base } = fakeApp();
+  const macros = {
+    'app.enter': [{ 'app.press': '#refresh' }, { 'app.check': null }],
+    'app.check': [{ 'app.see': { text: 'Goodbye', timeoutMs: 100 } }],
+  };
+  const report = await runCase(c, { base, config: { ...config, macros }, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error!, /^in app\.enter step 2\/2 app\.check, in app\.check step 1\/1 app\.see text: Goodbye, timeoutMs: 100: .*not on screen: "Goodbye"/);
+});
+
 test('each step says where its time went, a macro summing its steps, and a slow one says it in the log', async () => {
   const c = parseCase('---\nid: p\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { text: "25 points" }\n  - app.again: {}\n', 'p.md');
   const { base } = fakeApp();

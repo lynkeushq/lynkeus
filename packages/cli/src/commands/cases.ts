@@ -227,7 +227,7 @@ export const hostLost = async (
  * dialed in. That is a bundle with the agent off or left out, which the client's own hint (a dev build) does not name.
  */
 export const agentSilent = (report: Pick<CaseReport, 'result' | 'steps'>, host: ChildProcess | undefined, headless = false): string | undefined => {
-  if (!(report.result === 'failed' && host && !exited(host) && report.steps.some((s) => s.error?.startsWith('No app attached')))) return undefined;
+  if (!(report.result === 'failed' && host && !exited(host) && report.steps.some((s) => /(?:^|: )No app attached/.test(s.error ?? '')))) return undefined;
   // A headless host runs the agent whatever the bundle says: an app that never attached dialed elsewhere or was still starting.
   if (headless)
     return "is running, but its app never attached on this case's port: a headless host always runs the agent, so it dials another port (its LYNKEUS_PORT) or had not finished starting";

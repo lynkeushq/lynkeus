@@ -1874,42 +1874,54 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // A macro is one step of the case: the requests it waits for are the ones it set off, from its first
   // action on, not only those of its last (`app.refresh` asks for a refresh, then waits for it to settle).
   let macroDepth = 0;
-  const macro = async (steps: unknown[], value: StepValue): Promise<void> => {
+  const macro = async (steps: unknown[], value: StepValue, name: string): Promise<void> => {
     if (macroDepth === 0 && !handling) {
       const d = await device().catch(() => undefined);
       if (d) await markRequests(d);
     }
     macroDepth++;
     try {
-      await runMacro(steps, value);
+      await runMacro(steps, value, name);
     } finally {
       macroDepth--;
     }
   };
-  const runMacro = async (steps: unknown[], value: StepValue): Promise<void> => {
+  const runMacro = async (steps: unknown[], value: StepValue, name: string): Promise<void> => {
     const given = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : { value };
     // A parameter that names an alias is that alias: `as: u` makes `{{param.as.user_id}}` the user's.
     const param = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' && v in scope ? scope[v] : v]));
     const outer = scope.param;
     scope.param = param;
     try {
-      await performAll(steps, param);
+      await performAll(steps, param, name);
     } finally {
       scope.param = outer;
     }
   };
 
   /** A list of steps as a macro or an interruption writes them: a step, or a `do` block (one step or a list) under `when`, `unless` or `on`. */
-  const performAll = async (steps: unknown[], param: Record<string, unknown> = {}): Promise<void> => {
-    for (const raw of steps) {
+  const performAll = async (steps: unknown[], param: Record<string, unknown> = {}, macroName?: string): Promise<void> => {
+    // A macro's step that fails is named in the case's failure, which otherwise names only the macro.
+    const run = async (step: Step, n: number) => {
+      try {
+        await perform(step);
+      } catch (error) {
+        if (macroName && error instanceof Error) {
+          const inner = error as Error & { macroSteps?: string[] };
+          inner.macroSteps = [`${macroName} step ${n}/${steps.length} ${label(step)}`, ...(inner.macroSteps ?? [])];
+        }
+        throw error;
+      }
+    };
+    for (const [i, raw] of steps.entries()) {
       const entry = raw as Record<string, unknown>;
       if (entry && typeof entry === 'object' && 'do' in entry) {
         const all = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
         if ('when' in entry && !all(entry.when).every((c) => holds(c, param, ran))) continue;
         if ('unless' in entry && all(entry.unless).some((c) => holds(c, param, ran))) continue;
         if ('on' in entry && !(await runsHere(String(entry.on)))) continue;
-        for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) await perform(stepOf(inner));
-      } else await perform(stepOf(entry));
+        for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) await run(stepOf(inner), i + 1);
+      } else await run(stepOf(entry), i + 1);
     }
   };
 
@@ -1949,7 +1961,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const value = interpolate(step.value, scope);
     const custom = config.macros?.[step.verb];
     if (custom) {
-      await macro(custom, value);
+      await macro(custom, value, step.verb);
       return undefined;
     }
     const outcome = await bounded(step, value, async () => {
@@ -2673,8 +2685,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const missing = error instanceof HostLacks ? error.missing : lacking(message);
+      const raw = error instanceof Error ? error.message : String(error);
+      const within = (error as { macroSteps?: string[] } | undefined)?.macroSteps;
+      const message = within?.length ? `in ${within.join(', in ')}: ${raw}` : raw;
+      const missing = error instanceof HostLacks ? error.missing : lacking(raw);
       if (missing) {
         // Not the app's doing: the rest of the case would be standing on a step that never happened.
         unsupported = true;
