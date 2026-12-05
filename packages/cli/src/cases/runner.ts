@@ -26,6 +26,7 @@ import type {
 } from 'lynkeus-protocol';
 
 import { lynkeusDir } from '../config.js';
+import { androidPermissionPrompt } from '../device/devices.js';
 import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
@@ -873,6 +874,21 @@ export const fileRequestsByTrace = (steps: StepReport[], spans: Map<string, { in
 /** Why a case failed when it ended with another app in front of its app: this case, not the ones after it. */
 export const leftOutside = (opened: string | undefined): string =>
   `this case left the app in the background${opened ? `: a press opened ${opened}` : ' (another app or a system screen is in front)'}; the next case brings it back to the front before it starts`;
+
+/** The Android permission prompt that sent the app to the background, from the device's focused window; undefined on anything else. */
+const permissionPrompt = async (d: Device | undefined): Promise<string | undefined> => {
+  if (!d || d.opened || d.server.hello?.platform !== 'android') return undefined;
+  const info = await Promise.resolve()
+    .then(() => d.resolved())
+    .catch(() => undefined);
+  return info && info.platform === 'android' && info.id !== 'headless' ? androidPermissionPrompt(info.id) : undefined;
+};
+
+/** What a case that failed under a system permission prompt says: what was in front, and how a run answers it before it comes. */
+export const promptNote = (prompt: string): string =>
+  prompt === 'inactive'
+    ? 'the app is inactive under a prompt the OS draws (a permission request, most often): grant it before the run, `os permissions grant <service>` (camera, photos, location… on the iOS Simulator; the notifications prompt there is answered once on the Simulator and kept until the app is erased), or have the app skip asking in a QA build'
+    : `an Android permission prompt (${prompt}) is in front of the app, so it went to the background: grant the permission before the run, \`os permissions grant notifications\` (or camera, location, photos, contacts, microphone, calendar, or a full android.permission.X; os_permissions over MCP); a grant lasts until the app is reinstalled or its data cleared`;
 
 // Said once per process: the advice is the same for every case.
 let saidNoFfmpeg = false;
@@ -2861,7 +2877,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     const away = unreachable(d?.server);
     // A step that failed on its own reading of the screen left no reasons; ask for them, about this case only.
-    if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}`;
+    const prompt = away ? await permissionPrompt(d) : d && onPhone(d.server) && d.server.appState === 'inactive' ? 'inactive' : undefined;
+    if (prompt) why = `  • ${promptNote(prompt)}`;
+    else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}`;
     else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
     const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));

@@ -168,3 +168,20 @@ export const pickAgentDevice = async (wanted?: string): Promise<DeviceInfo> => {
   }
   return device;
 };
+
+/**
+ * The Android permission prompt in front of the app, from the window that has the focus: the package that draws it
+ * (the permission controller is its own activity, so the app reads as gone to the background). Undefined for any
+ * other window, or when adb cannot say.
+ */
+export const permissionPromptOf = (dumpsys: string): string | undefined =>
+  /mCurrentFocus=Window\{[^}]*?\s([\w.]*permissioncontroller[\w.]*)\/[\w.$]*GrantPermissionsActivity/i.exec(dumpsys)?.[1];
+
+export const androidPermissionPrompt = async (serial: string): Promise<string | undefined> => {
+  try {
+    const { stdout } = await run('adb', ['-s', serial, 'shell', 'dumpsys', 'window'], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    return permissionPromptOf(stdout);
+  } catch {
+    return undefined;
+  }
+};
