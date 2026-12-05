@@ -112,12 +112,12 @@
     "now": "35630147e7358493"
   },
   "surface/mcp/tool/smoke": {
-    "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early.",
-    "now": "2856a64c74d6ce17"
+    "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts.",
+    "now": "2c24c68b0843b086"
   },
   "surface/help/smoke": {
-    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\".",
-    "now": "d9fb8b7edaff9890"
+    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts.",
+    "now": "8a8af1b4f807d1b2"
   },
   "wire/native-window-scrolls": {
     "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down.",

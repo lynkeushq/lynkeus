@@ -3,9 +3,10 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { lynkeusDir } from '../config.js';
+import { androidInFront } from '../device/devices.js';
 import { type Device, logboxDismissed } from '../device/driver.js';
 import { writeJson } from '../files.js';
-import { nestedNavigate, routeChain } from '../knowledge/nesting.js';
+import { navigatorRoutes, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { problemsOf } from '../knowledge/problems.js';
 import { type RouteParamsInfo, readRouteParams } from '../knowledge/route-params.js';
 import * as screens from '../knowledge/screens.js';
@@ -25,8 +26,11 @@ export type SmokeResult = {
   screenshot?: string;
 };
 
-/** A route not opened: what tells it needs params, read before opening it or seen when it threw opened without them. */
-export type SmokeSkip = { route: string; why: string; by: 'read' | 'threw' };
+/**
+ * A route not opened: what tells it needs params, read before opening it or seen when it threw (or the app crashed)
+ * opened without them.
+ */
+export type SmokeSkip = { route: string; why: string; by: 'read' | 'threw' | 'crashed' };
 
 export type SmokeRun = {
   results: SmokeResult[];
@@ -66,6 +70,16 @@ const MAX_RELAUNCHES = 5;
 const SAME_FAILURES = 3;
 // What a screen opened without the params it reads throws: a read of a member of undefined.
 const PARAMS_ERROR = /TypeError|undefined is not an object|of undefined|Cannot destructure|is not an object/;
+// The agent's answer when no navigator that is mounted has the screen: one inside a tab or stack not opened yet.
+const NOT_MOUNTED = /No mounted navigator has a screen named/;
+// The app went away under a call: it crashed (a native crash, an abort), not a render error React caught.
+const CRASHED = /App disconnected mid-call|the app is gone/;
+// Parents tried for a nested screen the route graph cannot place: enough for a tab bar, not a walk of every route.
+const MAX_PARENTS = 6;
+// A deny button of a system alert or permission prompt, in the words it lists.
+const DENY = /^(don[’']t allow|deny|not now|cancel|close|no|dismiss|while using the app|only this time)$/i;
+const DENY_FIRST = /^(don[’']t allow|deny|not now|cancel|close|no|dismiss)$/i;
+const ASKS_FOR = /camera|photo|microphone|location|contacts|notification|bluetooth|calendar|reminders|motion|tracking|health|speech|media/i;
 
 // A native transition runs on after the JavaScript is quiet (a picture shows the screen before, then half of the
 // push): wait out a push, then take pictures until two in a row match.
@@ -143,11 +157,12 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
 
   // A new process: an app only brought to the front keeps the tree a render error unmounted. What it stored stays
   // (signed in). Back on the route smoke started from, or the reason it cannot go on.
-  const relaunch = async (broke: string | undefined): Promise<string | undefined> => {
+  // A prompt closed by a relaunch is not the app breaking: it does not count toward the relaunches allowed.
+  const relaunch = async (broke: string | undefined, counted = true): Promise<string | undefined> => {
     if (!options.appId) return 'the app lost its navigation and smoke has no app id to relaunch it (--app, or app in lynkeus.config.json)';
-    if (relaunches >= MAX_RELAUNCHES)
+    if (counted && relaunches >= MAX_RELAUNCHES)
       return `the app lost its navigation ${MAX_RELAUNCHES + 1} times; smoke relaunched it after each of the first ${MAX_RELAUNCHES}`;
-    relaunches += 1;
+    if (counted) relaunches += 1;
     try {
       await device.launchApp(options.appId, { fresh: true });
       await keepLogBoxOut();
@@ -175,6 +190,23 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     const t0 = performance.now();
     let result: SmokeResult = { route, ok: true, elements: 0, ms: 0, problems: [] };
     let opened = await open(route, result);
+    // The app crashed under this route's own navigation: like a TypeError, most often a screen opened without the
+    // params it needs. Said, skipped, and the app started again for the routes after it.
+    if (opened.crashed) {
+      const skip: SmokeSkip = {
+        route,
+        why: `it crashed the app when opened without params: ${opened.threw?.split('\n')[0]?.slice(0, 160)}`,
+        by: 'crashed',
+      };
+      skipped.push(skip);
+      options.onSkip?.(skip);
+      const cannot = await relaunch(route);
+      if (cannot) {
+        stopped = { why: cannot, untried: routes.slice(n + 1) };
+        break;
+      }
+      continue;
+    }
     if (opened.gone) {
       const broke = results.at(-1);
       const why = await lastError();
@@ -188,6 +220,13 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       opened = await open(route, result);
     }
     if (options.logbox === 'dismiss') result.problems.push(...(await logboxDismissed(device, { warnings: false })));
+    // A system alert or permission prompt the screen raised stays in front of the app, and of every route and case
+    // after it: said on this route, and closed before the next.
+    const prompt = await promptInFront();
+    if (prompt) {
+      const closed = await closePrompt(prompt);
+      result.problems.push(`${prompt.said}; ${closed ? `smoke closed it (${closed})` : 'smoke could not close it'}`);
+    }
     result.ok = result.problems.length === 0;
     result.ms = Math.round(performance.now() - t0);
     results.push(result);
@@ -200,11 +239,81 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       break;
     }
   }
+  // Never left in front: the next run would find the app inactive under it.
+  const left = await promptInFront();
+  if (left && !(await closePrompt(left))) {
+    const note = `${left.said}, and smoke could not close it: answer it on the device before the next run`;
+    stopped = stopped ? { ...stopped, why: `${stopped.why}; ${note}` } : { why: note, untried: [] };
+  }
   writeJson(path.join(options.outDir, 'summary.json'), { results, skipped, ...(stopped ? { stopped } : {}) });
   return { results, skipped, ...(stopped ? { stopped } : {}) };
 
-  /** Opens one route and records what it shows into `result`; answers whether the app had no navigation left, and what threw. */
-  async function open(route: string, result: SmokeResult): Promise<{ gone: boolean; threw?: string }> {
+  /**
+   * A system alert or permission prompt in front of the app, what it asks for, and its deny button: iOS leaves the app
+   * inactive under one, Android puts its permission controller in front, and either may list the alert's words.
+   */
+  async function promptInFront(): Promise<{ said: string; deny?: string } | undefined> {
+    if (!onPhone(device.server)) return undefined;
+    const screen = await device.screen().catch(() => undefined);
+    const words = (screen?.elements ?? []).filter((e) => e.system && e.text).map((e) => e.text!.trim());
+    const deny = words.find((w) => DENY_FIRST.test(w)) ?? words.find((w) => DENY.test(w));
+    // A launch or a transition passes through inactive for a moment.
+    for (let i = 0; i < 10 && device.server.appState === 'inactive'; i++) await sleep(100);
+    let android: string | undefined;
+    if (device.server.appState === 'background' && device.server.hello?.platform === 'android') {
+      const info = await device.resolved().catch(() => undefined);
+      if (info?.platform === 'android' && info.id !== 'headless') android = (await androidInFront(info.id).catch(() => ({ prompt: undefined }))).prompt;
+    }
+    const alert = device.server.appState === 'inactive' || android !== undefined || (!!screen?.system && deny !== undefined);
+    if (!alert) return undefined;
+    const asks = words.join(' ').match(ASKS_FOR)?.[0]?.toLowerCase();
+    const title = words.find((w) => !DENY.test(w) && w.length > 8);
+    const said = asks
+      ? `it asks for ${asks} permission${title ? ` ("${title.slice(0, 100)}")` : ''}`
+      : android
+        ? `an Android permission prompt came up over it (${android})`
+        : `a system alert or prompt came up over it${title ? ` ("${title.slice(0, 100)}")` : ''}`;
+    return { said, ...(deny ? { deny } : {}) };
+  }
+
+  /** Closes what promptInFront found: its deny button when listed, else a relaunch, which takes an app's prompt away. */
+  async function closePrompt(prompt: { deny?: string }): Promise<string | undefined> {
+    const gone = async () => (await sleep(300), (await promptInFront()) === undefined);
+    if (prompt.deny) {
+      await device.press({ text: prompt.deny }).catch(() => undefined);
+      if (await gone()) return `pressed "${prompt.deny}"`;
+    }
+    const cannot = await relaunch(undefined, false);
+    return !cannot && (await gone()) ? 'relaunched the app' : undefined;
+  }
+
+  /**
+   * Navigates to a nested route the graph could not place, through each navigator that may hold it: those its own file
+   * declares, else every navigator route (a tab bar's). True once the app shows it.
+   */
+  async function throughParents(route: string): Promise<boolean> {
+    const declaredIn = graph.screens[route]?.declaredIn;
+    const declaring = Object.values(graph.screens).filter((s) => s.route !== route && s.file !== null && s.file === declaredIn);
+    const parents = (declaring.length ? declaring.map((s) => s.route) : navigatorRoutes(graph).filter((r) => r !== route)).slice(0, MAX_PARENTS);
+    for (const parent of parents) {
+      const call = nestedNavigate([...(routeChain(parent, { graph, observed }) ?? [parent]), route]);
+      try {
+        await device.navigate(call.name, call.params);
+      } catch {
+        continue;
+      }
+      const now = await settledScreen(device, 800).catch(() => undefined);
+      if (now && (now.route === route || now.path.includes(route))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Opens one route and records what it shows into `result`; answers whether the app had no navigation left, whether it
+   * crashed under this route's navigation, and what threw.
+   */
+  async function open(route: string, result: SmokeResult): Promise<{ gone: boolean; crashed?: boolean; threw?: string }> {
+    let sent = false;
     try {
       if (!device.server.connected) await recover();
       const before = await device.requests();
@@ -213,7 +322,13 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       // the root navigator has no such screen.
       const chain = routeChain(route, { graph, observed });
       const call = chain && chain.length > 1 ? nestedNavigate(chain) : { name: route };
-      await device.navigate(call.name, call.params);
+      sent = true;
+      try {
+        await device.navigate(call.name, call.params);
+      } catch (error) {
+        // A screen in a tab or stack not open yet: through the navigators that may hold it, as nav would be told to.
+        if (!(error instanceof Error && NOT_MOUNTED.test(error.message) && (await throughParents(route)))) throw error;
+      }
       // A screen still sliding in reads its controls as covered.
       const screen = await settledScreen(device, 1500);
       const { requests } = await device.requests(before.requests.at(-1)?.id);
@@ -232,6 +347,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (sent && (CRASHED.test(message) || !device.server.connected)) return { gone: false, crashed: true, threw: message };
       result.problems.push(message);
       return { gone: NO_NAVIGATION.test(message), threw: message };
     }

@@ -380,11 +380,11 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Open every route that needs no params (or the prefixes given) and record what renders',
     details:
-      'Jumps to each route not known to require params (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. A route needs params when the app’s param list types say so, or when its screen reads route.params with no default (`route.params.id`, `const { id } = route.params`); one that threw a TypeError when opened without them is counted with those, named with the error. Any other render error is its problem. After a render error smoke restarts the app (what it stored stays), runs cases.interruptions and crawl.login as crawl does, and goes back to the route it started on; it stops early, saying why and which routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way. "logbox": "dismiss" keeps LogBox closed throughout, each error it closed a problem of its route. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
+      'Jumps to each route not known to require params (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. A route needs params when the app’s param list types say so, or when its screen reads route.params with no default (`route.params.id`, `const { id } = route.params`); one that threw a TypeError when opened without them is counted with those, named with the error. Any other render error is its problem. A screen inside a tab or stack not open yet is opened through its parent navigator, from the route graph’s nesting, else through each navigator route in turn. A route that crashes the app when opened without params is counted with those too, and the app is started again. A system alert or permission prompt a screen raises (the camera’s, say) is its problem, named with what it asks for, and closed before the next route (its deny button, else a relaunch); none is left in front at the end. After a render error smoke restarts the app (what it stored stays), runs cases.interruptions and crawl.login as crawl does, and goes back to the route it started on; it stops early, saying why and which routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way. "logbox": "dismiss" keeps LogBox closed throughout, each error it closed a problem of its route. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
     mcp: 'core',
     mcpOmit: ['params', ...Object.keys(OVERLAY_FLAGS)],
     mcpDetails:
-      'Opens every route not known to require params, read from the app’s param list types and its screens’ reads of route.params (or the prefixes given), and answers how many render clean, the ones with problems, the routes that threw opened without params, why it stopped early if it did, and where the files are. It jumps, so sign in first to reach the screens behind it. Reach for it when the question is whether each screen opens: one run instead of a case per screen. It writes no case, so case_coverage does not count it.',
+      'Opens every route not known to require params, read from the app’s param list types and its screens’ reads of route.params (or the prefixes given), and answers how many render clean, the ones with problems (a permission prompt a screen raised is one, and smoke closes it), the routes that threw or crashed the app opened without params, why it stopped early if it did, and where the files are. It jumps, so sign in first to reach the screens behind it. Reach for it when the question is whether each screen opens: one run instead of a case per screen. It writes no case, so case_coverage does not count it.',
     positionals: [{ name: 'Route.Prefix', help: 'only routes under these prefixes', rest: true }],
     flags: {
       params: { type: 'string', help: 'route params type map, relative to the app', value: 'file' },
@@ -424,11 +424,13 @@ export const runsCommands = [
       // Cut between words, and only past a whole message: half a sentence lost what to do.
       const fit = (t: string) => (t.length > 600 ? `${t.slice(0, t.lastIndexOf(' ', 600))} …` : t);
       const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${fit(r.problems.join('; '))}`) : [];
-      const threw = skipped.filter((s) => s.by === 'threw');
+      const threw = skipped.filter((s) => s.by === 'threw' || s.by === 'crashed');
+      const crashed = skipped.filter((s) => s.by === 'crashed').length;
       const fromSource = skipped.filter((s) => s.by === 'read' && s.why.startsWith('its screen reads')).length;
       const why = [
         ...(fromSource ? [`${fromSource} read route.params with no default`] : []),
-        ...(threw.length ? [`${threw.length} threw when opened without params`] : []),
+        ...(threw.length - crashed ? [`${threw.length - crashed} threw when opened without params`] : []),
+        ...(crashed ? [`${crashed} crashed the app when opened without params`] : []),
       ];
       return {
         text: [

@@ -274,3 +274,154 @@ test('a route whose screen reads route.params with no default is not opened, and
     { route: 'Detail', why: "its screen reads if ('id' in route.params) return null; (src/Detail.tsx:2) with no default", by: 'read' },
   ]);
 });
+
+test('a screen in a tab whose navigator the graph cannot place is opened through the navigator routes, not as a top-level name', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-tabs-'));
+  let at = { route: 'Home', path: ['Main', 'Home'] };
+  const asked: unknown[] = [];
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    // Wallet is a tab of Main, declared inline where the graph does not see it: only Main with { screen } reaches it.
+    navigate: async (name: string, params?: { screen?: string }) => {
+      asked.push(params ? [name, params] : [name]);
+      if (name === 'Main' && params?.screen === 'Wallet') at = { route: 'Wallet', path: ['Main', 'Wallet'] };
+      else if (name === 'Settings') at = { route: 'Settings', path: ['Settings'] };
+      else if (name === 'Wallet') throw new Error("No mounted navigator has a screen named Wallet (the root's: Main, Settings).");
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      ...at,
+      window: { w: 390, h: 844 },
+      elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } }],
+    }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Main: { route: 'Main', file: 'src/MainTabs.tsx', declaredIn: 'src/App.tsx' },
+      Settings: { route: 'Settings', file: 'src/Settings.tsx', declaredIn: 'src/App.tsx' },
+      Wallet: { route: 'Wallet', file: 'src/Wallet.tsx', declaredIn: 'src/tabs/index.tsx' },
+      Home: { route: 'Home', file: 'src/Home.tsx', declaredIn: 'src/MainTabs.tsx' },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], only: ['Wallet'] });
+  assert.deepEqual(asked, [['Wallet'], ['Main', { screen: 'Wallet' }]]);
+  assert.equal(results[0]!.reached, 'Wallet');
+  assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
+});
+
+test('a route that crashes the app when opened is skipped as needing params, and the app is started again for the rest', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-native-crash-'));
+  const server = { connected: true, hello: { platform: 'ios', native: true, commands: [] } };
+  let at = 'Home';
+  const launches: unknown[] = [];
+  const device = {
+    server,
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      if (name === 'Detail') {
+        server.connected = false;
+        throw new Error('App disconnected mid-call: the app is gone');
+      }
+      at = name;
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      route: at,
+      path: [at],
+      window: { w: 390, h: 844 },
+      elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } }],
+    }),
+    launchApp: async (id: string, o: unknown) => {
+      launches.push([id, o]);
+      server.connected = true;
+      at = 'Home';
+    },
+  } as unknown as Device;
+  const graph = { screens: { About: {}, Detail: {}, Zebra: {} } };
+  const run = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], appId: 'com.example.shop' });
+  assert.deepEqual(
+    run.results.map((r) => [r.route, r.ok]),
+    [
+      ['About', true],
+      ['Zebra', true],
+    ],
+  );
+  assert.equal(run.skipped.length, 1);
+  assert.equal(run.skipped[0]!.by, 'crashed');
+  assert.match(run.skipped[0]!.why, /^it crashed the app when opened without params: App disconnected mid-call/);
+  assert.deepEqual(launches, [['com.example.shop', { fresh: true }]]);
+  assert.equal(run.stopped, undefined);
+});
+
+test('a permission prompt a screen raises is its problem, closed before the next route, and none is left at the end', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-prompt-'));
+  const server = { connected: true, appState: 'active', hello: { platform: 'ios', native: true, commands: [] } };
+  let at = 'Home';
+  let alert = false;
+  const pressed: unknown[] = [];
+  const launches: unknown[] = [];
+  const device = {
+    server,
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      at = name;
+      if (name === 'Scan' || name === 'Upload') {
+        alert = true;
+        server.appState = 'inactive';
+      }
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      route: at,
+      path: [at],
+      window: { w: 390, h: 844 },
+      ...(alert ? { system: { frame: { x: 40, y: 300, w: 310, h: 200 } } } : {}),
+      elements: [
+        { i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } },
+        ...(alert && at === 'Scan'
+          ? [
+              {
+                i: 1,
+                kind: 'text',
+                system: true,
+                text: '“Shop” Would Like to Access the Camera',
+                enabled: true,
+                depth: 0,
+                frame: { x: 50, y: 320, w: 290, h: 40 },
+              },
+              { i: 2, kind: 'button', system: true, text: 'Don’t Allow', enabled: true, depth: 0, frame: { x: 50, y: 440, w: 140, h: 40 } },
+            ]
+          : []),
+      ],
+    }),
+    // The deny button of the listed alert answers it; the unlisted one (Upload) only goes with a relaunch.
+    press: async (target: { text?: string }) => {
+      pressed.push(target);
+      if (at === 'Scan' && target.text === 'Don’t Allow') {
+        alert = false;
+        server.appState = 'active';
+      }
+      return { x: 0, y: 0, mode: 'native' };
+    },
+    launchApp: async (id: string) => {
+      launches.push(id);
+      alert = false;
+      server.appState = 'active';
+      at = 'Home';
+    },
+  } as unknown as Device;
+  const graph = { screens: { About: {}, Scan: {}, Upload: {} } };
+  const run = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], appId: 'com.example.shop' });
+  const by = Object.fromEntries(run.results.map((r) => [r.route, r]));
+  assert.ok(by.About!.ok);
+  assert.match(
+    by.Scan!.problems.join('; '),
+    /it asks for camera permission \("“Shop” Would Like to Access the Camera"\); smoke closed it \(pressed "Don’t Allow"\)/,
+  );
+  assert.match(by.Upload!.problems.join('; '), /a system alert or prompt came up over it; smoke closed it \(relaunched the app\)/);
+  assert.deepEqual(pressed, [{ text: 'Don’t Allow' }]);
+  assert.deepEqual(launches, ['com.example.shop']);
+  assert.equal(server.appState, 'active');
+  assert.equal(run.stopped, undefined);
+});
