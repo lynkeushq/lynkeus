@@ -573,7 +573,7 @@ export const headlessCommands = [
     summary: 'What Lynkeus mocks, and which native modules still need one',
     flags: {
       ...ENTRY_FLAG,
-      fix: { type: 'boolean', help: 'write stubs for the uncovered modules into the entry' },
+      fix: { type: 'boolean', help: "write stubs for the uncovered modules into the entry, and add lynkeus to the jest config's transformIgnorePatterns allow-list" },
       explain: { type: 'string', help: 'turn a jest error into its usual cause and fix', value: 'text' },
     },
     needs: 'nothing',
