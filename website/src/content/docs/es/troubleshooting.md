@@ -230,6 +230,14 @@ El aviso de desarrollo de React Native ("Refreshing...", "Loading from Metro..."
 
 En una corrida, el fallo lo carga el caso que dejó la app en segundo plano, y lo dice: `this case left the app in the background: a press opened https://…`. Los casos siguientes no lo heredan. Antes de empezar cada caso en un simulador, emulador o teléfono, Lynkeus trae la app al frente igual que la lanza (`simctl launch`, el intent del launcher), así que conserva su estado, y solo la relanza si no vuelve. Para eso necesita el id de la app: `app` en `lynkeus.config.json` o `--app`. `crawl` hace lo mismo después de cada toque así, y lo anota como un toque que sacó a la app.
 
+### Un toque responde bien pero no abre nada en una pantalla recién aparecida
+
+**Qué ves.** Apenas aparece una pantalla, un toque responde como si hubiera funcionado, pero no abre nada y el paso siguiente falla. El error de ese paso termina con `the control moved while it was pressed (from x,y to x,y): content above it was still loading`.
+
+**Por qué pasa.** Arriba del control todavía estaba llegando contenido, como un banner, una imagen o una lista que carga después de la pantalla, y lo empujó hacia abajo justo cuando bajaba el dedo. El toque cayó donde estaba antes el control. En un dispositivo, cada toque ya espera hasta un segundo a que una pantalla que sigue cambiando se quede quieta. Pero si el diseño se mueve más tarde, o nunca se queda quieto, un control puede correrse igual debajo del dedo.
+
+**Cómo se arregla.** En el caso, pon `app.idle` antes del toque; si el contenido llega por partes, usa `- app.idle: { quiet: 500 }`. También puedes esperar lo que empuja al control (un `app.wait` al banner). Evita las pausas fijas.
+
 ### Un navegador integrado tapa la app
 
 **Qué ves.** Después de tocar un enlace que se abre dentro de la app (una página de "Cómo funciona", los términos), cada toque falla con `is under a view the app did not draw` y `screen` empieza con `! a view the app did not draw is in front of it`.

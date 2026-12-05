@@ -64,6 +64,8 @@ lynkeus press <target> [--in <target>] [--nth <n>] [--hold <ms>] [--js] [--settl
 
 Pone un dedo sobre un elemento.
 
+Antes de tocar espera a que el objetivo se quede quieto. En un dispositivo hace algo más: si la pantalla sigue cambiando porque arriba del objetivo está llegando un banner, una imagen o una lista que lo empuja hacia abajo, espera hasta un segundo a que el diseño deje de moverse y vuelve a medir, para que el dedo caiga donde el control termina. Si aun así el control se corre durante el toque, la respuesta lo avisa con `the control moved while it was pressed (from x,y to x,y)`. En ese caso el toque puede no haber abierto nada, o haber abierto otra cosa. La solución es correr `idle` antes de tocar, o poner `app.idle` antes del paso en un caso.
+
 | Argumento | Qué es |
 |---|---|
 | `target` | El objetivo: `#testId`, `"texto"`, `12` (índice) o `100,200`. |

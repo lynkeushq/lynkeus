@@ -98,6 +98,8 @@ lynkeus press <target> [--in <target>] [--nth <n>] [--hold <ms>] [--js] [--settl
 
 Puts a finger on an element.
 
+The press first waits for the target to hold still. On a device, if the screen is still committing (a banner, an image or a list arriving above the target and pushing it down), it also waits up to a second for the layout to stop moving and measures the target again, so the finger goes where the control ends up. If the control still moves out from under the finger during the tap, the answer says so: `the control moved while it was pressed (from x,y to x,y)`. The press may then have opened nothing, or something else. Run `idle` before pressing, or `app.idle` before the step in a case.
+
 | Argument | Meaning |
 |---|---|
 | `target` | What to press. See [Targets](#targets). |

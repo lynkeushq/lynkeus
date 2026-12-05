@@ -215,6 +215,14 @@ React Native's own development banner ("Refreshing...", "Loading from Metro...")
 
 In a run, the case that leaves the app in the background is the one whose failure says so: `this case left the app in the background: a press opened https://…`. The next case does not inherit it. Before a case starts on a simulator, emulator or phone, Lynkeus brings the app back to the front the way it launches it (`simctl launch`, the launcher intent), so the app keeps its state, and relaunches it only if it does not come back. That needs the app's id: `app` in `lynkeus.config.json` or `--app`. A `crawl` does the same after each such press, and lists the press as one that left the app.
 
+### A press lands but opens nothing on a screen that just appeared
+
+**What you see.** Right after a screen appears, a press answers as if it worked, but nothing opens, and the next step fails. The step's error ends with `the control moved while it was pressed (from x,y to x,y): content above it was still loading`.
+
+**Why.** Content above the control was still arriving (a banner, an image, a list that loads after the screen) and pushed it down while the finger came down. The tap landed where the control used to be. On a device, a press already waits up to a second for a screen that is still committing to stop moving. A layout that shifts later than that, or one that never goes quiet, can still move a control under the finger.
+
+**Fix.** Put `app.idle` before the press in the case (`- app.idle: { quiet: 500 }` for content that arrives in stages), or wait for what pushes the control (`app.wait` for the banner). Avoid a fixed sleep.
+
 ### An in-app browser is in front of the app
 
 **What you see.** After a press that opens a link inside the app (a "How it works" page, the terms), every press fails with `is under a view the app did not draw`, and `screen` starts with `! a view the app did not draw is in front of it`.
