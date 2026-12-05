@@ -187,9 +187,10 @@ export type CoreMethods = {
     /**
      * `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in
      * front. `moved`: right after the tap the target stood elsewhere, no longer under the finger (content above it was
-     * still loading): the press may have landed on what was there before.
+     * still loading): the press may have landed on what was there before. `commit`: the app's commit count just before
+     * the tap, so a render after it is the press's own and one before it (an earlier step's, arriving late) is not.
      */
-    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string; moved?: { from: Frame; to: Frame } };
+    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string; moved?: { from: Frame; to: Frame }; commit?: number };
   };
   type: {
     params: { text: string; target?: Target; clear?: boolean; paste?: boolean; submit?: boolean };

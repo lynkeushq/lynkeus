@@ -48,7 +48,7 @@ const phoneApp = (options: {
     waitForApp: async () => server.hello,
     call: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
       if (server.appState === 'background') throw new Error(`${method} timed out after 2800ms: the app went to the background (another app is in front)`);
-      calls.push(method === 'press' ? `press ${String(params?.testId)}` : method);
+      calls.push(method === 'press' ? `press ${String(params?.testId ?? JSON.stringify(params?.text))}` : method);
       if (late && JSON.stringify(params ?? {}).includes('community-about')) {
         late = false;
         goAway();
@@ -547,4 +547,41 @@ test('a press whose control moved under the finger says so, and the step after i
   const other = phoneApp({ opensWith: 'appstate' });
   const plain = await runCase(still, { base: baseFor(other.device), config: {}, log: () => undefined });
   assert.doesNotMatch(plain.steps.find((s) => s.status === 'failed')?.error ?? '', /moved while it was pressed/);
+});
+
+test('an absent check is held to its timeoutMs: it passes at once when the text is gone, and fails at its deadline when it stays', async () => {
+  for (const [text, result, under] of [
+    ['Nope', 'passed', 300],
+    ['Join the community', 'failed', 800],
+  ] as const) {
+    const { device } = phoneApp({ opensWith: 'appstate' });
+    const c = parseCase(`---\nid: a\n---\nsteps:\n  - app.see: { text: "${text}", absent: true, timeoutMs: 150 }\n`, 'a.md');
+    const t0 = Date.now();
+    const r = await runCase(c, { base: baseFor(device), config: {}, log: () => undefined });
+    assert.equal(r.result, result);
+    assert.ok(Date.now() - t0 < under, `${text}: ${Date.now() - t0} ms`);
+  }
+});
+
+test('app.press with contains presses the element whose text holds it, by its whole text; one nothing holds fails at its timeoutMs', async () => {
+  const { device, calls } = phoneApp({ opensWith: 'appstate' });
+  const c = parseCase('---\nid: a\n---\nsteps:\n  - app.press: { target: "community", contains: true }\n', 'a.md');
+  const r = await runCase(c, { base: baseFor(device), config: {}, log: () => undefined });
+  assert.equal(r.result, 'passed', JSON.stringify(r.steps));
+  assert.ok(calls.includes('press "Join the community"'), calls.join(' '));
+  const missing = parseCase('---\nid: b\n---\nsteps:\n  - app.press: { target: "nowhere", contains: true, timeoutMs: 200 }\n', 'b.md');
+  const t0 = Date.now();
+  const failed = await runCase(missing, { base: baseFor(phoneApp({ opensWith: 'appstate' }).device), config: {}, log: () => undefined });
+  assert.equal(failed.result, 'failed');
+  assert.match(failed.steps[0]?.error ?? '', /inside any text/);
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('an absent check that spells its timeout as the command flag does is held to it too', async () => {
+  const { device } = phoneApp({ opensWith: 'appstate' });
+  const c = parseCase('---\nid: a\n---\nsteps:\n  - app.see: { text: "Join the community", absent: true, timeout: 150 }\n', 'a.md');
+  const t0 = Date.now();
+  const r = await runCase(c, { base: baseFor(device), config: {}, log: () => undefined });
+  assert.equal(r.result, 'failed');
+  assert.ok(Date.now() - t0 < 800, `${Date.now() - t0} ms`);
 });

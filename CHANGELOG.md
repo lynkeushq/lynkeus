@@ -18,6 +18,7 @@
 
 ### Added
 
+- `app.press` takes `contains: true`, as `app.see` does: it presses the first element whose text contains the target text (`"60"` for a chip that reads `+$60`), waiting up to `timeoutMs` for it.
 - `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed during `case run` and `crawl` in a development build; each error it would have shown goes into the case's warnings or the crawl press's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
 - `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.
 - `lynkeus setup [--platform] [--rebuild] [--targets]` connects an app in one call: init, device, Metro, CocoaPods, dev build, launch and `status`. New `avd` config key.
@@ -64,6 +65,12 @@
 
 ### Fixed
 
+- An action's frame (`--screenshots`, `evidence`) on a simulator or emulator waits up to a second for the app's screen to change, and a render that came before the tap no longer counts as the press's: quick taps on a keypad no longer leave every frame one digit behind. `evidence` lists an action whose frame still read as before the step. The agent's native press answers `commit`, the commit count at the tap.
+- A wait for a route on a simulator or emulator lets the screen settle for 0.5 s instead of 0.7 s, and a screen that keeps rendering in place (a balance counting up) ends it once its elements stand still, instead of running to the 8 s cap. A swipe's settle stops the same way.
+- `app.see` and `app.press` read `timeout` as `timeoutMs`; an `absent` check that spelled it so ran on the defaults (3 s, up to 12 s while the app was busy).
+- `map show` and `map screens` count the screens a `crawl` stood on as read, instead of saying "never opened by a run".
+- A device run warns about launch facts (`locale`, `seed`, …) it cannot apply only when its own flags asked for them; `launch` in the configuration is for hosts. `run.json` still lists them.
+- A note that several targets give word for word (a library's warning) is said once for all of them, and `--brief` cuts a long note to its first clause.
 - A scroll wait (`app.wait` with `scroll: true`) never swipes a pager (tabs swiped sideways) to reach a target. It scrolls the page strictly vertically, starts off carousels, prefers the match that is across the window, and says when the target is only on another page of the pager. A carousel is still swiped along its own row. A press right after a swipe, on a device, waits for the scroll to stop coasting. The agent marks elements inside a sideways container with `across`.
 - A press on a device waits, up to a second, for a screen that is still committing to stop moving and measures its target again, so a control pushed down by content loading above it is pressed where it ends up. A control that still moves out from under the finger is named in the press's answer and in the failure of the step after it, with `app.idle` as the fix. The agent's `press` answer carries `moved`.
 - `crawl` no longer presses switches, checkboxes or other toggles (role `switch`/`checkbox`/`radio`/`togglebutton`, a checked state, a row holding a native switch): what they change could stay changed on the device and break later cases. The summary lists them; `--toggles` or `crawl.toggles: true` presses each and flips it back right after. The agent marks such controls `toggle` in `screen`.

@@ -67,3 +67,33 @@ test('the target is named from what attached', () => {
   assert.equal(runTargetOf({ platform: 'ios', native: false }), 'headless');
   assert.equal(runTargetOf(undefined), undefined);
 });
+
+test('an attached device is told about a launch fact only when the run asked for it; one from the config is for hosts', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-launch-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'shop', dependencies: { 'react-native': '0.81.0' } }));
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'home.md'), '---\nid: home\n---\nsteps:\n  - app.see: { text: "nothing", absent: true, timeoutMs: 100 }\n');
+  const app = new FakeApp(new VirtualClock(), { hello: { native: true, commands: ['reset'] } });
+  const device = new Device({ id: 'fake', name: 'Fake', platform: 'ios', type: 'simulator', connected: true }, { server: app as unknown as AgentServer });
+  const run = async (...flags: string[]) => {
+    const said: string[] = [];
+    const out = path.join(root, `run-${flags.length}`);
+    const outcome = await execute(['case', 'run', '--once', '--out', out, ...flags], {
+      root,
+      config: { port: 40_000 + Math.floor(Math.random() * 10_000), launch: { locale: 'es-AR' } },
+      attached: true,
+      err: (line) => said.push(line),
+      graph: () => {
+        throw new Error('no graph');
+      },
+      device: async () => device,
+    });
+    const manifest = JSON.parse(fs.readFileSync(path.join(out, 'run.json'), 'utf8')) as RunManifest;
+    return { said: [...said, outcome.text ?? ''].join('\n'), manifest };
+  };
+  const fromConfig = await run();
+  assert.doesNotMatch(fromConfig.said, /not applied/);
+  assert.deepEqual(fromConfig.manifest.launch?.unsupported, ['locale']);
+  const asked = await run('--locale', 'de-DE');
+  assert.match(asked.said, /launch: locale not applied/);
+});

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { HelloEvent } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
-import { FRAME_MOVING, FRAME_NOT_APP } from '../cases/runner.js';
+import { FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED } from '../cases/runner.js';
 import { bandShift, bandSuspects, caseResults, suspectFrames } from '../commands/evidence.js';
 import {
   androidVariants,
@@ -652,6 +652,7 @@ test("evidence names an action whose frame equals the step before's, and frames 
             warnings: [
               `${FRAME_NOT_APP} at step 3 (app.press #menu): the app was inactive, so a system view or another app is in front`,
               `${FRAME_MOVING} at step 4 (app.see "Menu"): the host's screen still moved 1.5 s after the step, so the frame is of a moment`,
+              `${FRAME_UNCHANGED} at step 3 (app.press #menu): the app's screen read as before the step 1000 ms after it`,
             ],
           },
         ),
@@ -659,7 +660,8 @@ test("evidence names an action whose frame equals the step before's, and frames 
     },
   ];
   const suspects = suspectFrames(runs, (f) => frames[f]);
-  assert.equal(suspects.length, 3, suspects.join('\n'));
+  assert.equal(suspects.length, 4, suspects.join('\n'));
+  assert.match(suspects[3]!, /^ios drawer: frame unchanged after an action at step 3/);
   assert.match(suspects[0]!, /^ios drawer step 2 \(app\.press 390,450\): same frame as the step before/);
   assert.match(suspects[1]!, /^ios drawer: frame not of the app at step 3/);
   assert.match(suspects[2]!, /^ios drawer: frame of a moving screen at step 4/);

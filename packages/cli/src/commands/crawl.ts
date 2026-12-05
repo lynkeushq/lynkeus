@@ -6,6 +6,7 @@ import type { Element, Screen } from 'lynkeus-protocol';
 import { type Device, logboxDismissed, NOT_DRAWN as NOT_DRAWN_NOTE, nativeCover, SYSTEM_VIEW } from '../device/driver.js';
 import type { Flow } from '../flow/types.js';
 import { pathOf, problemsOf } from '../knowledge/problems.js';
+import * as observedScreens from '../knowledge/screens.js';
 import { createReturns, RecoveryError } from './crawl/return.js';
 import { candidates, controlName, isToggle, label, layerName, nodeOf, pattern, presented, stateKey, targetOf } from './crawl/state.js';
 import { awayAfter } from './drive.js';
@@ -551,6 +552,13 @@ export const crawl = async (
   };
   fs.writeFileSync(path.join(options.outDir, 'transitions.json'), JSON.stringify({ transitions, states, ...more }, null, 2));
   return { transitions, states, ...more };
+};
+
+/** Each screen a crawl stood on was opened by a run, as `screen` there records it: `map show` and `map screens` say so. */
+export const rememberScreens = (lynkeusDir: string, states: Record<string, Screen>): void => {
+  const lastOfRoute = new Map<string, Screen>();
+  for (const state of Object.values(states)) if (state.route) lastOfRoute.set(state.route, state);
+  for (const state of lastOfRoute.values()) observedScreens.record(lynkeusDir, state);
 };
 
 /** Why a crawl stopped at a sign-in, and what lets it past: a line for its summary. */

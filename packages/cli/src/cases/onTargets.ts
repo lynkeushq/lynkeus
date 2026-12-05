@@ -196,6 +196,15 @@ const stopPlans = (planned: { plan: TargetPlan }[]) =>
 
 const wants = (c: OnTargetsOptions['cases'][number], t: TargetName) => !c.targets || c.targets.includes(t);
 
+const BRIEF_NOTE = 160;
+
+/** A note in `brief`: its first line, and of a long one its first clause, the rest left for a run without brief. */
+export const briefNote = (note: string): string => {
+  if (note.length <= BRIEF_NOTE) return note;
+  const clause = note.indexOf(': ');
+  return `${clause > 0 && clause < BRIEF_NOTE ? note.slice(0, clause) : `${note.slice(0, BRIEF_NOTE).replace(/\s+\S*$/, '')}`} … (in full without brief)`;
+};
+
 export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Result> => {
   const startedAt = Date.now();
   const casesOn = (t: TargetName) => o.cases.filter((c) => wants(c, t));
@@ -359,15 +368,16 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       );
     }
   lines.push(...skipped, ...missing);
-  // The native values notice several targets give word for word is said once, for all of them.
-  const native = new Map<string, string[]>();
+  // A one-line note several targets give word for word (the native values notice, a library's warning) is said once,
+  // for all of them.
+  const shared = new Map<string, string[]>();
   for (const { lane, result } of results)
-    for (const n of result.notes ?? []) if (/^(native values|answered empty by default)[^\n]*$/.test(n)) native.set(n, [...(native.get(n) ?? []), lane.label]);
-  for (const [note, labels] of native) if (labels.length > 1) lines.push(`${labels.join(', ')}: ${note}`);
+    for (const n of new Set(result.notes ?? [])) if (!n.includes('\n')) shared.set(n, [...(shared.get(n) ?? []), lane.label]);
+  for (const [note, labels] of shared) if (labels.length > 1) lines.push(`${labels.join(', ')}: ${o.brief ? briefNote(note) : note}`);
   for (const { lane, result } of results) {
-    const own = (result.notes ?? []).filter((n) => (native.get(n)?.length ?? 0) < 2);
+    const own = (result.notes ?? []).filter((n) => (shared.get(n)?.length ?? 0) < 2);
     const all = own.flatMap((n) => n.split('\n'));
-    const notes = o.brief ? own.flatMap((n) => n.split('\n').slice(0, 1)) : all;
+    const notes = o.brief ? own.map((n) => briefNote(n.split('\n')[0]!)) : all;
     if (notes.length === 1) lines.push(`${lane.label}: ${notes[0]}`);
     else if (notes.length > 1) lines.push(`${lane.label}:`, ...notes.map((n) => `  ${n}`));
   }

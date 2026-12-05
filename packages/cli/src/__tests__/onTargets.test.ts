@@ -659,6 +659,17 @@ test('the native values notice two targets give word for word is said once for b
   assert.match(text, /^ios, headless: native values/m);
 });
 
+test('a long warning every target gives is said once, and in brief cut to its first clause', async () => {
+  const note = `⚠ this app depends on some-blob-lib, a native HTTP client: ${'requests it sends leave from native code; '.repeat(6)}`.trim();
+  const results = { simulator: { code: 0, reports: [passed('login')], notes: [note] }, headless: { code: 0, reports: [passed('login')], notes: [note] } };
+  const plans = { simulator: { flags: { jobs: 1 }, jobs: 1, label: 'ios' }, headless: host() };
+  const full = (await onTargets({ plans, results })).outcome.text ?? '';
+  assert.equal(full.split(note).length, 2);
+  const brief = (await onTargets({ plans, results, brief: true })).outcome.text ?? '';
+  assert.match(brief, /^ios, headless: ⚠ this app depends on some-blob-lib, a native HTTP client … \(in full without brief\)$/m);
+  assert.equal(brief.split('some-blob-lib').length, 2);
+});
+
 test('an app alive on the Simulator but not attached is launched again before ios is called unavailable', async () => {
   const p = simulatorProject({ native: true, commands: [], platform: 'ios' });
   const app = await p.base.device();

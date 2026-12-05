@@ -152,6 +152,7 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `text` | texto | ninguno | En lugar de `target`: el texto del control. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
+| `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. |
 | `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |
@@ -235,6 +236,8 @@ Con una ruta o un objetivo:
 | `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. No se combina con `gone`. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
 
+En un simulador o emulador, después de que aparece la ruta el paso espera a que la pantalla termine de entrar. La transición nativa no pasa por React, así que no hay render que la muestre: el paso termina cuando la app lleva medio segundo sin renderizar. Si la pantalla sigue renderizando sin moverse (un saldo que va subiendo, por ejemplo), alcanza con que todos los elementos sigan en el mismo lugar durante ese medio segundo y no haya nada cargando. Nunca espera más de 8 s.
+
 Con una petición:
 
 | Parámetro | Tipo | Por defecto | Qué hace |
@@ -276,7 +279,7 @@ Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al 
 | `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
 | `browser` | texto | ninguno | Solo en Lynkeus FastSim: desde que empezó el caso, la app abrió un navegador dentro de la app (SFSafariViewController, una sesión de autenticación, expo-web-browser) en una URL que contiene este texto, por ejemplo `auth.example.com/login`. FastSim no dibuja el navegador: escribe `fastsim: browser opened <url>` en el log del host, y el paso lee eso. En otros destinos el paso queda como no soportado, porque en un dispositivo el navegador se ve en pantalla y en las capturas. Lo compruebe o no el caso, los navegadores que se abrieron aparecen al terminar, y si el caso falla el diagnóstico los menciona. Si se inicia sesión en ese navegador, la URL de vuelta sale de `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, ver [la configuración](/es/reference/configuration/#la-vuelta-del-inicio-de-sesión-en-un-navegador-dentro-de-la-app)). |
 | `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. |
-| `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. |
+| `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. Si el paso lo indica, se respeta tal cual, también con `absent`: con `timeoutMs: 150` el paso se rinde a los 150 ms. Si no lo indica y el tiempo se acaba mientras la app dice estar ocupada, sigue esperando hasta 12 segundos en total. También se acepta `timeout`, como se llama la opción del comando. |
 
 Dos comportamientos que conviene conocer:
 

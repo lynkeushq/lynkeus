@@ -86,6 +86,14 @@ export const recordLaunch = (launch: RunLaunch | undefined, startedHost: boolean
   return unsupported.length ? { ...launch, unsupported } : launch;
 };
 
+const FLAG_OF: Record<RunLaunchFact, string> = { seed: 'seed', locale: 'locale', timeZone: 'time-zone', epoch: 'epoch' };
+
+/** Whether this run's own flags set the fact, rather than lynkeus.config.json's `launch` or the environment, which are for hosts. */
+export const askedByFlag = (flags: Flags, fact: RunLaunchFact): boolean => {
+  const value = flags[FLAG_OF[fact]];
+  return typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+};
+
 /** The launch facts a host command passes on and its host does not apply: the locale, on a FastSim without `launch-locale`. */
 export const ignoredByHost = (startsFastsim: boolean, capabilities: string[]): RunLaunchFact[] =>
   startsFastsim && !capabilities.includes('launch-locale') ? ['locale'] : [];

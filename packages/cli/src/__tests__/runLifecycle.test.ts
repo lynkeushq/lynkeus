@@ -607,6 +607,68 @@ test('a step that shares a device frame follows it when the frame is encoded aga
   assert.equal(frames, 2);
 });
 
+test("a press's frame waits for its effect to reach the app, and one after a press that changed nothing is flagged", async () => {
+  const { runCase, FRAME_UNCHANGED } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  // A keypad: a tap reaches the app's JavaScript a moment after it lands, as on a busy Simulator.
+  const keypad = (effect: boolean) => {
+    let amount = '';
+    let commit = 1;
+    const key = { i: 0, kind: 'button', testId: 'key-1', text: '1', frame: { x: 0, y: 400, w: 100, h: 60 }, enabled: true, depth: 1 };
+    const screen = () => ({
+      ...SCREEN,
+      commit,
+      elements: [key, { i: 1, kind: 'text', testId: 'amount', text: amount || '0', frame: { x: 0, y: 100, w: 300, h: 40 }, enabled: true, depth: 1 }],
+    });
+    return {
+      server: {
+        connected: true,
+        hello: { platform: 'ios', native: true, commands: [] },
+        port: nextPort++,
+        call: async (method: string) => (method === 'find' ? key : null),
+      },
+      info: { type: 'simulator' },
+      screen: async () => screen(),
+      press: async () => {
+        const tapped = commit;
+        if (effect)
+          setTimeout(() => {
+            amount += '1';
+            commit += 1;
+          }, 250);
+        return { x: 50, y: 430, mode: 'native', commit: tapped };
+      },
+      screenshot: async (file: string) => fs.writeFileSync(file, amount || '0'),
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: [] }),
+      waitFor: async () => undefined,
+      idle: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { idle: true, commit };
+      },
+      command: async () => ({}),
+    } as unknown as Device;
+  };
+  const run = async (effect: boolean) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-effect-'));
+    const app = keypad(effect);
+    const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    return runCase(parseCase('---\nid: k\n---\nsteps:\n  - app.press: "#key-1"\n  - app.press: "#key-1"\n', 'k.md'), {
+      base,
+      config: {},
+      evidence: { dir, screenshots: true, frames: 'png' },
+    });
+  };
+  const typed = await run(true);
+  assert.deepEqual(
+    typed.steps.map((x) => fs.readFileSync(x.screenshot!, 'utf8')),
+    ['1', '11'],
+  );
+  assert.ok(!(typed.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)));
+  const dead = await run(false);
+  assert.match((dead.warnings ?? []).join('\n'), /frame unchanged after an action at step 1/);
+});
+
 test('a device run that ran before, or spent much of it on frames, says how to go faster; once per process', async () => {
   const { iterationHints } = await import('../commands/cases.js');
   const slow = { reports: [{ ms: 50_000 }], framesMs: 30_000 };

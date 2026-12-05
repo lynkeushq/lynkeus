@@ -357,11 +357,12 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     }
     if (point.element) underSystemView(target, point.element);
     const pressedAt = Date.now();
+    const commit = backend.commitCount();
     if (point.element) await backend.press(point.element, holdMs);
     else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
     const moved = movedUnder(target, point);
-    return { ...point, mode: 'native' as const, ...(opened ? { opened } : {}), ...(moved ? { moved } : {}) };
+    return { ...point, mode: 'native' as const, commit, ...(opened ? { opened } : {}), ...(moved ? { moved } : {}) };
   };
 
   // No touch, no gesture recognizer, no settle wait; but a disabled or covered

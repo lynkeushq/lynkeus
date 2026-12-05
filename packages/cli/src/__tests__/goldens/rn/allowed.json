@@ -16,8 +16,8 @@
     "now": "09169d553f82177d"
   },
   "surface/help/crawl": {
-    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles",
-    "now": "9d366e9cce01e1df"
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show",
+    "now": "dde730fee644f122"
   },
   "surface/mcp/instructions": {
     "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs",
@@ -58,5 +58,45 @@
   "surface/mcp/tool/wait": {
     "why": "the scroll flag says a pager of tabs is never swiped to reach a target",
     "now": "20b08184bf675953"
+  },
+  "surface/help/case run": {
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause",
+    "now": "6e7815ccd5ea1743"
+  },
+  "surface/mcp/tool/case_run": {
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them",
+    "now": "b2337f0ae2a4f035"
+  },
+  "surface/help/evidence": {
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step",
+    "now": "5f180416346d136c"
+  },
+  "surface/mcp/tool/evidence": {
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step",
+    "now": "1de9fcf2c786bd90"
+  },
+  "surface/help/map show": {
+    "why": "map show says a screen crawl stood on counts as read",
+    "now": "334f69e085d4cedb"
+  },
+  "surface/mcp/tool/map_show": {
+    "why": "map show says a screen crawl stood on counts as read",
+    "now": "d8ad44037b000d1a"
+  },
+  "wire/screenshots-each-step": {
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture",
+    "now": "1ed2f1b65548acf7"
+  },
+  "report/answer": {
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
+    "now": "26fa979d46221e3c"
+  },
+  "report/file/cases.jsonl": {
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
+    "now": "9c85b079fd11a948"
+  },
+  "report/file/progress.ndjson": {
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
+    "now": "913acbd1fc128236"
   }
 }

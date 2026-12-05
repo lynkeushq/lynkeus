@@ -250,6 +250,8 @@ export const mapCommands = [
     mcp: 'core',
     group: 'map',
     summary: 'testIDs and navigations a screen is likely to have, from source',
+    details:
+      'Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
     positionals: [{ name: 'route', help: 'e.g. Settings.Main', required: true }],
     needs: 'graph',
     run: async (ctx) => {
