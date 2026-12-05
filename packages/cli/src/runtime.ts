@@ -51,7 +51,7 @@ export const laneLabel = (hello: { platform?: string; native?: boolean; commands
  * turned away. Answers the note, or undefined when nothing changed, and what to remember for the next answer.
  */
 export const drivenNote = (
-  now: { key: string; lane: string; away: { key: string; lane: string; name: string }[]; port: number },
+  now: { key: string; lane: string; name?: string; away: { key: string; lane: string; name: string; platform?: string }[]; port: number },
   told: { key?: string; lane?: string; away?: string },
 ): { note?: string; told: { key: string; lane: string; away: string } } => {
   const notes: string[] = [];
@@ -63,8 +63,9 @@ export const drivenNote = (
     .join(',');
   if (now.away.length && away !== told.away) {
     const others = [...new Set(now.away.map((a) => `${a.name} on ${a.lane}`))].join(', ');
+    const platforms = [...new Set(now.away.flatMap((a) => (a.platform ? [a.platform] : [])))];
     notes.push(
-      `${others} also dials port ${now.port} and is turned away while the ${now.lane} app is attached: case run and why take --on to reach it; close the ${now.lane} app to drive it here (status lists both)`,
+      `this answer is from ${now.name ? `${now.name} on ` : 'the app on '}${now.lane}, the app attached on port ${now.port}; ${others} dials the same port and waits while it is attached (expected with two devices up, not an error): case run and why reach it with --on${platforms.length ? ` ${platforms.join('|')}` : ''}; screen, press and the other tools stay on the ${now.lane} app until it closes (status lists both)`,
     );
   }
   return { ...(notes.length ? { note: notes.join('; ') } : {}), told: { key: now.key, lane: now.lane, away } };

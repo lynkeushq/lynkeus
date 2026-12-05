@@ -234,9 +234,16 @@ const contextFor = (
           key: helloIdentity(a.hello),
           lane: laneLabel(a.hello) ?? a.hello.platform,
           name: String(a.hello.app?.name ?? a.hello.appId ?? 'an app'),
+          platform: a.hello.platform,
         }));
       const said = drivenNote(
-        { key: helloIdentity(hello), lane: laneLabel(hello, current.info.type) ?? hello.platform, away, port: current.server.port },
+        {
+          key: helloIdentity(hello),
+          lane: laneLabel(hello, current.info.type) ?? hello.platform,
+          name: String(hello.app?.name ?? hello.appId ?? 'the app'),
+          away,
+          port: current.server.port,
+        },
         toldApps,
       );
       toldApps = said.told;

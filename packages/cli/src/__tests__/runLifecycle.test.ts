@@ -642,7 +642,7 @@ test('status lists every app on the port with its device, says which one the ses
 test('an answer about the app says once when the app it drives changed, and when another app on the port is turned away', async () => {
   const { drivenNote } = await import('../runtime.js');
   const ios = { key: 'ios|native||Shop', lane: 'iOS Simulator' };
-  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop' };
+  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop', platform: 'android' };
   let told = {};
   const say = (now: Parameters<typeof drivenNote>[0]) => {
     const r = drivenNote(now, told);
@@ -651,8 +651,8 @@ test('an answer about the app says once when the app it drives changed, and when
   };
   assert.equal(say({ ...ios, away: [], port: 8123 }), undefined);
   assert.equal(
-    say({ ...ios, away: [android], port: 8123 }),
-    'Shop on Android emulator also dials port 8123 and is turned away while the iOS Simulator app is attached: case run and why take --on to reach it; close the iOS Simulator app to drive it here (status lists both)',
+    say({ ...ios, name: 'Shop', away: [android], port: 8123 }),
+    'this answer is from Shop on iOS Simulator, the app attached on port 8123; Shop on Android emulator dials the same port and waits while it is attached (expected with two devices up, not an error): case run and why reach it with --on android; screen, press and the other tools stay on the iOS Simulator app until it closes (status lists both)',
   );
   // Said once, until it changes.
   assert.equal(say({ ...ios, away: [android], port: 8123 }), undefined);
