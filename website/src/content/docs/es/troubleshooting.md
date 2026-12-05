@@ -230,6 +230,22 @@ El aviso de desarrollo de React Native ("Refreshing...", "Loading from Metro..."
 
 En una corrida, el fallo lo carga el caso que dejó la app en segundo plano, y lo dice: `this case left the app in the background: a press opened https://…`. Los casos siguientes no lo heredan. Antes de empezar cada caso en un simulador, emulador o teléfono, Lynkeus trae la app al frente igual que la lanza (`simctl launch`, el intent del launcher), así que conserva su estado, y solo la relanza si no vuelve. Para eso necesita el id de la app: `app` en `lynkeus.config.json` o `--app`. `crawl` hace lo mismo después de cada toque así, y lo anota como un toque que sacó a la app.
 
+### Un navegador integrado tapa la app
+
+**Qué ves.** Después de tocar un enlace que se abre dentro de la app (una página de "Cómo funciona", los términos), cada toque falla con `is under a view the app did not draw` y `screen` empieza con `! a view the app did not draw is in front of it`.
+
+**Por qué pasa.** Encima de la app quedó un navegador integrado (`SFSafariViewController` en iOS, una Custom Tab en Android) o una pantalla de un SDK nativo, y la app sigue en primer plano. Lynkeus no puede leer esa vista ni tocar su botón de cerrar.
+
+**Cómo se arregla.** En un caso, evita el control que la abre, o reinicia la app justo después (`app.relaunch`). `crawl` se encarga solo: anota ese toque como una salida de la app, la reinicia para quitar la vista y sigue desde donde estaba.
+
+### El LogBox de React Native tapa la app
+
+**Qué ves.** En un build de desarrollo falla un paso o un `press`, y el error termina con `React Native's LogBox is up (its full-screen inspector covers the app) with an error: "…"`; también puede aparecer al principio de `screen`. Si lo que se ve es la barra de avisos, el mensaje dice que tapa la parte de abajo de la app.
+
+**Por qué pasa.** La app registró un error (`console.error`), falló al renderizar o lanzó una excepción sin capturar, y el LogBox lo muestra. La barra queda encima de las pestañas y de los botones de abajo; el inspector ocupa toda la pantalla, en una ventana propia. El texto entre comillas es un error de la propia app, y muchas veces es un fallo real que conviene reportar.
+
+**Cómo se arregla.** Lo mejor es corregir el error. Si igual quieres que el LogBox no estorbe en las corridas, pon `"logbox": "dismiss"` en `lynkeus.config.json`. El agente lo cierra cada vez que aparece, y los errores que mostró siguen apareciendo entre los avisos del caso y entre los problemas del recorrido. No hace falta llamar a `LogBox.ignoreAllLogs` desde un comando de la app. Los builds de release no tienen LogBox.
+
 ### En Android, todos los controles aparecen `~covered`
 
 **Qué ves.** En un build de desarrollo, `lynkeus screen` marca cada control como `~covered`, y un caso agota su plazo antes de cada pulsación.

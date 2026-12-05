@@ -980,7 +980,7 @@ Abre todas las rutas de las que no consta que exijan parámetros, o solo las que
 ### `lynkeus crawl`
 
 ```bash
-lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--verbose]
+lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]
 ```
 
 Pulsa todos los controles que encuentra y aprende adónde lleva cada uno. Lo que aprende alimenta a `map paths` y `map plan`.
@@ -994,6 +994,12 @@ Un toque que cierra la sesión (un botón Log Out) deja el camino de vuelta detr
 El recorrido se queda con la app en la que empezó: si otra app llama al mismo puerto (el build de desarrollo de un segundo dispositivo), se la rechaza hasta que termina, aunque la app recorrida esté detrás del navegador o se esté reiniciando. En una sesión interactiva, un toque del que no se sabe con certeza adónde llevó no se registra, así que no queda ningún camino entre dos apps distintas.
 
 Hay toques que mandan la app al fondo: un enlace que se abre en el navegador, un botón que abre otra app. Para `crawl` eso es una salida de la app. Anota qué se abrió, no vuelve a tocar ese control y trae la app de nuevo al frente como Lynkeus la lanza (`simctl launch` en el simulador, el intent del launcher en Android), así que la app conserva su estado. Solo si no vuelve, la relanza. Para eso necesita el bundle id o el application id de la app: `app` en `lynkeus.config.json` o `--app`.
+
+Otros toques no mandan la app al fondo, pero le ponen encima algo que ella no dibuja: un navegador integrado (`SFSafariViewController` en iOS, una Custom Tab en Android) o la pantalla propia de un SDK nativo. Lynkeus no puede leer esa vista ni tocar a través de ella, así que `crawl` también lo cuenta como salida de la app. Anota el toque, no lo repite, reinicia la app para quitar la vista (su botón de cerrar queda fuera del alcance de la app) y vuelve caminando a la pantalla donde estaba. Si la vista aparece cuando el toque ya había respondido, el siguiente control falla debajo de ella y la culpa se la lleva el toque anterior, que es el que la abrió.
+
+Los interruptores, las casillas y los demás toggles quedan sin tocar por defecto. No escriben en el backend como un formulario, pero lo que cambian (un interruptor de "ocultar saldo", una preferencia de notificaciones) puede quedar guardado en el dispositivo y hacer fallar los casos que vengan después. El recorrido reconoce un toggle por su rol (`switch`, `checkbox`, `radio`, `togglebutton`), por tener estado marcado o desmarcado, o porque la fila que pulsaría contiene un switch nativo. El resumen enumera los que dejó sin tocar. Con `--toggles`, o `crawl.toggles: true` en `lynkeus.config.json`, también los pulsa, y a cada uno lo vuelve a pulsar enseguida para dejar el ajuste como estaba; si no logra deshacerlo, lo anota como problema.
+
+En un build de desarrollo puede saltar el LogBox de React Native después de un toque, por un error de render, una excepción no capturada o un `console.error`. El recorrido lo anota como problema de ese toque, con el error que muestra el LogBox, lo cierra desde dentro de la app y sigue. Con `"logbox": "dismiss"` en `lynkeus.config.json` el LogBox no llega a verse en todo el recorrido, y cada error que habría mostrado queda igual en la lista, junto al toque que lo provocó.
 
 :::caution
 Por defecto, el recorrido es de solo lectura. En cuanto una pulsación hace que la app escriba (un `POST`, `PUT`, `PATCH` o `DELETE`), `crawl` lo informa, deja de explorar más allá y no vuelve a pulsar ese control. Aun así, esa primera pulsación sí ocurre. Los controles que no deben pulsarse nunca van en `crawl.never`, en [`lynkeus.config.json`](/es/reference/configuration/). Lynkeus no trae ninguna lista propia, porque cuáles controles son irreversibles depende de cada app.
@@ -1015,6 +1021,7 @@ Por defecto, el recorrido es de solo lectura. En cuanto una pulsación hace que 
 | `--var <k=v>` | Una variable de flow. Se puede repetir. |
 | `--var-cmd <name='cmd'>` | Una variable que se obtiene ejecutando un comando de shell cuando hace falta. Se puede repetir. |
 | `--press-anything` | Sigue explorando después de una pulsación que escribió. Solo para un entorno descartable. |
+| `--toggles` | Pulsa también interruptores, casillas y demás toggles, y deshace cada cambio enseguida. Equivale a `crawl.toggles: true`. |
 | `--verbose` | Imprime cada recuperación y cada decisión. |
 
 ### `lynkeus record`

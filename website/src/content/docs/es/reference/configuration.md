@@ -140,6 +140,16 @@ Si no nombras ningún dispositivo y no hay ningún simulador encendido, Lynkeus 
 
 Si cambias `build`, `setup` vuelve a compilar. Y si una compilación falla en una app con varios schemes compartidos (en `xcshareddata/xcschemes` dentro de `ios/*.xcodeproj` o `*.xcworkspace`) o varios product flavors (los candidatos que lista Gradle, o `productFlavors` en `android/app/build.gradle`), la respuesta los enumera con la clave que hay que poner, y menciona los scripts del proyecto que corren la compilación como alternativa.
 
+## LogBox
+
+| Clave | Tipo | Por defecto | Para qué sirve |
+|---|---|---|---|
+| `logbox` | `"dismiss"` | ninguno | Qué hace una corrida con el LogBox de React Native en un build de desarrollo. |
+
+Sin esta clave, si el LogBox tapa la app, el fallo que provoca lo nombra y cita el error que muestra. Lo mismo hacen el listado de `screen` y el problema que anota un recorrido. Ese error viene de la app, así que muchas veces vale la pena reportarlo.
+
+Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece durante `case run` y `crawl`, para que ni la barra de avisos ni el inspector a pantalla completa bloqueen un toque. Los errores no se pierden: cada uno queda entre los avisos del caso o, en un recorrido, entre los problemas del toque que lo provocó. Los builds de release no tienen LogBox, así que en Lynkeus FastSim y en el host sin pantalla la clave no cambia nada.
+
 ## Host sin pantalla
 
 | Clave | Tipo | Por defecto | Qué hace |
@@ -231,6 +241,7 @@ Estas claves las leen `lynkeus crawl` y `lynkeus smoke`.
 | `crawl.close` | lista de textos | ninguno | Controles que cierran una capa que la app abre por encima de la pantalla. |
 | `crawl.back` | lista de textos | ninguno | Controles que vuelven atrás. Si no declaras ninguno, el recorrido toma como tal un control pequeño en la esquina superior izquierda. |
 | `crawl.login` | texto o lista de pasos | ninguno | Cómo iniciar sesión: el nombre de una macro de `cases.macros` (`"app.signIn"`) o una lista de pasos. El recorrido la ejecuta cuando un toque cerró la sesión y el camino de vuelta queda detrás del inicio de sesión, y también al empezar, si arranca en la pantalla que esos pasos esperan (el primer `app.wait` o `app.see` de una ruta). Si lo primero que esperan es un control (`#login-button`), el recorrido inicia sesión solo mientras ese control está en pantalla: con la sesión ya iniciada no la ejecuta nunca, y una ruta a la que no llega se informa como cualquier otro problema. |
+| `crawl.toggles` | sí o no | `false` | Si el recorrido pulsa también interruptores, casillas y demás toggles, deshaciendo cada cambio enseguida. Apagado, no los toca, porque lo que cambian puede quedar guardado en el dispositivo, y los enumera en el resumen. |
 
 Las expresiones de `crawl.never`, `crawl.close` y `crawl.back` se comparan contra el `testID` y contra la etiqueta de cada control. Tanto estas como las de `errorCopy` no distinguen mayúsculas de minúsculas.
 

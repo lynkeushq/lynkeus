@@ -1034,7 +1034,7 @@ Opens every route not known to require params (or only the routes under the pref
 ### `lynkeus crawl`
 
 ```bash
-lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--verbose]
+lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]
 ```
 
 Presses every control it finds and learns where each one leads. What it learns feeds `map paths` and `map plan`.
@@ -1044,6 +1044,12 @@ The crawl finishes a screen before it goes anywhere, and remembers in `.lynkeus/
 It is read-only by default. Every press happens, but the moment one makes the app write (a `POST`, `PUT`, `PATCH` or `DELETE`) the crawl reports it, stops exploring past it, and never presses that control again. Controls that must not be pressed at all go under `crawl.never` in `lynkeus.config.json`. Lynkeus ships no list of its own, because which controls are irreversible depends on the app.
 
 A press that sends the app to the background, such as a link that opens in the browser or a control that opens another app, leads outside the app. The crawl records what it opened, never presses that control again, and brings the app back to the front the way Lynkeus launches it (`simctl launch` on a simulator, the launcher intent on Android), so the app keeps its state. Only when the app does not come back is it relaunched. It needs the app's bundle id or application id: `app` in `lynkeus.config.json` or `--app`.
+
+An in-app browser (`SFSafariViewController` on iOS, a Custom Tab on Android) or a native SDK's own screen can come up over the app without sending it to the background. Lynkeus can neither read it nor press through it, so the crawl treats it the same way: the press leads outside the app, it is never pressed again, the app is relaunched to close the view (nothing inside the app reaches its close button), and the crawl walks back to where it was. This also holds when the view comes up after the press has already answered: the next control's press fails under it, and the crawl blames the press before.
+
+Switches, checkboxes and other toggles are not pressed by default. A toggle does not write to the backend the way a form does, but what it changes (a "hide balance" privacy switch, a notifications preference) can stay changed on the device and make later cases fail. The crawl knows a toggle by its role (`switch`, `checkbox`, `radio`, `togglebutton`), by a checked state, or by a native switch inside the row it would press. The summary lists the ones it left alone. `--toggles`, or `crawl.toggles: true` in `lynkeus.config.json`, presses them too: each one is pressed again right after, to put the setting back, and a toggle the crawl could not flip back is listed as a problem.
+
+In a development build, React Native's LogBox can come up after a press (a render error, an uncaught exception, a `console.error`). The crawl lists it as a problem of that press, with the error LogBox shows, closes it from inside the app and goes on. With `"logbox": "dismiss"` in `lynkeus.config.json`, LogBox stays closed for the whole crawl and each error it would have shown is still listed with the press that caused it.
 
 A press that signs out (a Log Out button) leaves the way back behind the sign-in: the app's root then holds only the sign-in screens, and the screen the crawl came from is not mounted. With `crawl.login` in `lynkeus.config.json`, a macro from `cases.macros` that signs in (such as `app.signIn`), the crawl runs that macro there, goes back and carries on; it also signs in first when it starts on the screen the macro waits for. A screen that only a signed-out app shows (Login itself) is pressed through once and then left, since the crawl never signs out to return to it. Without `crawl.login`, the crawl stops at the sign-in and its summary says so, naming the key to set.
 
@@ -1067,6 +1073,7 @@ Over MCP, `crawl` is one of the default tools. A call there stops after one leve
 | `--var <k=v>` | | A flow variable. Repeatable. |
 | `--var-cmd <name='cmd'>` | | A variable produced by a shell command when it is needed. Repeatable. |
 | `--press-anything` | | Keep exploring past a press that wrote. For a disposable environment only. |
+| `--toggles` | | Press switches, checkboxes and other toggles too, each flipped back right after. Same as `crawl.toggles: true`. |
 | `--verbose` | | Print every recovery and decision. |
 
 :::caution

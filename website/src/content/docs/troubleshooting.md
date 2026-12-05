@@ -215,6 +215,22 @@ React Native's own development banner ("Refreshing...", "Loading from Metro...")
 
 In a run, the case that leaves the app in the background is the one whose failure says so: `this case left the app in the background: a press opened https://…`. The next case does not inherit it. Before a case starts on a simulator, emulator or phone, Lynkeus brings the app back to the front the way it launches it (`simctl launch`, the launcher intent), so the app keeps its state, and relaunches it only if it does not come back. That needs the app's id: `app` in `lynkeus.config.json` or `--app`. A `crawl` does the same after each such press, and lists the press as one that left the app.
 
+### An in-app browser is in front of the app
+
+**What you see.** After a press that opens a link inside the app (a "How it works" page, the terms), every press fails with `is under a view the app did not draw`, and `screen` starts with `! a view the app did not draw is in front of it`.
+
+**Why.** An in-app browser (`SFSafariViewController` on iOS, a Custom Tab on Android) or a native SDK's screen sits over the app, and the app is still in the foreground. Lynkeus can neither read that view nor press its close button.
+
+**Fix.** In a case, don't press the control that opens it, or relaunch the app after it (`app.relaunch`). A `crawl` handles it on its own: it lists the press as one that left the app, relaunches the app to close the view, and goes on from where it was.
+
+### React Native's LogBox covers the app
+
+**What you see.** In a development build, a step or `press` fails and its error ends with `React Native's LogBox is up (its full-screen inspector covers the app) with an error: "…"`, or `screen` starts with that line. With the notification bar, the line says it covers the bottom of the app instead.
+
+**Why.** The app logged an error (`console.error`), threw one during render, or hit an uncaught exception, and LogBox put it on screen. The bar sits over tab bars and bottom buttons; the inspector takes the whole screen in a window of its own. The quoted text is the app's own error, and often a real bug worth reporting.
+
+**Fix.** Fix the error if you can. To keep LogBox out of runs anyway, set `"logbox": "dismiss"` in `lynkeus.config.json`: the agent closes LogBox each time it comes up, and every error it showed is still listed in the case's warnings and in the crawl's problems. There is no need for `LogBox.ignoreAllLogs` in an app command. Release builds have no LogBox.
+
 ### On Android, every control reads `~covered`
 
 **What you see.** In a development build on Android, `lynkeus screen` marks every control `~covered`, and a case waits out its deadline before each press.

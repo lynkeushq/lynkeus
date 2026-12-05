@@ -132,6 +132,16 @@ The token is not a configuration key, because it is a secret and the config file
 
 A change to `build` makes `setup` build again. When a build fails and the app has several shared schemes (`ios/*.xcodeproj` or `*.xcworkspace`, under `xcshareddata/xcschemes`) or product flavors (Gradle's candidates, or `productFlavors` in `android/app/build.gradle`), the answer lists them with the key to set, and the project's scripts that run the build as the alternative.
 
+## LogBox
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `logbox` | `"dismiss"` | none | What a run does with React Native's LogBox in a development build. |
+
+Without the key, LogBox in front of the app is named in the failure, the `screen` listing or the crawl problem it causes, together with the error it shows. That error comes from the app, so it is often worth reporting.
+
+With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up during `case run` and `crawl`, so its notification bar and full-screen inspector never block a press. The errors stay in the report: each one is added to the case's warnings, or to the problems of the press that raised it in a crawl. Release builds have no LogBox, so the key changes nothing on Lynkeus FastSim or the headless host.
+
 ## Headless host
 
 | Key | Type | Default | Meaning |
@@ -193,6 +203,7 @@ The defaults for contrast are the figures of WCAG 2 level AA.
 | `crawl.close` | string[] | none | Controls that close an overlay the app raises. Without them, the crawl closes an overlay by tapping its backdrop, then by swiping down. |
 | `crawl.back` | string[] | none | Controls that go back. Without them, the crawl takes a small control in the top-left corner for one. |
 | `crawl.login` | string or step[] | none | How to sign in: the name of a macro in `cases.macros` (`"app.signIn"`) or a list of steps. The crawl runs it when a press signed out and the way back is behind the sign-in, and first when it starts on the screen the steps wait for (their first `app.wait` or `app.see` of a route). When that first wait is for a control (`#login-button`), the crawl signs in only while the control is on screen, so a crawl that is already signed in never runs it; a route it cannot reach then is reported as a problem like any other. |
+| `crawl.toggles` | boolean | `false` | Press switches, checkboxes and other toggles too, each flipped back right after. Off, the crawl leaves them alone, because what they change can stay changed on the device, and lists them in its summary. |
 
 The three `crawl` lists are regular expressions matched, without regard to case, against a control's `testID` and its label.
 

@@ -18,6 +18,7 @@
 
 ### Added
 
+- `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed during `case run` and `crawl` in a development build; each error it would have shown goes into the case's warnings or the crawl press's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
 - `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.
 - `lynkeus setup [--platform] [--rebuild] [--targets]` connects an app in one call: init, device, Metro, CocoaPods, dev build, launch and `status`. New `avd` config key.
 - `cases.targets` declares where cases must pass (a case's `targets:` frontmatter overrides it); `case run --on targets` runs each case there and nowhere else.
@@ -63,6 +64,9 @@
 
 ### Fixed
 
+- `crawl` no longer presses switches, checkboxes or other toggles (role `switch`/`checkbox`/`radio`/`togglebutton`, a checked state, a row holding a native switch): what they change could stay changed on the device and break later cases. The summary lists them; `--toggles` or `crawl.toggles: true` presses each and flips it back right after. The agent marks such controls `toggle` in `screen`.
+- A crawl press that opens an in-app browser (`SFSafariViewController`, a Custom Tab) or another view the app did not draw is recorded as leaving the app, never pressed again; the crawl relaunches the app to close it and goes on, instead of failing every later press under it.
+- React Native's LogBox in front of the app is named, with the error it shows, in the step failure, the case diagnosis, `screen` and the crawl problem, instead of a bare `is under a view the app did not draw`.
 - `why` reads only the current case's logs and each route's latest answer, explains unusable mocked bodies, names the closest text or control on screen, and says when a target scrolled out or a FastSim request never left.
 - Two devices on one port no longer steal it from each other; screenshots, films and `os` commands follow the attached app's device, and replies reach the call that asked.
 - Presses inside iOS sheets, fields with floating labels, Android modals and headless `zIndex`/`box-none` layers no longer miss or read `~covered`; iOS's Save Password prompt, Expo's dev-menu sheet and the "Refreshing..." banner no longer block cases.
