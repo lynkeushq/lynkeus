@@ -81,7 +81,8 @@ test('doctor tells a package built on Nitro, --fix mocks Nitro so its objects an
 test('doctor --fix puts Lynkeus in the allow-list of the app’s transformIgnorePatterns, and says when it cannot', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-jest-'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app' }));
-  const config = "module.exports = {\n  preset: 'react-native',\n  transformIgnorePatterns: [\n    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)/)',\n  ],\n};\n";
+  const config =
+    "module.exports = {\n  preset: 'react-native',\n  transformIgnorePatterns: [\n    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)/)',\n  ],\n};\n";
   fs.writeFileSync(path.join(root, 'jest.config.js'), config);
   assert.match(doctor(root, 'qa/headless.tsx').join('\n'), /without lynkeus in its allow-list[\s\S]*`--fix` adds it/);
   const fixed = doctor(root, 'qa/headless.tsx', { fix: true }).join('\n');

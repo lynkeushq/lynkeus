@@ -830,7 +830,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
   // Runs are compared for flakiness only against the same app and the same files the case is written against: a
   // failure while the case, its config or its mocks were still being written is not the case failing on its own.
-  const stamp = ledger ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [`${casesAt}/**/*.md`] : [])], stampWatched(ctx)) : undefined;
+  const stamp = ledger
+    ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [`${casesAt}/**/*.md`] : [])], stampWatched(ctx))
+    : undefined;
   // A run file files each event under its step, so it needs them collected.
   const events = typeof ctx.flags.events === 'string' || (out !== undefined && !ctx.flags['no-app-events']);
   const jobsAsked = Math.max(1, Number(ctx.flags.jobs ?? 1));

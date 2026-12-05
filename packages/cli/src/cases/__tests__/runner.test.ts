@@ -374,7 +374,10 @@ test('a step that fails inside a macro is named in the failure, through a macro 
   };
   const report = await runCase(c, { base, config: { ...config, macros }, fixtures });
   assert.equal(report.result, 'failed');
-  assert.match(report.steps[0]!.error!, /^in app\.enter step 2\/2 app\.check, in app\.check step 1\/1 app\.see text: Goodbye, timeoutMs: 100: .*not on screen: "Goodbye"/);
+  assert.match(
+    report.steps[0]!.error!,
+    /^in app\.enter step 2\/2 app\.check, in app\.check step 1\/1 app\.see text: Goodbye, timeoutMs: 100: .*not on screen: "Goodbye"/,
+  );
 });
 
 test('each step says where its time went, a macro summing its steps, and a slow one says it in the log', async () => {

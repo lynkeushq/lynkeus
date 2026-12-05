@@ -197,11 +197,12 @@ test('a Yarn 2+ install failure is read from stdout, without its progress lines'
 });
 
 test('a release held back by the package manager’s minimum age says the exception that package manager takes', () => {
-  const yarn = ageGateHint('yarn', 'YN0016: │ lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined', ['lynkeus-agent@1.2.3'], [
+  const yarn = ageGateHint(
     'yarn',
-    'add',
-    'lynkeus-agent@1.2.3',
-  ]);
+    'YN0016: │ lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined',
+    ['lynkeus-agent@1.2.3'],
+    ['yarn', 'add', 'lynkeus-agent@1.2.3'],
+  );
   assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent"\]` to \.yarnrc\.yml/);
   assert.match(yarn ?? '', /YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3/);
   assert.match(yarn ?? '', /older than that age/);

@@ -526,7 +526,10 @@ test('status calls headless ready only once a case passed on it, and recommends 
   assert.match(failing.advice, /in CI: nothing yet: no case has passed on headless for this app/);
   // Failures while a case was being written, after the host drew the app's screen (`case here --host`): not called unable to render it.
   const drawn = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 3, rendered: true } });
-  assert.match(drawn.checks.find((c) => c.what.startsWith('headless'))!.what, /set up, and it drew this app's screen; no case has passed on it yet \(3 failed\)/);
+  assert.match(
+    drawn.checks.find((c) => c.what.startsWith('headless'))!.what,
+    /set up, and it drew this app's screen; no case has passed on it yet \(3 failed\)/,
+  );
   assert.doesNotMatch(drawn.advice, /nothing yet/);
   assert.doesNotMatch(JSON.stringify(failing.declared), /headless/);
   const root = tmp('lynkeus-drawn-');

@@ -135,7 +135,10 @@ test('a booted Simulator is taken as it is; one the project names is booted and 
   const refused = await pickSimulator(none, undefined);
   assert.ok('failed' in refused && /no iOS Simulator is booted, and none is named to boot/.test(refused.failed));
   // The way to name one is true for a project with no lynkeus.config.json yet, and the Simulators here are named.
-  assert.match(refused.failed, /--device "<name>"`\), or "device": "<name or udid>" in lynkeus\.config\.json \(create the file when there is none\); some here: iPhone 17 Pro, iPhone 17/);
+  assert.match(
+    refused.failed,
+    /--device "<name>"`\), or "device": "<name or udid>" in lynkeus\.config\.json \(create the file when there is none\); some here: iPhone 17 Pro, iPhone 17/,
+  );
   assert.ok(!none.calls.some((c) => c.includes(' boot ')));
 });
 
@@ -430,9 +433,40 @@ test('a scheme, configuration or variant the project names goes to each CLI unde
   const sim = { platform: 'ios' as const, id: UDID, name: 'iPhone 17 Pro', type: 'simulator' as const, only: true };
   const emu = { platform: 'android' as const, id: 'emulator-5554', name: 'pixel', avd: 'pixel', type: 'emulator' as const, only: true };
   const ios = { scheme: 'AppDev', configuration: 'Debug' };
-  assert.deepEqual(reactNative.devBuild!(expo, sim, ios), ['npx', 'expo', 'run:ios', '--device', UDID, '--scheme', 'AppDev', '--configuration', 'Debug', '--no-bundler']);
-  assert.deepEqual(reactNative.devBuild!(expo, emu, { variant: 'devDebug' }), ['npx', 'expo', 'run:android', '--device', 'pixel', '--variant', 'devDebug', '--no-bundler']);
-  assert.deepEqual(reactNative.devBuild!(bare, sim, ios), ['npx', 'react-native', 'run-ios', '--udid', UDID, '--scheme', 'AppDev', '--mode', 'Debug', '--no-packager']);
+  assert.deepEqual(reactNative.devBuild!(expo, sim, ios), [
+    'npx',
+    'expo',
+    'run:ios',
+    '--device',
+    UDID,
+    '--scheme',
+    'AppDev',
+    '--configuration',
+    'Debug',
+    '--no-bundler',
+  ]);
+  assert.deepEqual(reactNative.devBuild!(expo, emu, { variant: 'devDebug' }), [
+    'npx',
+    'expo',
+    'run:android',
+    '--device',
+    'pixel',
+    '--variant',
+    'devDebug',
+    '--no-bundler',
+  ]);
+  assert.deepEqual(reactNative.devBuild!(bare, sim, ios), [
+    'npx',
+    'react-native',
+    'run-ios',
+    '--udid',
+    UDID,
+    '--scheme',
+    'AppDev',
+    '--mode',
+    'Debug',
+    '--no-packager',
+  ]);
   assert.deepEqual(reactNative.devBuild!(bare, emu, { variant: 'devDebug', appId: 'com.shop.dev' }), [
     ...['npx', 'react-native', 'run-android', '--deviceId', 'emulator-5554'],
     ...['--mode', 'devDebug', '--appId', 'com.shop.dev', '--no-packager'],
@@ -486,7 +520,10 @@ test("a failed build of an app with several schemes says the config key that pic
   const result = await runSetup(ctxFor(root, []), {}, deps);
   const last = result.lines.at(-1)!;
   assert.equal(last.step, 'ios build');
-  assert.match(last.text, /the project has the schemes AppDev, AppQA: name one in lynkeus\.config\.json, "build": \{ "ios": \{ "scheme": "AppDev", "configuration": "Debug" \} \}/);
+  assert.match(
+    last.text,
+    /the project has the schemes AppDev, AppQA: name one in lynkeus\.config\.json, "build": \{ "ios": \{ "scheme": "AppDev", "configuration": "Debug" \} \}/,
+  );
   assert.match(last.text, /or the project's own command \(its scripts ios:dev build it\): "build": \{ "ios": \{ "command": "npm run ios:dev" \} \}/);
 });
 

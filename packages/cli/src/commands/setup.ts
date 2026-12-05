@@ -141,8 +141,7 @@ export const pickSimulator = async (deps: SetupDeps, wanted: string | undefined)
   if (already) return { device: pick(already) };
   if (!wanted)
     return {
-      failed:
-        `no iOS Simulator is booted, and none is named to boot: boot one, or name one and setup boots it: the device argument (\`--device "<name>"\`), or "device": "<name or udid>" in lynkeus.config.json (create the file when there is none)${some ? `; some here: ${some}` : ''}`,
+      failed: `no iOS Simulator is booted, and none is named to boot: boot one, or name one and setup boots it: the device argument (\`--device "<name>"\`), or "device": "<name or udid>" in lynkeus.config.json (create the file when there is none)${some ? `; some here: ${some}` : ''}`,
     };
   const target = asked[0]!;
   const boot = await deps.exec('xcrun', ['simctl', 'boot', target.id]);

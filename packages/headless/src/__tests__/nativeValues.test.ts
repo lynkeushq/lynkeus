@@ -170,7 +170,9 @@ describe('getConstants of a module nativeMocks answers', () => {
   it('takes "Module.getConstants" with a value as what the call returns, and with a result as a synchronous answer', () => {
     applyNativeValues({ 'RNWhole.getConstants': { value: { region: 'eu' } } });
     expect((modules.RNWhole as { getConstants: () => unknown }).getConstants()).toEqual({ region: 'eu' });
-    nativeMocks({ set: { 'RNCalled.getConstants': { result: { region: 'us' } }, 'RNCalled.isSplit': { result: true, sync: true }, 'RNCalled.load': { result: 1 } } });
+    nativeMocks({
+      set: { 'RNCalled.getConstants': { result: { region: 'us' } }, 'RNCalled.isSplit': { result: true, sync: true }, 'RNCalled.load': { result: 1 } },
+    });
     const called = modules.RNCalled as Record<string, () => unknown>;
     expect(called.getConstants!()).toEqual({ region: 'us' });
     expect(called.isSplit!()).toBe(true);

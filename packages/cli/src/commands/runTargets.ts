@@ -205,12 +205,12 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
                 fix: 'pass one case there (`case run --host <case>`) before writing on it',
               }
             : {
-              what: 'headless, in Node with no simulator: set up, not yet seen running this app',
-              ok: false,
-              optional: true,
-              group,
-              fix: 'run one case there (`case run --host <case>`) before writing on it: a host that starts may still render nothing of an app whose native modules it lacks',
-            },
+                what: 'headless, in Node with no simulator: set up, not yet seen running this app',
+                ok: false,
+                optional: true,
+                group,
+                fix: 'run one case there (`case run --host <case>`) before writing on it: a host that starts may still render nothing of an app whose native modules it lacks',
+              },
   );
   checks.push(
     facts.fastsim.length && facts.fastsimRefused
