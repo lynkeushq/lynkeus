@@ -149,7 +149,7 @@ Si cambias `build`, `setup` vuelve a compilar. Y si una compilación falla en un
 
 Sin esta clave, si el LogBox tapa la app, el fallo que provoca lo nombra y cita el error que muestra. Lo mismo hacen el listado de `screen` y el problema que anota un recorrido. Ese error viene de la app, así que muchas veces vale la pena reportarlo.
 
-Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece durante `case run` y `crawl`, para que ni la barra de avisos ni el inspector a pantalla completa bloqueen un toque. Los errores no se pierden: cada uno queda entre los avisos del caso o, en un recorrido, entre los problemas del toque que lo provocó. Los builds de release no tienen LogBox, así que en Lynkeus FastSim y en el host sin pantalla la clave no cambia nada.
+Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece mientras Lynkeus maneja la app, sea con `case run`, `smoke`, `crawl` o con `screen`, `press` y el resto de los comandos de una sesión. Como la app olvida el ajuste al relanzarse, Lynkeus lo vuelve a pedir cada vez que se conecta. Así ni la barra de avisos ni el inspector a pantalla completa tapan un toque. Los errores no se pierden: cada uno queda entre los avisos del caso, entre los problemas del toque que lo provocó en un recorrido, o entre los problemas de la ruta que smoke tenía abierta (ahí solo los errores, no las advertencias). Los builds de release no tienen LogBox, así que en Lynkeus FastSim y en el host sin pantalla la clave no cambia nada.
 
 ## Host sin pantalla
 

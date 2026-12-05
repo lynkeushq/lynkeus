@@ -130,7 +130,7 @@ export const reactNative: RuntimeAdapter = {
   sources: { pattern: /\.[cm]?[jt]sx?$/, relative: false },
   stringTable: readStringTable,
   identifierChange: readIdentifierChange,
-  routeParams: (appRoot, paramsFile) => readRouteParams(appRoot, paramsFile),
+  routeParams: (appRoot, paramsFile, graph) => readRouteParams(appRoot, paramsFile, graph),
   fastsimBuild: (platform) => {
     if (platform !== 'ios' && platform !== 'android') throw new Error(`the platform is ios or android, not ${platform}`);
     return platform;

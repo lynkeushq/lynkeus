@@ -454,11 +454,25 @@ export const logboxNote = (screen: Pick<Screen, 'logbox'> | undefined): string |
 const logboxWhat = (entry: LogBoxEntry): string =>
   `${entry.level === 'warn' ? 'a warning' : entry.level === 'syntax' ? 'a syntax error' : 'an error'}: "${entry.message.split('\n')[0]?.slice(0, 200) ?? ''}"`;
 
+/**
+ * With "logbox": "dismiss", the agent closes LogBox each time it comes up, until its app restarts: asked again at every
+ * hello (a launch, a relaunch, a reload), so every command that drives the app keeps it closed, after a relaunch too.
+ */
+export const keepLogBoxOut = (device: Pick<Device, 'server'>, wanted: () => boolean): void => {
+  const ask = () => {
+    if (wanted() && device.server.hello?.commands?.includes('logbox')) void device.server.call('logbox', { keepOut: true }).catch(() => undefined);
+  };
+  if (device.server.connected) ask();
+  if (typeof device.server.on === 'function') device.server.on('hello', ask);
+};
+
 /** What LogBox showed and the agent closed since the last ask, for a run with `"logbox": "dismiss"`: one line each. */
-export const logboxDismissed = async (device: Pick<Device, 'command' | 'server'>): Promise<string[]> => {
+export const logboxDismissed = async (device: Pick<Device, 'command' | 'server'>, { warnings = true } = {}): Promise<string[]> => {
   if (!device.server.hello?.commands?.includes('logbox')) return [];
   const answer = await device.command<{ dismissed?: LogBoxEntry[] }>('logbox', {}).catch(() => undefined);
-  return (Array.isArray(answer?.dismissed) ? answer.dismissed : []).map((e) => `LogBox showed ${logboxWhat(e)} (closed by "logbox": "dismiss")`);
+  return (Array.isArray(answer?.dismissed) ? answer.dismissed : [])
+    .filter((e) => warnings || e.level !== 'warn')
+    .map((e) => `LogBox showed ${logboxWhat(e)} (closed by "logbox": "dismiss")`);
 };
 
 export const nativeCover = (screen: Pick<Screen, 'elements' | 'presenting' | 'system'>): string | undefined => {

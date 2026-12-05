@@ -19,7 +19,7 @@ import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { appIdsOf, finishDevMenuOnboarding, onboardedPrefs, usesDevClient } from '../device/devMenu.js';
 import type { DeviceInfo } from '../device/devices.js';
-import { type Device, describeScreen, logboxDismissed, logboxNote, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, keepLogBoxOut, logboxDismissed, logboxNote, nativeCover } from '../device/driver.js';
 import { register } from '../registry.js';
 import { reactNative } from '../runtimes/react-native/index.js';
 import { execute } from '../runtime.js';
@@ -436,6 +436,34 @@ test("React Native's LogBox over the app is named with the error it shows and th
   assert.deepEqual(await logboxDismissed(device), ['LogBox showed an error: "Warning: Failed prop type" (closed by "logbox": "dismiss")']);
   assert.deepEqual(await logboxDismissed({ ...device, server: { hello: { commands: [] } } } as unknown as Device), []);
   assert.equal(asked.length, 1);
+});
+
+test('"logbox": "dismiss" is asked of the app on every connection that drives it, again at each hello after a relaunch', async () => {
+  const { EventEmitter } = await import('node:events');
+  const asked: unknown[] = [];
+  let wanted = true;
+  const server = Object.assign(new EventEmitter(), {
+    connected: true,
+    hello: { commands: ['logbox'] },
+    call: async (name: string, params: unknown) => {
+      asked.push([name, params]);
+      return {};
+    },
+  });
+  keepLogBoxOut({ server } as unknown as Device, () => wanted);
+  assert.deepEqual(asked, [['logbox', { keepOut: true }]]);
+  // A relaunch: a new process, whose agent forgot it.
+  server.emit('hello', server.hello);
+  assert.equal(asked.length, 2);
+  // The config read as it is now: taken out, it is not asked any more.
+  wanted = false;
+  server.emit('hello', server.hello);
+  assert.equal(asked.length, 2);
+  // An agent without the command is not asked.
+  wanted = true;
+  server.hello = { commands: [] };
+  server.emit('hello', server.hello);
+  assert.equal(asked.length, 2);
 });
 
 test('a view the app did not draw is named for what Lynkeus can do with it', () => {

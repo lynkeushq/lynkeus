@@ -28,7 +28,7 @@ import { configReader, edgesFile, graphFile, loadGraph, portFromEnv, readToken }
 import { agentMismatch, appSwitched, helloIdentity } from './device/agentVersion.js';
 import { devMenuOnAttach } from './device/devMenu.js';
 import { androidReversePorts, appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid, simulatorOfPeer } from './device/devices.js';
-import { Device } from './device/driver.js';
+import { Device, keepLogBoxOut } from './device/driver.js';
 import * as edges from './knowledge/edges.js';
 import { walk } from './knowledge/walk.js';
 import { type Base, commands, find, helpFor, inSession, referenceMarkdown, register, resolve, usage } from './registry.js';
@@ -105,8 +105,9 @@ const contextFor = (
   // What answers last said of the apps on the port: the app driven, those turned away.
   let toldApps: { key?: string; lane?: string; away?: string } = {};
   // Every press this connection makes and sees land somewhere new is one more edge for map plan and case new.
-  const learning = (d: Device) => {
+  const tended = (d: Device) => {
     d.learn(walk((edge) => edges.append(edgesFile(root), edge)));
+    keepLogBoxOut(d, () => currentConfig().logbox === 'dismiss');
     return d;
   };
 
@@ -142,7 +143,7 @@ const contextFor = (
     const wantedDevice = (g.device as string | undefined) ?? process.env.LYNKEUS_DEVICE ?? currentConfig().device;
     const picking = ownHost ? Promise.resolve(HEADLESS_HOST) : pickAgentDevice(wantedDevice);
     if (g.launch && appId) {
-      const d = learning(new Device(await picking, { appId, server }));
+      const d = tended(new Device(await picking, { appId, server }));
       await d.launchApp(appId, { fresh: true });
       driven = d;
       attachedIn(d);
@@ -173,7 +174,7 @@ const contextFor = (
             ...(said.platform === 'android' ? {} : { peer: () => simulatorOfPeer(server.peerPort) }),
           })
         : standIn(said);
-    const d = learning(new Device(standIn(hello), { appId: appId ?? null, server, locate }));
+    const d = tended(new Device(standIn(hello), { appId: appId ?? null, server, locate }));
     driven = d;
     current = d;
     attachedIn(d);

@@ -204,7 +204,7 @@ Test reports (lynkeus.io) are optional: reports with action setup writes the con
 
 A native module or value the app reads that nobody provides is answered empty (headless) or guessed (FastSim), and each run lists it: tell the person; when that changes what the app shows, giving it a real answer in cases.nativeMocks is their decision.
 
-React Native's LogBox over the app (a development build) is named in the failure or crawl problem with the error it shows: that error is the app's own, so tell the person. To keep it off the screen in runs, set "logbox": "dismiss" in lynkeus.config.json; each error it showed is still reported.
+React Native's LogBox over the app (a development build) is named in the failure or crawl problem with the error it shows: that error is the app's own, so tell the person. To keep it off the screen whenever Lynkeus drives the app (runs, smoke, crawl, screen and press), set "logbox": "dismiss" in lynkeus.config.json; each error it showed is still reported.
 
 Lynkeus FastSim is optional and enabled by Lynkeus for specific organizations: use it only when the person asks or their organization already has it. When the service refuses (not enabled for the organization, no key), tell the person what it said (to ask for FastSim, they write to admin@lynkeus.io) and carry on with headless or a device; never retry with other credentials.
 

@@ -141,7 +141,7 @@ A change to `build` makes `setup` build again. When a build fails and the app ha
 
 Without the key, LogBox in front of the app is named in the failure, the `screen` listing or the crawl problem it causes, together with the error it shows. That error comes from the app, so it is often worth reporting.
 
-With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up during `case run` and `crawl`, so its notification bar and full-screen inspector never block a press. The errors stay in the report: each one is added to the case's warnings, or to the problems of the press that raised it in a crawl. Release builds have no LogBox, so the key changes nothing on Lynkeus FastSim or the headless host.
+With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while Lynkeus drives the app: `case run`, `smoke`, `crawl`, and `screen`, `press` and the other commands of a session. A relaunched app forgets the setting, so Lynkeus asks for it again each time the app connects. Its notification bar and full-screen inspector never block a press. The errors stay in the report: each one is added to the case's warnings, to the problems of the press that raised it in a crawl, or to the problems of the route smoke had open (errors only; warnings are left out there). Release builds have no LogBox, so the key changes nothing on Lynkeus FastSim or the headless host.
 
 ## Headless host
 

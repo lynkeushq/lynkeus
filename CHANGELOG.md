@@ -15,13 +15,14 @@
 - An expired or refused sign-in with nobody at a terminal exits 2 (was 1). Run `lynkeus login` in a terminal.
 - `case run --push` without a reports key runs the cases and keeps their exit code (it exited 2); a failed upload ends with `⚠ report not uploaded`.
 - The pull request comment's download link points at the uploaded artifact. Regenerate the workflow with `ci setup --write --force`.
+- `smoke --json` and its `summary.json` are an object, `{ results, skipped, stopped? }`, not the array of results: `skipped` lists the routes not opened for want of params and why, `stopped` why the run ended early and the routes it did not try. A run that stopped early exits 1.
 
 ### Added
 
 - `build.android.reverse` in `lynkeus.config.json` lists ports on this machine the Android app reaches at its own `localhost` (a dev backend on 3000). `setup` and every attach run `adb reverse` for them, and for the port of a `localhost` `apiUrl` or `ci.backend.ready`. A request wait that fails on Android after the app sent to an unforwarded `localhost` port names the port and the key.
 - `case coverage` under 80 % ends with what to cover next: the untouched screens grouped under the covered screen the fewest presses away (from the route graph and crawl's edges), with the macro that lands there, then the screens no known way reaches, and that `smoke` opens every screen in one run. `--json` has it under `next`. The MCP instructions tell an agent asked to cover an app to repeat `case_coverage` and write cases until only screens needing data it cannot produce remain, and when to use `smoke` and `record`.
 - `app.press` takes `contains: true`, as `app.see` does: it presses the first element whose text contains the target text (`"60"` for a chip that reads `+$60`), waiting up to `timeoutMs` for it.
-- `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed during `case run` and `crawl` in a development build; each error it would have shown goes into the case's warnings or the crawl press's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
+- `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed in a development build whenever Lynkeus drives the app (`case run`, `smoke`, `crawl`, `screen`, `press`), asked again each time the app connects so a relaunch keeps it; each error it would have shown goes into the case's warnings, the crawl press's problems or the smoke route's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
 - `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.
 - `lynkeus setup [--platform] [--rebuild] [--targets]` connects an app in one call: init, device, Metro, CocoaPods, dev build, launch and `status`. New `avd` config key.
 - `cases.targets` declares where cases must pass (a case's `targets:` frontmatter overrides it); `case run --on targets` runs each case there and nowhere else.
@@ -67,6 +68,8 @@
 
 ### Fixed
 
+- `smoke` no longer opens a route whose screen reads `route.params` with no default (`route.params.id`, `const { id } = route.params`, `'id' in route.params`), whatever its params type says. A route that threw a TypeError when opened without params is counted with those that need params and named with the error, not as a failure.
+- After a render error `smoke` restarts the app (it only brought it to the front, so the unmounted screens stayed gone and every later route failed "Navigation container not found yet"), runs `cases.interruptions` and `crawl.login` as crawl does, and goes back to the route it started on. It stops early, with the reason and the routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way.
 - After every relaunch it makes, `crawl` runs the `cases.interruptions` on screen and then `crawl.login` when its first screen is up, so a lock screen or passcode shown on launch no longer reads as a press that signed out. A stop at a sign-in after a relaunch names that cause and both keys.
 - An explicit `target:` that is the route on screen (or one a run, `screen` or `crawl` saw) is waited for as that route, though the route graph names it otherwise. `route:Name` always means the route.
 - An action's frame (`--screenshots`, `evidence`) on a simulator or emulator waits up to a second for the app's screen to change, and a render that came before the tap no longer counts as the press's: quick taps on a keypad no longer leave every frame one digit behind. `evidence` lists an action whose frame still read as before the step. The agent's native press answers `commit`, the commit count at the tap.

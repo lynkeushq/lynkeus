@@ -126,8 +126,9 @@ export type LynkeusConfig = {
   build?: BuildConfig;
   /**
    * React Native's LogBox in a development build. Unset, a LogBox in front of the app is named, with the error it
-   * shows, in the failure or crawl problem it causes. `dismiss`: the agent closes it each time it comes up during a
-   * run, and every error it showed still goes into the case's warnings and the crawl's problems.
+   * shows, in the failure or crawl problem it causes. `dismiss`: the agent closes it each time it comes up while any
+   * command drives the app (case run, smoke, crawl, screen and press), asked again after every relaunch, and every error
+   * it showed still goes into the case's warnings and the crawl's and smoke's problems.
    */
   logbox?: 'dismiss';
   /**

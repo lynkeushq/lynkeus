@@ -365,11 +365,11 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Open every route that needs no params (or the prefixes given) and record what renders',
     details:
-      'Jumps to each route not known to require params, as the app’s param list types say (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
+      'Jumps to each route not known to require params (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. A route needs params when the app’s param list types say so, or when its screen reads route.params with no default (`route.params.id`, `const { id } = route.params`); one that threw a TypeError when opened without them is counted with those, named with the error. Any other render error is its problem. After a render error smoke restarts the app (what it stored stays), runs cases.interruptions and crawl.login as crawl does, and goes back to the route it started on; it stops early, saying why and which routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way. "logbox": "dismiss" keeps LogBox closed throughout, each error it closed a problem of its route. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
     mcp: 'core',
     mcpOmit: ['params', ...Object.keys(OVERLAY_FLAGS)],
     mcpDetails:
-      'Opens every route not known to require params, read from the app’s param list types (or the prefixes given), and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it. Reach for it when the question is whether each screen opens: one run instead of a case per screen. It writes no case, so case_coverage does not count it.',
+      'Opens every route not known to require params, read from the app’s param list types and its screens’ reads of route.params (or the prefixes given), and answers how many render clean, the ones with problems, the routes that threw opened without params, why it stopped early if it did, and where the files are. It jumps, so sign in first to reach the screens behind it. Reach for it when the question is whether each screen opens: one run instead of a case per screen. It writes no case, so case_coverage does not count it.',
     positionals: [{ name: 'Route.Prefix', help: 'only routes under these prefixes', rest: true }],
     flags: {
       params: { type: 'string', help: 'route params type map, relative to the app', value: 'file' },
@@ -384,7 +384,7 @@ export const runsCommands = [
       const device = await ctx.device();
       const outDir = path.join(runsDir(ctx.root), 'smoke', stamp());
       const started = performance.now();
-      const results = await smoke({
+      const { results, skipped, stopped } = await smoke({
         device,
         graph,
         appRoot: ctx.root,
@@ -396,23 +396,37 @@ export const runsCommands = [
         appId: (ctx.flags.app as string | undefined) ?? device.appId ?? undefined,
         errorCopy: anyOf(ctx.config.errorCopy),
         routeParams: (await runtimeAt(ctx.root)).routeParams(ctx.root, ctx.flags.params as string | undefined, graph),
+        afterRelaunch: afterRelaunchOf(ctx, device, crawlLogin(ctx)),
+        ...(ctx.config.logbox ? { logbox: ctx.config.logbox } : {}),
         onResult: (r) =>
           ctx.err(
             `  ${r.ok ? '✓' : '✗'} ${String(r.ms).padStart(5)}ms ${r.route.padEnd(36)} ${String(r.elements).padStart(3)} el${r.problems.length ? `  ${r.problems.join('; ')}` : ''}`,
           ),
+        onSkip: (s) => ctx.err(`  – ${''.padStart(7)} ${s.route.padEnd(36)} needs params: ${s.why}`),
       });
       const bad = results.filter((r) => !r.ok);
-      const skipped = Object.keys(graph.screens).filter((r) => !ctx.args.length || ctx.args.some((o) => r === o || r.startsWith(o))).length - results.length;
       // Asked by an agent, the answer carries what failed: it saw none of the progress lines.
       // Cut between words, and only past a whole message: half a sentence lost what to do.
       const fit = (t: string) => (t.length > 600 ? `${t.slice(0, t.lastIndexOf(' ', 600))} …` : t);
       const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${fit(r.problems.join('; '))}`) : [];
+      const threw = skipped.filter((s) => s.by === 'threw');
+      const fromSource = skipped.filter((s) => s.by === 'read' && s.why.startsWith('its screen reads')).length;
+      const why = [
+        ...(fromSource ? [`${fromSource} read route.params with no default`] : []),
+        ...(threw.length ? [`${threw.length} threw when opened without params`] : []),
+      ];
       return {
         text: [
           '',
-          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped > 0 ? `; ${skipped} route(s) require params and were not opened` : ''}`,
+          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped.length ? `; ${skipped.length} route(s) need params and were not opened${why.length ? ` (${why.join(', ')})` : ''}` : ''}`,
+          ...threw.slice(0, SMOKE_SHOWN).map((s) => `  – ${s.route}: ${fit(s.why)}; open it from a case that passes its params`),
           ...shown,
           ...(ctx.attached && bad.length > SMOKE_SHOWN ? [`  … ${bad.length - SMOKE_SHOWN} more in summary.json`] : []),
+          ...(stopped
+            ? [
+                `  stopped early: ${fit(stopped.why)}; ${stopped.untried.length} route(s) not tried, listed in summary.json. Fix that, then run smoke again on those routes or their prefixes`,
+              ]
+            : []),
           `  artifacts: ${outDir}`,
           '',
         ].join('\n'),
@@ -420,12 +434,14 @@ export const runsCommands = [
           ? {
               clean: results.length - bad.length,
               opened: results.length,
-              skipped,
+              skipped: skipped.length,
+              ...(threw.length ? { threw: threw.map((s) => ({ route: s.route, why: s.why })) } : {}),
               problems: bad.map((r) => ({ route: r.route, problems: r.problems })),
+              ...(stopped ? { stopped: { why: stopped.why, untried: stopped.untried.length } } : {}),
               dir: outDir,
             }
-          : results,
-        code: bad.length ? 1 : 0,
+          : { results, skipped, ...(stopped ? { stopped } : {}) },
+        code: bad.length || stopped ? 1 : 0,
       };
     },
   }),
