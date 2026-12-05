@@ -48,9 +48,11 @@ export const runTargetOf = (hello: Parameters<typeof whereOf>[0]): string | unde
 
 /**
  * The app's source as a short hash: the commit and what the working tree changed on top of it, leaving out `excluded`
- * (the cases and Lynkeus's own files, which `caseVersion` already follows). Undefined outside git.
+ * (the case files and Lynkeus's own, which `caseVersion` already follows; a `*` makes it a glob), and the content of
+ * `watched` files, tracked or not (the config, the headless entry, the fixtures: what a case is written against while
+ * it is authored, which git's diff misses until they are committed). Undefined outside git.
  */
-export const appStamp = (root: string, excluded: string[] = []): string | undefined => {
+export const appStamp = (root: string, excluded: string[] = [], watched: string[] = []): string | undefined => {
   const git = (...args: string[]) => {
     try {
       return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
@@ -60,8 +62,17 @@ export const appStamp = (root: string, excluded: string[] = []): string | undefi
   };
   const head = git('rev-parse', 'HEAD')?.trim();
   if (!head) return undefined;
-  const diff = git('diff', 'HEAD', '--no-ext-diff', '--', '.', ...excluded.map((p) => `:(exclude)${p}`)) ?? '';
-  return createHash('sha1').update(head).update(diff).digest('hex').slice(0, 12);
+  const diff = git('diff', 'HEAD', '--no-ext-diff', '--', '.', ...excluded.map((p) => `:(exclude${p.includes('*') ? ',glob' : ''})${p}`)) ?? '';
+  const hash = createHash('sha1').update(head).update(diff);
+  for (const file of watched) {
+    hash.update(`\0${file}\0`);
+    try {
+      hash.update(fs.readFileSync(path.resolve(root, file)));
+    } catch {
+      // Not there is a state too.
+    }
+  }
+  return hash.digest('hex').slice(0, 12);
 };
 /** `version`: what the case ran when these runs were kept (`caseVersion`); another version starts the history again. */
 export type Ledger = Record<string, { runs: number; failed: number; retried: number; last: Outcome[]; version?: string }>;

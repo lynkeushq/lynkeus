@@ -399,6 +399,29 @@ const casesIn = (dir: string): string[] =>
     });
 
 /** The case files named (a directory stands for every case under it), or every case under the cases directory; a sentence when there are none. */
+/**
+ * The files besides the app's source a run depends on, whether git tracks them or not: the config, the headless entry
+ * and the cases folder's own files (fixtures, helpers), the case files left out (each case's version follows its own).
+ */
+const stampWatched = (ctx: Ctx): string[] => {
+  const config = ctx.config.cases ?? {};
+  const dir = path.resolve(config.base ?? ctx.root, config.dir ?? 'cases');
+  let own: string[] = [];
+  try {
+    own = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((f) => f.isFile() && !f.name.endsWith('.md'))
+      .map((f) => path.join(dir, f.name))
+      .sort();
+  } catch {}
+  return [
+    configFile(ctx.root),
+    ...(process.env.LYNKEUS_CONFIG ? [path.resolve(process.env.LYNKEUS_CONFIG)] : []),
+    path.resolve(ctx.root, headlessEntryOf(ctx.root, ctx.config)),
+    ...own,
+  ];
+};
+
 export const caseFiles = (args: string[], home: string, casesDir: string | undefined): string[] | string => {
   const dir = path.resolve(home, casesDir ?? 'cases');
   const named = args.map((f) => path.resolve(f));
@@ -805,7 +828,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
-  const stamp = ledger ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [casesAt] : [])]) : undefined;
+  // Runs are compared for flakiness only against the same app and the same files the case is written against: a
+  // failure while the case, its config or its mocks were still being written is not the case failing on its own.
+  const stamp = ledger ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [`${casesAt}/**/*.md`] : [])], stampWatched(ctx)) : undefined;
   // A run file files each event under its step, so it needs them collected.
   const events = typeof ctx.flags.events === 'string' || (out !== undefined && !ctx.flags['no-app-events']);
   const jobsAsked = Math.max(1, Number(ctx.flags.jobs ?? 1));
