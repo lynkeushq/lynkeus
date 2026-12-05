@@ -20,6 +20,7 @@ import { readCases } from '../cases/format.js';
 import { macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
 import { DEFAULT_PORT, edgesFile, lynkeusDir, portFromEnv } from '../config.js';
+import { markHeadlessRendered } from '../cases/flakes.js';
 import { freePorts } from '../cases/portClaim.js';
 import * as edges from '../knowledge/edges.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
@@ -348,16 +349,19 @@ export const coverageCommands = [
       const scoped = port !== undefined ? ctx.forPort!(port) : undefined;
       const host = port !== undefined ? await startHost(ctx.root, ctx.err, port) : undefined;
       let locale: string | undefined;
+      let headless = !!host;
       const screen = await (async () => {
         try {
           const device = await (scoped?.base ?? ctx).device();
           locale = device.server.hello?.locale;
+          headless ||= device.server.hello?.app?.runtime === 'headless';
           return await device.screen();
         } finally {
           if (host) await stopHost(host);
           await scoped?.stop();
         }
       })();
+      if (headless && screen.elements.length) markHeadlessRendered(ctx.root, screen.route);
       const text = hereCase(id, screen, ctx.flags.title as string | undefined, { locale, language: ctx.config.language }, wayHere(ctx, screen.route));
       return ctx.flags.write ? writeCase(ctx, id, text) : { text, json: { id, text } };
     },

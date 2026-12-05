@@ -27,9 +27,18 @@ export const isAppFolder = (root: string): boolean => ['package.json', 'pubspec.
 export const proposeTargets = (o: { fastsim: readonly Platform[]; platforms: readonly Platform[]; headlessFails?: boolean }): TargetName[] =>
   o.fastsim.length > 0 ? o.platforms.map((p): TargetName => `fastsim:${p}`) : [...(o.headlessFails ? [] : (['headless'] as TargetName[])), ...o.platforms];
 
-/** Headless runs this app's cases as far as its record says: set up and passed one; set up and never passed one in several tries. */
+/**
+ * Headless runs this app's cases as far as its record says: set up and passed one; set up and never passed one in
+ * several tries, nor drew one of its screens; neither yet.
+ */
 export const headlessProven = (facts: Pick<RunFacts, 'headless' | 'headlessRecord'>): 'yes' | 'no' | 'unknown' | 'unset' =>
-  !facts.headless.ok ? 'unset' : !facts.headlessRecord ? 'yes' : facts.headlessRecord.passed > 0 ? 'yes' : facts.headlessRecord.failed > 0 ? 'no' : 'unknown';
+  !facts.headless.ok
+    ? 'unset'
+    : !facts.headlessRecord || facts.headlessRecord.passed > 0
+      ? 'yes'
+      : facts.headlessRecord.failed > 0 && !facts.headlessRecord.rendered
+        ? 'no'
+        : 'unknown';
 
 /**
  * FastSim runs this app as far as its record says: a case passed on it; the last host's app never started, or cases
@@ -59,7 +68,7 @@ export type RunFacts = {
   android?: (DeviceInfo & { reversed?: boolean })[];
   headless: SetupCheck;
   /** The cases headless has passed and failed on this app; undefined when not read. */
-  headlessRecord?: { passed: number; failed: number };
+  headlessRecord?: { passed: number; failed: number; rendered?: boolean };
   fastsim: { version: string; variant: string }[];
   /** The cases FastSim has passed and failed on this app; undefined when not read (not an app's folder). */
   fastsimRecord?: { passed: number; failed: number };
@@ -187,7 +196,15 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
               group,
               fix: '`lynkeus headless doctor` says which native module it lacks; a Simulator or emulator runs the app as it is',
             }
-          : {
+          : record?.rendered
+            ? {
+                what: `headless, in Node with no simulator: set up, and it drew this app's screen; no case has passed on it yet${record.failed ? ` (${record.failed} failed)` : ''}`,
+                ok: false,
+                optional: true,
+                group,
+                fix: 'pass one case there (`case run --host <case>`) before writing on it',
+              }
+            : {
               what: 'headless, in Node with no simulator: set up, not yet seen running this app',
               ok: false,
               optional: true,
@@ -262,7 +279,7 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
     : usable
       ? 'FastSim hosts side by side (`case run --jobs <n> --host-command`, see its README)'
       : proven === 'no'
-        ? 'nothing yet: headless has not rendered this app, and devices are not in CI'
+        ? 'nothing yet: no case has passed on headless for this app, and devices are not in CI'
         : `headless (\`case run --host\`, no simulator and no build${facts.headless.ok ? '' : ', after `lynkeus headless init`'})`;
   const done = declared
     ? `a case is done when \`case run --on targets\` passes on the project's targets (${declared.join(', ')})`

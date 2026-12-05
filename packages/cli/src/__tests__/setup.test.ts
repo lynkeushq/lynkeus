@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import type { Screen } from 'lynkeus-protocol';
 
+import { headlessRecord, markHeadlessRendered } from '../cases/flakes.js';
 import { freePorts } from '../cases/portClaim.js';
 import { agentInstallCommand, headlessSpecs, importStyle, managerCommand, mountAgent, type PathProbe } from '../commands/init.js';
 import { caseCommands } from '../commands/cases.js';
@@ -522,8 +523,16 @@ test('status calls headless ready only once a case passed on it, and recommends 
   assert.equal(line.ok, false);
   assert.match(line.what, /set up, and no case has passed on it \(9 failed\): it may not render this app/);
   assert.match(failing.advice, /^write cases on a development build on iPhone 17 Pro;/);
-  assert.match(failing.advice, /in CI: nothing yet: headless has not rendered this app/);
+  assert.match(failing.advice, /in CI: nothing yet: no case has passed on headless for this app/);
+  // Failures while a case was being written, after the host drew the app's screen (`case here --host`): not called unable to render it.
+  const drawn = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 3, rendered: true } });
+  assert.match(drawn.checks.find((c) => c.what.startsWith('headless'))!.what, /set up, and it drew this app's screen; no case has passed on it yet \(3 failed\)/);
+  assert.doesNotMatch(drawn.advice, /nothing yet/);
   assert.doesNotMatch(JSON.stringify(failing.declared), /headless/);
+  const root = tmp('lynkeus-drawn-');
+  assert.equal(headlessRecord(root).rendered, undefined);
+  markHeadlessRendered(root, 'Home');
+  assert.equal(headlessRecord(root).rendered, true);
   const fresh = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 0 } });
   assert.match(fresh.checks.find((c) => c.what.startsWith('headless'))!.what, /set up, not yet seen running this app/);
   const proven = runTargets({ ...facts, headlessRecord: { passed: 3, failed: 1 } });

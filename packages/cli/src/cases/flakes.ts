@@ -201,8 +201,25 @@ export class Flakes {
  * Whether a headless host has rendered this app: the cases kept on it (every ledger under .lynkeus, by `where`),
  * passed and failed. A host that starts is no proof: one may render nothing.
  */
-export const headlessRecord = (root: string): { passed: number; failed: number } =>
-  recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+export const headlessRecord = (root: string): { passed: number; failed: number; rendered?: boolean } => {
+  const record = recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+  return fs.existsSync(renderedFile(root)) ? { ...record, rendered: true } : record;
+};
+
+const renderedFile = (root: string) => path.join(root, '.lynkeus', 'headless-rendered.json');
+
+/**
+ * Notes that a headless host drew this app's screen (`case here --host` read one with elements on it): failed cases
+ * written while authoring no longer make status call headless unable to render it.
+ */
+export const markHeadlessRendered = (root: string, route: string | undefined): void => {
+  try {
+    fs.mkdirSync(path.dirname(renderedFile(root)), { recursive: true });
+    fs.writeFileSync(renderedFile(root), `${JSON.stringify({ at: new Date().toISOString(), route })}\n`);
+  } catch {
+    // A note, not the read's answer.
+  }
+};
 
 /** The same for FastSim: one that is installed and starts may still not start this app. */
 export const fastsimRecord = (root: string): { passed: number; failed: number } => recordOn(root, (where) => !!where?.startsWith('fastsim:'));
