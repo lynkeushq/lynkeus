@@ -311,13 +311,15 @@ LYNKEUS_PORT=8201 npx lynkeus screen
 The host runs your JavaScript against a real backend with the native layer mocked. These are left out on purpose:
 
 - **The real camera and decoder.** `lynkeus os scan` hands the open scanner a value; nothing is decoded.
-- **Complex native gestures.** A swipe is driven through the gesture handler, not by a finger.
+- **Complex native gestures.** A swipe is driven through the gesture handler, not by a finger. A native pager (`react-native-pager-view`, the tab views built on it) does not turn its page on a swipe here. Pressing its tab, or a control that calls `setPage`, does work.
 - **Push delivery.** A simulator can be pushed from outside with `lynkeus os push`.
 - **What a WebView renders.** It is an empty box. The boundary is still testable: what the app sends the WebView and what it does with the messages that come back.
 - **Native crashes.** There is no native code to crash. A native module that is missing surfaces as a Jest error instead.
 - **Pixels.** The host renders nothing to capture. `lynkeus screenshot` and `lynkeus snapshot --pixels` need a simulator; the tree baseline of `lynkeus snapshot` works under the host.
 - **Video.** `case run --video` films a case only where the host offers a `record` command, which it names in `hello`. The built-in headless host draws nothing, so it offers none and a run has no video.
 - **Something leaving the window.** A list here keeps every row it rendered and moves none out of view, so a check that a text has scrolled out of view (`app.see: { text: …, absent: true }` on an item still in a list or scroll view) cannot pass. When it times out on such an item and the list has a `testID` or an accessibility label, the step is reported as unsupported (`this host has no window (…)`), not failed. A list with neither cannot be told apart: the step fails, and its error and `why` say why. Not every row is rendered either: a list renders its first ones (`initialNumToRender`) until it is scrolled, and `app.see` does not scroll here, so reach a row further down with `app.wait: { target: …, scroll: true }`. An absent check of something that was unmounted, such as a closed modal or an error that went away, still works and still fails when the thing stays.
+
+A case that checks saved state after `app.relaunch`, such as a session still signed in, needs care. A headless host started for each case with `--host-command` is started again for the relaunch. It is a new process, and its stores (AsyncStorage, the Keychain, MMKV) live in its memory, so the app comes back with them empty and the run warns that such a check proves nothing. With `--host`, or `--keep-hosts`, each job keeps one host and a relaunch mounts the app again with its storage, as a device keeps it.
 
 For those, run the same cases on a simulator or emulator. Only the way the app is started differs.
 

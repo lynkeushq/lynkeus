@@ -38,6 +38,8 @@ const phoneApp = (options: {
   comesBack?: boolean;
   withToggle?: boolean;
   moves?: boolean;
+  /** A plain button that hides the balance in place; `counter` adds one at each press instead, which a second press does not undo. */
+  withEye?: 'flip' | 'counter';
 }) => {
   const server = Object.assign(new EventEmitter(), {
     connected: true,
@@ -62,7 +64,7 @@ const phoneApp = (options: {
       }
       if (method === 'press' && screen.system && params?.testId !== 'community-slack')
         throw new Error(`press ${String(params?.testId)}: it is under a view the app did not draw`);
-      if (method === 'screen') return { ...screen };
+      if (method === 'screen') return structuredClone(screen);
       if (method === 'find') return screen.elements.find((e) => e.testId === params?.testId || e.text === params?.text) ?? null;
       if (method === 'trace') return { last: 0, events: [] };
       if (method === 'requests') return { inFlight: 0, requests: [] };
@@ -85,6 +87,12 @@ const phoneApp = (options: {
         return { dismissed: kept.splice(0) };
       }
       if (method === 'press') {
+        if (params?.testId === 'balance-eye') {
+          const balance = screen.elements.find((e) => e.testId === 'balance')!;
+          if (options.withEye === 'counter') balance.text = String(Number(balance.text) + 1);
+          else balance.text = balance.text === '$1,234' ? '••••' : '$1,234';
+          return { x: 0, y: 0, mode: 'native' };
+        }
         if (options.moves && params?.testId === 'community-about')
           return { x: 200, y: 320, mode: 'native', moved: { from: { x: 100, y: 300, w: 200, h: 40 }, to: { x: 100, y: 420, w: 200, h: 40 } } };
         if (params?.testId !== 'community-slack') return { x: 0, y: 0, mode: 'native' };
@@ -127,6 +135,20 @@ const phoneApp = (options: {
             // A settings row whose own switch is what it flips.
             button(4, 'notifications-row', 500),
             { i: 5, kind: 'switch' as const, frame: { x: 250, y: 505, w: 40, h: 30 }, enabled: true, depth: 2, parent: 4 },
+          ]
+        : []),
+      ...(options.withEye
+        ? [
+            button(6, 'balance-eye', 600),
+            {
+              i: 7,
+              kind: 'text' as const,
+              testId: 'balance',
+              text: options.withEye === 'counter' ? '0' : '$1,234',
+              frame: { x: 20, y: 640, w: 200, h: 20 },
+              enabled: true,
+              depth: 1,
+            },
           ]
         : []),
     ],
@@ -543,6 +565,41 @@ test('a crawl leaves switches and checkboxes alone and lists them; with toggles 
   assert.equal(pressed.calls.filter((c) => c === 'press hide-balance').length, 2, 'pressed, then flipped back');
   assert.equal(pressed.calls.filter((c) => c === 'press notifications-row').length, 2);
   assert.deepEqual(all.transitions.find((t) => t.button.testId === 'hide-balance')?.problems, []);
+});
+
+test('a plain button that changes the screen only in place is pressed again to put it back, and listed', async () => {
+  const eye = phoneApp({ opensWith: 'appstate', withEye: 'flip' });
+  const out = outDir();
+  const { transitions, inPlace, states } = await crawl({ device: eye.device, outDir: out, depth: 1, maxActions: 20 });
+  assert.equal(eye.calls.filter((c) => c === 'press balance-eye').length, 2, 'pressed, then pressed again');
+  assert.deepEqual(transitions.find((t) => t.button.testId === 'balance-eye')?.inPlace, { restored: true });
+  assert.deepEqual(inPlace, ['Demo.Community #balance-eye']);
+  const balance = Object.values(states)
+    .flatMap((st) => st.elements)
+    .find((e) => e.testId === 'balance');
+  assert.equal(balance?.text, '$1,234');
+  const text = describeCrawl({ transitions, learned: [], reinforced: 0, seconds: 1, spent: false, outDir: out, ...(inPlace ? { inPlace } : {}) });
+  assert.match(text, /changed the screen in place, as a toggle does .*pressed again to put it back.*\n {4}Demo\.Community #balance-eye/);
+
+  const counter = phoneApp({ opensWith: 'appstate', withEye: 'counter' });
+  const counted = await crawl({ device: counter.device, outDir: outDir(), depth: 1, maxActions: 20 });
+  assert.deepEqual(counted.inPlace, ['Demo.Community #balance-eye (pressing it again did not put it back)']);
+});
+
+test('a crawl press on a screen cases.interruptions handles is marked, so no edge is learned through it', async () => {
+  const { interruptionShown } = await import('../commands/runs.js');
+  const lock = [{ see: { text: 'join the', contains: true }, do: [{ 'app.press': '#community-about' }] }];
+  const app = phoneApp({ opensWith: 'appstate' });
+  const { transitions } = await crawl({
+    device: app.device,
+    outDir: outDir(),
+    depth: 1,
+    maxActions: 20,
+    interruption: (screen) => interruptionShown(lock, screen),
+  });
+  const about = transitions.find((t) => t.button.testId === 'community-about');
+  assert.equal(about?.interruption, true);
+  assert.equal(interruptionShown([{ see: '#numpad-1-button', do: [] }], { elements: [] } as unknown as Screen), false);
 });
 
 test('a press whose control moved under the finger says so, and the step after it that fails names it as the likely cause', async () => {

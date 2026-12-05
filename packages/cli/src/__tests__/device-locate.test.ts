@@ -9,7 +9,7 @@ import type { AgentServer } from 'lynkeus-client';
 import type { HelloEvent } from 'lynkeus-protocol';
 
 import { promptNote } from '../cases/runner.js';
-import { appDevice, type DeviceInfo, permissionPromptOf, type Platform, simulatorOfPeer } from '../device/devices.js';
+import { appDevice, type DeviceInfo, focusedWindowOf, permissionPromptOf, type Platform, simulatorOfPeer } from '../device/devices.js';
 import { Device } from '../device/driver.js';
 
 const sim = (id: string, name = 'iPhone 17 Pro'): DeviceInfo => ({ id, name, platform: 'ios', type: 'simulator', connected: true });
@@ -119,4 +119,20 @@ test('an Android permission prompt in front of the app is read from the focused 
   assert.equal(permissionPromptOf('  mCurrentFocus=Window{9b1 u0 com.shop/com.shop.MainActivity}'), undefined);
   assert.match(promptNote('com.google.android.permissioncontroller'), /an Android permission prompt .* `os permissions grant notifications`/);
   assert.match(promptNote('inactive'), /inactive under a prompt the OS draws/);
+});
+
+test('whatever window is in front of an Android app is named, a permission prompt drawn by any activity of the controller too', () => {
+  assert.equal(
+    focusedWindowOf('  mCurrentFocus=Window{9b1 u0 com.android.vending/com.google.android.finsky.activities.MainActivity}'),
+    'com.android.vending/com.google.android.finsky.activities.MainActivity',
+  );
+  assert.equal(focusedWindowOf('  mCurrentFocus=Window{77 u0 NotificationShade}'), 'NotificationShade');
+  assert.equal(focusedWindowOf('  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{5c u0 com.shop/.MainActivity t12}'), 'com.shop/.MainActivity');
+  assert.equal(focusedWindowOf('nothing here'), undefined);
+  assert.equal(
+    permissionPromptOf(
+      '  mCurrentFocus=Window{4f u0 com.android.permissioncontroller/com.android.permissioncontroller.permission.ui.ReviewPermissionsActivity}',
+    ),
+    'com.android.permissioncontroller',
+  );
 });

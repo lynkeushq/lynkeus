@@ -1137,6 +1137,56 @@ test('a failed see says when the scrolls moved nothing and its target was never 
   assert.deepEqual(step.looked?.target, { found: false, seen: [{ atMs: step.looked!.target!.seen[0]!.atMs, scrolls: 0, state: 'not in the tree' }] });
 });
 
+// A sheet over the page whose content does not scroll: a swipe pulling down (finger moving down) closes it.
+const sheetOver = async (closesOn: 'pull' | 'any') => {
+  const { base } = await longPage(undefined, 'stuck');
+  const device = (await base.device()) as unknown as {
+    server: { call: (method: string, params: never) => Promise<unknown> };
+    screen: () => Promise<{ route?: string; presenting?: unknown; elements: unknown[] }>;
+  };
+  const listed = device.screen;
+  const call = device.server.call;
+  const swipes: string[] = [];
+  let open = true;
+  device.server.call = async (method, params) => {
+    if (method === 'swipe') {
+      const { from, to } = params as { from: { y: number }; to: { y: number } };
+      swipes.push(to.y > from.y ? 'pull' : 'push');
+      if (closesOn === 'any' || to.y > from.y) open = false;
+    }
+    return call(method, params);
+  };
+  device.screen = async () => {
+    const screen = await listed();
+    return open ? { ...screen, presenting: { i: 0, modal: false, testId: 'filters-sheet' } } : { ...screen, route: 'Home' };
+  };
+  return { base, swipes };
+};
+
+test('a scroll search in a sheet that does not scroll never pulls it down, which would close it', async () => {
+  const c = parseCase('---\nid: in-sheet\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'in-sheet.md');
+  const { base, swipes } = await sheetOver('pull');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.deepEqual(swipes, ['push']);
+  assert.match(report.evidence?.screen ?? '', /filters-sheet/);
+});
+
+test('a scroll search that closed the sheet it searched says so and shows the screen as it was before', async () => {
+  const c = parseCase('---\nid: closed-sheet\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'closed-sheet.md');
+  const { base, swipes } = await sheetOver('any');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  // It stopped at the first swipe that closed the sheet.
+  assert.deepEqual(swipes, ['push']);
+  assert.match(
+    report.evidence?.why ?? '',
+    /scrolling to look for the target closed the sheet it searched \(now on Home\); the screen below is as it was before the search/,
+  );
+  assert.match(report.evidence?.screen ?? '', /filters-sheet/);
+  assert.match(report.evidence?.screen ?? '', /Profile\.Main/);
+});
+
 test('a failed see whose target is hidden says so, as why does, not that it was never in the tree', async () => {
   // The agent's find passes over what the platform hides (a closed drawer's row); the screen still lists it.
   const c = parseCase('---\nid: hidden-row\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'hidden-row.md');
@@ -1247,7 +1297,9 @@ test('a mock rule nothing matched is a warning naming what went to the network i
   };
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'passed');
-  assert.deepEqual(report.warnings, ['mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network']);
+  assert.deepEqual(report.warnings, [
+    'mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network (a rule matches a request whose path contains it; a trailing slash on either does not matter)',
+  ]);
 });
 
 test('an on block inside a macro runs on the hosts it names, in steps and in teardown, and a teardown that fails is said', async () => {
@@ -2087,8 +2139,11 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
-  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined, forgetsStorage: true });
-  assert.match((report.warnings ?? []).join('\n'), /starts the relaunched app with empty storage/);
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined, forgetsStorage: 'with --keep-hosts it keeps it' });
+  assert.match(
+    (report.warnings ?? []).join('\n'),
+    /starts the relaunched app with empty storage, unlike a device: .*\(a session, a setting\) proves nothing; with --keep-hosts it keeps it/,
+  );
 });
 
 test('the time app.relaunch takes is one of the step’s phases', async () => {

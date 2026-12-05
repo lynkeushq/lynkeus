@@ -41,6 +41,29 @@ export type Transition = {
    * relaunched to come back.
    */
   outside?: { opened?: string; relaunched?: boolean; view?: boolean };
+  /**
+   * The press changed only words or values in place, as a toggle does (an eye that hides a balance): pressed again
+   * to put it back, and whether that worked.
+   */
+  inPlace?: { restored: boolean };
+  /** Pressed on a screen `cases.interruptions` handles (a passcode keypad): not an edge a case should take. */
+  interruption?: boolean;
+};
+
+/**
+ * Whether a press changed the screen in place and nothing else: the same route and layer, every element where it
+ * was, and only words, values or labels different. A plain button that flips a setting (hide a balance, a favorite
+ * star) does that, and what it flipped can stay flipped on the device like a switch's.
+ */
+export const changedInPlace = (before: Screen, after: Screen): boolean => {
+  if (before.route !== after.route || (before.presenting?.i ?? -1) !== (after.presenting?.i ?? -1)) return false;
+  const a = presented(before);
+  const b = presented(after);
+  if (a.length !== b.length || a.length === 0) return false;
+  const place = (e: Element) =>
+    `${e.kind}|${e.testId ?? ''}|${Math.round(e.frame.x)},${Math.round(e.frame.y)},${Math.round(e.frame.w)},${Math.round(e.frame.h)}`;
+  const words = (e: Element) => `${e.text ?? ''}|${e.value ?? ''}|${e.accessibilityLabel ?? ''}`;
+  return a.every((e, i) => place(e) === place(b[i]!)) && a.some((e, i) => words(e) !== words(b[i]!));
 };
 
 /** Where a press that put another app in front leads: no screen of this app. */
@@ -92,6 +115,8 @@ export type CrawlOptions = {
    * passcode, a prompt), as `cases.interruptions` declares it, and the sign-in when it is shown.
    */
   afterRelaunch?: () => Promise<void>;
+  /** Whether a screen is one `cases.interruptions` handles (a lock screen): a press made on it is no way through the app. */
+  interruption?: (screen: Screen) => boolean;
   /** The screen the sign-in begins on (its first wait for a route): a crawl that starts there signs in first. */
   signInFrom?: string;
   /**
@@ -130,7 +155,14 @@ class GateError extends Error {}
 
 export const crawl = async (
   options: CrawlOptions,
-): Promise<{ transitions: Transition[]; states: Record<string, Screen>; gate?: Gate; signedOutOnly?: string[]; toggles?: string[] }> => {
+): Promise<{
+  transitions: Transition[];
+  states: Record<string, Screen>;
+  gate?: Gate;
+  signedOutOnly?: string[];
+  toggles?: string[];
+  inPlace?: string[];
+}> => {
   const { device, memory } = options;
   const readOnly = (options.safety ?? 'read-only') === 'read-only';
   fs.mkdirSync(options.outDir, { recursive: true });
@@ -147,6 +179,8 @@ export const crawl = async (
   const signedOutOnly = new Set<string>();
   // Switches and checkboxes left alone, by where they are: said in the summary with how to press them.
   const untoggled = new Set<string>();
+  // Presses that changed the screen in place, as toggles do, put back by pressing them again.
+  const inPlace = new Set<string>();
   // The routes a signed-out app's root holds, as its gates said.
   const signedOutRoots = new Set<string>();
   let signIns = 0;
@@ -341,7 +375,16 @@ export const crawl = async (
       if (readOnly && wrote.has(pattern(button))) continue;
       if (left.has(pattern(button))) continue;
       const t0 = performance.now();
-      const transition: Transition = { from: key, fromRoute: origin.route, fromLayer: layer, button: label(button), to: '', ms: 0, problems: [] };
+      const transition: Transition = {
+        from: key,
+        fromRoute: origin.route,
+        fromLayer: layer,
+        button: label(button),
+        to: '',
+        ms: 0,
+        problems: [],
+        ...(options.interruption?.(origin) ? { interruption: true } : {}),
+      };
       let sent = false;
       let prior = last;
       try {
@@ -410,6 +453,20 @@ export const crawl = async (
             );
           if (again) await settle();
           else transition.problems.push('a toggle the crawl could not flip back: its setting may stay changed');
+        } else if (!transition.wrote && changedInPlace(origin, after)) {
+          // A button that flips something in place is put back the same way, so the device keeps its setting.
+          const again = await device
+            .waitFor({ target: targetOf(button), timeoutMs: 800 })
+            .then(() => device.press(targetOf(button)))
+            .then(
+              () => true,
+              () => false,
+            );
+          const back = again ? await settle() : undefined;
+          transition.inPlace = { restored: !!back && !changedInPlace(origin, back) && presented(back).length === presented(origin).length };
+          inPlace.add(
+            `${placeOf(origin.route, layer)} ${button.testId ? `#${button.testId}` : JSON.stringify(button.text ?? '')}${transition.inPlace.restored ? '' : ' (pressing it again did not put it back)'}`,
+          );
         }
         report(transition, t0);
         last = { transition, button, node };
@@ -563,6 +620,7 @@ export const crawl = async (
     ...(gate ? { gate } : {}),
     ...(signedOutOnly.size ? { signedOutOnly: [...signedOutOnly] } : {}),
     ...(untoggled.size ? { toggles: [...untoggled].sort() } : {}),
+    ...(inPlace.size ? { inPlace: [...inPlace].sort() } : {}),
   };
   fs.writeFileSync(path.join(options.outDir, 'transitions.json'), JSON.stringify({ transitions, states, ...more }, null, 2));
   return { transitions, states, ...more };
@@ -606,6 +664,8 @@ export const describeCrawl = (r: {
   signedOutOnly?: string[];
   /** Switches and checkboxes not pressed, by where they are. */
   toggles?: string[];
+  /** Presses that changed the screen in place, put back by pressing them again. */
+  inPlace?: string[];
 }): string => {
   const places = new Set<string>();
   for (const t of r.transitions) {
@@ -647,6 +707,12 @@ export const describeCrawl = (r: {
       ? [
           '  not pressed: switches and checkboxes (what they change can stay changed on the device); crawl.toggles: true in lynkeus.config.json or --toggles presses them, each flipped back right after',
           ...listed(r.toggles, 5),
+        ]
+      : []),
+    ...(r.inPlace?.length
+      ? [
+          '  changed the screen in place, as a toggle does (a setting it flips can stay on the device): pressed again to put it back; crawl.never keeps the crawl off one',
+          ...listed(r.inPlace, 5),
         ]
       : []),
     ...(r.spent ? ['  more to find: the press budget ran out; crawl again to go on where it stopped, or pass a larger max or depth'] : []),

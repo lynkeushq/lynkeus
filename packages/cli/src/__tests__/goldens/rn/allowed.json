@@ -4,28 +4,28 @@
     "now": "3c003220b27a175c"
   },
   "surface/help/setup": {
-    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails",
-    "now": "ed2130dfdcec48ba"
+    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails The build's line names repository files setup changed, and an app that did not attach is said not to run when no process of it does.",
+    "now": "fd3c8e99c5084d82"
   },
   "surface/mcp/tool/headless_doctor": {
     "why": "the fix parameter's description says it also adds lynkeus to the jest allow-list",
     "now": "55c2fd934c1d4aac"
   },
   "surface/mcp/tool/setup": {
-    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens",
-    "now": "09169d553f82177d"
+    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens It says the build's line names repository files it changed.",
+    "now": "ed073f08d9563434"
   },
   "surface/help/crawl": {
-    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login",
-    "now": "7c7d7b8775bfef32"
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges.",
+    "now": "d54d3315be93eeaa"
   },
   "surface/mcp/instructions": {
     "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs.",
     "now": "d4a9622eaac9ded4"
   },
   "surface/mcp/tool/crawl": {
-    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles",
-    "now": "b00a1ad304a6fe0f"
+    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles It says in-place presses are restored and interruption screens are not learned.",
+    "now": "a01d2b54dd777127"
   },
   "surface/usage": {
     "why": "crawl gains --toggles",
@@ -60,20 +60,20 @@
     "now": "20b08184bf675953"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause",
-    "now": "6e7815ccd5ea1743"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.",
+    "now": "c349bec01ccbf2e1"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them",
-    "now": "b2337f0ae2a4f035"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.",
+    "now": "c4190ca839d71da9"
   },
   "surface/help/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step",
-    "now": "5f180416346d136c"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too.",
+    "now": "cba0715926790f94"
   },
   "surface/mcp/tool/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step",
-    "now": "1de9fcf2c786bd90"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before.",
+    "now": "6b3d9bfc7efa868f"
   },
   "surface/help/map show": {
     "why": "map show says a screen crawl stood on counts as read",
@@ -118,5 +118,17 @@
   "surface/help/smoke": {
     "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\".",
     "now": "d9fb8b7edaff9890"
+  },
+  "wire/native-window-scrolls": {
+    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down.",
+    "now": "705bfeeb49b9bd97"
+  },
+  "surface/help/ci setup": {
+    "why": "The time estimate counts only cases whose targets include a CI target, and the help says so.",
+    "now": "f0cb346c84eddb56"
+  },
+  "surface/mcp/tool/ci_setup": {
+    "why": "The description says the time covers only cases whose targets include the CI target.",
+    "now": "70b6d84155aba6b3"
   }
 }

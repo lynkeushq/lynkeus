@@ -206,13 +206,15 @@ En un simulador o un emulador, `lynkeus mock` también funciona: responde el age
 El host ejecuta el JavaScript de tu app contra un backend real, con la capa nativa simulada. Eso deja afuera, a propósito:
 
 - **La cámara real y el decodificador.** `os scan` le entrega un valor al escáner; no prueba que el escáner lea.
-- **Los gestos nativos complejos.** Un deslizamiento pasa por el manejador de gestos, no por un dedo.
+- **Los gestos nativos complejos.** Un deslizamiento pasa por el manejador de gestos, no por un dedo. Por eso un paginador nativo (`react-native-pager-view` y las vistas de pestañas que lo usan) no cambia de página cuando se desliza. Lo que sí la cambia es tocar su pestaña o un control que llame a `setPage`.
 - **La entrega de notificaciones push.**
 - **Lo que renderiza un WebView.** Sí se puede probar el borde: qué le envía la app y qué hace con los mensajes que vuelven.
 - **Los fallos nativos.**
 - **Los píxeles.** `lynkeus screenshot` y `lynkeus snapshot --pixels` necesitan un simulador. La comparación por árbol de `snapshot` sí funciona en el host.
 - **Una película del caso.** `case run --video` filma solo donde el host ofrece un comando `record`. Este host no dibuja nada y no lo ofrece.
 - **Que algo salga de la ventana.** Aquí una lista conserva las filas que dibujó y no saca ninguna de la vista, así que no puede pasar una comprobación de que un texto quedó fuera de la vista (`app.see: { text: …, absent: true }` sobre un elemento que sigue dentro de una lista o de un scroll). Si se agota el tiempo con un elemento así, el paso queda como no compatible (`this host has no window (…)`), no como fallido. Eso necesita que la lista tenga `testID` o etiqueta de accesibilidad; si no tiene ninguno no se la puede reconocer, así que el paso falla, y el error y `why` explican el motivo. Tampoco se dibujan todas las filas: una lista muestra las primeras (`initialNumToRender`) hasta que se desplaza, y aquí `app.see` no se desplaza; para llegar a una fila de más abajo usa `app.wait: { target: …, scroll: true }`. Comprobar que algo desapareció del árbol, como un modal que se cerró o un error que se fue, sigue funcionando, y falla si eso sigue ahí.
+
+Ojo con los casos que revisan algo guardado después de `app.relaunch`, por ejemplo que la sesión siga iniciada. Si el host se arranca para cada caso con `--host-command`, el relanzamiento lo vuelve a arrancar: es un proceso nuevo, y como AsyncStorage, el Keychain o MMKV viven en su memoria, la app vuelve con todo vacío. La corrida avisa que esa comprobación no demuestra nada. Con `--host` o `--keep-hosts`, cada job conserva su host y el relanzamiento vuelve a montar la app sin tocar lo guardado, como en un dispositivo.
 
 Para todo eso, ejecuta los mismos casos en un simulador.
 

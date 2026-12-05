@@ -25,8 +25,8 @@ import type {
   TraceEvent,
 } from 'lynkeus-protocol';
 
-import { lynkeusDir } from '../config.js';
-import { androidPermissionPrompt, androidReversePorts, localPort } from '../device/devices.js';
+import { lynkeusDir, runsDir } from '../config.js';
+import { androidInFront, androidReversePorts, localPort } from '../device/devices.js';
 import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
@@ -264,8 +264,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
-  /** A host started again begins with empty storage, where a device keeps it. */
-  forgetsStorage?: boolean;
+  /** A host started again begins with empty storage, where a device keeps it: what keeps it instead. */
+  forgetsStorage?: string;
   /** Told what each frame (and what the step sent) took after its step, with screenshots. */
   onFrames?: (ms: number) => void;
 };
@@ -686,6 +686,17 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
   );
 };
 
+/** Two frames byte for byte alike: the same picture from the same device. */
+const sameFile = (a: string, b: string): boolean => {
+  try {
+    return fs.readFileSync(a).equals(fs.readFileSync(b));
+  } catch {
+    return false;
+  }
+};
+
+/** The route and the layer over it: a scroll that changes them closed something or left. */
+const layerOf = (screen: Screen): string => `${screen.route ?? ''}|${screen.presenting ? (screen.presenting.testId ?? `layer${screen.presenting.i}`) : ''}`;
 const fingerprint = (screen: Screen): string => JSON.stringify(presented(screen).map((e) => [e.testId, textOf(e), Math.round(e.frame.y)]));
 
 const edgesOf = (screen: Screen): RunEdges => {
@@ -932,12 +943,12 @@ export const leftOutside = (opened: string | undefined): string =>
   `this case left the app in the background${opened ? `: a press opened ${opened}` : ' (another app or a system screen is in front)'}; the next case brings it back to the front before it starts`;
 
 /** The Android permission prompt that sent the app to the background, from the device's focused window; undefined on anything else. */
-const permissionPrompt = async (d: Device | undefined): Promise<string | undefined> => {
-  if (!d || d.opened || d.server.hello?.platform !== 'android') return undefined;
+const inFront = async (d: Device | undefined): Promise<{ prompt?: string; window?: string }> => {
+  if (!d || d.opened || d.server.hello?.platform !== 'android') return {};
   const info = await Promise.resolve()
     .then(() => d.resolved())
     .catch(() => undefined);
-  return info && info.platform === 'android' && info.id !== 'headless' ? androidPermissionPrompt(info.id) : undefined;
+  return info && info.platform === 'android' && info.id !== 'headless' ? androidInFront(info.id) : {};
 };
 
 /** What a case that failed under a system permission prompt says: what was in front, and how a run answers it before it comes. */
@@ -1039,6 +1050,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let requestsAfter: number | undefined;
   let markedByHand = false;
   let why: string | undefined;
+  // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
+  let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
   const recorded: RunEvent[] = [];
   let buffer: AppEvent[] = [];
@@ -1325,42 +1338,56 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const scrollTo = async (there: () => Promise<boolean>, upward = false, until?: number): Promise<boolean> => {
     const d = await device();
     if (!d.server.hello?.native) return false;
-    const { w, h } = (await d.screen()).window;
+    searchClosed = undefined;
+    const start = await d.screen();
+    const { w, h } = start.window;
     const x = Math.round(w / 2);
-    const listing = async () => fingerprint(await d.screen());
+    const layer = layerOf(start);
+    let moves = 0;
     const pull = async (from: number, to: number, times: number, direction: RunScroll['direction']): Promise<boolean> => {
       let before: string | undefined;
       for (let i = 0; i < times; i++) {
         if (await there()) return true;
         if (until !== undefined && Date.now() > until) return false;
-        const now = await listing();
+        const shown = await d.screen();
+        // A swipe closed what it searched (a sheet pulled down at its top) or left the route: what is on screen now
+        // is not where the target was looked for.
+        if (layerOf(shown) !== layer) {
+          searchClosed = { screen: start, now: shown };
+          return false;
+        }
+        const now = fingerprint(shown);
         if (now === before) return false;
+        if (before !== undefined && direction === 'down') moves += 1;
         before = now;
-        const shown = trail ? await d.screen() : undefined;
-        const edges = shown ? edgesOf(shown) : undefined;
+        const edges = trail ? edgesOf(shown) : undefined;
         await execute(['swipe', '--from', `${x},${from}`, '--to', `${x},${to}`], base);
         await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
         if (trail && edges) {
           trail.scrollsTotal += 1;
           if (trail.scrolls.length < MAX_SCROLLS_KEPT) {
-            const now = await d.screen();
+            const after = await d.screen();
             // Moved is read off every element, not the two at the edges: a fixed header or tab bar stays put.
             trail.scrolls.push({
               atMs: Date.now() - trail.startedMs,
               direction,
-              moved: fingerprint(now) !== fingerprint(shown!),
+              moved: fingerprint(after) !== fingerprint(shown),
               before: edges,
-              after: edgesOf(now),
+              after: edgesOf(after),
             });
           }
         }
       }
       return there();
     };
-    if (!upward && (await pull(Math.round(h * 0.75), Math.round(h * 0.3), 12, 'down'))) return true;
-    if (until !== undefined && Date.now() > until) return there();
+    const down = { from: Math.round(h * 0.75), to: Math.round(h * 0.3) };
+    if (!upward && (await pull(down.from, down.to, 12, 'down'))) return true;
+    if (searchClosed || (until !== undefined && Date.now() > until)) return there();
     const middle = Math.round(h * 0.5);
-    return pull(middle, middle + 110, 30, 'up');
+    const UP = 110;
+    // A sheet or modal pulled down at its top closes: in one, scroll back up no further than the search went down.
+    const ups = start.presenting ? Math.floor((moves * (down.from - down.to)) / UP) : 30;
+    return ups > 0 ? pull(middle, middle + UP, ups, 'up') : there();
   };
 
   /** On a headless host, whether what an `absent` check names is still in the tree inside a list or scroll view. */
@@ -1702,7 +1729,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!found || found.hidden) continue;
       handling = true;
       try {
-        await performAll(one.do);
+        // Presses made to clear it (a passcode keypad) are no way through the app: the connection does not learn them as edges.
+        const unlearned = (d as { unlearned?: <T>(fn: () => Promise<T>) => Promise<T> }).unlearned;
+        await (typeof unlearned === 'function' ? unlearned.call(d, () => performAll(one.do)) : performAll(one.do));
       } catch (error) {
         const still = await lookUp();
         if (still && !still.hidden) throw error;
@@ -1927,7 +1956,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // A check after it about what was saved would pass or fail on nothing.
       if (options.forgetsStorage)
         warn(
-          'this Lynkeus FastSim starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch proves nothing (a newer FastSim keeps it)',
+          `this host starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch (a session, a setting) proves nothing; ${options.forgetsStorage}`,
         );
     } else {
       const d = await device();
@@ -2594,9 +2623,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         }
       }
       if (taken && (encoding.includes(file) || fs.existsSync(file))) {
+        const previous = lastFrame?.file;
         report.screenshot = file;
         lastFrame = { file, shape };
-        if (unchanged)
+        // The app's tree can stay as it was while the picture changes (dots a keypad draws, a canvas): only a frame
+        // whose pixels are the step before's too is one where nothing happened.
+        if (unchanged && previous && ![file, previous].some((f) => encoding.includes(f)) && sameFile(previous, file))
           warn(
             `${FRAME_UNCHANGED} at step ${index} (${report.step}): the app's screen read as before the step ${EFFECT_WAIT_MS} ms after it, so the action changed nothing the app lists, or its effect came later than the frame`,
           );
@@ -2627,6 +2659,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
       }
     }
+  };
+
+  // A picture of the device's screen when the app went behind something, for a run that keeps no frames.
+  const awayPicture = async (): Promise<string | undefined> => {
+    const file = path.join(runsDir(base.root), 'away', `${c.id}-${Date.now()}.png`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const taken = await execute(['screenshot', file], base).catch(() => undefined);
+    return taken?.code === 0 && fs.existsSync(file) ? file : undefined;
   };
 
   // The picture of what was there when a step failed, taken before teardown changes the screen. The host's own frame
@@ -2698,7 +2738,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     };
     const real = [...new Set(asked.filter((r) => !r.mocked).map((r) => `${r.method.toUpperCase()} ${pathOf(r.url)}`))];
     const network = real.length ? `; ${real.slice(0, 3).join(', ')}${real.length > 3 ? ` and ${real.length - 3} more` : ''} went to the network` : '';
-    return idle.map((rule) => `${rule} never matched${network}`);
+    // A rule matches a request whose path and query contain it, a slash at its end aside: said where the paths differ.
+    return idle.map(
+      (rule) =>
+        `${rule} never matched${network}${network ? ' (a rule matches a request whose path contains it; a trailing slash on either does not matter)' : ''}`,
+    );
   };
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
@@ -3035,9 +3079,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     const away = unreachable(d?.server);
     // A step that failed on its own reading of the screen left no reasons; ask for them, about this case only.
-    const prompt = away ? await permissionPrompt(d) : d && onPhone(d.server) && d.server.appState === 'inactive' ? 'inactive' : undefined;
-    if (prompt) why = `  • ${promptNote(prompt)}`;
-    else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}`;
+    const front = away ? await inFront(d) : {};
+    const prompt = front.prompt ?? (!away && d && onPhone(d.server) && d.server.appState === 'inactive' ? 'inactive' : undefined);
+    // What was in front is kept in a picture, whether or not the run keeps frames: the words alone say little.
+    const picture = away && d && onPhone(d.server) && !steps.find((st) => st.status === 'failed')?.screenshot ? await awayPicture() : undefined;
+    const seen = picture ? ` (picture: ${picture})` : '';
+    const appPackage = d?.appId ?? undefined;
+    const other = front.window && !(appPackage && front.window.startsWith(`${appPackage}/`)) ? front.window : undefined;
+    if (prompt) why = `  • ${promptNote(prompt)}${seen}`;
+    else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}${other ? `; in front: ${other}` : ''}${seen}`;
     else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
     const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
@@ -3047,7 +3097,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       why = [`  • the app opened an in-app browser during the case (${browsers.join(', ')}): FastSim draws none; on a device it is in front of the app`, why]
         .filter(Boolean)
         .join('\n');
-    const screen = d?.server.connected && !away ? await d.screen().catch(() => undefined) : undefined;
+    let screen = d?.server.connected && !away ? await d.screen().catch(() => undefined) : undefined;
+    if (searchClosed) {
+      const was = searchClosed.screen.presenting
+        ? `closed the ${searchClosed.screen.presenting.modal ? 'modal' : 'sheet'} it searched`
+        : `left ${searchClosed.screen.route ?? 'the screen'}`;
+      why = [
+        `  • scrolling to look for the target ${was} (now on ${searchClosed.now.route ?? '?'}${searchClosed.now.presenting ? ' with a layer' : ''}); the screen below is as it was before the search. Give the step scroll: false, or scroll inside it with app.swipe first`,
+        why,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      screen = searchClosed.screen;
+    }
     const logbox = logboxNote(screen);
     if (logbox && !why?.includes("React Native's LogBox")) why = [`  • ${logbox}`, why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {

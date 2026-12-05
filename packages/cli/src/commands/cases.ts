@@ -751,7 +751,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const home = config.base ?? ctx.root;
   const files = caseFiles(ctx.args, home, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
-  const target = as.target ? undefined : ctx.flags.host && typeof ctx.flags['host-command'] !== 'string' ? 'headless' : undefined;
+  // The host the flags start is a target too: a case whose own targets leave it out is not run there (with or
+  // without --jobs), as `--on` would leave it out.
+  const hostCommand = typeof ctx.flags['host-command'] === 'string' ? ctx.flags['host-command'] : undefined;
+  const target: TargetName | undefined = as.target
+    ? undefined
+    : ctx.flags.host && hostCommand === undefined
+      ? 'headless'
+      : startsHeadless(hostCommand)
+        ? 'headless'
+        : startsFastsim(hostCommand)
+          ? 'fastsim'
+          : undefined;
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
   const cases = files.flatMap(readCases).filter((c) => {
@@ -1380,7 +1391,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                       }
                     : {}),
                   // A host the run started is started again for a relaunch, as the next case would find it.
-                  ...(fastsimHosts && !kitCapabilities(hostCommand, ctx.root).includes('keep-storage') ? { forgetsStorage: true } : {}),
+                  // A headless host started again is a new process with in-memory stores: a kept one is remounted instead.
+                  ...(fastsimHosts && !kitCapabilities(hostCommand, ctx.root).includes('keep-storage')
+                    ? { forgetsStorage: 'a newer FastSim keeps it' }
+                    : headlessHosts && !keepHosts
+                      ? { forgetsStorage: 'with --keep-hosts (or --host) each job keeps its headless host, which a relaunch remounts with its storage' }
+                      : {}),
                   ...(hostCommand && port !== undefined
                     ? {
                         relaunch: async () => {
@@ -2153,7 +2169,7 @@ export const caseCommands = [
       'dry-run': { type: 'boolean', help: 'parse and list the steps without running them' },
       brief: {
         type: 'boolean',
-        help: "with --on: only the cases that did not pass, each target's count and notes cut to a line, a long one to its first clause (a suite on several targets)",
+        help: "with --on: only the cases that did not pass, each target's count and notes cut to a line, a long one to its first clause, and a failure's first screen line (a suite on several targets)",
       },
       verbose: {
         type: 'boolean',

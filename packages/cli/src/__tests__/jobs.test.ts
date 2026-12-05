@@ -365,7 +365,10 @@ test('setup opens a dev client itself on the Simulator it built for, when Expo�
   const again = await runSetup(ctxFor(root, []), {}, silent);
   assert.equal(again.ok, false);
   assert.deepEqual(silent.streamed, []);
-  assert.match(again.lines.at(-1)!.text, /installed and was launched, but it did not attach.*rebuild: true/);
+  assert.match(
+    again.lines.at(-1)!.text,
+    /installed and its launch was asked for, but it did not attach on port \d+; no process of com\.shop runs on the device.*rebuild: true/,
+  );
 });
 
 test('a dev client on Android is launched with Metro’s URL, not from its icon', async () => {
@@ -720,8 +723,16 @@ test('setup installs a bare app’s CocoaPods before its iOS build when they are
   write(root, { 'ios/Podfile.lock': lock, 'ios/Pods/Manifest.lock': lock });
   assert.equal(podsStale(root), 'ios/Podfile.lock lacks Lynkeus');
   let built = false;
+  // The repository before: a file the person was already editing; pod install rewrites the lockfile.
   const deps = fakeDeps({
-    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : a.includes('get_app_container') ? { code: 1, stdout: '' } : undefined),
+    answer: (a) =>
+      a[0] === 'git'
+        ? { code: 0, stdout: ` M src/App.tsx\n${built ? ' M ios/Podfile.lock\n' : ''}` }
+        : a.includes('list')
+          ? { code: 0, stdout: simulators(true) }
+          : a.includes('get_app_container')
+            ? { code: 1, stdout: '' }
+            : undefined,
     metro: () => true,
     attach: () => (built ? hello : undefined),
     build: () => {
@@ -730,6 +741,10 @@ test('setup installs a bare app’s CocoaPods before its iOS build when they are
     },
   });
   const result = await runSetup(ctxFor(root, []), {}, deps);
+  assert.match(
+    result.lines.find((l) => l.step === 'ios build')?.text ?? '',
+    /; changed in the repository: ios\/Podfile\.lock \(git diff shows how; keep or revert it\)$/,
+  );
   assert.deepEqual(deps.streamed, [
     ['bundle', 'install'],
     ['bundle', 'exec', 'pod', 'install'],

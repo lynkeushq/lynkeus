@@ -19,7 +19,7 @@ import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
 import { macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
-import { DEFAULT_PORT, edgesFile, lynkeusDir, portFromEnv } from '../config.js';
+import { DEFAULT_PORT, edgesFile, type LynkeusConfig, lynkeusDir, portFromEnv } from '../config.js';
 import { markHeadlessRendered } from '../cases/flakes.js';
 import { freePorts } from '../cases/portClaim.js';
 import * as edges from '../knowledge/edges.js';
@@ -168,8 +168,14 @@ export const describeNext = ({ groups, unreached }: ReturnType<typeof nextScreen
   'smoke opens every route it can reach in one run: use it when the question is only whether each screen opens',
 ];
 
-// A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone.
-const draftableEdges = <E extends { typed?: boolean }>(observed: E[]): E[] => observed.filter((e) => !e.typed);
+// A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone, nor
+// one made while handling a lock screen or a sign-in (a passcode keypad): cases.interruptions and crawl.login do that.
+const draftableEdges = <E extends { typed?: boolean; via?: string }>(observed: E[], config: LynkeusConfig): E[] => {
+  const login = config.crawl?.login;
+  const loginSteps = typeof login === 'string' ? (config.cases?.macros?.[login] ?? []) : (login ?? []);
+  const handling = new Set(stepIds([...(config.cases?.interruptions ?? []).flatMap((i) => i.do), ...loginSteps].map((value) => ({ value }))));
+  return observed.filter((e) => !e.typed && !(e.via !== undefined && handling.has(e.via)));
+};
 
 export const coverageCommands = [
   define({
@@ -208,7 +214,7 @@ export const coverageCommands = [
             graph,
             coverage.covered.length ? coverage.covered : start ? [start] : [],
             coverage.uncovered,
-            draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)))),
+            draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config),
             macros as Record<string, unknown[]>,
           )
         : undefined;
@@ -347,7 +353,7 @@ export const coverageCommands = [
       const first = begin ? { route: begin } : await startOf(ctx, Object.keys(graph.screens));
       if (!first) return { text: 'case new needs --from <Route>, or cases.start in lynkeus.config.json: the route graph has no screens to begin on', code: 2 };
       // Only testIDs still in the source: an edge kept from before a rename would press a control that is gone.
-      const observedEdges = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
+      const observedEdges = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config);
       const current = currentIds(ctx.root, graph);
       const read = coverageFor(ctx, undefined);
       // A project with no cases yet has no way to offer; the route map's plan still is one.
@@ -467,7 +473,7 @@ export const wayHere = (ctx: Base, route: string | undefined): string[] | undefi
   const way = typeof read === 'string' ? undefined : wayTo(usable, read.seen, route, { macros: Object.keys(config.macros ?? {}) });
   const from = config.start ?? Object.keys(graph.screens)[0];
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
-  const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
+  const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config);
   const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
   const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path, from);
   if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });

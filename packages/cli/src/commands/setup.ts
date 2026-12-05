@@ -15,7 +15,7 @@ import type { HelloEvent } from 'lynkeus-protocol';
 import { declaredTargets } from '../cases/onTargets.js';
 import { type BuildConfig, DEFAULT_PORT, loadConfig, portFromEnv, runsDir } from '../config.js';
 import { appIdsOf, type DevMenuOutcome, finishDevMenuOnboarding, usesDevClient } from '../device/devMenu.js';
-import { androidReversePorts, type DeviceInfo, parseAdbDevices } from '../device/devices.js';
+import { androidReversePorts, type DeviceInfo, parseAdbDevices, runsInLaunchctl } from '../device/devices.js';
 import { iosLaunchArgv } from '../device/launchArgs.js';
 import { type Ctx, define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
@@ -275,6 +275,38 @@ const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metro
     }
   }
   return deps.exec('adb', ['-s', device.id, 'shell', 'monkey', '-p', appId, '-c', 'android.intent.category.LAUNCHER', '1']);
+};
+
+/**
+ * Whether the app's process runs on the device after a launch: a launch command that exits 0 may still start nothing
+ * (an app whose data was cleared, a crash at start). Undefined where it cannot be asked (a phone on iOS).
+ */
+const processRuns = async (deps: SetupDeps, device: BuildDevice, appId: string): Promise<boolean | undefined> => {
+  if (device.platform === 'android') {
+    const ran = await deps.exec('adb', ['-s', device.id, 'shell', 'pidof', appId]).catch(() => undefined);
+    return ran ? ran.code === 0 && ran.stdout.trim().length > 0 : undefined;
+  }
+  if (device.type === 'physical') return undefined;
+  const ran = await deps.exec('xcrun', ['simctl', 'spawn', device.id, 'launchctl', 'list']).catch(() => undefined);
+  return ran?.code === 0 ? runsInLaunchctl(ran.stdout, appId) : undefined;
+};
+
+/** Said after a launch that brought no app: whether it runs at all, which the next step depends on. */
+const notRunning = async (deps: SetupDeps, device: BuildDevice, appId: string): Promise<string> =>
+  (await processRuns(deps, device, appId)) === false
+    ? `; no process of ${appId} runs on the device, so the launch started nothing or it quit at once (a crash at start: ${device.platform === 'android' ? '`adb logcat`' : "the Simulator's log"} says why)`
+    : '';
+
+/** The files git sees changed in the project, as `git status --porcelain` lists them; none outside a repository. */
+const dirtyFiles = async (deps: SetupDeps, root: string): Promise<Set<string>> => {
+  const ran = await deps.exec('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, timeoutMs: 10_000 }).catch(() => undefined);
+  if (ran?.code !== 0) return new Set();
+  return new Set(
+    ran.stdout
+      .split('\n')
+      .filter((l) => l.trim())
+      .map((l) => l.slice(3).trim()),
+  );
 };
 
 const seconds = (ms: number) =>
@@ -595,7 +627,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       }
       return fail(
         `${platform} app`,
-        `the build setup made is installed and was launched, but it did not attach on port ${driverPort}: Metro's log says whether the bundle loaded (rebuild: true builds it again)`,
+        `the build setup made is installed and its launch was asked for, but it did not attach on port ${driverPort}${await notRunning(deps, device, appId)}: Metro's log says whether the bundle loaded (rebuild: true builds it again)`,
         path.join(dir, 'metro.log'),
       );
     }
@@ -613,6 +645,13 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
       say(`${platform}: the installed ${appId} did not attach; building`);
     }
 
+    // What the prepare steps and the build change in the repository (`pod install` rewrites ios/Podfile.lock) is said:
+    // the person's tree is theirs.
+    const dirtyBefore = await dirtyFiles(deps, ctx.root);
+    const changedNote = async () => {
+      const now = [...(await dirtyFiles(deps, ctx.root))].filter((f) => !dirtyBefore.has(f));
+      return now.length ? `; changed in the repository: ${now.join(', ')} (git diff shows how; keep or revert it)` : '';
+    };
     // A bare app's Pods, missing or without the native module init added (the build fails on
     // Pods-…-input-files.xcfilelist): installed before the build, as the person would have to.
     const before = runtime.beforeBuild?.(ctx.root, device) ?? [];
@@ -668,7 +707,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     fs.writeFileSync(stampFile, JSON.stringify({ key, at: new Date().toISOString(), device: device.id, command: argv }));
     done(
       `${platform} build`,
-      `${argv.join(' ')}, ${seconds(deps.now() - started)}${unopened ? `; built and installed, though Expo's own step to open it failed (exit ${code}), so setup opens it` : ''} (log ${rel(ctx.root, log)})`,
+      `${argv.join(' ')}, ${seconds(deps.now() - started)}${unopened ? `; built and installed, though Expo's own step to open it failed (exit ${code}), so setup opens it` : ''} (log ${rel(ctx.root, log)})${await changedNote()}`,
     );
 
     // On a Simulator setup opens a dev client itself, on the device it built for; otherwise the build opened the app.
@@ -687,7 +726,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     if (!hello)
       return fail(
         `${platform} app`,
-        `no ${platform} app attached on port ${driverPort} after the build${appId ? ' and a relaunch' : ''}: Metro's log says whether the bundle loaded`,
+        `no ${platform} app attached on port ${driverPort} after the build${appId ? ` and a relaunch${await notRunning(deps, device, appId)}` : ''}: Metro's log says whether the bundle loaded`,
         path.join(dir, 'metro.log'),
       );
     // A new development build opens Expo's dev-menu onboarding sheet over the app on its first launch, a native view
@@ -810,7 +849,7 @@ export const setupCommands = [
     group: 'drive',
     summary: 'From a fresh app to an attached one, in one call: init, the device, Metro, the development build, launch, attach, status',
     details:
-      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`; `build` in lynkeus.config.json names the iOS `scheme` and `configuration`, the Android `variant` such as devDebug, the `appId` that build installs, the project's own `command` (run with LYNKEUS_DEVICE_ID set), and the `env` the build and Metro get), unless the build it made last is installed (then it only launches it; `--rebuild` builds again) or the app is installed from a build of the project's own and attaches when opened, with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path; a failed build of an app with several schemes or flavors names them and the `build` key that picks one. It never wipes a device, and boots only one the project or `--device` names.",
+      "Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`; `build` in lynkeus.config.json names the iOS `scheme` and `configuration`, the Android `variant` such as devDebug, the `appId` that build installs, the project's own `command` (run with LYNKEUS_DEVICE_ID set), and the `env` the build and Metro get), unless the build it made last is installed (then it only launches it; `--rebuild` builds again) or the app is installed from a build of the project's own and attaches when opened, with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path; a failed build of an app with several schemes or flavors names them and the `build` key that picks one. The build's line names the files in the repository the prepare steps and the build changed (`pod install` rewrites ios/Podfile.lock), and an app that did not attach is said not to run when no process of it does. It never wipes a device, and boots only one the project or `--device` names.",
     flags: {
       platform: { type: 'list', help: "ios, android or both (default: those in cases.targets, else the app's)", value: 'name' },
       device: { type: 'string', help: 'with one platform: Simulator name or udid, AVD name, or adb serial; one not up is booted', value: 'name' },
@@ -825,7 +864,7 @@ export const setupCommands = [
     session: false,
     mcp: 'core',
     mcpDetails:
-      "One call to connect the app: init if needed; per platform (default: cases.targets' ios/android) the device (a booted one, or the config's `device`/`avd`, booted and said), Metro, the dev build, launch, attach; then status. Re-runnable. Answers a line per step; logs in .lynkeus/runs/setup; a failure gives its last log lines. An app with several schemes/flavors, or a build that needs the project's own script or env: `build` in lynkeus.config.json ({ ios: { scheme, configuration, appId, command }, android: { variant, appId, command }, env }); a failed build names the keys and values.",
+      "One call to connect the app: init if needed; per platform (default: cases.targets' ios/android) the device (a booted one, or the config's `device`/`avd`, booted and said), Metro, the dev build, launch, attach; then status. Re-runnable. Answers a line per step (the build's names repository files it changed, such as ios/Podfile.lock: tell the person); logs in .lynkeus/runs/setup; a failure gives its last log lines. An app with several schemes/flavors, or a build that needs the project's own script or env: `build` in lynkeus.config.json ({ ios: { scheme, configuration, appId, command }, android: { variant, appId, command }, env }); a failed build names the keys and values.",
     run: async (ctx) => {
       const platforms = Array.isArray(ctx.flags.platform)
         ? (ctx.flags.platform as string[])

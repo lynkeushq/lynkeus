@@ -51,6 +51,8 @@
 - `build` in `lynkeus.config.json` tells `setup` the iOS `scheme` and `configuration`, the Android `variant` (`devDebug`), the `appId` that build installs, the project's own `command` (run with `LYNKEUS_DEVICE_ID`), and the `env` the build and Metro get.
 - `headless doctor --fix` adds `lynkeus-[^/]+/` to the allow-list of the jest config's `transformIgnorePatterns`.
 - On headless, `cases.nativeMocks` answers `getConstants()` with the constants it sets, takes `"Module.getConstants"` as the call, and returns a `{ "result": r, "sync": true }` answer directly, from the host's start.
+- `crawl` presses a plain button again when its press changed the screen only in place (an eye button that hides a balance), to put the setting back, and lists such presses in its summary.
+- `setup` names the files in the repository its prepare steps and build changed (`pod install` rewrites `ios/Podfile.lock`), so you can keep or revert them.
 
 ### Changed
 
@@ -97,6 +99,17 @@
 - A case that fails under an Android permission prompt says so and how to grant it (`os permissions grant notifications`), instead of only that the app went to the background.
 - The flaky warning compares runs only against the same config, headless entry and fixtures, so failures while a case was being written are not counted against it.
 - The note about a second device's app on the same port says which app answered and that the other waits (not an error); an app refused for another token is named.
+- `app.see` searching inside a bottom sheet or modal no longer scrolls up further than it scrolled down, which closed the sheet; a search that still closes it or leaves the screen stops, and the failure shows the screen as it was before the search.
+- Request URLs recorded on a device no longer carry a trailing `/` and a doubled query (React Native's URL polyfill), and mock rules ignore a trailing slash, so a route copied from a device matches on headless; the "never matched" warning says how paths match.
+- `case run --host-command … --jobs` honors a case's `targets:` and skips a case that leaves headless (or FastSim) out.
+- `why` no longer blames a request that failed before the app reached the screen for a missing target; it calls it unrelated.
+- A failure on a one-target run no longer suggests running that target alone, and `--brief` failures on device targets include the screen's first line.
+- Evidence and the unchanged-frame warning no longer flag a press whose picture changed (a keypad drawing its dots) when the element tree did not.
+- `crawl` does not learn edges from presses on a screen `cases.interruptions` handles (a lock-screen keypad), and `case new` starts from a project macro that begins on the case's start screen.
+- "The app went to the background" names the Android window in front (a system permission dialog) and attaches a picture of the device.
+- `setup` says when no process of the app runs after a launch that did not attach, instead of saying it was launched.
+- `ci setup`'s time estimate counts only the cases whose targets include the CI target, and says how many it left out.
+- A headless host started again for `app.relaunch` (one per case with `--host-command`) warns that the app came back with empty storage, and names `--keep-hosts`.
 
 ## 0.7.6
 

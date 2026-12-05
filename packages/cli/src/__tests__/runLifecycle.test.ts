@@ -568,6 +568,14 @@ test('a case its targets leave out of a host run is listed as skipped and counte
   fs.writeFileSync(path.join(p.root, 'cases', 'device.md'), '---\nid: device\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
   const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
   assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1 case parsed, nothing run/);
+  // A host command (headless or FastSim) with no --on leaves it out too, with jobs or without.
+  for (const [command, label] of [
+    ['npx lynkeus headless start --port {port}', 'headless'],
+    ['fastsim-run ./bundle {port}', 'fastsim'],
+  ] as const) {
+    const hosted = await execute(['case', 'run', '--host-command', command, '--dry-run'], p.base);
+    assert.match(hosted.text ?? '', new RegExp(`⏭️ device: skipped on ${label}: its targets are ios, android`), hosted.text);
+  }
 });
 
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
@@ -611,8 +619,10 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
   const { runCase, FRAME_UNCHANGED } = await import('../cases/runner.js');
   const { parseCase } = await import('../cases/format.js');
   // A keypad: a tap reaches the app's JavaScript a moment after it lands, as on a busy Simulator.
-  const keypad = (effect: boolean) => {
+  // `drawn`: the press draws on the screen (a PIN dot) without changing what the app lists.
+  const keypad = (effect: boolean, drawn = false) => {
     let amount = '';
+    let dots = 0;
     let commit = 1;
     const key = { i: 0, kind: 'button', testId: 'key-1', text: '1', frame: { x: 0, y: 400, w: 100, h: 60 }, enabled: true, depth: 1 };
     const screen = () => ({
@@ -631,6 +641,7 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
       screen: async () => screen(),
       press: async () => {
         const tapped = commit;
+        if (drawn) dots += 1;
         if (effect)
           setTimeout(() => {
             amount += '1';
@@ -638,7 +649,7 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
           }, 250);
         return { x: 50, y: 430, mode: 'native', commit: tapped };
       },
-      screenshot: async (file: string) => fs.writeFileSync(file, amount || '0'),
+      screenshot: async (file: string) => fs.writeFileSync(file, `${amount || '0'}${'•'.repeat(dots)}`),
       trace: async () => ({ last: 0, events: [] }),
       requests: async () => ({ inFlight: 0, requests: [] }),
       waitFor: async () => undefined,
@@ -649,9 +660,9 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
       command: async () => ({}),
     } as unknown as Device;
   };
-  const run = async (effect: boolean) => {
+  const run = async (effect: boolean, drawn = false) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-effect-'));
-    const app = keypad(effect);
+    const app = keypad(effect, drawn);
     const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
     return runCase(parseCase('---\nid: k\n---\nsteps:\n  - app.press: "#key-1"\n  - app.press: "#key-1"\n', 'k.md'), {
       base,
@@ -666,7 +677,11 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
   );
   assert.ok(!(typed.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)));
   const dead = await run(false);
-  assert.match((dead.warnings ?? []).join('\n'), /frame unchanged after an action at step 1/);
+  // The first action has no frame before it to compare with.
+  assert.match((dead.warnings ?? []).join('\n'), /frame unchanged after an action at step 2/);
+  // The tree read as before, but the picture changed: not flagged.
+  const dotted = await run(false, true);
+  assert.ok(!(dotted.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)), (dotted.warnings ?? []).join('\n'));
 });
 
 test('a request wait that fails on Android names a localhost port the app sent to that nobody forwarded, and the key', async () => {

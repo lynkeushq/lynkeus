@@ -203,14 +203,28 @@ export const pickAgentDevice = async (wanted?: string): Promise<DeviceInfo> => {
  * (the permission controller is its own activity, so the app reads as gone to the background). Undefined for any
  * other window, or when adb cannot say.
  */
-export const permissionPromptOf = (dumpsys: string): string | undefined =>
-  /mCurrentFocus=Window\{[^}]*?\s([\w.]*permissioncontroller[\w.]*)\/[\w.$]*GrantPermissionsActivity/i.exec(dumpsys)?.[1];
+export const permissionPromptOf = (dumpsys: string): string | undefined => {
+  const pkg = focusedWindowOf(dumpsys)?.split('/')[0];
+  return pkg && /permissioncontroller/i.test(pkg) ? pkg : undefined;
+};
 
-export const androidPermissionPrompt = async (serial: string): Promise<string | undefined> => {
+/**
+ * The window that has the focus, as `package/Activity` (or the window's name when it has no activity), from
+ * `dumpsys window`: what is in front of the app. The focused app's activity stands in when no window has the focus.
+ */
+export const focusedWindowOf = (dumpsys: string): string | undefined =>
+  /mCurrentFocus=Window\{[^}]*?\su\d+\s([^\s}]+)\}/.exec(dumpsys)?.[1] ?? /mFocusedApp=ActivityRecord\{[^}]*?\su\d+\s([^\s}]+)/.exec(dumpsys)?.[1];
+
+/** What is in front on an Android device: a permission prompt by its package, else the focused window; empty when adb cannot say. */
+export const androidInFront = async (serial: string): Promise<{ prompt?: string; window?: string }> => {
   try {
     const { stdout } = await run('adb', ['-s', serial, 'shell', 'dumpsys', 'window'], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
-    return permissionPromptOf(stdout);
+    const prompt = permissionPromptOf(stdout);
+    const window = focusedWindowOf(stdout);
+    return { ...(prompt ? { prompt } : {}), ...(window ? { window } : {}) };
   } catch {
-    return undefined;
+    return {};
   }
 };
+
+export const androidPermissionPrompt = async (serial: string): Promise<string | undefined> => (await androidInFront(serial)).prompt;

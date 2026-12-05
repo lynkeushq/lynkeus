@@ -97,6 +97,9 @@ export const skippedOn = (meta: Record<string, unknown>, target: TargetName, lab
   return hit ? undefined : `skipped on ${label}: its targets are ${own.join(', ')}`;
 };
 
+/** The first line of a failure's screen as the report kept it: route, navigators, the layer over it. */
+const screenLine = (report: CaseReport): string | undefined => report.evidence?.screen?.split('\n')[0]?.trim() || undefined;
+
 export type SuiteReport = CaseReport & { retried?: boolean; firstTry?: string };
 /** What one target's run answers: `reports` is missing when it could not start (its `text` says why). */
 export type SuiteResult = Result & { reports?: SuiteReport[]; notes?: string[] };
@@ -349,11 +352,16 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           `${MARK.failed} ${lane.label.padEnd(width)}  ${alike.length} cases${line.slice(line.indexOf(' — '))}: ${shown.join(', ')}${alike.length > shown.length ? ` and ${alike.length - shown.length} more` : ''}`,
         );
         if (o.verbose) lines.push(indent(o.detail(report), '    '));
+        else if (screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
         continue;
       }
       lines.push(line);
       if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
-      else lines.push(...telling.map((w) => `    ⚠ ${w}`));
+      else {
+        // Where the app stood when it failed, in one line: the route, the layer over it.
+        if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
+        lines.push(...telling.map((w) => `    ⚠ ${w}`));
+      }
     }
   if (warned.length)
     lines.push(
@@ -395,7 +403,11 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   if (incomplete) lines.push(incomplete);
   const failed = results.some(({ result }) => (result.code ?? 0) !== 0 || !result.reports) || incomplete !== undefined;
   if (failed && !o.verbose && results.some(({ result }) => count(result.reports, 'failed') > 0))
-    lines.push("a failure's screen and requests: run that target again alone, or with verbose");
+    lines.push(
+      results.length > 1
+        ? "a failure's whole screen and requests: run that target again alone, or with verbose"
+        : "a failure's whole screen and requests: run it again with verbose",
+    );
 
   // `case stop` in this process stops each target's run itself, not this one.
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : results.some(({ result }) => result.code === 130) ? 'stopped with case stop' : undefined;

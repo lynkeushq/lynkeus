@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { Flakes } from '../cases/flakes.js';
 import { readCases } from '../cases/format.js';
-import { targetSlug, type TargetName } from '../cases/onTargets.js';
+import { skippedOn, targetSlug, type TargetName } from '../cases/onTargets.js';
 import { gitOf } from '../cases/runfile.js';
 import type { LynkeusConfig } from '../config.js';
 import { define } from '../registry.js';
@@ -87,16 +87,20 @@ export const caseSeconds = (
   root: string,
   config: LynkeusConfig,
   targets: TargetName[],
-): { cases: number; seconds?: number; timed?: number; from?: string; to?: string } => {
+): { cases: number; seconds?: number; timed?: number; from?: string; to?: string; elsewhere?: number } => {
   const files = caseFiles([], config.cases?.base ?? root, config.cases?.dir);
   if (typeof files === 'string') return { cases: 0 };
-  const ids = files.flatMap(readCases).map((c) => c.id);
+  const all = files.flatMap(readCases);
   let ms = 0;
   const timed = new Set<string>();
+  const runs = new Set<string>();
   const dates: string[] = [];
   for (const target of targets.length ? targets : (['headless'] as TargetName[])) {
     const ledger = new Flakes(path.join(root, '.lynkeus', `flakes.${targetSlug(target)}.json`));
     const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+    // A case whose own targets leave this one out (a device-only case) does not run there, nor count in its time.
+    const ids = all.filter((c) => !skippedOn(c.meta, target)).map((c) => c.id);
+    for (const id of ids) runs.add(id);
     for (const id of ids) {
       // The last passing run that kept no frames or film: an evidence run takes many times longer and would
       // skew the estimate.
@@ -108,7 +112,12 @@ export const caseSeconds = (
     }
   }
   dates.sort();
-  return { cases: ids.length, ...(timed.size ? { seconds: Math.round(ms / 1000), timed: timed.size, from: dates[0], to: dates.at(-1) } : {}) };
+  const elsewhere = all.length - runs.size;
+  return {
+    cases: runs.size,
+    ...(elsewhere ? { elsewhere } : {}),
+    ...(timed.size ? { seconds: Math.round(ms / 1000), timed: timed.size, from: dates[0], to: dates.at(-1) } : {}),
+  };
 };
 
 /** Where an estimate comes from, so a jump in it can be traced to the runs it read. */
@@ -312,7 +321,7 @@ export const setupCi = (
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
     `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, and one comment that says what broke and which change caused it`,
     `runner: ${plan.runner}${plan.runner.startsWith('macos') ? ' (FastSim iOS needs Apple Silicon)' : ''}`,
-    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}`,
+    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}${time.elsewhere ? `; ${time.elsewhere} more are not run in CI (their targets: name no CI target)` : ''}`,
     config.ci?.backend
       ? `backend: \`${config.ci.backend.up}\` (ci.backend)`
       : api
@@ -427,7 +436,7 @@ export const ciSetupCommands = [
     group: 'runs',
     summary: 'Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees',
     details:
-      'Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the run kept as an artifact, and one pull request comment, updated each push: what broke and which change caused it, expected against on screen, the steps, how to reproduce it, and the picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).',
+      'Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long (from this machine’s last passing runs of the cases whose targets: include a CI target; device-only cases are counted apart), and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the run kept as an artifact, and one pull request comment, updated each push: what broke and which change caused it, expected against on screen, the steps, how to reproduce it, and the picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).',
     flags: {
       write: { type: 'boolean', help: 'write the workflow, once the person agreed to the plan' },
       force: { type: 'boolean', help: 'overwrite the workflow, or write it beside another that runs Lynkeus' },
@@ -437,7 +446,7 @@ export const ciSetupCommands = [
     session: false,
     mcp: 'core',
     mcpDetails:
-      'Answers the plan for running the cases in CI on each pull request (detected CI, targets, runner, time, backend, secrets). Show it to the person; call again with write: true only after they agree. Secrets: give them the commands; never ask for a value.',
+      'Answers the plan for running the cases in CI on each pull request (detected CI, targets, runner, time of the cases whose targets include the CI target, backend, secrets). Show it to the person; call again with write: true only after they agree. Secrets: give them the commands; never ask for a value.',
     run: async (ctx) => {
       const done = setupCi(ctx.root, ctx.config, { write: !!ctx.flags.write, force: !!ctx.flags.force, baseFrames: !!ctx.flags['base-frames'] });
       return { text: done.lines.join('\n'), json: done, ...(done.ok ? {} : { code: 1 }) };

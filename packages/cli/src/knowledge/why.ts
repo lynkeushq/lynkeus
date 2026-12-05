@@ -290,6 +290,16 @@ const BODY_TROUBLE = /error|exception|fail|invalid|unexpected|undefined|null is 
 // Logged for other reasons than data: a missing translation, a deprecation.
 const NOT_ABOUT_DATA = /translation|MISSING_TRANSLATION|i18n|intl|deprecat/i;
 
+/**
+ * When the app's current screen began, on the requests' clock: the last press before it reached the route it is on,
+ * or its arrival there without one. Undefined when the trace says neither.
+ */
+const screenSince = (trace: TraceEvent[] | undefined): number | undefined => {
+  const arrived = trace?.findLast((t) => t.kind === 'route')?.t;
+  if (arrived === undefined) return undefined;
+  return trace!.findLast((t) => t.kind === 'touch' && t.t <= arrived)?.t ?? arrived;
+};
+
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   const els = e.screen.elements;
@@ -453,7 +463,12 @@ export const explain = (e: Evidence): Finding[] => {
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
     if (missing && target) {
-      const failed = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      // A request is this screen's when it started after the action that brought the app here (or, without one, after
+      // the app got here); one an earlier screen sent says nothing about what this one lacks.
+      const since = screenSince(e.trace);
+      const failed = since === undefined ? failing : failing.filter((r) => r.startedAt >= since);
+      const elsewhere = failing.filter((r) => !failed.includes(r));
       const again = [...new Set(recovered.map(routeOfRequest))].slice(-3).map((route) => latest.get(route)!);
       if (!failed.length && !offline.length && again.length)
         out.push({
@@ -471,6 +486,11 @@ export const explain = (e: Evidence): Finding[] => {
             .join(
               ', ',
             )} failed: the screen is likely showing its empty or error state instead.${failed.some((r) => r.mocked) ? ' A mocked answer is the case’s own (app.mock): check the case wants it here.' : ''}`,
+        });
+      else if (elsewhere.length)
+        out.push({
+          rule: 'request-unrelated',
+          message: `${elsewhere.slice(-3).map(describeRequest).join(', ')} failed before the app reached this screen: likely unrelated to ${target} missing`,
         });
     }
     if (route && e.screen.route && e.screen.route !== route) {

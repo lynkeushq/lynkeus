@@ -229,6 +229,46 @@ test('case new never drafts a press that went somewhere only after typing; the s
   assert.doesNotMatch(bare, /app\.press: "#sign-in-button"/);
 });
 
+test('case new takes no edge pressed through a lock screen keypad, and starts from the sign-in macro that begins on the start screen', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-case-new-lock-'));
+  fs.mkdirSync(path.join(root, '.lynkeus'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'app', 'Lock.tsx'), '<Button testID="numpad-1-button" />\n<Button testID="numpad-back-button" />\n');
+  fs.writeFileSync(path.join(root, 'app', 'Home.tsx'), '<Button testID="cards-button" />\n');
+  const app: ScreenGraph = {
+    ...graph,
+    screens: { Lock: screen('Lock', 'app/Lock.tsx'), Home: screen('Home', 'app/Home.tsx'), Cards: screen('Cards', 'app/Cards.tsx') },
+    files: { 'app/Lock.tsx': facts(['numpad-1-button', 'numpad-back-button']), 'app/Home.tsx': facts(['cards-button']), 'app/Cards.tsx': facts([]) },
+  };
+  // Recorded while a passcode was typed on launch: one press of the keypad looked like the way to Home.
+  fs.writeFileSync(
+    path.join(root, '.lynkeus', 'edges.jsonl'),
+    ['{"from":"Lock","to":"Home","via":"numpad-1-button","seen":40}', '{"from":"Home","to":"Cards","via":"cards-button","seen":2}']
+      .map((l) => `${l}\n`)
+      .join(''),
+  );
+  const ctx = {
+    root,
+    config: {
+      cases: {
+        start: 'Lock',
+        interruptions: [{ see: '#numpad-1-button', do: [{ 'app.press': '#numpad-1-button' }, { 'app.press': '#numpad-1-button' }] }],
+        macros: { 'app.unlock': [{ 'app.wait': 'Lock' }, { 'app.type': { into: '#pin', text: '1111' } }, { 'app.wait': 'Home' }] },
+      },
+    },
+    device: async () => ({ screen: async () => ({ route: 'Lock', elements: [] }) }) as unknown as Device,
+    graph: () => app,
+    err: () => undefined,
+    attached: false,
+    args: ['cards'],
+    flags: { to: 'Cards' },
+    passthrough: [],
+  } as unknown as Ctx;
+  const text = ((await caseNew.run(ctx)) as Result).text ?? '';
+  assert.doesNotMatch(text, /numpad/);
+  assert.match(text, /# app\.unlock gets to Home:\n {2}- app\.unlock\n {2}- app\.press: "#cards-button"/);
+});
+
 test('a low coverage ends with the uncovered screens nearest a covered one, grouped under it with its macro, then the unreached and smoke', async () => {
   const { describeNext, nextScreens } = await import('../commands/coverage.js');
   const wide: ScreenGraph = {

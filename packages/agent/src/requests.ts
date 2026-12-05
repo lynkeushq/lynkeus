@@ -9,7 +9,6 @@ const KEEP = 200;
  * headless host's network fence, a host's own netmock): such a request is the case's doing, not the backend's.
  */
 export const MOCKED_HEADER = 'x-lynkeus-mocked';
-const REDACTED = '__lynkeus_redacted__';
 
 const records: RequestRecord[] = [];
 // The test step a driver is running, as W3C trace context: a backend that traces files what it did under it.
@@ -27,25 +26,36 @@ let nextId = Date.now() * 1000;
 let inFlight = 0;
 let installed = false;
 
-// Query strings are kept for their shape (page, filters), never for secrets.
-export const redactUrl = (input: string): string => {
+const decoded = (key: string): string => {
   try {
-    const url = new URL(input);
-    for (const key of [...url.searchParams.keys()]) {
-      if (!key.includes('=') && !sensitiveKey(key)) continue;
-      // An encoded '=' becomes part of the decoded key, so remove that whole
-      // parameter instead of retaining a secret inside its name.
-      if (key.includes('=')) url.searchParams.delete(key);
-      else url.searchParams.set(key, REDACTED);
-    }
-    const serialized =
-      url.username || url.password
-        ? `${url.protocol}//${REDACTED}${url.password ? `:${REDACTED}` : ''}@${url.host}${url.pathname}${url.search}${url.hash}`
-        : url.toString();
-    return redactString(serialized.replaceAll(REDACTED, '…').replace(SENSITIVE, '$1=…'));
+    return decodeURIComponent(key.replace(/\+/g, ' '));
   } catch {
-    return redactString(input.replace(SENSITIVE, '$1=…'));
+    return key;
   }
+};
+
+// Query strings are kept for their shape (page, filters), never for secrets. Read as text, not through `URL`: React
+// Native's URL adds a slash to the path and, once its searchParams are read, writes the query a second time
+// (`/eligibility/?a=1&a=1`), where the same request on another host reads `/eligibility?a=1`.
+export const redactUrl = (input: string): string => {
+  const hashAt = input.indexOf('#');
+  const beforeHash = hashAt === -1 ? input : input.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : input.slice(hashAt);
+  const queryAt = beforeHash.indexOf('?');
+  const base = (queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt)).replace(
+    /^([a-z][a-z0-9+.-]*:\/\/)([^/@?#]*)@/i,
+    (_, scheme: string, info: string) => `${scheme}…${info.includes(':') ? ':…' : ''}@`,
+  );
+  const pairs = queryAt === -1 ? [] : beforeHash.slice(queryAt + 1).split('&');
+  const kept = pairs.flatMap((pair) => {
+    if (pair === '') return [];
+    const eq = pair.indexOf('=');
+    const key = decoded(eq === -1 ? pair : pair.slice(0, eq));
+    // An encoded '=' makes the value part of the decoded key: only the name before it is kept.
+    if (key.includes('=')) return [`${key.slice(0, key.indexOf('='))}=…`];
+    return sensitiveKey(key) ? [`${key}=…`] : [pair];
+  });
+  return redactString(`${base}${kept.length ? `?${kept.join('&')}` : ''}${hash}`.replace(SENSITIVE, '$1=…'));
 };
 
 // Bodies are kept only while a driver asks for them: a test run's report shows what was sent and answered.
