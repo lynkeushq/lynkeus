@@ -32,8 +32,11 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
   const calls = entries.filter((pair): pair is [string, { result: unknown; sync?: unknown }] => isCall(pair[1]));
   const unsaid = calls.filter(([, e]) => typeof e.sync !== 'boolean').map(([key]) => key.slice(0, Math.max(0, key.indexOf('.'))));
   const declared = root && unsaid.length ? readSyncMethods(root, unsaid.filter(Boolean)) : new Map<string, Set<string>>();
+  // getConstants is synchronous on every module, spec or not.
   const syncOf = (key: string, e: { sync?: unknown }) =>
-    typeof e.sync === 'boolean' ? e.sync : !!declared.get(key.slice(0, key.indexOf('.')))?.has(key.slice(key.indexOf('.') + 1));
+    typeof e.sync === 'boolean'
+      ? e.sync
+      : key.endsWith('.getConstants') || !!declared.get(key.slice(0, key.indexOf('.')))?.has(key.slice(key.indexOf('.') + 1));
   const out: Record<string, unknown> = {};
   for (const [key, entry] of entries) {
     if (isConstant(entry)) out[key] = entry;

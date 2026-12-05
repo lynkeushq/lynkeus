@@ -26,6 +26,7 @@ test('the host gets the constants and call results of nativeMocks, and none of t
     'RNFoo.gone': { absent: ['android'] },
     'SNSMobileSDKModule.launch': { result: { success: true } },
     'RNFoo.measure': { result: 3, sync: true },
+    'RNFoo.getConstants': { result: { region: 'eu' } },
     'Sumsub.launch': { screen: { title: 'Sumsub', buttons: { Submit: {} } }, result: {} },
   });
   assert.deepEqual(JSON.parse(env ?? ''), {
@@ -34,6 +35,8 @@ test('the host gets the constants and call results of nativeMocks, and none of t
     'RNFoo.gone': { absent: ['android'] },
     'SNSMobileSDKModule.launch': { result: { success: true } },
     'RNFoo.measure': { result: 3, sync: true },
+    // getConstants returns its object directly on every module.
+    'RNFoo.getConstants': { result: { region: 'eu' }, sync: true },
   });
   assert.equal(nativeValuesEnv(undefined), undefined);
 });
