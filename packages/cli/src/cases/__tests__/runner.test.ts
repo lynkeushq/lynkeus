@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import type { RequestRecord } from 'lynkeus-protocol';
+import type { RequestRecord, Screen } from 'lynkeus-protocol';
 
 import { driveCommands } from '../../commands/drive.js';
 import { osCommands } from '../../commands/os.js';
@@ -337,6 +337,33 @@ test('an optional press of something that is not there is skipped, not failed', 
   );
 });
 
+test('a press by text: names text even when it is a number, with contains too; a bare number is still an index', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const cell = { i: 2, kind: 'button', text: 'Day 33', enabled: true, depth: 0, frame: { x: 0, y: 100, w: 100, h: 40 } };
+  const plain = { i: 3, kind: 'button', text: '33', enabled: true, depth: 0, frame: { x: 0, y: 150, w: 100, h: 40 } };
+  const screenOf = device.screen;
+  device.screen = async () => {
+    const s = await screenOf();
+    return { ...s, elements: [...s.elements, cell, plain] } as Screen;
+  };
+  const c = parseCase(
+    '---\nid: num\n---\nsteps:\n  - app.press: { text: "33", contains: true }\n  - app.press: { target: "33", contains: true }\n  - app.press: { text: "33" }\n  - app.press: 2\n  - app.see: { text: "33" }\n',
+    'num.md',
+  );
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    calls
+      .filter((x) => x.method === 'press')
+      .map((x) => {
+        const p = x.params as { text?: string; i?: number };
+        return p.text ?? p.i;
+      }),
+    ['Day 33', 'Day 33', '33', 2],
+  );
+});
+
 test('an optional press waits for a target that is there but moving, and says so when it never held still', async () => {
   const c = parseCase('---\nid: opt-moving\n---\nsteps:\n  - app.press: { target: "#refresh", optional: true, timeoutMs: 800 }\n', 'opt-moving.md');
   // An auto-advancing carousel: the app never goes quiet, and the control slides through without ever holding still.
@@ -450,6 +477,11 @@ test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('type')!, { text: 'ana', target: '#search', submit: true }), ['type', 'ana', '#search', '--submit']);
   assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'Issue 902' } }), /within takes a target string .*within: "Issue 902"/);
   assert.deepEqual(argvFor(find('wait')!, { target: '#row-25', scroll: true, timeoutMs: 9000 }), ['wait', '#row-25', '--scroll', '--timeout', '9000']);
+  // A `text:` is text: not milliseconds, an index or a point. A route-like word stays a route for React Native, as on main.
+  assert.deepEqual(argvFor(find('wait')!, { text: '33' }), ['wait', '"33"']);
+  assert.deepEqual(argvFor(find('wait')!, { text: '120,40' }), ['wait', '"120,40"']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Count: 0' }), ['wait', 'Count: 0']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', 'Home']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
   assert.deepEqual(argvFor(find('swipe')!, { from: '10,20', to: '10,300', durationMs: 300 }), [

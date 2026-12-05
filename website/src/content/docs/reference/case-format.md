@@ -285,6 +285,8 @@ A plain string value is a target, never a route. To assert a route, use `route`.
 
 Letter case never matters, and spaces around a text do not count. A target that is a text matches an element's whole text; a control's label also matches a part of it. `contains: true` finds the text inside a longer one, such as a sentence in a paragraph. `text` on its own already looks inside every text.
 
+A number is a text whenever the step says so: `text: "33"` and a target with `contains: true` look for the words "33", in `app.press`, `app.see` and `app.wait` alike. Only a bare number as the whole step, such as `app.press: 2`, names an element by its index.
+
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `target` | target | | The element must be on screen. `testId: total` is accepted in place of `target: "#total"`. |

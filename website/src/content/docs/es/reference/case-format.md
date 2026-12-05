@@ -263,6 +263,8 @@ Comprueba lo que la app muestra o hizo. Es la aserción principal de un caso. To
 
 Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al final. Un objetivo de texto tiene que ser el texto completo de un elemento (la etiqueta de un control también vale si solo lo contiene). Para encontrar una frase dentro de un párrafo más largo, agregá `contains: true`. `text` sin objetivo ya busca dentro de cualquier texto.
 
+Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un objetivo con `contains: true`, buscan las palabras "33" en `app.press`, `app.see` y `app.wait` por igual. Solo un número suelto como paso completo, por ejemplo `app.press: 2`, elige un elemento por su índice.
+
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `target` | objetivo | ninguno | Un elemento que tiene que estar en pantalla. También como `testId`. |

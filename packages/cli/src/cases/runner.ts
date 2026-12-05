@@ -472,7 +472,9 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   const first = positionals[0]?.name;
   for (const alias of ['target', 'request', 'route', 'url', 'state', 'text']) {
     if (first && !(first in given) && alias in given && !positionals.some((p) => p.name === alias) && !(alias in (command.flags ?? {}))) {
-      given[first] = given[alias];
+      // A `text:` is text: quoted where bare it would read as an index or milliseconds ("33"), a point or an id. A word
+      // that reads as a route stays one in `app.wait` for React Native, as on main (its runtime's waitTextIsText).
+      given[first] = alias === 'text' && typeof given[alias] === 'string' && !isRoute(given[alias] as string) ? asText(given[alias] as string) : given[alias];
       delete given[alias];
       break;
     }
@@ -554,6 +556,11 @@ const soughtBy = (step: Step): Expected | undefined => {
 
 // A text as a press target names it and nothing else, whatever it looks like (a number, a route).
 const quoteText = (text: string) => (text.includes('"') ? (text.includes("'") ? text : `'${text}'`) : `"${text}"`);
+/** A text as a target string: bare where it reads as that text, quoted where bare it would be an index, a point or an id. */
+const asText = (text: string): string => {
+  const read = parseTarget(text);
+  return 'text' in read && read.text === text && read.nth === undefined ? text : quoteText(text);
+};
 type Before = { commit: number; content?: string };
 const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
 // How long an action's frame waits for the app's screen to read differently from before the step.
@@ -1220,7 +1227,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   const targetIn = (params: Record<string, unknown>): Target | undefined => {
-    const raw = typeof params.target === 'string' ? params.target : params.testId ? `#${String(params.testId)}` : undefined;
+    const given = typeof params.target === 'string' ? params.target : params.testId ? `#${String(params.testId)}` : undefined;
+    // `contains` looks inside texts: "60" with it is a text (a chip reading +$60), never the element at index 60.
+    const raw = given !== undefined && params.contains === true && /^\d+$/.test(given.trim()) ? quoteText(given.trim()) : given;
     withinText(params.within);
     return raw === undefined ? undefined : scopedTarget(raw, { in: params.within, nth: params.nth });
   };
@@ -1547,7 +1556,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const press = async (value: StepValue): Promise<'skipped' | undefined> => {
     const given = targetParams(value);
     const { text, ...named } = given;
-    const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: text };
+    // A `text:` is always text: quoted, "33" is not the element at index 33. Only a bare number (`app.press: 2`) is one.
+    const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: asText(text) };
     let target = targetIn(params);
     if (!target) throw new Error('app.press needs a target');
     const d = await device();

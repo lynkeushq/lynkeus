@@ -27,6 +27,7 @@ Three parts can read the environment, and it matters which:
 | [`LYNKEUS_TIME_ZONE`](#lynkeus_locale-lynkeus_time_zone-and-lynkeus_epoch) | CLI, headless host | The time zone a run launches its host with. |
 | [`LYNKEUS_EPOCH`](#lynkeus_locale-lynkeus_time_zone-and-lynkeus_epoch) | CLI, headless host | The instant the app's clock starts at. |
 | [`LYNKEUS_RECORD_SCREENS`](#lynkeus_record_screens) | CLI | Records the structure of every screen read. |
+| [`LYNKEUS_LOCK_DIR` and `LYNKEUS_PICK_PORTS_FROM`](#lynkeus_lock_dir-and-lynkeus_pick_ports_from) | CLI | Keep a set of runs apart from the other runs on the machine. |
 | [`LYNKEUS_REPORTS_URL`](#lynkeus_reports_url-and-lynkeus_reports_key) | CLI | The address of the hosted report service. |
 | [`LYNKEUS_REPORTS_KEY`](#lynkeus_reports_url-and-lynkeus_reports_key) | CLI | The organization's API key for that service. |
 
@@ -135,6 +136,16 @@ LYNKEUS_TIME_ZONE=Europe/Madrid LYNKEUS_EPOCH=2026-03-01T09:00:00Z lynkeus case 
 Read by the CLI. Set to `1`, every `lynkeus screen` read keeps the screen's structure under `.lynkeus/screens/` and reports what changed since the last read, as `lynkeus screen --record` does. `lynkeus map changes` reads what was kept.
 
 Any value other than `1` leaves it off.
+
+### `LYNKEUS_LOCK_DIR` and `LYNKEUS_PICK_PORTS_FROM`
+
+Read by the CLI. A `case run` claims its driver ports with a file per port in the machine's temporary folder, so two runs on one machine do not drive the same app; another run that finds a port claimed refuses to start. When a run picks free ports itself (`--jobs`, `--host`, `--host-command` without `--ports`), it counts up from the port after the default one.
+
+`LYNKEUS_LOCK_DIR` moves the claim files to another folder, and `LYNKEUS_PICK_PORTS_FROM` sets the lowest port a run picks. Set both for processes that must never meet the real runs on the machine. Lynkeus's own unit tests do this, and so can a sandbox or a second CI job on a shared runner that uses ports of its own. Runs with different values do not see each other's claims, so give them ports that cannot overlap.
+
+```bash
+LYNKEUS_LOCK_DIR=$(mktemp -d) LYNKEUS_PICK_PORTS_FROM=40000 npx lynkeus case run --jobs 4 --host
+```
 
 ## Hosted reports
 
