@@ -18,6 +18,7 @@
 
 ### Added
 
+- `build.android.reverse` in `lynkeus.config.json` lists ports on this machine the Android app reaches at its own `localhost` (a dev backend on 3000). `setup` and every attach run `adb reverse` for them, and for the port of a `localhost` `apiUrl` or `ci.backend.ready`. A request wait that fails on Android after the app sent to an unforwarded `localhost` port names the port and the key.
 - `case coverage` under 80 % ends with what to cover next: the untouched screens grouped under the covered screen the fewest presses away (from the route graph and crawl's edges), with the macro that lands there, then the screens no known way reaches, and that `smoke` opens every screen in one run. `--json` has it under `next`. The MCP instructions tell an agent asked to cover an app to repeat `case_coverage` and write cases until only screens needing data it cannot produce remain, and when to use `smoke` and `record`.
 - `app.press` takes `contains: true`, as `app.see` does: it presses the first element whose text contains the target text (`"60"` for a chip that reads `+$60`), waiting up to `timeoutMs` for it.
 - `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed during `case run` and `crawl` in a development build; each error it would have shown goes into the case's warnings or the crawl press's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
@@ -66,6 +67,8 @@
 
 ### Fixed
 
+- After every relaunch it makes, `crawl` runs the `cases.interruptions` on screen and then `crawl.login` when its first screen is up, so a lock screen or passcode shown on launch no longer reads as a press that signed out. A stop at a sign-in after a relaunch names that cause and both keys.
+- An explicit `target:` that is the route on screen (or one a run, `screen` or `crawl` saw) is waited for as that route, though the route graph names it otherwise. `route:Name` always means the route.
 - An action's frame (`--screenshots`, `evidence`) on a simulator or emulator waits up to a second for the app's screen to change, and a render that came before the tap no longer counts as the press's: quick taps on a keypad no longer leave every frame one digit behind. `evidence` lists an action whose frame still read as before the step. The agent's native press answers `commit`, the commit count at the tap.
 - A wait for a route on a simulator or emulator lets the screen settle for 0.5 s instead of 0.7 s, and a screen that keeps rendering in place (a balance counting up) ends it once its elements stand still, instead of running to the 8 s cap. A swipe's settle stops the same way.
 - `app.see` and `app.press` read `timeout` as `timeoutMs`; an `absent` check that spelled it so ran on the defaults (3 s, up to 12 s while the app was busy).

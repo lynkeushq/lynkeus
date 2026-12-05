@@ -669,6 +669,73 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
   assert.match((dead.warnings ?? []).join('\n'), /frame unchanged after an action at step 1/);
 });
 
+test('a request wait that fails on Android names a localhost port the app sent to that nobody forwarded, and the key', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const sent = [{ id: 1, method: 'POST', url: 'http://localhost:3000/api/users', status: 0, error: 'connection refused', startedAt: 0 }];
+  const phone = (platform: string) =>
+    ({
+      server: { connected: true, hello: { platform, native: true, commands: [] }, port: nextPort++, call: async () => null },
+      info: { type: 'emulator' },
+      screen: async () => SCREEN,
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: sent }),
+      waitFor: async () => undefined,
+      idle: async () => ({ idle: true }),
+      command: async () => ({}),
+    }) as unknown as Device;
+  const run = async (platform: string, config: Base['config'] = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-reverse-'));
+    const app = phone(platform);
+    const base: Base = { root: dir, config, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    const report = await runCase(parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { request: "POST /api/users", status: 201, timeoutMs: 300 }\n', 'r.md'), {
+      base,
+      config: {},
+    });
+    return report.steps[0]?.error ?? '';
+  };
+  assert.match(await run('android'), /^no 201 POST \/api\/users within 300 ms — the app sent requests to localhost:3000.*add 3000 to build\.android\.reverse/);
+  assert.doesNotMatch(await run('ios'), /build\.android\.reverse/);
+  assert.doesNotMatch(await run('android', { build: { android: { reverse: [3000] } } }), /build\.android\.reverse/);
+});
+
+test('an explicit target that is the route on screen is waited for as that route, though the route map does not name it', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const asked: unknown[] = [];
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => ({ ...SCREEN, route: 'Home.Main', path: ['Home', 'Home.Main'] }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async (params: unknown) => {
+      asked.push(params);
+      return { waitedMs: 0 };
+    },
+    idle: async () => ({ idle: true, commit: 1 }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-route-target-'));
+  const base: Base = {
+    root: dir,
+    config: {},
+    attached: true,
+    err: () => undefined,
+    graph: () => {
+      throw new Error('no graph');
+    },
+    device: async () => app,
+  };
+  const report = await runCase(parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { target: Home.Main, timeoutMs: 300 }\n', 'r.md'), { base, config: {} });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.ok(
+    asked.some((a) => (a as { route?: string }).route === 'Home.Main'),
+    JSON.stringify(asked),
+  );
+  assert.ok(!asked.some((a) => JSON.stringify(a).includes('"text":"Home.Main"')), JSON.stringify(asked));
+});
+
 test('a device run that ran before, or spent much of it on frames, says how to go faster; once per process', async () => {
   const { iterationHints } = await import('../commands/cases.js');
   const slow = { reports: [{ ms: 50_000 }], framesMs: 30_000 };

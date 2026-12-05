@@ -53,7 +53,7 @@ Before 0.3.0 quotes that reached Lynkeus stayed in the text, so `press '"Next"'`
 
 Where a command accepts a route or a target (`wait`, `see`, `why`), a word that looks like a route name is read as a route: words that start with a capital letter, joined by dots, such as `Settings.Main` or `Home`. A route that does not start with a capital, as expo-router's do, is written with the `route:` prefix: `route:index` (since 0.3.0).
 
-In a case step, an explicit `target:` key always names an element: `app.wait: { target: TextField, scroll: true }` waits for the text `TextField` unless the app has a route of that name. A bare scalar (`app.wait: TextField`) is still a route.
+In a case step, an explicit `target:` key always names an element: `app.wait: { target: TextField, scroll: true }` waits for the text `TextField` unless the app has a route of that name. The app has it when the route graph declares it, when a run, `screen` or `crawl` saw it, or when it is the route on screen (or a navigator above it) as the step begins. A route by another name in the graph, not shown yet, is still read as a text: write `route:Home.Main` to always mean the route. A bare scalar (`app.wait: TextField`) is still a route.
 
 :::caution
 This rule also catches a one-word label that starts with a capital letter. `lynkeus wait Continue` waits for a route named `Continue`, not for a button. Wait for such a control by its `testID`, or quote the text: `lynkeus wait '"Continue"'`.
@@ -1056,6 +1056,8 @@ Switches, checkboxes and other toggles are not pressed by default. A toggle does
 In a development build, React Native's LogBox can come up after a press (a render error, an uncaught exception, a `console.error`). The crawl lists it as a problem of that press, with the error LogBox shows, closes it from inside the app and goes on. With `"logbox": "dismiss"` in `lynkeus.config.json`, LogBox stays closed for the whole crawl and each error it would have shown is still listed with the press that caused it.
 
 A press that signs out (a Log Out button) leaves the way back behind the sign-in: the app's root then holds only the sign-in screens, and the screen the crawl came from is not mounted. With `crawl.login` in `lynkeus.config.json`, a macro from `cases.macros` that signs in (such as `app.signIn`), the crawl runs that macro there, goes back and carries on; it also signs in first when it starts on the screen the macro waits for. A screen that only a signed-out app shows (Login itself) is pressed through once and then left, since the crawl never signs out to return to it. Without `crawl.login`, the crawl stops at the sign-in and its summary says so, naming the key to set.
+
+After every relaunch it makes (to close an in-app browser, or to bring back an app that did not come to the front), the crawl first runs each of `cases.interruptions` whose `see` is on screen, then `crawl.login` when the screen or control it starts from is up. An app that shows a lock screen or a passcode on launch is let back in this way instead of reading as a press that signed out. When the crawl still stops at a sign-in after a relaunch, its summary says the cause may be such a screen and names both keys.
 
 A crawl stays on the app it started on: another app dialing the port (a second device's development build) is turned away until it ends, even while the crawled app is behind the browser or restarting. Interactive sessions drop a press whose way back is not known, so no edge is recorded across a switch of app.
 

@@ -66,6 +66,44 @@ const crawlLogin = (ctx: Ctx): { signIn: () => Promise<string | undefined>; from
   return { signIn, ...(from ? { from } : {}), ...(shows ? { shows } : {}) };
 };
 
+/**
+ * What a crawl runs after it starts the app again: each of `cases.interruptions` whose `see` is on screen (a lock
+ * screen, a passcode the app raises on launch), its `do` run as a case would, then `crawl.login` when its first screen
+ * or control is up. Without it, such a screen reads as a press that signed out.
+ */
+const afterRelaunchOf = (ctx: Ctx, device: Awaited<ReturnType<Ctx['device']>>, login: ReturnType<typeof crawlLogin>): (() => Promise<void>) | undefined => {
+  const interruptions = ctx.config.cases?.interruptions ?? [];
+  const signIn = typeof login === 'object' ? login : undefined;
+  if (!interruptions.length && !signIn) return undefined;
+  return async () => {
+    await device.idle({ quietMs: 300, timeoutMs: 3000 }).catch(() => undefined);
+    for (const [n, one] of interruptions.entries()) {
+      const see = one.see;
+      const part = typeof see === 'object' && 'text' in see && see.contains === true ? see.text.toLowerCase() : undefined;
+      const found = part
+        ? (await device.screen()).elements.some((e) => !e.hidden && (e.text ?? '').toLowerCase().includes(part))
+        : !!(await device.server.call('find', typeof see === 'string' ? parseTarget(see) : see).catch(() => null));
+      if (!found) continue;
+      const c = {
+        file: 'cases.interruptions',
+        id: `interruption-${n + 1}`,
+        meta: {},
+        setup: [],
+        steps: one.do.map((s) => stepOf(s, 'cases.interruptions')),
+        teardown: [],
+      };
+      await runCase(c, { base: ctx, config: { ...(ctx.config.cases ?? {}), interruptions: [] } });
+    }
+    if (!signIn) return;
+    const shown = signIn.from
+      ? (await device.screen()).route === signIn.from
+      : signIn.shows
+        ? !!(await device.server.call('find', signIn.shows).catch(() => null))
+        : false;
+    if (shown) await signIn.signIn();
+  };
+};
+
 const OVERLAY_FLAGS = {
   'overlay-when': { type: 'string' as const, help: 'a target the app raises on its own (a lock screen, a rating prompt)', value: 'target' },
   'overlay-flow': { type: 'string' as const, help: 'the flow that clears it', value: 'flow.json' },
@@ -396,7 +434,7 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Press every control it finds, learn where each leads (feeds map paths and plan)',
     details:
-      'Finishes a screen before it goes anywhere, so the controls that matter are not lost to whatever the first one opened, and remembers in .lynkeus/frontier.jsonl what it did not get to — a second run continues instead of repeating. Every screen it stood on counts as read for `map show` and `map screens`. `--to` walks towards a route instead of exploring everything. Read-only by default: every press happens, but the moment one makes the app write (a POST, PUT, PATCH or DELETE) the crawl reports it and stops exploring past it, and never presses that control again. Controls that must not be pressed at all go in lynkeus.config.json under crawl.never — Lynkeus ships no list of its own, because which controls are irreversible depends on the app. A press that sends the app to the background (a link opened in the browser, another app) leads outside the app: the crawl reports what it opened, never presses that control again, brings the app back to the front the way it launches it (relaunching it only if that fails) and goes on. A press that puts a view the app did not draw over it (an in-app browser such as SFSafariViewController, a native SDK’s screen), which Lynkeus can neither read nor press through, leaves the app the same way: reported, never pressed again, closed by relaunching the app, and the crawl walks back to where it was. React Native’s LogBox coming up after a press (a development build) is a problem of that press, with the error it shows; the crawl closes it and goes on, and "logbox": "dismiss" in lynkeus.config.json keeps it closed throughout. Switches, checkboxes and other toggles are not pressed by default: what they change (a privacy setting, a preference) can stay changed on the device and break later runs; the answer lists them, and --toggles (or crawl.toggles: true in lynkeus.config.json) presses each and flips it back right after. A press that signs out leaves the way back behind the sign-in: with crawl.login in lynkeus.config.json (a macro that signs in, such as app.signIn) the crawl signs in again there and goes on, and signs in first when it starts on the screen that macro waits for; without it, it stops there and says so. Over MCP it stops after 12 presses unless max says otherwise.',
+      'Finishes a screen before it goes anywhere, so the controls that matter are not lost to whatever the first one opened, and remembers in .lynkeus/frontier.jsonl what it did not get to — a second run continues instead of repeating. Every screen it stood on counts as read for `map show` and `map screens`. `--to` walks towards a route instead of exploring everything. Read-only by default: every press happens, but the moment one makes the app write (a POST, PUT, PATCH or DELETE) the crawl reports it and stops exploring past it, and never presses that control again. Controls that must not be pressed at all go in lynkeus.config.json under crawl.never — Lynkeus ships no list of its own, because which controls are irreversible depends on the app. A press that sends the app to the background (a link opened in the browser, another app) leads outside the app: the crawl reports what it opened, never presses that control again, brings the app back to the front the way it launches it (relaunching it only if that fails) and goes on. A press that puts a view the app did not draw over it (an in-app browser such as SFSafariViewController, a native SDK’s screen), which Lynkeus can neither read nor press through, leaves the app the same way: reported, never pressed again, closed by relaunching the app, and the crawl walks back to where it was. React Native’s LogBox coming up after a press (a development build) is a problem of that press, with the error it shows; the crawl closes it and goes on, and "logbox": "dismiss" in lynkeus.config.json keeps it closed throughout. Switches, checkboxes and other toggles are not pressed by default: what they change (a privacy setting, a preference) can stay changed on the device and break later runs; the answer lists them, and --toggles (or crawl.toggles: true in lynkeus.config.json) presses each and flips it back right after. A press that signs out leaves the way back behind the sign-in: with crawl.login in lynkeus.config.json (a macro that signs in, such as app.signIn) the crawl signs in again there and goes on, and signs in first when it starts on the screen that macro waits for; without it, it stops there and says so. After every relaunch it runs cases.interruptions whose see is on screen (a lock screen or passcode shown on launch), then crawl.login when its first screen is up. Over MCP it stops after 12 presses unless max says otherwise.',
     mcp: 'core',
     mcpOmit: ['overlay-when', 'overlay-flow', 'var-cmd', 'verbose'],
     // One call stays short and its answer small; a longer walk is asked for by name, and the next call continues it.
@@ -424,6 +462,7 @@ export const runsCommands = [
       const outDir = path.join(runsDir(ctx.root), 'crawl', stamp());
       const login = crawlLogin(ctx);
       if (typeof login === 'string') return { text: login, code: 2 };
+      const afterRelaunch = afterRelaunchOf(ctx, device, login);
       const started = performance.now();
       const learned = { added: 0, reinforced: 0 };
       const newEdges: string[] = [];
@@ -451,6 +490,7 @@ export const runsCommands = [
             appId: (ctx.flags.app as string | undefined) ?? device.appId ?? undefined,
             ...(ctx.args[0] ? { from: ctx.args[0] } : {}),
             ...(login ? { signIn: login.signIn, ...(login.from ? { signInFrom: login.from } : {}), ...(login.shows ? { signInShows: login.shows } : {}) } : {}),
+            ...(afterRelaunch ? { afterRelaunch } : {}),
             // Through the navigators that hold a route, as nav goes: a screen in a navigator not open yet is no sign-in.
             nav: async (route: string) => {
               const r = await execute(['nav', route], ctx);

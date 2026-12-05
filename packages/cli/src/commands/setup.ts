@@ -15,7 +15,7 @@ import type { HelloEvent } from 'lynkeus-protocol';
 import { declaredTargets } from '../cases/onTargets.js';
 import { type BuildConfig, DEFAULT_PORT, loadConfig, portFromEnv, runsDir } from '../config.js';
 import { appIdsOf, type DevMenuOutcome, finishDevMenuOnboarding, usesDevClient } from '../device/devMenu.js';
-import { type DeviceInfo, parseAdbDevices } from '../device/devices.js';
+import { androidReversePorts, type DeviceInfo, parseAdbDevices } from '../device/devices.js';
 import { iosLaunchArgv } from '../device/launchArgs.js';
 import { type Ctx, define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
@@ -256,11 +256,11 @@ const installed = async (deps: SetupDeps, device: BuildDevice, appId: string | u
 
 // expo-dev-client opens its launcher unless told what to load; on a Simulator it takes that as a launch argument,
 // with none of the "Open in …?" prompt a deep link brings.
-const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metroPort: number, devClient: boolean): Promise<Ran> => {
+const launch = async (deps: SetupDeps, device: BuildDevice, appId: string, metroPort: number, devClient: boolean, extra: number[] = []): Promise<Ran> => {
   if (device.platform === 'ios')
     return deps.exec('xcrun', [...iosLaunchArgv(device.id, appId, true), ...(devClient ? ['--initialUrl', `http://localhost:${metroPort}`] : [])]);
   // The app reaches Metro and the driver at its own localhost on a phone; an emulator reaches them either way.
-  await deps.exec('adb', ['-s', device.id, 'reverse', `tcp:${metroPort}`, `tcp:${metroPort}`]);
+  for (const port of [metroPort, ...extra.filter((p) => p !== metroPort)]) await deps.exec('adb', ['-s', device.id, 'reverse', `tcp:${port}`, `tcp:${port}`]);
   await deps.exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
   // A dev client started from its icon shows its launcher; given its URL, it loads this Metro.
   if (devClient) {
@@ -473,6 +473,8 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
   const appIds = appIdsOf(ctx.root, ctx.config.app);
   const metroPort = Number(process.env.RCT_METRO_PORT ?? 8081);
   const driverPort = portFromEnv(ctx.config) ?? DEFAULT_PORT;
+  // What the Android app reaches at its own localhost besides Metro: the driver, and the backend ports the config names.
+  const forwarded = [driverPort, ...androidReversePorts(ctx.config)];
   const devClient = usesDevClient(ctx.root);
   const buildEnv = ctx.config.build?.env;
   let metroChecked = false;
@@ -560,7 +562,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
         done(`${platform} app`, `attached while Metro was not running: reload it so it reads this Metro: ${said(already)}`);
         continue;
       }
-      await launch(deps, device, appId, metroPort, devClient);
+      await launch(deps, device, appId, metroPort, devClient, forwarded);
       const hello = await attached(60_000);
       if (!hello)
         return fail(
@@ -585,7 +587,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     if (!o.rebuild && !changed && stamp === key && appId && (await installed(deps, device, appId))) {
       say(`${platform}: the build setup made is installed; launching it`);
       if (device.type !== 'physical') await deps.devMenu?.(device).catch(() => undefined);
-      await launch(deps, device, appId, metroPort, devClient);
+      await launch(deps, device, appId, metroPort, devClient, forwarded);
       const hello = await attached(60_000);
       if (hello) {
         done(`${platform} app`, `build already installed, launched, attached: ${said(hello)}`);
@@ -602,7 +604,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     // that attaches when opened has the agent, and needs no build of setup's. One setup made from other files is built again.
     if (!o.rebuild && !changed && stamp === undefined && appId && (await installed(deps, device, appId))) {
       say(`${platform}: ${appId} is installed from a build setup did not make; opening it to see whether it attaches`);
-      await launch(deps, device, appId, metroPort, devClient);
+      await launch(deps, device, appId, metroPort, devClient, forwarded);
       const hello = await attached(20_000);
       if (hello) {
         done(`${platform} app`, `the installed build of ${appId} (not made by setup) launched and attached: ${said(hello)}; \`rebuild\` builds it again`);
@@ -674,12 +676,12 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     const opens = simulator && !!appId && (devClient || unopened);
     if (opens) {
       await deps.devMenu?.(device).catch(() => undefined);
-      await launch(deps, device, appId!, metroPort, devClient);
+      await launch(deps, device, appId!, metroPort, devClient, forwarded);
     }
     let hello = await attached(o.attachMs ?? 120_000);
     if (!hello && appId) {
       say(`${platform}: no app attached after the build; launching it once more`);
-      await launch(deps, device, appId, metroPort, devClient);
+      await launch(deps, device, appId, metroPort, devClient, forwarded);
       hello = await attached(60_000);
     }
     if (!hello)
@@ -691,7 +693,7 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     // A new development build opens Expo's dev-menu onboarding sheet over the app on its first launch, a native view
     // the agent cannot read or press. Marked seen now, the app is launched once more without it.
     if (!opens && appId && device.type !== 'physical' && deps.devMenu && (await deps.devMenu(device).catch(() => undefined)) === 'done') {
-      await launch(deps, device, appId, metroPort, devClient);
+      await launch(deps, device, appId, metroPort, devClient, forwarded);
       hello = (await attached(60_000)) ?? hello;
       done(`${platform} app`, `attached: ${said(hello)}; Expo's dev-menu onboarding sheet marked seen and the app launched again without it`);
       continue;

@@ -16,8 +16,8 @@
     "now": "09169d553f82177d"
   },
   "surface/help/crawl": {
-    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show",
-    "now": "dde730fee644f122"
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login",
+    "now": "7c7d7b8775bfef32"
   },
   "surface/mcp/instructions": {
     "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record",

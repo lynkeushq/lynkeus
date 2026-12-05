@@ -87,6 +87,11 @@ export type CrawlOptions = {
    * why it failed, or undefined.
    */
   signIn?: () => Promise<string | undefined>;
+  /**
+   * Run after every relaunch the crawl makes, before it goes on: what the app raises on launch (a lock screen, a
+   * passcode, a prompt), as `cases.interruptions` declares it, and the sign-in when it is shown.
+   */
+  afterRelaunch?: () => Promise<void>;
   /** The screen the sign-in begins on (its first wait for a route): a crawl that starts there signs in first. */
   signInFrom?: string;
   /**
@@ -115,7 +120,7 @@ export type CrawlOptions = {
 };
 
 /** A route the crawl could not get to because the app's root does not hold it: the other side of a sign-in. */
-export type Gate = { route: string; root: string[]; error?: string };
+export type Gate = { route: string; root: string[]; error?: string; afterRelaunch?: boolean };
 
 const GATE = /No mounted navigator has a screen named (\S+?) \(the root's: ([^)]*)\)/;
 // A sign-in that keeps being undone (every crawl of a screen signs out) is not worth repeating past this.
@@ -197,7 +202,7 @@ export const crawl = async (
           throw new GateError(again);
         }
       }
-      gate = { route, root, ...(failed ? { error: failed } : {}) };
+      gate = { route, root, ...(failed ? { error: failed } : {}), ...(relaunched ? { afterRelaunch: true } : {}) };
       throw new GateError(message);
     }
   };
@@ -214,9 +219,17 @@ export const crawl = async (
     options.onTransition?.(transition);
   };
 
+  // Whether the crawl started the app again: a lock screen it shows on launch then reads as a sign-in.
+  let relaunched = false;
+  const relaunchedNow = async () => {
+    relaunched = true;
+    await options.afterRelaunch?.().catch((error: unknown) => options.log?.(`after the relaunch: ${error instanceof Error ? error.message : String(error)}`));
+  };
   const back = async (): Promise<'returned' | 'relaunched'> => {
     try {
-      return await device.foreground();
+      const how = await device.foreground();
+      if (how === 'relaunched') await relaunchedNow();
+      return how;
     } catch (error) {
       throw new RecoveryError(error instanceof Error ? error.message : String(error));
     }
@@ -247,6 +260,7 @@ export const crawl = async (
       if (device.server.hello?.app?.runtime === 'headless' || !(device.appId ?? options.appId)) await recover();
       else await device.relaunch();
       await clearOverlayIfShown(device, options.overlay);
+      await relaunchedNow();
       return 'relaunched';
     } catch (error) {
       throw new RecoveryError(error instanceof Error ? error.message : String(error));
@@ -565,8 +579,9 @@ export const rememberScreens = (lynkeusDir: string, states: Record<string, Scree
 export const describeGate = (gate: Gate, login: boolean): string => {
   const root = gate.root.length ? ` (the app's root holds ${gate.root.join(', ')})` : '';
   if (gate.error) return `stopped at a sign-in: crawl.login failed (${gate.error.split('\n')[0]}), so ${gate.route} could not be reached${root}`;
-  return login
-    ? `stopped at a sign-in: ${gate.route} is not mounted${root} and crawl.login was used ${MAX_SIGN_INS} times already`
+  if (login) return `stopped at a sign-in: ${gate.route} is not mounted${root} and crawl.login was used ${MAX_SIGN_INS} times already`;
+  return gate.afterRelaunch
+    ? `stopped at a sign-in: ${gate.route} is not mounted${root} after the crawl relaunched the app; a press may have signed out, or the app shows a lock screen or passcode on launch: declare it under cases.interruptions (crawl runs them after every relaunch), or set crawl.login in lynkeus.config.json to a macro that signs in (such as "app.signIn")`
     : `stopped at a sign-in: a press signed out and ${gate.route} is not mounted${root}; set crawl.login in lynkeus.config.json to a macro that signs in (such as "app.signIn") and crawl signs in there and goes on`;
 };
 

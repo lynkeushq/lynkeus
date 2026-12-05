@@ -389,8 +389,12 @@ test('a dev client on Android is launched with Metro’s URL, not from its icon'
     },
   });
   deps.devMenu = async () => 'done';
-  const result = await runSetup(ctxFor(root, []), { platforms: ['android'] }, deps);
+  const ctx = ctxFor(root, []);
+  ctx.config = { ...ctx.config, build: { android: { reverse: [3000] } }, apiUrl: 'http://localhost:4000/api' };
+  const result = await runSetup(ctx, { platforms: ['android'] }, deps);
   assert.equal(result.ok, true, JSON.stringify(result.lines));
+  // The app's own backend on this machine is at the emulator's localhost too, as Metro is.
+  for (const port of [8081, 3000, 4000]) assert.ok(deps.calls.includes(`adb -s emulator-5554 reverse tcp:${port} tcp:${port}`), deps.calls.join('\n'));
   assert.ok(
     deps.calls.includes(
       "adb -s emulator-5554 shell am start -n com.shop/.MainActivity -a android.intent.action.VIEW -d 'exp+lynkeus://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081'",

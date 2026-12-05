@@ -85,7 +85,8 @@ export const saveGraph = (root: string, graph: ScreenGraph): number => {
 
 export type BuildConfig = {
   ios?: { scheme?: string; configuration?: string; appId?: string; command?: string };
-  android?: { variant?: string; appId?: string; command?: string };
+  /** `reverse`: ports on this machine the Android app reaches at its own localhost (a dev backend on 3000): `adb reverse` on setup and attach. */
+  android?: { variant?: string; appId?: string; command?: string; reverse?: number[] };
   env?: Record<string, string>;
 };
 

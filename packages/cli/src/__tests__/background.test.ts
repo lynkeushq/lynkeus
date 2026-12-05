@@ -184,7 +184,19 @@ for (const opensWith of ['url', 'appstate'] as const) {
 for (const opensWith of ['view', 'late-view'] as const) {
   test(`a crawl press that raises an in-app browser${opensWith === 'late-view' ? ' after it was answered' : ''} leaves the app: the view is closed and the crawl goes on`, async () => {
     const { device, calls, launches } = phoneApp({ opensWith });
-    const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 20 });
+    // What the app raises on launch (a lock screen) is dealt with after each relaunch, before the crawl goes on.
+    let afterRelaunch = 0;
+    const { transitions } = await crawl({
+      device,
+      outDir: outDir(),
+      depth: 1,
+      maxActions: 20,
+      afterRelaunch: async () => {
+        afterRelaunch += 1;
+      },
+    });
+    assert.ok(afterRelaunch > 0);
+    assert.equal(afterRelaunch, launches.filter((l) => l.fresh).length);
     const out = transitions.find((t) => t.button.testId === 'community-slack');
     assert.equal(out?.to, 'outside');
     assert.equal(out?.outside?.view, true);
@@ -418,6 +430,10 @@ test('a crawl whose press signed out stops at the sign-in and says how to get pa
   assert.match(
     describeGate(gate!, false),
     /^stopped at a sign-in: a press signed out and Welcome is not mounted \(the app's root holds Login\); set crawl\.login/,
+  );
+  assert.match(
+    describeGate({ ...gate!, afterRelaunch: true }, false),
+    /after the crawl relaunched the app; a press may have signed out, or the app shows a lock screen or passcode on launch: declare it under cases\.interruptions .*crawl\.login/,
   );
 });
 

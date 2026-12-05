@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import type { LynkeusConfig } from '../config.js';
+
 const run = promisify(execFile);
 
 export type Platform = 'ios' | 'android';
@@ -53,7 +55,7 @@ export const androidDevices = async (): Promise<DeviceInfo[]> => {
  * security config does) reaches nothing either; `localhost` after `adb reverse` works on both, and the agent tries it
  * next. The serials it reversed; none, quietly, without adb or a device.
  */
-export const reverseAndroid = async (port: number, devices?: DeviceInfo[]): Promise<string[]> => {
+export const reverseAndroid = async (port: number, devices?: DeviceInfo[], extra: number[] = []): Promise<string[]> => {
   const list = devices ?? (await androidDevices().catch(() => []));
   const done: string[] = [];
   // One after the other: a few milliseconds each, and adb's own server takes them in turn anyway.
@@ -62,10 +64,37 @@ export const reverseAndroid = async (port: number, devices?: DeviceInfo[]): Prom
       () => true,
       () => false,
     );
+    for (const other of extra.filter((p) => p !== port)) await run('adb', ['-s', d.id, 'reverse', `tcp:${other}`, `tcp:${other}`]).catch(() => undefined);
     if (reversed) done.push(d.id);
   }
   return done;
 };
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The port of a URL on this machine (`http://localhost:3000`), if it is one. */
+export const localPort = (url: string | undefined): number | undefined => {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    if (!LOCAL_HOSTS.has(u.hostname)) return undefined;
+    return Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The ports an Android app reaches at its own localhost besides the driver's and Metro's: `build.android.reverse`, and
+ * the port of a backend on this machine the config already names (`apiUrl`, `ci.backend.ready`).
+ */
+export const androidReversePorts = (config: Pick<LynkeusConfig, 'build' | 'apiUrl' | 'ci'>): number[] => [
+  ...new Set(
+    [...(config.build?.android?.reverse ?? []), localPort(config.apiUrl), localPort(config.ci?.backend?.ready)].filter(
+      (p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0 && p < 65536,
+    ),
+  ),
+];
 
 /** The Android device an app that said it runs on Android is on: the one asked for, or the first that is up. */
 export const pickAndroidDevice = async (wanted?: string): Promise<DeviceInfo> => {

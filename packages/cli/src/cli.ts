@@ -27,7 +27,7 @@ import { skillCommands } from './commands/skill.js';
 import { configReader, edgesFile, graphFile, loadGraph, portFromEnv, readToken } from './config.js';
 import { agentMismatch, appSwitched, helloIdentity } from './device/agentVersion.js';
 import { devMenuOnAttach } from './device/devMenu.js';
-import { appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid, simulatorOfPeer } from './device/devices.js';
+import { androidReversePorts, appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid, simulatorOfPeer } from './device/devices.js';
 import { Device } from './device/driver.js';
 import * as edges from './knowledge/edges.js';
 import { walk } from './knowledge/walk.js';
@@ -151,7 +151,7 @@ const contextFor = (
     // Asking the OS which simulators are up takes longer than the app takes to dial in, so listen first.
     picking.catch(() => undefined);
     await server.listen();
-    if (!ownHost) void reverseAndroid(server.port);
+    if (!ownHost) void reverseAndroid(server.port, undefined, androidReversePorts(currentConfig()));
     const hello = await server
       .waitForApp(Number(g['attach-timeout'] ?? process.env.LYNKEUS_ATTACH_TIMEOUT_MS ?? currentConfig().attachTimeout ?? 15000))
       .catch(async (error) => {

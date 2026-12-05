@@ -26,7 +26,7 @@ import type {
 } from 'lynkeus-protocol';
 
 import { lynkeusDir } from '../config.js';
-import { androidPermissionPrompt } from '../device/devices.js';
+import { androidPermissionPrompt, androidReversePorts, localPort } from '../device/devices.js';
 import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
@@ -558,6 +558,7 @@ type Before = { commit: number; content?: string };
 const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
 // How long an action's frame waits for the app's screen to read differently from before the step.
 const EFFECT_WAIT_MS = 1000;
+const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
 const EFFECT_POLL_MS = 100;
 /** What the app's screen says and where: the route, the layer open, and each element's id, text, value, state and place. */
 const contentOf = (screen: Screen): string =>
@@ -961,7 +962,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // No route graph: only the routes observed so far count.
       }
     }
-    return routesKnown.has(route);
+    return routesKnown.has(route) || routeLog.some((r) => r.route === route);
+  };
+  // The route on screen, and the navigators above it, are the app's own names, whatever the route map calls them.
+  const learnRoutes = async (d: Device): Promise<void> => {
+    const shown = await d.screen().catch(() => undefined);
+    isKnownRoute('');
+    for (const r of [shown?.route, ...(shown?.path ?? [])]) if (r) routesKnown!.add(r);
   };
   const scope: Scope = structuredClone(options.prepared?.scope ?? {});
   seeded(scope, c.id, options.seed);
@@ -1464,6 +1471,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
+  /**
+   * On an Android device, `localhost` is the device itself: a request to a port on it that nobody forwarded (a dev
+   * backend on this machine) never arrives. Said with the key that forwards it, from what the app sent.
+   */
+  const unforwardedNote = (d: Device, events: RequestRecord[]): string => {
+    if (platformOf(d) !== 'android' || !onWallClock(d)) return '';
+    const forwarded = new Set([d.server.port, METRO_PORT, ...androidReversePorts(base.config)]);
+    const port = events.map((e) => localPort(e.url)).find((p) => p !== undefined && !forwarded.has(p));
+    return port === undefined
+      ? ''
+      : ` — the app sent requests to localhost:${port}, which on Android is the device itself unless forwarded: add ${port} to build.android.reverse in lynkeus.config.json (setup and every attach then run adb reverse tcp:${port} tcp:${port})`;
+  };
   const waitForRequest = async (params: Record<string, unknown>): Promise<void> => {
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
     const deadline = Date.now() + timeoutMs;
@@ -1476,11 +1495,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return;
       }
       if (Date.now() > deadline) {
-        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms`);
+        const unforwarded = unforwardedNote(await device(), events);
+        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${unforwarded}`);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
         const answered = other ? `; it answered ${other.status}${other.error ? ` (${other.error})` : ''}` : '';
         throw new Error(
-          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered} — a request wait wants a 2xx unless it names another: pass status to wait for that one`,
+          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || ' — a request wait wants a 2xx unless it names another: pass status to wait for that one'}`,
         );
       }
       await sleep(300);
@@ -1767,6 +1787,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         else {
           const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
+          if (typeof params?.target === 'string' && isRoute(params.target) && !isKnownRoute(params.target)) await learnRoutes(d);
           if (config.interruptions?.length) {
             const asked: Record<string, unknown> = { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since };
             const deadline = Date.now() + (typeof asked.timeoutMs === 'number' ? asked.timeoutMs : 10_000);
