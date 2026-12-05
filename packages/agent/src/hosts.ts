@@ -14,6 +14,16 @@ export const SCREEN_CONTAINERS = new Set(['RNSScreenStack', 'RNSScreenContainer'
 export const isPressable = (name: string, p: Record<string, unknown>): boolean =>
   name === 'RNGestureHandlerButton' || typeof p.onClick === 'function' || p.accessibilityRole === 'button' || p.role === 'button';
 
+/**
+ * A container that scrolls sideways: a pager (react-native-pager-view, a horizontal ScrollView that pages) or a
+ * horizontal list. Android draws a horizontal ScrollView with a host of its own; iOS sets `horizontal` on the one.
+ */
+export const acrossOf = (name: string, p: Record<string, unknown>): { pager: boolean } | undefined => {
+  if (/ViewPager/i.test(name)) return { pager: true };
+  if (name === 'AndroidHorizontalScrollView' || (HOST_SCROLL.has(name) && p.horizontal === true)) return { pager: p.pagingEnabled === true };
+  return undefined;
+};
+
 const TOGGLE_ROLES = new Set(['switch', 'checkbox', 'radio', 'togglebutton']);
 
 /** A pressable that flips a state (a settings row's switch, a checkbox) rather than going somewhere. */

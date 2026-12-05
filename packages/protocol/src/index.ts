@@ -52,6 +52,12 @@ export type Element = {
    * or it has a checked state. What it changes often persists in the app.
    */
   toggle?: boolean;
+  /**
+   * The nearest container around it that scrolls sideways, and where it stands: a pager (tabs swiped sideways, one
+   * page at a time) or a horizontal list (a carousel). A vertical scroll is not started on it, and a pager is never
+   * swiped to reach a target: that changes the page.
+   */
+  across?: { frame: Frame; pager: boolean };
   /** Words of a view the app's React tree did not draw (a system alert, a native SDK's sheet), listed after the app's own: see `Screen.system`. */
   system?: boolean;
 };

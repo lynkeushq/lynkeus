@@ -70,6 +70,10 @@ export type Element = {
         frame: Frame;
     }[];
     toggle?: boolean;
+    across?: {
+        frame: Frame;
+        pager: boolean;
+    };
     system?: boolean;
 };
 export type Screen = {

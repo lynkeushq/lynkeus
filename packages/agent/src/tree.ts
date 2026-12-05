@@ -1,7 +1,7 @@
 import { Dimensions, Platform, StyleSheet, TextInput } from 'react-native';
 
 import { centre, type Snapshot } from './backend';
-import { isToggle, kindOf, SCREEN_CONTAINERS } from './hosts';
+import { acrossOf, isToggle, kindOf, SCREEN_CONTAINERS } from './hosts';
 import { touch } from './native';
 import {
   blocksTouches,
@@ -382,6 +382,8 @@ type Walk = {
   hidden?: HiddenReason;
   /** Still a direct child of the app's root, so a full-size view is a layer. */
   rootAttached: boolean;
+  /** The nearest container above that scrolls sideways. */
+  across?: { frame: Frame; pager: boolean };
 };
 
 export const snapshotElements = (): Snapshot => {
@@ -414,10 +416,13 @@ export const snapshotElements = (): Snapshot => {
 
     const hidden = at.hidden ?? (isA11yHidden(p) ? 'a11y' : blocksTouches(p) ? 'inert' : undefined);
     const layer = layerKindOf(name, p, at.rootAttached);
+    const sideways = acrossOf(name, p);
+    const sidewaysFrame = sideways ? measure(node) : undefined;
     const inside: Walk = {
       ...at,
       hidden,
       rootAttached: at.rootAttached && layer === null && !opaqueContainer(name, p),
+      ...(sideways && sidewaysFrame ? { across: { frame: sidewaysFrame, pager: sideways.pager } } : {}),
     };
 
     const kind = kindOf(name, p);
@@ -463,6 +468,7 @@ export const snapshotElements = (): Snapshot => {
     };
     if (aboveHeader) element.offscreen = true;
     if (kind === 'button' && isToggle(p)) element.toggle = true;
+    if (at.across) element.across = at.across;
     if (kind === 'input') {
       const value = p.text ?? p.value ?? p.defaultValue;
       // A masked field stays masked here too: the agent learns the length, not the secret.

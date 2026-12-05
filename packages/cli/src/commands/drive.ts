@@ -272,7 +272,7 @@ export const driveCommands = [
     group: 'drive',
     summary: 'A finger on an element',
     details:
-      'Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.',
+      'Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.',
     positionals: [{ name: 'target', help: TARGET_HELP, required: true }],
     flags: {
       ...SCOPE_FLAGS,
@@ -431,7 +431,7 @@ export const driveCommands = [
       ...SCOPE_FLAGS,
       anyOf: { type: 'list', help: 'accept any of these targets (repeatable)', value: 'target' },
       gone: { type: 'boolean', help: 'until it leaves the screen' },
-      scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header)' },
+      scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped' },
       enabled: {
         type: 'boolean',
         help: 'until it is present, enabled and taking touches (a form button that waits on its fields, a pager whose last page has not landed)',
