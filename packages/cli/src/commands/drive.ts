@@ -6,7 +6,7 @@ import type { Element, Screen, Target } from 'lynkeus-protocol';
 import { PNG } from 'pngjs';
 
 import { lynkeusDir } from '../config.js';
-import { type Device, describeScreen, describeTrace, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, describeTrace, logboxNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { lintContrast } from '../knowledge/contrast.js';
 import { describeFindings, lintScreen } from '../knowledge/lint.js';
@@ -25,7 +25,11 @@ const SCOPE_FLAGS = {
   nth: { type: 'number' as const, help: 'the nth match, from 0', value: 'n' },
 };
 
-const coverOf = (device: Device): Promise<string | undefined> => device.screen().then(nativeCover, () => undefined);
+const coverOf = (device: Device): Promise<string | undefined> =>
+  device.screen().then(
+    (s) => logboxNote(s) ?? nativeCover(s),
+    () => undefined,
+  );
 
 /** Whether a press failed on a button of a prompt the OS draws in front of the app, which the agent cannot reach. */
 const underOsPrompt = (device: Device, error: unknown): boolean =>
@@ -73,8 +77,12 @@ const withCover = async (device: Device, error: unknown): Promise<unknown> => {
     error.message = `${error.message}: the app is inactive, under a prompt the OS draws (a permission request), whose buttons the agent can press neither by text nor by point. Answer it beforehand: \`os permissions grant <service>\` (notifications on Android, camera, photos, location… on both; on the iOS Simulator the notifications prompt is answered once and kept), or answer it on the device${axe}`;
     return error;
   }
-  const cover = error instanceof Error && !error.message.includes(NOT_DRAWN) ? await coverOf(device) : undefined;
-  if (cover && error instanceof Error) error.message = `${error.message} (${cover})`;
+  if (!(error instanceof Error)) return error;
+  // A message that already says a view the app did not draw is in front still gains LogBox's name: it is that view.
+  const said = error.message.includes(NOT_DRAWN);
+  const screen = await device.screen().catch(() => undefined);
+  const cover = logboxNote(screen) ?? (said || !screen ? undefined : nativeCover(screen));
+  if (cover) error.message = `${error.message} (${cover})`;
   return error;
 };
 

@@ -14,5 +14,21 @@
   "surface/mcp/tool/setup": {
     "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens",
     "now": "09169d553f82177d"
+  },
+  "surface/help/crawl": {
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles",
+    "now": "9d366e9cce01e1df"
+  },
+  "surface/mcp/instructions": {
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs",
+    "now": "8d09b8325866a39c"
+  },
+  "surface/mcp/tool/crawl": {
+    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles",
+    "now": "b00a1ad304a6fe0f"
+  },
+  "surface/usage": {
+    "why": "crawl gains --toggles",
+    "now": "ba146f1ec9949a26"
   }
 }

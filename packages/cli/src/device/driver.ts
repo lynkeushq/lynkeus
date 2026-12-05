@@ -4,7 +4,7 @@
  * only launching, screenshots and the status bar go through simctl or adb.
  */
 import { AgentServer } from 'lynkeus-client';
-import type { CoreMethods, HelloEvent, Screen, TraceEvent } from 'lynkeus-protocol';
+import type { CoreMethods, HelloEvent, LogBoxEntry, Screen, TraceEvent } from 'lynkeus-protocol';
 
 import { portFromEnv, readToken } from '../config.js';
 import { withoutHost } from '../knowledge/problems.js';
@@ -57,6 +57,7 @@ export const nextHello = (server: Pick<AgentServer, 'on' | 'off'>, timeoutMs: nu
 const OBSERVING = new Set([
   'events',
   'logs',
+  'logbox',
   'analytics',
   'networkBodies',
   'traceContext',
@@ -432,6 +433,27 @@ export const REMOTE_SYSTEM_VIEW = `a view ${NOT_DRAWN} is in front of it, drawn 
  * centre would land elsewhere; when every presented control is covered at once and the tree shows nothing on top,
  * what is over them is a native view of its own (expo-dev-client's onboarding sheet on a first launch, say).
  */
+/**
+ * React Native's LogBox in front of the app in a development build, with the error it shows: often a real bug in the
+ * app, worth reporting, and the reason presses under it fail.
+ */
+export const logboxNote = (screen: Pick<Screen, 'logbox'> | undefined): string | undefined => {
+  const box = screen?.logbox;
+  if (!box) return undefined;
+  const where = box.shown === 'inspector' ? 'its full-screen inspector covers the app' : 'its notification bar covers the bottom of the app';
+  return `React Native's LogBox is up (${where}) with ${logboxWhat(box)}${box.logs > 1 ? ` (${box.logs} logs)` : ''}; it is the app's own, worth reporting. To keep LogBox off the screen in runs, set "logbox": "dismiss" in lynkeus.config.json (the errors still go into the report)`;
+};
+
+const logboxWhat = (entry: LogBoxEntry): string =>
+  `${entry.level === 'warn' ? 'a warning' : entry.level === 'syntax' ? 'a syntax error' : 'an error'}: "${entry.message.split('\n')[0]?.slice(0, 200) ?? ''}"`;
+
+/** What LogBox showed and the agent closed since the last ask, for a run with `"logbox": "dismiss"`: one line each. */
+export const logboxDismissed = async (device: Pick<Device, 'command' | 'server'>): Promise<string[]> => {
+  if (!device.server.hello?.commands?.includes('logbox')) return [];
+  const answer = await device.command<{ dismissed?: LogBoxEntry[] }>('logbox', {}).catch(() => undefined);
+  return (Array.isArray(answer?.dismissed) ? answer.dismissed : []).map((e) => `LogBox showed ${logboxWhat(e)} (closed by "logbox": "dismiss")`);
+};
+
 export const nativeCover = (screen: Pick<Screen, 'elements' | 'presenting' | 'system'>): string | undefined => {
   if (screen.system) return screen.elements.some((e) => e.system) ? SYSTEM_VIEW : REMOTE_SYSTEM_VIEW;
   const controls = screen.elements.filter((e) => !e.hidden && (e.kind === 'button' || e.kind === 'input'));
@@ -440,7 +462,7 @@ export const nativeCover = (screen: Pick<Screen, 'elements' | 'presenting' | 'sy
 
 export const describeScreen = (screen: Screen, options: DescribeOptions = {}): string => {
   const { limit = 80, all = false, frames = false, verbose = false } = options;
-  const layer = `${screen.presenting ? ` +${screen.presenting.modal ? 'modal' : 'overlay'}${screen.presenting.testId ? `#${screen.presenting.testId}` : ''}` : ''}${screen.system ? ' +system' : ''}`;
+  const layer = `${screen.presenting ? ` +${screen.presenting.modal ? 'modal' : 'overlay'}${screen.presenting.testId ? `#${screen.presenting.testId}` : ''}` : ''}${screen.system ? ' +system' : ''}${screen.logbox ? ' +logbox' : ''}`;
   // Plain views are layout; one that names itself (a testID, a label) is content.
   const named = screen.elements.filter((e) => e.kind !== 'view' || e.accessibilityLabel !== undefined || e.testId !== undefined);
   // What sits inside a button is the button: its icon is not something else to read or press.
@@ -483,6 +505,6 @@ export const describeScreen = (screen: Screen, options: DescribeOptions = {}): s
     return `${index}${e.kind}${id}${label ? ` ${quote(shortened(label))}` : ''}${value}${state}${at}`;
   });
   const rest = listed.length - lines.length;
-  const cover = nativeCover(screen);
+  const cover = logboxNote(screen) ?? nativeCover(screen);
   return [header, cover ? `! ${cover}` : '', ...lines, rest > 0 ? `… ${rest} more` : ''].filter(Boolean).join('\n');
 };

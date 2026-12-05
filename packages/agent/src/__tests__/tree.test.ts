@@ -106,6 +106,27 @@ describe('snapshotElements', () => {
     expect(input?.value).toBe('••••');
   });
 
+  it('marks a control that flips a state (a switch row, a checkbox) as a toggle, and a plain button not', () => {
+    install(
+      composite([
+        host(
+          'RCTView',
+          { testID: 'hide-balance', onClick: () => null, accessibilityRole: 'switch', accessibilityState: { checked: false } },
+          [10, 10, 300, 40],
+        ),
+        host('RCTView', { testID: 'terms', onClick: () => null, role: 'checkbox' }, [10, 60, 300, 40]),
+        host('RCTView', { testID: 'dark', onClick: () => null, 'aria-checked': true }, [10, 110, 300, 40]),
+        host('RCTView', { testID: 'next', onClick: () => null, accessibilityRole: 'button' }, [10, 160, 300, 40]),
+      ]),
+    );
+    expect(snapshotElements().elements.map((e) => [e.testId, e.toggle ?? false])).toEqual([
+      ['hide-balance', true],
+      ['terms', true],
+      ['dark', true],
+      ['next', false],
+    ]);
+  });
+
   it('gives a button holding several texts their frames, without listing them as elements', () => {
     install(
       composite([

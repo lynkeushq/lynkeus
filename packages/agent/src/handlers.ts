@@ -6,6 +6,7 @@ import { openedSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
 import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
+import { logboxShown } from './logbox';
 import { host } from './registry';
 import { forgetRequests, recentRequests, requestsHeld, requestsInFlight } from './requests';
 import { lastSeq, traceSince } from './trace';
@@ -164,6 +165,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const started = Date.now();
     const { elements, presenting, system } = backend.snapshot();
     const route = navigation.currentRoute();
+    const logbox = logboxShown();
     return {
       route: route?.name,
       params: route?.params,
@@ -174,6 +176,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       window: backend.window(),
       presenting,
       ...(system ? { system } : {}),
+      ...(logbox ? { logbox } : {}),
       costMs: Date.now() - started,
     };
   };

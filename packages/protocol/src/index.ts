@@ -47,6 +47,11 @@ export type Element = {
   offscreen?: boolean;
   /** A control's own text, each piece with its frame (a card's name next to its balance), when the control holds more than one. Not elements: `see` and `find` still match the control's `text`. */
   texts?: { text: string; frame: Frame }[];
+  /**
+   * A control that flips a setting rather than going somewhere: its role is switch, checkbox, radio or togglebutton,
+   * or it has a checked state. What it changes often persists in the app.
+   */
+  toggle?: boolean;
   /** Words of a view the app's React tree did not draw (a system alert, a native SDK's sheet), listed after the app's own: see `Screen.system`. */
   system?: boolean;
 };
@@ -70,9 +75,18 @@ export type Screen = {
    * Save Password prompt), and then no touch from inside the app reaches it.
    */
   system?: { frame: Frame };
+  /**
+   * React Native's LogBox is up in a development build: its full-screen inspector (a render error, an uncaught
+   * exception, a broken bundle) or its notification bar at the bottom (console.error, console.warn). The log it shows
+   * first, and how many it holds: the message is often a real bug in the app.
+   */
+  logbox?: LogBoxShown;
   /** Milliseconds spent building this snapshot inside the app. */
   costMs: number;
 };
+
+export type LogBoxEntry = { level: 'warn' | 'error' | 'fatal' | 'syntax'; message: string };
+export type LogBoxShown = LogBoxEntry & { shown: 'inspector' | 'notification'; logs: number };
 
 /** Where to look for a target: the element this names, then each container up from it, nearest first. */
 export type Scope = { testId: string } | { text: string };

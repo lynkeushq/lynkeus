@@ -19,7 +19,7 @@ import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { appIdsOf, finishDevMenuOnboarding, onboardedPrefs, usesDevClient } from '../device/devMenu.js';
 import type { DeviceInfo } from '../device/devices.js';
-import { type Device, describeScreen, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, logboxDismissed, logboxNote, nativeCover } from '../device/driver.js';
 import { register } from '../registry.js';
 import { reactNative } from '../runtimes/react-native/index.js';
 import { execute } from '../runtime.js';
@@ -400,6 +400,42 @@ test('every control covered at once is named as a native view over the app, not 
   assert.equal(nativeCover(screenOf([{ testId: 'next', covered: true }, { testId: 'back' }])), undefined);
   assert.equal(nativeCover(screenOf([{ testId: 'next', covered: true }], { i: 0, modal: true })), undefined);
   assert.equal(nativeCover(screenOf([{ kind: 'text', text: 'only text' }])), undefined);
+});
+
+test("React Native's LogBox over the app is named with the error it shows and the config key that keeps it off", async () => {
+  const frame = { x: 0, y: 0, w: 402, h: 874 };
+  const inspector = {
+    ...screenOf([{ testId: 'next', covered: true }]),
+    system: { frame },
+    logbox: { shown: 'inspector' as const, level: 'fatal' as const, message: "TypeError: Cannot read property 'name' of undefined\n  in Profile", logs: 2 },
+  };
+  const note = logboxNote(inspector) ?? '';
+  assert.match(
+    note,
+    /^React Native's LogBox is up \(its full-screen inspector covers the app\) with an error: "TypeError: Cannot read property 'name' of undefined" \(2 logs\)/,
+  );
+  assert.match(note, /it is the app's own, worth reporting/);
+  assert.match(note, /set "logbox": "dismiss" in lynkeus\.config\.json/);
+  const lines = describeScreen(inspector).split('\n');
+  assert.match(lines[0] ?? '', /\+logbox/);
+  assert.match(lines[1] ?? '', /^! React Native's LogBox is up/);
+  assert.match(
+    logboxNote({ logbox: { shown: 'notification', level: 'warn', message: 'Each child in a list should have a unique "key" prop.', logs: 1 } }) ?? '',
+    /notification bar covers the bottom of the app\) with a warning: "Each child/,
+  );
+  assert.equal(logboxNote(screenOf([{ testId: 'next' }])), undefined);
+
+  const asked: unknown[] = [];
+  const device = {
+    server: { hello: { commands: ['logbox'] } },
+    command: async (_name: string, params?: unknown) => {
+      asked.push(params);
+      return { dismissed: [{ level: 'error', message: 'Warning: Failed prop type\nstack' }] };
+    },
+  } as unknown as Device;
+  assert.deepEqual(await logboxDismissed(device), ['LogBox showed an error: "Warning: Failed prop type" (closed by "logbox": "dismiss")']);
+  assert.deepEqual(await logboxDismissed({ ...device, server: { hello: { commands: [] } } } as unknown as Device), []);
+  assert.equal(asked.length, 1);
 });
 
 test('a view the app did not draw is named for what Lynkeus can do with it', () => {

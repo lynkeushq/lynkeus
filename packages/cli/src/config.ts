@@ -124,6 +124,12 @@ export type LynkeusConfig = {
    */
   build?: BuildConfig;
   /**
+   * React Native's LogBox in a development build. Unset, a LogBox in front of the app is named, with the error it
+   * shows, in the failure or crawl problem it causes. `dismiss`: the agent closes it each time it comes up during a
+   * run, and every error it showed still goes into the case's warnings and the crawl's problems.
+   */
+  logbox?: 'dismiss';
+  /**
    * The reports service: the project runs are filed under (default: the app's folder name), which runs are pushed
    * without `--push`, and what a pushed run's local folder becomes: kept (the default), or deleted once the service
    * has every file. The key is never here: LYNKEUS_REPORTS_KEY or `.lynkeus/reports.env`.
@@ -175,6 +181,11 @@ export type LynkeusConfig = {
      * signed out and the way back is behind the sign-in, and first when it starts on the screen the steps wait for.
      */
     login?: string | unknown[];
+    /**
+     * Press switches, checkboxes and other toggles too, each flipped back right after. Off by default: what a toggle
+     * changes can stay changed on the device.
+     */
+    toggles?: boolean;
   };
 };
 

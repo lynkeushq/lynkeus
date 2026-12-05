@@ -14,6 +14,7 @@ import { trackRequests } from './requests';
 import { appId } from './native';
 import { watchDevLoading } from './devLoading';
 import { jsAge, watchFastRefresh } from './jsAge';
+import { logboxCommand, watchLogBox } from './logbox';
 import { readLogs, tapLogs } from './logs';
 import { readSdkCalls, tapSdks } from './sdks';
 import { record as trace } from './trace';
@@ -121,6 +122,8 @@ export const start = (given: ClientOptions): (() => void) => {
   if (tapLogs()) addDefault('logs', readLogs);
   const { navigation } = options;
   const backend = options.backend ?? fabricBackend();
+  // Only a development build on a device has LogBox to read or keep off the screen; a host draws none.
+  if (backend.native && watchLogBox()) addDefault('logbox', logboxCommand);
   const handlers = createHandlers(navigation, backend);
   // The computer is 10.0.2.2 from the Android emulator, and localhost from a phone on USB once the CLI has run
   // `adb reverse`: with no host given, an Android app tries one, then the other, until one answers.

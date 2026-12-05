@@ -69,6 +69,7 @@ export type Element = {
         text: string;
         frame: Frame;
     }[];
+    toggle?: boolean;
     system?: boolean;
 };
 export type Screen = {
@@ -90,7 +91,16 @@ export type Screen = {
     system?: {
         frame: Frame;
     };
+    logbox?: LogBoxShown;
     costMs: number;
+};
+export type LogBoxEntry = {
+    level: 'warn' | 'error' | 'fatal' | 'syntax';
+    message: string;
+};
+export type LogBoxShown = LogBoxEntry & {
+    shown: 'inspector' | 'notification';
+    logs: number;
 };
 export type Scope = {
     testId: string;

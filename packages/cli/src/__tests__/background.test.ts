@@ -33,7 +33,7 @@ type Launch = { appId: string; fresh: boolean };
  * A phone's app as the driver sees it: a showroom screen whose Community control opens a link, which puts the
  * browser in front. While the app is in the background it answers nothing, as a suspended app does.
  */
-const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?: boolean }) => {
+const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late' | 'view' | 'late-view' | 'logbox'; comesBack?: boolean; withToggle?: boolean }) => {
   const server = Object.assign(new EventEmitter(), {
     connected: true,
     appState: 'active' as string,
@@ -49,7 +49,15 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?:
         goAway();
         throw new Error(`${method} timed out after 2800ms: the app went to the background (another app is in front)`);
       }
-      if (method === 'screen') return screen;
+      // An in-app browser stays inside the app's process, which stays active: every press under it is refused. One
+      // that comes up late is up by the next press.
+      if (method === 'press' && lateView && params?.testId !== 'community-slack') {
+        lateView = false;
+        screen.system = { frame: { x: 0, y: 0, w: 400, h: 800 } };
+      }
+      if (method === 'press' && screen.system && params?.testId !== 'community-slack')
+        throw new Error(`press ${String(params?.testId)}: it is under a view the app did not draw`);
+      if (method === 'screen') return { ...screen };
       if (method === 'find') return screen.elements.find((e) => e.testId === params?.testId || e.text === params?.text) ?? null;
       if (method === 'trace') return { last: 0, events: [] };
       if (method === 'requests') return { inFlight: 0, requests: [] };
@@ -61,10 +69,30 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?:
         return {};
       }
       if (method === 'navigate' || method === 'back') return {};
+      if (method === 'logbox') {
+        const asked = (params ?? {}) as { dismiss?: boolean; keepOut?: boolean };
+        if (typeof asked.keepOut === 'boolean') keepOut = asked.keepOut;
+        if (asked.dismiss && screen.logbox) {
+          kept.push({ level: screen.logbox.level, message: screen.logbox.message });
+          delete screen.system;
+          delete screen.logbox;
+        }
+        return { dismissed: kept.splice(0) };
+      }
       if (method === 'press') {
         if (params?.testId !== 'community-slack') return { x: 0, y: 0, mode: 'native' };
         if (options.opensWith === 'late') late = true;
-        else setTimeout(() => goAway(), 5);
+        else if (options.opensWith === 'view') screen.system = { frame: { x: 0, y: 0, w: 400, h: 800 } };
+        else if (options.opensWith === 'late-view') lateView = true;
+        else if (options.opensWith === 'logbox') {
+          const message = "TypeError: undefined is not an object (evaluating 'user.name')";
+          if (keepOut) kept.push({ level: 'fatal', message });
+          else {
+            // LogBox's inspector is a window of its own over the app, as an in-app browser is, but the app draws it.
+            screen.system = { frame: { x: 0, y: 0, w: 400, h: 800 } };
+            screen.logbox = { shown: 'inspector', level: 'fatal', message, logs: 1 };
+          }
+        } else setTimeout(() => goAway(), 5);
         return { x: 0, y: 0, mode: 'native', ...(options.opensWith === 'url' ? { opened: 'https://community.infinite.red' } : {}) };
       }
       return null;
@@ -72,6 +100,9 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?:
   });
   const calls: string[] = [];
   let late = false;
+  let lateView = false;
+  let keepOut = false;
+  const kept: { level: string; message: string }[] = [];
   const goAway = () => {
     server.appState = 'background';
     server.emit('appstate', { event: 'appstate', state: 'background' });
@@ -83,6 +114,14 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?:
       button(0, 'community-slack', 200),
       button(1, 'community-about', 300),
       { i: 2, kind: 'text', text: 'Join the community', frame: { x: 20, y: 100, w: 300, h: 20 }, enabled: true, depth: 1 },
+      ...(options.withToggle
+        ? [
+            { ...button(3, 'hide-balance', 400), toggle: true },
+            // A settings row whose own switch is what it flips.
+            button(4, 'notifications-row', 500),
+            { i: 5, kind: 'switch' as const, frame: { x: 250, y: 505, w: 40, h: 30 }, enabled: true, depth: 2, parent: 4 },
+          ]
+        : []),
     ],
     commit: 1,
     busy: false,
@@ -93,10 +132,12 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late'; comesBack?:
   const lifecycle: PlatformLifecycle = {
     launchApp: async (_device, appId, fresh) => {
       launches.push({ appId, fresh });
+      if (fresh) delete screen.system;
       if (!fresh && options.comesBack === false) return;
       setTimeout(() => {
         server.appState = 'active';
         server.emit('appstate', { event: 'appstate', state: 'active' });
+        if (fresh) server.emit('hello', server.hello);
       }, 5);
     },
     running: async () => true,
@@ -132,6 +173,35 @@ for (const opensWith of ['url', 'appstate'] as const) {
     assert.equal(device.inBackground, false);
   });
 }
+
+for (const opensWith of ['view', 'late-view'] as const) {
+  test(`a crawl press that raises an in-app browser${opensWith === 'late-view' ? ' after it was answered' : ''} leaves the app: the view is closed and the crawl goes on`, async () => {
+    const { device, calls, launches } = phoneApp({ opensWith });
+    const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 20 });
+    const out = transitions.find((t) => t.button.testId === 'community-slack');
+    assert.equal(out?.to, 'outside');
+    assert.equal(out?.outside?.view, true);
+    assert.equal(out?.toRoute, undefined);
+    assert.ok(
+      launches.some((l) => l.fresh),
+      'relaunched to close a view nothing inside the app can reach',
+    );
+    assert.equal(calls.filter((c) => c === 'press community-slack').length, 1, 'never pressed again');
+    assert.deepEqual(transitions.find((t) => t.button.testId === 'community-about')?.problems, []);
+    assert.ok(calls.includes('press community-about'), 'the crawl went on with the next control');
+  });
+}
+
+test('LogBox coming up after a crawl press is that press’s problem, with its error, and the crawl closes it and goes on in the app', async () => {
+  const { device, calls, launches } = phoneApp({ opensWith: 'logbox' });
+  const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 20 });
+  const raised = transitions.find((t) => t.button.testId === 'community-slack');
+  assert.notEqual(raised?.to, 'outside', 'LogBox is the app’s own error, not leaving the app');
+  assert.deepEqual(raised?.problems, [`React Native's LogBox came up with an error: "TypeError: undefined is not an object (evaluating 'user.name')"`]);
+  assert.ok(calls.includes('logbox'), 'closed from inside the app');
+  assert.equal(launches.length, 0, 'no relaunch');
+  assert.deepEqual(transitions.find((t) => t.button.testId === 'community-about')?.problems, []);
+});
 
 test('an app that leaves after a press was answered is that press’s doing, not the next control’s', async () => {
   const { device, calls } = phoneApp({ opensWith: 'late' });
@@ -200,6 +270,25 @@ test("a crawl's answer names what a press opened outside the app", () => {
   });
   assert.match(text, /left the app \(brought back; not pressed again\)\n {4}Demo\.Community #community-slack → https:\/\/community\.infinite\.red/);
   assert.match(text, /0 problems/);
+  const view = describeCrawl({
+    transitions: [
+      {
+        from: 'k',
+        fromRoute: 'Demo.Community',
+        button: { testId: 'how-it-works' },
+        to: 'outside',
+        ms: 1,
+        problems: [],
+        outside: { view: true, relaunched: true },
+      },
+    ],
+    learned: [],
+    reinforced: 0,
+    seconds: 3,
+    spent: false,
+    outDir: '/tmp/crawl',
+  });
+  assert.match(view, /#how-it-works → a view the app did not draw \(an in-app browser, a native screen\) \(closed by relaunching the app\)/);
 });
 
 test('a host never counts as in the background, whatever its AppState says', () => {
@@ -393,4 +482,42 @@ test('a connection learning edges forgets what it knew when another hello arrive
   route = 'Welcome';
   await d.screen();
   assert.deepEqual(learned, [{ from: 'Login', to: 'Welcome', via: 'join' }]);
+});
+
+test('a case that fails under LogBox says so with the error it shows, and with "logbox": "dismiss" it passes and still reports the error', async () => {
+  const { device, server } = phoneApp({ opensWith: 'logbox' });
+  const steps = parseCase('---\nid: profile\n---\nsteps:\n  - app.press: "#community-slack"\n  - app.press: "#community-about"\n', 'profile.md');
+  const failed = await runCase(steps, { base: baseFor(device), config: {}, log: () => undefined });
+  assert.equal(failed.result, 'failed');
+  const broke = failed.steps.find((s) => s.status === 'failed');
+  assert.match(
+    broke?.error ?? '',
+    /under a view the app did not draw.*\(React Native's LogBox is up \(its full-screen inspector covers the app\) with an error: "TypeError: undefined is not an object/s,
+  );
+  assert.match(failed.diagnosis?.join('\n') ?? '', /React Native's LogBox is up .*set "logbox": "dismiss" in lynkeus\.config\.json/);
+
+  const again = phoneApp({ opensWith: 'logbox' });
+  (again.server.hello.commands as string[]).push('logbox');
+  const kept = await runCase(steps, { base: { ...baseFor(again.device), config: { logbox: 'dismiss' } }, config: {}, log: () => undefined });
+  assert.equal(kept.result, 'passed', JSON.stringify(kept.steps));
+  assert.deepEqual(kept.warnings, [`LogBox showed an error: "TypeError: undefined is not an object (evaluating 'user.name')" (closed by "logbox": "dismiss")`]);
+  assert.ok(again.calls.filter((c) => c === 'logbox').length >= 2, 'kept out at the start, read at the end');
+  assert.equal(server.hello.commands.length, 0);
+});
+
+test('a crawl leaves switches and checkboxes alone and lists them; with toggles it presses each and flips it back', async () => {
+  const kept = phoneApp({ opensWith: 'appstate', withToggle: true });
+  const out = outDir();
+  const { transitions, toggles } = await crawl({ device: kept.device, outDir: out, depth: 1, maxActions: 20 });
+  assert.ok(!kept.calls.includes('press hide-balance') && !kept.calls.includes('press notifications-row'), kept.calls.join(', '));
+  assert.deepEqual(toggles, ['Demo.Community #hide-balance', 'Demo.Community #notifications-row']);
+  const text = describeCrawl({ transitions, learned: [], reinforced: 0, seconds: 1, spent: false, outDir: out, ...(toggles ? { toggles } : {}) });
+  assert.match(text, /not pressed: switches and checkboxes .*--toggles presses them, each flipped back right after\n {4}Demo\.Community #hide-balance/);
+
+  const pressed = phoneApp({ opensWith: 'appstate', withToggle: true });
+  const all = await crawl({ device: pressed.device, outDir: outDir(), depth: 1, maxActions: 20, toggles: true });
+  assert.equal(all.toggles, undefined);
+  assert.equal(pressed.calls.filter((c) => c === 'press hide-balance').length, 2, 'pressed, then flipped back');
+  assert.equal(pressed.calls.filter((c) => c === 'press notifications-row').length, 2);
+  assert.deepEqual(all.transitions.find((t) => t.button.testId === 'hide-balance')?.problems, []);
 });

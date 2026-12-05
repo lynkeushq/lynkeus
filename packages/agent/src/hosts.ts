@@ -14,6 +14,14 @@ export const SCREEN_CONTAINERS = new Set(['RNSScreenStack', 'RNSScreenContainer'
 export const isPressable = (name: string, p: Record<string, unknown>): boolean =>
   name === 'RNGestureHandlerButton' || typeof p.onClick === 'function' || p.accessibilityRole === 'button' || p.role === 'button';
 
+const TOGGLE_ROLES = new Set(['switch', 'checkbox', 'radio', 'togglebutton']);
+
+/** A pressable that flips a state (a settings row's switch, a checkbox) rather than going somewhere. */
+export const isToggle = (p: Record<string, unknown>): boolean =>
+  TOGGLE_ROLES.has(String(p.accessibilityRole ?? p.role ?? '')) ||
+  (p.accessibilityState as { checked?: unknown } | undefined)?.checked !== undefined ||
+  p['aria-checked'] !== undefined;
+
 export const kindOf = (name: string, p: Record<string, unknown>, pressable = isPressable): ElementKind => {
   if (HOST_INPUT.has(name)) return 'input';
   if (pressable(name, p)) return 'button';

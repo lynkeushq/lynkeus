@@ -1,7 +1,7 @@
 import { Dimensions, Platform, StyleSheet, TextInput } from 'react-native';
 
 import { centre, type Snapshot } from './backend';
-import { kindOf, SCREEN_CONTAINERS } from './hosts';
+import { isToggle, kindOf, SCREEN_CONTAINERS } from './hosts';
 import { touch } from './native';
 import {
   blocksTouches,
@@ -462,6 +462,7 @@ export const snapshotElements = (): Snapshot => {
       hidden,
     };
     if (aboveHeader) element.offscreen = true;
+    if (kind === 'button' && isToggle(p)) element.toggle = true;
     if (kind === 'input') {
       const value = p.text ?? p.value ?? p.defaultValue;
       // A masked field stays masked here too: the agent learns the length, not the secret.

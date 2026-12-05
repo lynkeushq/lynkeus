@@ -27,7 +27,7 @@ import type {
 
 import { lynkeusDir } from '../config.js';
 import { androidPermissionPrompt } from '../device/devices.js';
-import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, logboxDismissed, logboxNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
@@ -2191,6 +2191,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       eventsFrom = await lastRequest(d).catch(() => undefined);
     }
   }
+  // Asked once per case, so a relaunched app keeps LogBox off too; what it showed before the case is not the case's.
+  const keepingLogBoxOut = !options.dry && base.config.logbox === 'dismiss' && (await offers('logbox'));
+  if (keepingLogBoxOut) await (await device()).command('logbox', { keepOut: true }).catch(() => undefined);
   // The same for what it printed.
   const logging = keeping && (await offers('logs'));
   if (logging) await (await device()).command('logs', { take: true }).catch(() => undefined);
@@ -2604,10 +2607,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       ...(wanted ? { target: { found: trail.found, ...(trail.last ? { last: trail.last } : {}), seen: trail.seen } } : {}),
     };
   };
-  const coverNow = async (): Promise<string | undefined> => {
+  const screenNow = async () => {
     if (options.dry) return undefined;
     const d = await device().catch(() => undefined);
-    return d?.server.connected ? d.screen().then(nativeCover, () => undefined) : undefined;
+    return d?.server.connected ? d.screen().catch(() => undefined) : undefined;
   };
   const targetOfWait = (params: Record<string, unknown>): Target | undefined => {
     const what = typeof params.what === 'string' ? params.what : typeof params.target === 'string' ? params.target : undefined;
@@ -2722,15 +2725,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const broke: StepReport = { step: text, status: 'failed', ms: Date.now() - t0, error: message, ...phased(phases) };
       lookedScreen = undefined;
       const looked = await lookedAfter(step);
-      // A see or wait has just read the screen; a press or a type reads it once more, only when it fails.
-      const cover =
-        message.includes(NATIVE_COVER) || message.includes(NOT_DRAWN)
-          ? undefined
-          : lookedScreen
-            ? nativeCover(lookedScreen)
-            : step.verb === 'app.press' || step.verb === 'app.type'
-              ? await coverNow()
-              : undefined;
+      // A see or wait has just read the screen; a press or a type reads it once more, only when it fails. LogBox is
+      // named even when the message already says a view the app did not draw is in front: it is that view.
+      const said = message.includes(NATIVE_COVER) || message.includes(NOT_DRAWN);
+      const seen = lookedScreen ?? (said || step.verb === 'app.press' || step.verb === 'app.type' ? await screenNow() : undefined);
+      const cover = logboxNote(seen) ?? (said || !seen ? undefined : nativeCover(seen));
       if (cover) broke.error = `${message} (${cover})`;
       if (looked) broke.looked = looked;
       if (step.verb === 'app.wait' && looked?.target) {
@@ -2866,6 +2865,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       warn('films are kept as recorded: with ffmpeg installed they are about a tenth of the size');
     }
   }
+  // Kept off the screen, never out of the report: what LogBox would have shown is said with the case.
+  if (keepingLogBoxOut) {
+    const d = await device().catch(() => undefined);
+    for (const line of d?.server.connected ? await logboxDismissed(d) : []) {
+      warnings.push(line);
+      log(`  ⚠ ${line}`);
+    }
+  }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
   const browsers = options.dry ? [] : browsersOpened(options.hostLog, browserMark);
@@ -2889,8 +2896,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       why = [`  • the app opened an in-app browser during the case (${browsers.join(', ')}): FastSim draws none; on a device it is in front of the app`, why]
         .filter(Boolean)
         .join('\n');
+    const screen = d?.server.connected && !away ? await d.screen().catch(() => undefined) : undefined;
+    const logbox = logboxNote(screen);
+    if (logbox && !why?.includes("React Native's LogBox")) why = [`  • ${logbox}`, why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
-      const screen = await d.screen().catch(() => undefined);
       const events = await d.trace(mark).catch(() => undefined);
       report.evidence = {
         screen: screen ? describeScreen(screen, { limit: 40 }) : undefined,
