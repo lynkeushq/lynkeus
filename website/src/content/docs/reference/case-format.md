@@ -707,7 +707,7 @@ A `when` or `unless` condition is written one of three ways:
 | `method=phone` | The case passed `method` with exactly that value. |
 | `ran:create_user` | A step with that verb has already run in this case. |
 
-For reports, timing and requests, a macro is one step of the case. A request it waits for counts from its first action on, not only from its last.
+For reports, timing and requests, a macro is one step of the case. A request it waits for counts from its first action on, not only from its last. When one of its own steps fails, the case's failure starts with that step, through any macro it calls: `in app.login step 2/4 app.press #submit: …`.
 
 ## Interruptions
 

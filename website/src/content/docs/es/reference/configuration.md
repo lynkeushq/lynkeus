@@ -117,6 +117,29 @@ Si no nombras ningún dispositivo y no hay ningún simulador encendido, Lynkeus 
 `port` en este archivo solo mueve al driver (el CLI) y al host sin pantalla que arranca `headless start`. Una app en un simulador o en un dispositivo se conecta al puerto que le pasaste al montar el agente, en la opción `port` de `auto()` o de `<Lynkeus>`. Si cambias uno, cambia el otro.
 :::
 
+## Compilación de desarrollo
+
+[`lynkeus setup`](/es/reference/cli/#lynkeus-setup) compila la app con el CLI del proyecto, sin scheme ni variante: `npx expo run:ios`, `npx react-native run-android`. Eso no alcanza si la app se compila con un scheme como `AppDev`, una variante como `devDebug`, un script propio o variables de entorno que exporta ese script. Para esos casos está `build`:
+
+| Clave | Tipo | Qué hace |
+|---|---|---|
+| `build.ios.scheme` | texto | El scheme de Xcode, por ejemplo `AppDev`. Va como `--scheme`. |
+| `build.ios.configuration` | texto | La configuración de compilación, por ejemplo `Debug`. Expo la recibe como `--configuration`; el CLI de React Native, como `--mode`. |
+| `build.android.variant` | texto | La variante: flavor más tipo de compilación, por ejemplo `devDebug`. Expo la recibe como `--variant`; el CLI de React Native, como `--mode`. |
+| `build.ios.appId`, `build.android.appId` | texto | El bundle id o application id que instala esa compilación, si no es el de la app (un flavor con `applicationIdSuffix`). `setup` lo usa para buscarla y abrirla, y con el CLI de React Native lo pasa como `--appId`. |
+| `build.ios.command`, `build.android.command` | texto | El comando del proyecto que compila, instala y abre la app, en lugar de los de arriba. Corre en una shell, en la carpeta de la app, con `LYNKEUS_DEVICE_ID` apuntando al dispositivo que eligió `setup` (el UDID del simulador o el serial de `adb`). |
+| `build.env` | objeto | Variables de entorno para la compilación y para Metro, las mismas que exporta el script del proyecto. |
+
+```json
+"build": {
+  "ios": { "scheme": "AppDev", "configuration": "Debug" },
+  "android": { "variant": "devDebug", "appId": "com.example.app.dev" },
+  "env": { "APP_ENV": "development" }
+}
+```
+
+Si cambias `build`, `setup` vuelve a compilar. Y si una compilación falla en una app con varios schemes compartidos (en `xcshareddata/xcschemes` dentro de `ios/*.xcodeproj` o `*.xcworkspace`) o varios product flavors (los candidatos que lista Gradle, o `productFlavors` en `android/app/build.gradle`), la respuesta los enumera con la clave que hay que poner, y menciona los scripts del proyecto que corren la compilación como alternativa.
+
 ## Host sin pantalla
 
 | Clave | Tipo | Por defecto | Qué hace |
@@ -332,7 +355,7 @@ Cada clave tiene la forma `Módulo.método`, con el nombre del módulo nativo ta
 | Campo | Qué hace |
 |---|---|
 | `result` | El valor con el que se resuelve la llamada. |
-| `sync` | Opcional, junto con `result`. La llamada devuelve `result` directamente en lugar de una Promise. Si no lo pones, Lynkeus lo deduce del spec TurboModule del módulo: un método que no devuelve una Promise (`getWindowDimensions: () => WindowDimensions`) responde en el momento. En Lynkeus FastSim, las entradas con `result` le llegan al host cuando arranca, así que también se responde una llamada que la app hace mientras carga. |
+| `sync` | Opcional, junto con `result`. La llamada devuelve `result` directamente en lugar de una Promise. Si no lo pones, Lynkeus lo deduce del spec TurboModule del módulo: un método que no devuelve una Promise (`getWindowDimensions: () => WindowDimensions`) responde en el momento, y `getConstants` responde así siempre. En Lynkeus FastSim y en el host sin pantalla, las entradas con `result` le llegan al host cuando arranca, así que también se responde una llamada que la app hace mientras carga. |
 | `screen` | Muestra una página sustituta, con `title`, y opcionalmente `subtitle`, `image` (una URI) y `buttons`. |
 
 `buttons` es un objeto que va de la etiqueta de cada botón al resultado que devuelve. Cada botón se puede pulsar como `#native-mock-<etiqueta>`.
@@ -381,6 +404,8 @@ Además, FastSim responde algunas constantes de expo-application con un valor de
 La app lee una constante la primera vez que toca el módulo, de modo que el host las aplica al arrancar: la CLI se las pasa en su entorno (`LYNKEUS_NATIVE_VALUES`, en JSON) y, en el host sin pantalla, las lee `installDefaultMocks` de la app. Un `set` a mitad de un caso solo afecta a lo que la app aún no leyó.
 
 El valor correcto está en el código nativo de la librería. Busca en `node_modules/<librería>` el fuente de iOS (`constantsToExport`, `getConstants`) o de Android (`getConstants()` del módulo en Java o Kotlin) que la define, o pídeselo a un agente: la respuesta de `case_run` por MCP trae la misma lista.
+
+Igual que en un dispositivo, una constante también aparece en `getConstants()` del módulo. Con `"RNDeviceInfo.isTablet": { "value": false }`, tanto `NativeModules.RNDeviceInfo.isTablet` como `NativeModules.RNDeviceInfo.getConstants().isTablet` valen `false`. El host sin pantalla lo hace con cualquier módulo, y si el módulo ya tiene su propio `getConstants()`, tus valores van por encima de lo que devuelve; FastSim lo hace con los módulos para los que no tiene un reemplazo propio. Si prefieres dar el objeto entero, usa la llamada como clave: `"RNDeviceInfo.getConstants": { "value": { "isTablet": false } }` (también sirve con `result`).
 
 Solo se detectan las propiedades leídas directamente del módulo. Lo que la app obtiene con `getConstants()` viene de un objeto simple: una clave que falta ahí da `undefined` y no se lista.
 

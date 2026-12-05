@@ -4,4 +4,4 @@ On FastSim and headless, each run says in one line which native constants the ap
 
 Find the real value in the library's native code under `node_modules` (`constantsToExport`, the iOS or Android source that defines it), then put `{ "value": … }`, `{ "ios": …, "android": … }` or `{ "absent": true }` in `cases.nativeMocks` and run again. Tell the person: it is their call.
 
-The same value answers both reads a device answers with it: `"RNFoo.isTablet": { "value": false }` serves `NativeModules.RNFoo.isTablet` and `NativeModules.RNFoo.getConstants().isTablet`, on headless and on FastSim for a module it has no stand-in for. A whole getConstants() answer is `"RNFoo.getConstants": { "value": { … } }` (or `{ "result": { … } }`). A call is `{ "result": … }`, answered as a Promise of it; one that returns its value directly takes `"sync": true`, which Lynkeus sets from the module's TurboModule spec when it can, and always for getConstants.
+A value also answers the module's `getConstants()`. A call is `{ "result": … }`, a Promise of it; one returning its value directly takes `"sync": true` (set from the TurboModule spec when it can, always for getConstants).

@@ -636,7 +636,7 @@ Las condiciones de `when` y `unless` tienen tres formas:
 | `"method=phone"` | El caso pasó ese parámetro con ese valor. |
 | `"ran:app.login"` | Ese verbo ya se ejecutó antes en este caso. |
 
-Un macro cuenta como un solo paso del caso. En el reporte aparece como una línea, y las peticiones que espera son las que provocó desde su primera acción.
+Un macro cuenta como un solo paso del caso. En el reporte aparece como una línea, y las peticiones que espera son las que provocó desde su primera acción. Si falla uno de sus pasos, el error del caso empieza por ese paso, aunque esté dentro de otro macro: `in app.login step 2/4 app.press #submit: …`.
 
 ## Interrupciones
 

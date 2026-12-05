@@ -67,7 +67,7 @@ Al terminar imprime qué escribió y dos recordatorios. Uno de ellos importa: si
 npx lynkeus headless doctor
 ```
 
-`doctor` lista qué módulos nativos va a simular Lynkeus y cuáles usa tu app sin que nadie los cubra. Un módulo nativo que nadie provee recibe una respuesta vacía por defecto; cada ejecución y `doctor` los listan y dicen cómo dar una respuesta real. También comprueba la versión de React Native Testing Library (se admiten la 12, la 13 y la 14). Para los módulos sin cubrir, `--fix` escribe mocks vacíos en el archivo de entrada, que después puedes completar:
+`doctor` lista qué módulos nativos va a simular Lynkeus y cuáles usa tu app sin que nadie los cubra. Un módulo nativo que nadie provee recibe una respuesta vacía por defecto; cada ejecución y `doctor` los listan y dicen cómo dar una respuesta real. También comprueba la versión de React Native Testing Library (se admiten la 12, la 13 y la 14). Para los módulos sin cubrir, `--fix` escribe mocks vacíos en el archivo de entrada, que después puedes completar. Si el `transformIgnorePatterns` de tu configuración de jest no deja pasar a Lynkeus, también agrega `lynkeus-[^/]+/` al principio de la lista `(?!…)` de su primer patrón; sin eso, jest no transforma `lynkeus-agent` y el host se corta con `Unexpected token 'export'`:
 
 ```bash
 npx lynkeus headless doctor --fix

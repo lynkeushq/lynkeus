@@ -43,6 +43,9 @@
 - `os` commands take `--device`; `os language` takes `--app`, works on Android, and on iOS survives every relaunch (`LYNKEUS_LAUNCH_ARGS_DIR` moves the store).
 - The agent sends the app id in its hello, so relaunches no longer need `app` or `--app`; `lynkeus-agent` exports `enabledByDefault`.
 - Protocol (optional fields): `HelloEvent.appId`, `js: { loadedMs, refreshedMs }` in hello and ping, `Response.method`, `RunStep.phases`, `RunCase.warnings`, `NavigationAdapter.declares`.
+- `build` in `lynkeus.config.json` tells `setup` the iOS `scheme` and `configuration`, the Android `variant` (`devDebug`), the `appId` that build installs, the project's own `command` (run with `LYNKEUS_DEVICE_ID`), and the `env` the build and Metro get.
+- `headless doctor --fix` adds `lynkeus-[^/]+/` to the allow-list of the jest config's `transformIgnorePatterns`.
+- On headless, `cases.nativeMocks` answers `getConstants()` with the constants it sets, takes `"Module.getConstants"` as the call, and returns a `{ "result": r, "sync": true }` answer directly, from the host's start.
 
 ### Changed
 
@@ -67,6 +70,13 @@
 - Headless: virtualized lists scroll, drawers can be driven, expo-localization follows the launch locale, `require.context` and `fetch` work, and the jest cache stays warm on any port.
 - FastSim and films: crashes at load are reported at once, bundles are rebuilt when stale or missing the token, and Android and relaunched films play.
 - Commands wait up to 60 s for a reloading app; concurrent sign-in renewals no longer log you out; `setup` follows a React Native CLI app's own scripts.
+- `init`, `setup` and `headless init` show the package manager's error when an install fails (Yarn 2+ and pnpm print it on stdout), and when the project's minimum release age holds back a new Lynkeus they name the exception that package manager takes.
+- `setup` hints are true and specific: with no device to boot it names the device argument and the config key (init writes no config) and lists the Simulators or AVDs; a failed build of an app with several schemes or flavors names them and the `build` key; an installed build of the project's own is opened before building.
+- `status` no longer says headless cannot render an app after `case here --host` drew its screen; failed authoring runs leave it as not proven yet.
+- A case that fails inside a macro names the macro's step that failed (`in app.login step 2/4 app.press #submit: …`).
+- A case that fails under an Android permission prompt says so and how to grant it (`os permissions grant notifications`), instead of only that the app went to the background.
+- The flaky warning compares runs only against the same config, headless entry and fixtures, so failures while a case was being written are not counted against it.
+- The note about a second device's app on the same port says which app answered and that the other waits (not an error); an app refused for another token is named.
 
 ## 0.7.6
 

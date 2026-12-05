@@ -1,1 +1,18 @@
-{}
+{
+  "surface/help/headless doctor": {
+    "why": "--fix now also adds lynkeus to the jest config's transformIgnorePatterns allow-list, which it used to only report",
+    "now": "3c003220b27a175c"
+  },
+  "surface/help/setup": {
+    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails",
+    "now": "ed2130dfdcec48ba"
+  },
+  "surface/mcp/tool/headless_doctor": {
+    "why": "the fix parameter's description says it also adds lynkeus to the jest allow-list",
+    "now": "55c2fd934c1d4aac"
+  },
+  "surface/mcp/tool/setup": {
+    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens",
+    "now": "09169d553f82177d"
+  }
+}

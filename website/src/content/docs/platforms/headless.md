@@ -126,7 +126,7 @@ the app can crash when it touches them. Add a mock for each in cases/headless.ts
   jest.mock('...Updater...', () => ({ /* the methods your app calls */ }))
 ```
 
-`npx lynkeus headless doctor --fix` writes stubs into the entry for the uncovered modules that come from packages, and a `TODO` comment for each one that is local to your app. A stub is an empty object: it gets the app past the import, and you fill in the methods the app calls.
+`npx lynkeus headless doctor --fix` writes stubs into the entry for the uncovered modules that come from packages, and a `TODO` comment for each one that is local to your app. A stub is an empty object: it gets the app past the import, and you fill in the methods the app calls. When your jest config has `transformIgnorePatterns` without Lynkeus in its allow-list, `--fix` also puts `lynkeus-[^/]+/` first in the `(?!…)` list of its first pattern, so jest transforms `lynkeus-agent` and the host does not stop at `Unexpected token 'export'`.
 
 Packages built on [Nitro](https://nitro.margelo.com/) (`react-native-nitro-modules`) are the exception to the empty default: each creates its native object as it is imported, and under Jest that throws `Failed to install Nitro`. `doctor` marks them with ⚠, and `--fix` writes one mock of `react-native-nitro-modules` that covers them all: every hybrid object answers each method with `undefined`, and the packages' own JavaScript still runs. Where the app needs a real answer from one, mock that package instead. Files named `*.test.*` or `*.spec.*` are left out of the scan, since a unit test's native modules are its own business.
 
