@@ -505,7 +505,7 @@ setup:
 | `as` | string | Keep the fixture's answer under this alias. It is not sent to the fixture. |
 | Anything else | any | Sent to the fixture as its params. |
 
-Parameters named in `cases.refs` are rewritten before they are sent. With `"refs": { "user": "user_id" }`, `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered. A step that names no `user` gets the `user_id` of the latest answer that had one.
+Parameters named in `cases.refs` are rewritten before they are sent. With `"refs": { "user": "user_id" }`, `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered. A step that names no `user` gets the `user_id` of the latest answer that had one, listed in the request's `implied`; `user: false` sends none.
 
 A fixture that answers `"ok": false` fails the step with its `error`. A case that names a fixture the fixtures command did not list is refused before anything runs.
 

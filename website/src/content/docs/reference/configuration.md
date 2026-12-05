@@ -292,7 +292,8 @@ read as `name` and `props`.
 `refs` maps a parameter name to a field of a fixture's answer. With `"refs": { "user": "user_id" }`:
 
 - A step that says `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered.
-- A step that names no user gets the `user_id` of the latest answer that had one.
+- A step that names no user gets the `user_id` of the latest answer that had one, whatever the fixture is. The request lists it in `implied`, so the fixture server can tell it from one the step named.
+- A step that says `user: false` sends no user at all.
 
 ### `cases.macros`
 

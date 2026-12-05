@@ -128,6 +128,7 @@ Es una conversación por la entrada y la salida estándar, una línea cada vez.
 - `command` es el nombre del paso.
 - `params` es el paso tal como está escrito en el caso, sin `as`.
 - `env` son los mismos parámetros aplanados a texto y en mayúsculas (`userId` llega como `USER_ID`). Sirve para un servidor que se los pasa a un script de shell.
+- `implied` enumera los parámetros que agregó Lynkeus sin que el paso los nombrara: el usuario más reciente, por `refs`. Si no hay ninguno, no aparece.
 - `case` es el id del caso al que pertenece el paso. Una ejecución usa la misma conexión para todos sus casos: si tu servidor cuenta lo que ya le pidieron o arma una semilla con eso, puede volver a empezar cuando cambia `case`, y el caso recibe los mismos valores corra solo o después de otros.
 - La respuesta es cualquier objeto JSON. Para decir que falló, responde `"ok": false` con un `error`: ese texto es el mensaje del paso fallido.
 
@@ -199,11 +200,19 @@ Si el servidor está en marcha pero no puede atender (su base de datos está ca�
 
 La explícita es leer un campo con llaves dobles: `{{u.user_id}}`.
 
-La cómoda es `refs`. Con `"refs": { "user": "user_id" }`, escribir `user: u` en un paso hace que el fixture reciba `user_id` con el valor que guardó `u`. Y un paso que no nombra ningún usuario recibe el más reciente. En el ejemplo, `give_points: { user: u, points: 25 }` llega al servidor así:
+La cómoda es `refs`. Con `"refs": { "user": "user_id" }`, escribir `user: u` en un paso hace que el fixture reciba `user_id` con el valor que guardó `u`. En el ejemplo, `give_points: { user: u, points: 25 }` llega al servidor así:
 
 ```text
 → {"command": "give_points", "params": {"points": 25, "user_id": "u_1"}, "env": {"POINTS": "25", "USER_ID": "u_1"}}
 ```
+
+Ojo: un paso que no nombra ningún usuario también recibe uno, el `user_id` de la última respuesta que lo traía, aunque ese fixture no tenga nada que ver con usuarios. En ese caso el pedido incluye `"implied": ["user_id"]`, para que tu servidor sepa que el paso no lo pidió y pueda ignorarlo donde elegiría el registro equivocado (por ejemplo, un fixture que busca un código enviado a un teléfono). Para que un paso no mande ningún usuario, escribe `user: false`:
+
+```yaml
+- otp: { action: read, phone: "+5215550000", user: false }
+```
+
+Sin `refs` en la configuración no se agrega nada: cada fixture recibe solo lo que nombra su paso, y `{{u.user_id}}` pasa un valor de forma explícita.
 
 ## Leer el backend: `assert`
 

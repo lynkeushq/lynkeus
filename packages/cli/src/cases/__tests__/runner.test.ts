@@ -123,6 +123,37 @@ steps:
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('cases.refs: a step naming no user gets the latest one, marked implied; user: false sends none; the step names it otherwise', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-refs-'));
+  const sent: Record<string, unknown>[] = [];
+  const echo = path.join(dir, 'echo.mjs');
+  fs.writeFileSync(
+    echo,
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: true, user_id: r.command === 'create_user' ? 'u_1' : undefined, got: r })); }\n",
+  );
+  const echoing = new Fixtures({ command: `node ${echo}` }, dir);
+  const call = echoing.call.bind(echoing);
+  echoing.call = async (...args: Parameters<Fixtures['call']>) => {
+    const answer = await call(...args);
+    sent.push(answer.got as Record<string, unknown>);
+    return answer;
+  };
+  const c = parseCase(
+    '---\nid: refs\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { points: 5 }\n  - otp: { action: read, phone: "+5215550000", user: false }\n  - give_points: { user: u, points: 1 }\n',
+    'refs.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: echoing });
+  echoing.close();
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  const of = (command: string) => sent.filter((r) => r.command === command).map((r) => ({ params: r.params, implied: r.implied }));
+  assert.deepEqual(of('give_points'), [
+    { params: { points: 5, user_id: 'u_1' }, implied: ['user_id'] },
+    { params: { points: 1, user_id: 'u_1' }, implied: undefined },
+  ]);
+  assert.deepEqual(of('otp'), [{ params: { action: 'read', phone: '+5215550000' }, implied: undefined }]);
+});
+
 test('a wait accepts any of several targets', async () => {
   const c = parseCase('---\nid: alternatives\n---\nsteps:\n  - app.wait: { anyOf: ["Goodbye", "Hello"] }\n', 'alternatives.md');
   const { base, calls } = fakeApp();

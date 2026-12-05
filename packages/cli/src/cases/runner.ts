@@ -101,7 +101,10 @@ export type CasesConfig = {
   fixtures?: FixturesConfig;
   /** The fixture `assert` reads the backend through (default `inspect`). */
   inspect?: string;
-  /** `{ "user": "user_id" }` turns `user: u` into `user_id: <u.user_id>`, and gives a step that names no user the latest one. */
+  /**
+   * `{ "user": "user_id" }` turns `user: u` into `user_id: <u.user_id>`, and gives a step that names no user the latest
+   * one (listed in the call's `implied`); `user: false` on a step sends none.
+   */
   refs?: Record<string, string>;
   /** Steps this project adds: `{ "app.login": [...] }`. Inside, `{{param.x}}` is what the case passed. */
   /** The screen a case begins on, for drafts (`case new`): the first the app shows a signed-in person, say. */
@@ -1179,9 +1182,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return outcome;
   };
 
-  const withRefs = (params: Record<string, unknown>): Record<string, unknown> => {
+  /**
+   * A step's params with `cases.refs` resolved: `user: u` becomes `user_id` of what `as: u` kept, and a step that names
+   * no user gets the latest one, said in `implied` so the fixture server can tell it from one the step named.
+   * `user: false` (or null) sends none.
+   */
+  const withRefs = (params: Record<string, unknown>): { params: Record<string, unknown>; implied: string[] } => {
     const out = { ...params };
+    const implied: string[] = [];
     for (const [param, field] of Object.entries(config.refs ?? {})) {
+      const named = param in out;
       const alias = out[param];
       delete out[param];
       if (typeof alias === 'string') {
@@ -1189,9 +1199,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const found = dig(scope[alias], field);
         if (found === undefined) throw new Error(`alias '${alias}' has no ${field}`);
         out[field] = found;
-      } else if (!(field in out) && latest[field] !== undefined) out[field] = latest[field];
+      } else if (named && (alias === false || alias === null)) continue;
+      else if (!(field in out) && latest[field] !== undefined) {
+        out[field] = latest[field];
+        implied.push(field);
+      }
     }
-    return out;
+    return { params: out, implied };
   };
 
   const fixture = async (name: string, value: StepValue): Promise<void> => {
@@ -1199,7 +1213,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const given = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;
-    const answer = await options.fixtures.call(name, withRefs(given), c.id);
+    const sent = withRefs(given);
+    const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied);
     if (as) scope[as] = answer;
     for (const field of Object.values(config.refs ?? {})) if (answer[field] !== undefined) latest[field] = answer[field];
   };
@@ -1215,11 +1230,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher)));
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
-    const ask = withRefs({ ...rest, section: params.path.split('.')[0] });
+    const sent = withRefs({ ...rest, section: params.path.split('.')[0] });
+    const ask = sent.params;
     const key = JSON.stringify(ask);
     let answer = inspected.get(key);
     if (!answer) {
-      answer = await options.fixtures.call(config.inspect ?? 'inspect', ask, c.id);
+      answer = await options.fixtures.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
       inspected.set(key, answer);
     }
     const got = dig(answer, params.path);

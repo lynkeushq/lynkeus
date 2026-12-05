@@ -55,6 +55,7 @@
 - `setup` names the files in the repository its prepare steps and build changed (`pod install` rewrites `ios/Podfile.lock`), so you can keep or revert them.
 - Protocol (optional fields): a `touch` trace entry's `moved`, a `swipe` command entry's `target` and `direction`, and `trace`'s `now`.
 - `LYNKEUS_LOCK_DIR` moves the files a `case run` claims its driver ports with, and `LYNKEUS_PICK_PORTS_FROM` sets the lowest port a run picks for itself. Together they keep a set of runs (the CLI's own unit tests, a sandbox) apart from the real runs on the machine.
+- A fixture request lists in `implied` the params Lynkeus added that its step did not name (the latest user, by `cases.refs`), and `user: false` on a step sends no user, for a fixture keyed by something else.
 
 ### Changed
 

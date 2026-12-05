@@ -320,7 +320,7 @@ steps:
   - give_points: { points: 5 }            # sin `user`: recibe el último user_id creado
 ```
 
-Un paso que nombra `user: u` llega al fixture como `user_id`, leído de lo que guardó `as: u`. Un paso que no nombra ningún usuario recibe el más reciente.
+Un paso que nombra `user: u` llega al fixture como `user_id`, leído de lo que guardó `as: u`. Un paso que no nombra ningún usuario recibe el más reciente, sea cual sea el fixture; el pedido lo marca en `implied` para que el servidor de fixtures sepa que el paso no lo nombró. Con `user: false`, el paso no manda ningún usuario.
 
 ### `cases.macros`
 

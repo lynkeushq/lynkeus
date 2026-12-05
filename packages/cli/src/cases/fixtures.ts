@@ -134,10 +134,13 @@ export class Fixtures {
     return child;
   }
 
-  async call(command: string, params: Record<string, unknown>, caseId?: string): Promise<Answer> {
+  /** `implied`: the params Lynkeus added that the step did not name (the latest user, by `cases.refs`). */
+  async call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
     if (this.#broken) throw new Error(`${command}: ${this.#broken}`);
     const child = this.#start();
-    child.stdin.write(`${JSON.stringify({ command, params, env: envOf(params), ...(caseId ? { case: caseId } : {}) })}\n`);
+    child.stdin.write(
+      `${JSON.stringify({ command, params, env: envOf(params), ...(caseId ? { case: caseId } : {}), ...(implied.length ? { implied } : {}) })}\n`,
+    );
     const timeoutMs = this.#config.timeoutMs ?? 120_000;
     const line = await new Promise<string | null>((resolve, reject) => {
       const ready = this.#lines.shift();

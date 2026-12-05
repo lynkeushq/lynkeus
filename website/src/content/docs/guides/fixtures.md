@@ -108,7 +108,15 @@ Three things happen here.
 
 `as: u` keeps the answer of `create_user` under the alias `u`. Later steps read from it with `{{u.user_id}}`.
 
-`user: u` points at that alias. The `refs` key in the configuration says how: with `"refs": { "user": "user_id" }`, the parameter `user: u` reaches the fixture as `user_id`, taken from what `as: u` kept. A step that names no user gets the latest one.
+`user: u` points at that alias. The `refs` key in the configuration says how: with `"refs": { "user": "user_id" }`, the parameter `user: u` reaches the fixture as `user_id`, taken from what `as: u` kept.
+
+A step that names no user also gets one: the `user_id` of the latest answer that had one, even when the fixture has nothing to do with users. Such a value is listed in the request's `implied` (`"implied": ["user_id"]`), so your server can tell it apart from one the step named, and ignore it where it would pick the wrong record. A fixture that looks things up by another key, such as a code sent to a phone number, is one of those. To send no user at all from a step, write `user: false`:
+
+```yaml
+- otp: { action: read, phone: "+15550100", user: false }
+```
+
+Without `refs` in the configuration, nothing is added: each fixture gets only what its step names, and `{{u.user_id}}` passes a value explicitly.
 
 `assert` reads the backend and checks one value. It is explained below.
 
@@ -173,6 +181,7 @@ Lynkeus starts your command once and writes one JSON line per step to its stdin.
 
 - `command` is the step's name.
 - `params` is the step's value as written, after `as` is removed and `refs` are resolved.
+- `implied` lists the params Lynkeus added that the step did not name: the latest user, by `refs`. It is left out when there are none.
 - `env` is the same parameters flattened to upper-case strings, for a server that hands them to a script as environment variables. `userId` becomes `USER_ID`.
 - `case` is the id of the case the step belongs to. A run keeps one connection from case to case, so a server that counts or seeds from what it was asked before can start over when `case` changes; the case then gets the same values whether it runs alone or after others.
 - The answer is any JSON object. On failure, answer `"ok": false` and an `error`; the step fails with that message.
