@@ -184,3 +184,32 @@ test('a second driver on a taken port is refused, naming the port, instead of sh
     return true;
   });
 });
+
+test('a driver with no token says so when an app with a token keeps hanging up on it', async () => {
+  const server = await serve();
+  // The real agent closes the link when the driver's `verified` carries no proof of the token it holds.
+  const redial = async () => {
+    const app = await fakeApp(server);
+    app.socket.on('message', (data) => {
+      if ((JSON.parse(String(data)) as Message).event === 'verified' && !app.verified()) app.socket.close();
+    });
+    return app;
+  };
+  let live = true;
+  const loop = (async () => {
+    while (live) {
+      const app = await redial();
+      await new Promise((resolve) => app.socket.once('close', resolve));
+    }
+  })();
+  const error = await server.call('anything', undefined, 800).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  live = false;
+  await loop;
+  assert.ok(error instanceof AgentError);
+  assert.equal(error.code, 'timeout');
+  assert.match(error.message, /this driver has none/);
+  assert.match(error.message, /LYNKEUS_TOKEN/);
+});

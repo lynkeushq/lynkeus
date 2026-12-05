@@ -74,6 +74,8 @@ export class AgentServer extends EventEmitter {
   #graceTimer: ReturnType<typeof setTimeout> | null = null;
   #reconnectGraceMs: number;
   #candidates = 0;
+  /** Attachments in a row that the app closed within a moment of the handshake. */
+  #quickDrops = 0;
 
   constructor(options: AgentServerOptions = {}) {
     super();
@@ -123,6 +125,17 @@ export class AgentServer extends EventEmitter {
     this.#server = null;
   }
 
+  /**
+   * An app that proves a token to a driver holding none gets an unproven `verified` back and hangs up, then redials
+   * and does it again; the driver sees an app that attaches and vanishes, and a call that never gets its answer.
+   */
+  #dropHint(): string {
+    if (this.#quickDrops < 2) return '';
+    return this.#token === undefined
+      ? ' The app connected and closed the link right after the handshake, again and again: it holds a token and this driver has none. Set LYNKEUS_TOKEN (or run `lynkeus init`) to the token the app was built with.'
+      : ' The app connected and closed the link right after the handshake, again and again: check that its token is this one.';
+  }
+
   async waitForApp(timeoutMs = 15_000): Promise<HelloEvent> {
     if (this.connected && this.#hello) return this.#hello;
     return new Promise<HelloEvent>((resolve, reject) => {
@@ -131,7 +144,7 @@ export class AgentServer extends EventEmitter {
         // An app that dials in and never says hello is one whose token is not ours: the agent stays silent then.
         const why = this.#unanswered
           ? ' An app connected but did not answer: its token is not this one. Start Metro with the LYNKEUS_TOKEN this driver has (.lynkeus/token or the environment), with --reset-cache.'
-          : ' Is a dev build running with <Lynkeus>?';
+          : this.#dropHint() || ' Is a dev build running with <Lynkeus>?';
         reject(new AgentError(`No app attached on ${this.host}:${this.port} within ${timeoutMs}ms.${why}`));
       }, timeoutMs);
       const onHello = (hello: HelloEvent) => {
@@ -161,7 +174,7 @@ export class AgentServer extends EventEmitter {
       const timer = setTimeout(
         () => {
           this.#pending.delete(id);
-          reject(new AgentError(`${method} timed out after ${timeoutMs}ms`, 'timeout'));
+          reject(new AgentError(`${method} timed out after ${timeoutMs}ms${this.#dropHint() && `.${this.#dropHint()}`}`, 'timeout'));
         },
         Math.max(1, deadline - Date.now()),
       );
@@ -201,6 +214,7 @@ export class AgentServer extends EventEmitter {
     const driverNonce = randomBytes(16).toString('hex');
     socket.send(JSON.stringify({ event: 'auth', session: this.#session, nonce: driverNonce }));
     let candidate = true;
+    let attachedAt = 0;
     const settle = () => {
       if (!candidate) return;
       candidate = false;
@@ -253,6 +267,7 @@ export class AgentServer extends EventEmitter {
           // A relaunch reconnects before the old socket notices; the newest proven one wins.
           const previous = this.#socket;
           this.#socket = socket;
+          attachedAt = Date.now();
           if (previous && previous !== socket) previous.close();
           this.#cancelGrace();
           this.#hello = safe as HelloEvent;
@@ -283,6 +298,7 @@ export class AgentServer extends EventEmitter {
 
     socket.on('close', () => {
       if (this.#socket !== socket) return;
+      this.#quickDrops = Date.now() - attachedAt < 1500 ? this.#quickDrops + 1 : 0;
       this.#socket = null;
       this.#hello = null;
       this.emit('disconnected');
