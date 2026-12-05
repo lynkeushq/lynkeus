@@ -329,6 +329,12 @@ type NavigationAdapter = {
 | `resetTo(name, params)` | Optional. Replace the whole stack with one route, as an app does after login. |
 | `subscribe(listener)` | Call `listener` whenever the focused route may have changed. Return an unsubscribe function. |
 
+## LogBox
+
+In a development build the agent reads React Native's LogBox. When LogBox is on screen, `screen` carries a `logbox` field: whether the full-screen inspector or the notification bar is showing, the level (`warn`, `error`, `fatal` or `syntax`), the message, and how many logs LogBox holds. A driver turns the notification bar off while it is connected (`LogBox.ignoreAllLogs`); the inspector that a render error or an uncaught exception opens still comes up.
+
+The agent also answers a `logbox` command. `{ "dismiss": true }` closes LogBox once. `{ "keepOut": true }` closes it each time it comes up until the app restarts, which is what `"logbox": "dismiss"` in `lynkeus.config.json` asks for. Every call answers with what LogBox showed and the agent closed since the previous call, so the errors reach the report. Release builds have no LogBox and do not list the command.
+
 ## What the agent keeps in memory
 
 The agent records three things as the app runs, each in a buffer that drops its oldest entry when full.

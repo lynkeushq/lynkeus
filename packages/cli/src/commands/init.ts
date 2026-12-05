@@ -472,19 +472,51 @@ const addCommand = (root: string, names: string[], dev: boolean, probe?: PathPro
  */
 export const agentInstallCommand = (root: string, probe?: PathProbe): string[] => addCommand(root, [`${AGENT}@${CLI_VERSION}`], false, probe);
 
+// Yarn colors its report even into a pipe when FORCE_COLOR is set.
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
+
 /**
  * What a failed install said, short enough for one line. npm ends its errors with where its logs are, so
- * the last lines alone told nothing; the reason (a peer range that does not match, say) comes before them.
+ * the last lines alone told nothing; the reason (a peer range that does not match, say) comes before them. Yarn 2+
+ * and pnpm report on stdout, between progress lines: only their error lines are taken from it.
  */
-export const installFailure = (ran: { stderr?: string | null; error?: Error }): string =>
-  `${ran.stderr ?? ''}\n${ran.error?.message ?? ''}`
+export const installFailure = (ran: { stderr?: string | null; stdout?: string | null; error?: Error }): string => {
+  const fromStdout = (ran.stdout ?? '')
+    .replace(ANSI, '')
     .split('\n')
-    .map((line) => line.replace(/^(npm (error|ERR!)|error|ERR_PNPM_\w+|YN\d{4}:)\s*/, '').trim())
+    .filter((line) => /YN(?!0000)\d{4}:|ERR_PNPM_|^\s*(npm )?(error|ERR!)\b/i.test(line));
+  return [...`${ran.stderr ?? ''}\n${ran.error?.message ?? ''}`.replace(ANSI, '').split('\n'), ...fromStdout]
+    .map((line) =>
+      line
+        .replace(/^\s*➤\s*/, '')
+        .replace(/^(npm (error|ERR!)|error|ERR_PNPM_\w+|YN\d{4}:)\s*[│·┌└]?\s*/, '')
+        .trim(),
+    )
     .filter(
       (line) => line && !/^code \w+$|^node_modules\/|_logs|complete log|full report|^Fix the upstream|^this command with|^to accept an incorrect/i.test(line),
     )
     .slice(0, 8)
     .join('; ');
+};
+
+/**
+ * What to do when the project's package manager held a Lynkeus release back for being too new (Yarn's
+ * npmMinimalAgeGate, which recent Yarn 4 sets by default, pnpm's minimumReleaseAge, npm's min-release-age, Bun's
+ * minimumReleaseAge): the project's setting, so the person picks between an exception for these packages and an
+ * older Lynkeus. Undefined for any other failure.
+ */
+export const ageGateHint = (manager: Manager, output: string, names: string[], command: string[]): string | undefined => {
+  if (!/quarantined|NO_MATURE_MATCHING_VERSION|minimumReleaseAge|min-release-age|with a date before/i.test(output)) return undefined;
+  const bare = [...new Set(names.map((n) => n.replace(/(.)@[^@/]*$/, '$1')))];
+  const list = bare.map((n) => `"${n}"`).join(', ');
+  const exception = {
+    yarn: `add \`npmPreapprovedPackages: [${list}]\` to .yarnrc.yml (or once: \`YARN_NPM_MINIMAL_AGE_GATE=0 ${command.join(' ')}\`)`,
+    pnpm: `add \`minimumReleaseAgeExclude: [${list}]\` to pnpm-workspace.yaml`,
+    npm: `add ${bare.map((n) => `\`min-release-age-exclude[]=${n}\``).join(' and ')} to .npmrc`,
+    bun: `add \`minimumReleaseAgeExcludes = [${list}]\` under [install] in bunfig.toml`,
+  }[manager];
+  return `the project's package manager holds back releases newer than its minimum age, and this Lynkeus release is newer: ${exception}, then run it again; or use a Lynkeus release older than that age (the CLI and the agent at the same version)`;
+};
 
 const hasAgent = (manifest: Manifest): boolean => !!(manifest.dependencies?.[AGENT] ?? manifest.devDependencies?.[AGENT]);
 
@@ -495,8 +527,9 @@ export const installAgent = (root: string): { text: string; ok: boolean } => {
   const ran = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
   if (ran.status === 0) return { text: `installed ${AGENT} (${command.join(' ')}); it has native code, so build the app again`, ok: true };
   const said = installFailure(ran);
+  const gate = ageGateHint(managerOf(root), `${ran.stdout ?? ''}\n${ran.stderr ?? ''}`, [`${AGENT}@${CLI_VERSION}`], command);
   return {
-    text: `could not install ${AGENT} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; run it yourself, then \`lynkeus init\` again (the agent is not mounted until it is installed: the app would not build)`,
+    text: `could not install ${AGENT} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; ${gate ?? 'run it yourself'}, then \`lynkeus init\` again (the agent is not mounted until it is installed: the app would not build)`,
     ok: false,
   };
 };
@@ -603,7 +636,10 @@ const install = (root: string, command: string[], names: string[]): string => {
   const ran = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
   if (ran.status === 0) return `installed ${names.join(', ')} (${command.join(' ')})`;
   const said = installFailure(ran);
-  return `could not install ${names.join(', ')} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; run it yourself`;
+  // Lynkeus's own packages are the ones released days ago; the rest of what headless needs is older.
+  const ours = command.filter((a) => a.startsWith('lynkeus-'));
+  const gate = ageGateHint(managerOf(root), `${ran.stdout ?? ''}\n${ran.stderr ?? ''}`, ours.length ? ours : names, command);
+  return `could not install ${names.join(', ')} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; ${gate ?? 'run it yourself'}`;
 };
 
 /** Adds what the headless host needs as development dependencies; a line saying what happened. */

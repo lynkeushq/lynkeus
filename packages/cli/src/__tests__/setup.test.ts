@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import type { Screen } from 'lynkeus-protocol';
 
+import { headlessRecord, markHeadlessRendered } from '../cases/flakes.js';
 import { freePorts } from '../cases/portClaim.js';
 import { agentInstallCommand, headlessSpecs, importStyle, managerCommand, mountAgent, type PathProbe } from '../commands/init.js';
 import { caseCommands } from '../commands/cases.js';
@@ -18,7 +19,7 @@ import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { appIdsOf, finishDevMenuOnboarding, onboardedPrefs, usesDevClient } from '../device/devMenu.js';
 import type { DeviceInfo } from '../device/devices.js';
-import { type Device, describeScreen, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, keepLogBoxOut, logboxDismissed, logboxNote, nativeCover } from '../device/driver.js';
 import { register } from '../registry.js';
 import { reactNative } from '../runtimes/react-native/index.js';
 import { execute } from '../runtime.js';
@@ -401,6 +402,70 @@ test('every control covered at once is named as a native view over the app, not 
   assert.equal(nativeCover(screenOf([{ kind: 'text', text: 'only text' }])), undefined);
 });
 
+test("React Native's LogBox over the app is named with the error it shows and the config key that keeps it off", async () => {
+  const frame = { x: 0, y: 0, w: 402, h: 874 };
+  const inspector = {
+    ...screenOf([{ testId: 'next', covered: true }]),
+    system: { frame },
+    logbox: { shown: 'inspector' as const, level: 'fatal' as const, message: "TypeError: Cannot read property 'name' of undefined\n  in Profile", logs: 2 },
+  };
+  const note = logboxNote(inspector) ?? '';
+  assert.match(
+    note,
+    /^React Native's LogBox is up \(its full-screen inspector covers the app\) with an error: "TypeError: Cannot read property 'name' of undefined" \(2 logs\)/,
+  );
+  assert.match(note, /it is the app's own, worth reporting/);
+  assert.match(note, /set "logbox": "dismiss" in lynkeus\.config\.json/);
+  const lines = describeScreen(inspector).split('\n');
+  assert.match(lines[0] ?? '', /\+logbox/);
+  assert.match(lines[1] ?? '', /^! React Native's LogBox is up/);
+  assert.match(
+    logboxNote({ logbox: { shown: 'notification', level: 'warn', message: 'Each child in a list should have a unique "key" prop.', logs: 1 } }) ?? '',
+    /notification bar covers the bottom of the app\) with a warning: "Each child/,
+  );
+  assert.equal(logboxNote(screenOf([{ testId: 'next' }])), undefined);
+
+  const asked: unknown[] = [];
+  const device = {
+    server: { hello: { commands: ['logbox'] } },
+    command: async (_name: string, params?: unknown) => {
+      asked.push(params);
+      return { dismissed: [{ level: 'error', message: 'Warning: Failed prop type\nstack' }] };
+    },
+  } as unknown as Device;
+  assert.deepEqual(await logboxDismissed(device), ['LogBox showed an error: "Warning: Failed prop type" (closed by "logbox": "dismiss")']);
+  assert.deepEqual(await logboxDismissed({ ...device, server: { hello: { commands: [] } } } as unknown as Device), []);
+  assert.equal(asked.length, 1);
+});
+
+test('"logbox": "dismiss" is asked of the app on every connection that drives it, again at each hello after a relaunch', async () => {
+  const { EventEmitter } = await import('node:events');
+  const asked: unknown[] = [];
+  let wanted = true;
+  const server = Object.assign(new EventEmitter(), {
+    connected: true,
+    hello: { commands: ['logbox'] },
+    call: async (name: string, params: unknown) => {
+      asked.push([name, params]);
+      return {};
+    },
+  });
+  keepLogBoxOut({ server } as unknown as Device, () => wanted);
+  assert.deepEqual(asked, [['logbox', { keepOut: true }]]);
+  // A relaunch: a new process, whose agent forgot it.
+  server.emit('hello', server.hello);
+  assert.equal(asked.length, 2);
+  // The config read as it is now: taken out, it is not asked any more.
+  wanted = false;
+  server.emit('hello', server.hello);
+  assert.equal(asked.length, 2);
+  // An agent without the command is not asked.
+  wanted = true;
+  server.hello = { commands: [] };
+  server.emit('hello', server.hello);
+  assert.equal(asked.length, 2);
+});
+
 test('a view the app did not draw is named for what Lynkeus can do with it', () => {
   const frame = { x: 0, y: 0, w: 402, h: 874 };
   const alert = {
@@ -522,8 +587,19 @@ test('status calls headless ready only once a case passed on it, and recommends 
   assert.equal(line.ok, false);
   assert.match(line.what, /set up, and no case has passed on it \(9 failed\): it may not render this app/);
   assert.match(failing.advice, /^write cases on a development build on iPhone 17 Pro;/);
-  assert.match(failing.advice, /in CI: nothing yet: headless has not rendered this app/);
+  assert.match(failing.advice, /in CI: nothing yet: no case has passed on headless for this app/);
+  // Failures while a case was being written, after the host drew the app's screen (`case here --host`): not called unable to render it.
+  const drawn = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 3, rendered: true } });
+  assert.match(
+    drawn.checks.find((c) => c.what.startsWith('headless'))!.what,
+    /set up, and it drew this app's screen; no case has passed on it yet \(3 failed\)/,
+  );
+  assert.doesNotMatch(drawn.advice, /nothing yet/);
   assert.doesNotMatch(JSON.stringify(failing.declared), /headless/);
+  const root = tmp('lynkeus-drawn-');
+  assert.equal(headlessRecord(root).rendered, undefined);
+  markHeadlessRendered(root, 'Home');
+  assert.equal(headlessRecord(root).rendered, true);
   const fresh = runTargets({ ...facts, headlessRecord: { passed: 0, failed: 0 } });
   assert.match(fresh.checks.find((c) => c.what.startsWith('headless'))!.what, /set up, not yet seen running this app/);
   const proven = runTargets({ ...facts, headlessRecord: { passed: 3, failed: 1 } });

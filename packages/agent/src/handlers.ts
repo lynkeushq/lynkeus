@@ -6,6 +6,7 @@ import { openedSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
 import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
+import { logboxShown } from './logbox';
 import { host } from './registry';
 import { forgetRequests, recentRequests, requestsHeld, requestsInFlight } from './requests';
 import { lastSeq, traceSince } from './trace';
@@ -15,6 +16,14 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const MIN_SETTLE_LOOKS = 30;
 // Longer than a conditional navigator takes to render its other branch, short enough that a wrong name fails fast.
 const NAVIGATOR_SWAP_MS = 1500;
+// No commit for this long after the target held still: the layout around it has stopped moving.
+const LAYOUT_QUIET_MS = 120;
+// The most a press waits for a screen that keeps committing (a ticking clock never stops).
+const LAYOUT_MAX_MS = 1000;
+// A scroll keeps coasting after a swipe for about this long on a device, and a tap that lands on it only stops it.
+const MOMENTUM_MS = 2000;
+// Looks in a row with the target within half a point: the scroll under it has stopped, not only slowed.
+const MOMENTUM_STILL_LOOKS = 5;
 
 // How well an element answers a target: 0 = no, higher = better. Exact text
 // on a control beats the same text in a paragraph, and a substring of a
@@ -164,6 +173,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const started = Date.now();
     const { elements, presenting, system } = backend.snapshot();
     const route = navigation.currentRoute();
+    const logbox = logboxShown();
     return {
       route: route?.name,
       params: route?.params,
@@ -174,6 +184,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       window: backend.window(),
       presenting,
       ...(system ? { system } : {}),
+      ...(logbox ? { logbox } : {}),
       costMs: Date.now() - started,
     };
   };
@@ -206,6 +217,36 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
   // A host that is not a device moves a view per frame, which it runs on a timer of its own (the headless host's
   // requestAnimationFrame): two looks one frame apart see the move, and a landed target costs a frame, not 40 ms.
   const stillLookMs = backend.native ? 40 : 16;
+  // When the last swipe went out: a scroll it set going may still be coasting.
+  let swipedAt = 0;
+
+  // A scroll wait is for a press where a person sees it: of the matches, one whose centre is across the window
+  // (not a neighbouring pager page peeking in, or a frame that has not caught up) is the one looked for.
+  const pickInView = (all: Element[], target: Target): Element | undefined => {
+    if (('nth' in target && target.nth !== undefined) || ('within' in target && target.within)) return pick(all, target);
+    const { w } = backend.window();
+    const across = all.filter((e) => {
+      const { x } = centre(e);
+      return x >= 0 && x <= w;
+    });
+    return pick(across, target) ?? pick(all, target);
+  };
+
+  // A tap on a scroll still coasting from a swipe only stops it (iOS swallows it): within a moment of a swipe, on a
+  // device, the target must hold within half a point for several looks in a row, which a slowing scroll does not.
+  const coasted = async (target: Target, point: Point): Promise<Point> => {
+    if (!backend.native || 'x' in target || !point.element || Date.now() - swipedAt > MOMENTUM_MS) return point;
+    let last = point.element;
+    let still = 0;
+    for (let looks = 0; looks < Math.ceil(MOMENTUM_MS / stillLookMs) && still < MOMENTUM_STILL_LOOKS; looks++) {
+      await sleep(stillLookMs);
+      const now = find(target);
+      if (!now) return point;
+      still = Math.abs(now.frame.x - last.frame.x) < 0.5 && Math.abs(now.frame.y - last.frame.y) < 0.5 ? still + 1 : 0;
+      last = now;
+    }
+    return { ...centre(last), element: last };
+  };
 
   // An element still sliding in would be tapped where it was. Two identical
   // measurements 40 ms apart mean it has landed. An Android fling coasts for
@@ -275,8 +316,37 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     );
   };
 
+  // A screen still committing while its target held still for one look (a banner arriving above, an image sizing
+  // itself) moves the target a moment later, and the tap lands where it was. On a device the press waits, within a
+  // bound, for the commits to stop, and measures again. Counted in looks, for a host whose clock jumps ahead.
+  const laidOut = async (target: Target, point: Point, commitsBefore: number): Promise<Point> => {
+    if (!backend.native || 'x' in target || backend.commitCount() === commitsBefore) return point;
+    const quietLooks = Math.ceil(LAYOUT_QUIET_MS / stillLookMs);
+    let commit = backend.commitCount();
+    let quiet = 0;
+    for (let looks = 0; looks < Math.ceil(LAYOUT_MAX_MS / stillLookMs) && quiet < quietLooks; looks++) {
+      await sleep(stillLookMs);
+      const now = backend.commitCount();
+      quiet = now === commit ? quiet + 1 : 0;
+      commit = now;
+    }
+    return settled(target);
+  };
+
+  // Where the target stands right after the tap, when that is no longer where the finger went: the press may have
+  // landed on what was there before the layout moved.
+  const movedUnder = (target: Target, point: Point): { from: Element['frame']; to: Element['frame'] } | undefined => {
+    if (!point.element || 'x' in target) return undefined;
+    const now = find(target);
+    if (!now || sameFrame(now, point.element)) return undefined;
+    const { frame } = now;
+    const inside = point.x >= frame.x && point.x <= frame.x + frame.w && point.y >= frame.y && point.y <= frame.y + frame.h;
+    return inside ? undefined : { from: point.element.frame, to: frame };
+  };
+
   const pressNative = async (target: Target, holdMs: number) => {
-    let point = await settled(target);
+    const commitsBefore = backend.commitCount();
+    let point = await coasted(target, await laidOut(target, await settled(target), commitsBefore));
     // With the keyboard up, a tap outside the field only dismisses it (the
     // scroll view swallows it): close it first and measure again once the layout moves back.
     if (point.element?.kind !== 'input' && elements().some((e) => e.focused)) {
@@ -287,10 +357,12 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     }
     if (point.element) underSystemView(target, point.element);
     const pressedAt = Date.now();
+    const commit = backend.commitCount();
     if (point.element) await backend.press(point.element, holdMs);
     else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
-    return { ...point, mode: 'native' as const, ...(opened ? { opened } : {}) };
+    const moved = movedUnder(target, point);
+    return { ...point, mode: 'native' as const, commit, ...(opened ? { opened } : {}), ...(moved ? { moved } : {}) };
   };
 
   // No touch, no gesture recognizer, no settle wait; but a disabled or covered
@@ -386,6 +458,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         x: Math.max(inset, Math.min(width - inset, from.x + dx)),
         y: Math.max(inset, Math.min(height - inset, from.y + dy)),
       };
+      swipedAt = Date.now();
       if (!backend.swipeOn || (await backend.swipeOn(element, dx, dy)) === false) await backend.swipe(from, to, durationMs);
       return { from, to };
     }
@@ -399,14 +472,34 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const from = params.from ?? preset?.from;
     const to = params.to ?? preset?.to;
     if (!from || !to) throw new Error('swipe needs a direction, a target, or from/to points');
+    swipedAt = Date.now();
     await backend.swipe(from, to, durationMs);
     return { from, to };
   };
 
   // Towards an element that is known but outside the window, or onwards when it
   // has not rendered yet; over its own scroller when it has one.
-  const swipeTowards = async (all: Element[], target: Element | undefined, back: boolean) => {
+  const swipeTowards = async (all: Element[], found: Element | undefined, back: boolean) => {
     const win = backend.window();
+    let target = found;
+    const side = target ? centre(target) : undefined;
+    if (target && side && (side.x < 0 || side.x > win.w) && side.y >= 0 && side.y <= win.h) {
+      // The finger travels along the target's own row, inside the list that scrolls sideways: a drag anywhere else
+      // may belong to something else. A pager is never swiped: that changes the page (another tab), and the same
+      // control on this page may be further down.
+      if (target.across && !target.across.pager) {
+        const row = target.across.frame;
+        const mid = row.x + row.w / 2;
+        const reach = row.w * 0.3;
+        const forward = side.x > win.w;
+        swipedAt = Date.now();
+        await backend.swipe({ x: mid + (forward ? reach : -reach), y: side.y }, { x: mid + (forward ? -reach : reach), y: side.y }, 250);
+        return;
+      }
+      // On another page of a pager, or off to the side with nothing around it that scrolls sideways (a frame that has
+      // not caught up): looked for down this page, as one not found yet.
+      target = undefined;
+    }
     let scroller: Element | undefined;
     for (let p = target?.parent; p !== undefined && !scroller; p = all[p]?.parent) if (all[p]?.kind === 'scroll') scroller = all[p];
     // A found target whose own scroller is not listed is not in another one: the biggest may sit behind a drawer,
@@ -420,23 +513,28 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const bottom = Math.min(box.y + box.h, win.h);
     const cx = (left + right) / 2;
     const cy = (top + bottom) / 2;
-    const dx = (right - left) * 0.3;
     const dy = (bottom - top) * 0.3;
     const at = target ? centre(target) : undefined;
-    // The finger travels along the target's own row or column: a drag anywhere
-    // else on the scroller may belong to something else (a pager of tabs).
-    if (at && (at.x < 0 || at.x > win.w) && at.y >= 0 && at.y <= win.h) {
-      const forward = at.x > win.w;
-      await backend.swipe({ x: cx + (forward ? dx : -dx), y: at.y }, { x: cx + (forward ? -dx : dx), y: at.y }, 250);
-      return;
-    }
     // In the window but covered (a tab bar or a header over it): a short move takes it out from under, where a
     // long one would carry it out of the window the other side.
     const under = at !== undefined && at.y >= 0 && at.y <= win.h;
     const up = at === undefined ? back : under ? at.y < cy : at.y < 0;
     const step = under ? Math.min(dy, Math.max(target!.frame.h * 1.5, (bottom - top) * 0.1)) : dy;
     const x = at === undefined ? cx : Math.min(Math.max(at.x, left + 1), right - 1);
-    await backend.swipe({ x, y: cy + (up ? -step : step) }, { x, y: cy + (up ? step : -step) }, 250);
+    let from = cy + (up ? -step : step);
+    let to = cy + (up ? step : -step);
+    // Strictly vertical, and not started on a list that scrolls sideways (a carousel): the drag could go to it. A
+    // pager the whole page sits in cannot be stepped around, and a vertical drag leaves it where it is.
+    const carousel = all.find((e) => {
+      const f = e.across?.frame;
+      return f && !e.across?.pager && x >= f.x && x <= f.x + f.w && from >= f.y && from <= f.y + f.h;
+    })?.across?.frame;
+    if (carousel) {
+      from = up ? Math.max(top + 1, carousel.y - 8) : Math.min(bottom - 1, carousel.y + carousel.h + 8);
+      to = up ? Math.min(bottom - 1, from + 2 * step) : Math.max(top + 1, from - 2 * step);
+    }
+    swipedAt = Date.now();
+    await backend.swipe({ x, y: from }, { x, y: to }, 250);
   };
 
   // The focused screen, and the navigators it sits in when it is nested: `Demo > DemoList`.
@@ -467,7 +565,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // A navigator's own name (a tab or stack nested in the root) is reached once the focused screen is inside it.
       const routeOk = params.route === undefined || route === params.route || navigation.path().includes(params.route);
       const all = params.target || params.anyOf ? elements() : [];
-      const found = params.target ? pick(all, params.target) : undefined;
+      const found = params.target ? (params.scroll ? pickInView(all, params.target) : pick(all, params.target)) : undefined;
       // Enabled means it takes a touch now: a control under a view that blocks touches (a pager whose last page has
       // not landed) reads as enabled but inert, and a swipe or press on it would be refused.
       const stateOk = (element: Element | undefined) =>
@@ -493,8 +591,13 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         if (reached) return { route, waitedMs: Date.now() - started, passed: true };
       }
       if (Date.now() > deadline) {
+        const side = found ? centre(found).x : undefined;
+        const elsewhere =
+          params.scroll && found?.across?.pager && side !== undefined && (side < 0 || side > backend.window().w)
+            ? ': it is on another page of a pager (tabs swiped sideways), which a scroll does not change; open that page first (press its tab)'
+            : '';
         throw new Error(
-          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})`,
+          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}`,
         );
       }
       // The next swipe waits for the scroll to stop, so that whether one more is needed is decided where it

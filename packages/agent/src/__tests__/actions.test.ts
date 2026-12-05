@@ -510,3 +510,152 @@ describe('a scroll wait with a drawer open', () => {
     expect(from[0]!.x).toBeLessThan(300);
   });
 });
+
+describe('a press on a screen whose content above is still loading', () => {
+  it('on a device, waits for the commits to stop and presses the target where it ends up', async () => {
+    const buy = element({ testId: 'buy', frame: { x: 0, y: 100, w: 100, h: 40 } });
+    const { backend } = fakeBackend([buy]);
+    let commits = 0;
+    const pressed: number[] = [];
+    Object.assign(backend, {
+      native: true,
+      commitCount: () => commits,
+      press: async (e: Element) => {
+        pressed.push(e.frame.y);
+      },
+    });
+    // A banner arrives above after the target has held still for one look, and pushes it down.
+    const commit = setInterval(() => commits++, 30);
+    setTimeout(() => {
+      buy.frame = { ...buy.frame, y: 180 };
+    }, 150);
+    setTimeout(() => clearInterval(commit), 250);
+    const handlers = createHandlers(noNavigation, backend);
+    const result = (await dispatch(handlers, 'press', { testId: 'buy' })) as { y: number; moved?: unknown };
+    expect(pressed).toEqual([180]);
+    expect(result.y).toBe(200);
+    expect(result.moved).toBeUndefined();
+  });
+
+  it('says the target moved out from under the finger when it does so during the tap', async () => {
+    const shown = [element({ testId: 'buy', frame: { x: 0, y: 100, w: 100, h: 40 } })];
+    const { backend } = fakeBackend(shown);
+    Object.assign(backend, {
+      // Each read is a new snapshot, as the agent's tree walk makes one.
+      press: async () => {
+        shown[0] = element({ testId: 'buy', frame: { x: 0, y: 300, w: 100, h: 40 } });
+      },
+    });
+    const handlers = createHandlers(noNavigation, backend);
+    const result = (await dispatch(handlers, 'press', { testId: 'buy' })) as { moved?: unknown };
+    expect(result.moved).toEqual({ from: { x: 0, y: 100, w: 100, h: 40 }, to: { x: 0, y: 300, w: 100, h: 40 } });
+  });
+
+  it('on a quiet screen, presses without waiting for anything more', async () => {
+    const buy = element({ testId: 'buy' });
+    const { backend } = fakeBackend([buy]);
+    Object.assign(backend, { native: true });
+    const handlers = createHandlers(noNavigation, backend);
+    const started = Date.now();
+    const result = (await dispatch(handlers, 'press', { testId: 'buy' })) as { moved?: unknown };
+    expect(Date.now() - started).toBeLessThan(300);
+    expect(result.moved).toBeUndefined();
+  });
+});
+
+describe('a scroll wait on a screen with things that scroll sideways', () => {
+  const pager = { frame: { x: 0, y: 0, w: 390, h: 844 }, pager: true };
+
+  it('never swipes a pager to reach a target: it scrolls this page down, strictly vertically, and finds the one here', async () => {
+    let offset = 0;
+    const swipes: { from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers(noNavigation, {
+      ...backend,
+      snapshot: () => ({
+        elements: [
+          // The same control on the next tab's page, peeking in from the right.
+          element({ testId: 'pay', frame: { x: 385, y: 300, w: 100, h: 40 }, across: pager }),
+          ...(offset > 0 ? [element({ i: 1, testId: 'pay', frame: { x: 20, y: 600, w: 100, h: 40 }, across: pager })] : []),
+        ],
+      }),
+      swipe: async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+        swipes.push({ from, to });
+        offset += from.y - to.y;
+      },
+    });
+    await dispatch(handlers, 'waitFor', { target: { testId: 'pay' }, scroll: true, timeoutMs: 3000 });
+    expect(swipes.length).toBe(1);
+    expect(swipes[0]!.from.x).toBe(swipes[0]!.to.x);
+    expect(swipes[0]!.from.y).toBeGreaterThan(swipes[0]!.to.y);
+  });
+
+  it('says a target only on another page of a pager is there, when scrolling this page did not bring it', async () => {
+    const { backend } = fakeBackend([element({ testId: 'pay', frame: { x: 500, y: 300, w: 100, h: 40 }, across: pager })]);
+    const swipe = jest.fn(async () => undefined);
+    const handlers = createHandlers(noNavigation, { ...backend, swipe });
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'pay' }, scroll: true, timeoutMs: 400 })).rejects.toThrow(
+      /on another page of a pager \(tabs swiped sideways\).*press its tab/,
+    );
+    for (const [from, to] of swipe.mock.calls as unknown as [{ x: number }, { x: number }][]) expect(from.x).toBe(to.x);
+  });
+
+  it('swipes a carousel sideways along its own row, and starts a vertical scroll off it', async () => {
+    const carousel = { frame: { x: 0, y: 400, w: 390, h: 200 }, pager: false };
+    const swipes: { from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
+    let moved = false;
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers(noNavigation, {
+      ...backend,
+      snapshot: () => ({
+        elements: [element({ testId: 'card-9', frame: { x: moved ? 100 : 700, y: 450, w: 150, h: 100 }, across: carousel })],
+      }),
+      swipe: async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+        swipes.push({ from, to });
+        moved = true;
+      },
+    });
+    await dispatch(handlers, 'waitFor', { target: { testId: 'card-9' }, scroll: true, timeoutMs: 3000 });
+    expect(swipes[0]!.from.y).toBe(500);
+    expect(swipes[0]!.from.x).toBeGreaterThan(swipes[0]!.to.x);
+
+    // Looking for something further down: the drag starts below the carousel, not on it.
+    const down: { from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
+    const page = createHandlers(noNavigation, {
+      ...backend,
+      snapshot: () => ({ elements: [element({ testId: 'card-1', frame: { x: 20, y: 450, w: 150, h: 100 }, across: carousel })] }),
+      swipe: async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+        down.push({ from, to });
+      },
+    });
+    await expect(dispatch(page, 'waitFor', { target: { testId: 'footer' }, scroll: true, timeoutMs: 200 })).rejects.toThrow(/Timed out/);
+    expect(down[0]!.from.y).toBeGreaterThan(600);
+    expect(down[0]!.from.x).toBe(down[0]!.to.x);
+  });
+});
+
+describe('a press right after a swipe', () => {
+  it('on a device, waits for the scroll to stop coasting, not only to slow', async () => {
+    let y = 300;
+    const pressedAt: number[] = [];
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers(noNavigation, {
+      ...backend,
+      native: true,
+      snapshot: () => ({ elements: [element({ testId: 'row', frame: { x: 0, y, w: 300, h: 40 } })] }),
+      press: async (e: Element) => {
+        pressedAt.push(e.frame.y);
+      },
+    });
+    await dispatch(handlers, 'swipe', { direction: 'up' });
+    // Decelerating: big moves, then under a point per look, then still.
+    const steps = [40, 20, 8, 3, 0.8, 0.6, 0.5];
+    const coast = setInterval(() => {
+      y -= steps.shift() ?? 0;
+    }, 40);
+    await dispatch(handlers, 'press', { testId: 'row' });
+    clearInterval(coast);
+    expect(steps.length).toBe(0);
+    expect(pressedAt).toEqual([y]);
+  });
+});

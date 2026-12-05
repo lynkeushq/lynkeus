@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import type { LynkeusConfig } from '../config.js';
+
 const run = promisify(execFile);
 
 export type Platform = 'ios' | 'android';
@@ -53,7 +55,7 @@ export const androidDevices = async (): Promise<DeviceInfo[]> => {
  * security config does) reaches nothing either; `localhost` after `adb reverse` works on both, and the agent tries it
  * next. The serials it reversed; none, quietly, without adb or a device.
  */
-export const reverseAndroid = async (port: number, devices?: DeviceInfo[]): Promise<string[]> => {
+export const reverseAndroid = async (port: number, devices?: DeviceInfo[], extra: number[] = []): Promise<string[]> => {
   const list = devices ?? (await androidDevices().catch(() => []));
   const done: string[] = [];
   // One after the other: a few milliseconds each, and adb's own server takes them in turn anyway.
@@ -62,10 +64,37 @@ export const reverseAndroid = async (port: number, devices?: DeviceInfo[]): Prom
       () => true,
       () => false,
     );
+    for (const other of extra.filter((p) => p !== port)) await run('adb', ['-s', d.id, 'reverse', `tcp:${other}`, `tcp:${other}`]).catch(() => undefined);
     if (reversed) done.push(d.id);
   }
   return done;
 };
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The port of a URL on this machine (`http://localhost:3000`), if it is one. */
+export const localPort = (url: string | undefined): number | undefined => {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    if (!LOCAL_HOSTS.has(u.hostname)) return undefined;
+    return Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The ports an Android app reaches at its own localhost besides the driver's and Metro's: `build.android.reverse`, and
+ * the port of a backend on this machine the config already names (`apiUrl`, `ci.backend.ready`).
+ */
+export const androidReversePorts = (config: Pick<LynkeusConfig, 'build' | 'apiUrl' | 'ci'>): number[] => [
+  ...new Set(
+    [...(config.build?.android?.reverse ?? []), localPort(config.apiUrl), localPort(config.ci?.backend?.ready)].filter(
+      (p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0 && p < 65536,
+    ),
+  ),
+];
 
 /** The Android device an app that said it runs on Android is on: the one asked for, or the first that is up. */
 export const pickAndroidDevice = async (wanted?: string): Promise<DeviceInfo> => {
@@ -168,3 +197,34 @@ export const pickAgentDevice = async (wanted?: string): Promise<DeviceInfo> => {
   }
   return device;
 };
+
+/**
+ * The Android permission prompt in front of the app, from the window that has the focus: the package that draws it
+ * (the permission controller is its own activity, so the app reads as gone to the background). Undefined for any
+ * other window, or when adb cannot say.
+ */
+export const permissionPromptOf = (dumpsys: string): string | undefined => {
+  const pkg = focusedWindowOf(dumpsys)?.split('/')[0];
+  return pkg && /permissioncontroller/i.test(pkg) ? pkg : undefined;
+};
+
+/**
+ * The window that has the focus, as `package/Activity` (or the window's name when it has no activity), from
+ * `dumpsys window`: what is in front of the app. The focused app's activity stands in when no window has the focus.
+ */
+export const focusedWindowOf = (dumpsys: string): string | undefined =>
+  /mCurrentFocus=Window\{[^}]*?\su\d+\s([^\s}]+)\}/.exec(dumpsys)?.[1] ?? /mFocusedApp=ActivityRecord\{[^}]*?\su\d+\s([^\s}]+)/.exec(dumpsys)?.[1];
+
+/** What is in front on an Android device: a permission prompt by its package, else the focused window; empty when adb cannot say. */
+export const androidInFront = async (serial: string): Promise<{ prompt?: string; window?: string }> => {
+  try {
+    const { stdout } = await run('adb', ['-s', serial, 'shell', 'dumpsys', 'window'], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    const prompt = permissionPromptOf(stdout);
+    const window = focusedWindowOf(stdout);
+    return { ...(prompt ? { prompt } : {}), ...(window ? { window } : {}) };
+  } catch {
+    return {};
+  }
+};
+
+export const androidPermissionPrompt = async (serial: string): Promise<string | undefined> => (await androidInFront(serial)).prompt;

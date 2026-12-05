@@ -25,9 +25,9 @@ import { wayHere, writeCase } from './coverage.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { parseTarget } from '../targets.js';
 import { stepOf } from '../cases/format.js';
-import { runCase } from '../cases/runner.js';
+import { type CasesConfig, runCase } from '../cases/runner.js';
 import { isRoute, routeOf } from '../targets.js';
-import { crawl, describeCrawl, describeGate } from './crawl.js';
+import { crawl, describeCrawl, describeGate, rememberScreens } from './crawl.js';
 import { describeFlake, summarizeRuns } from './flake.js';
 import type { Overlay } from './overlay.js';
 import { describeEvent, draftFlow } from './record.js';
@@ -65,6 +65,59 @@ const crawlLogin = (ctx: Ctx): { signIn: () => Promise<string | undefined>; from
   };
   return { signIn, ...(from ? { from } : {}), ...(shows ? { shows } : {}) };
 };
+
+/**
+ * What a crawl runs after it starts the app again: each of `cases.interruptions` whose `see` is on screen (a lock
+ * screen, a passcode the app raises on launch), its `do` run as a case would, then `crawl.login` when its first screen
+ * or control is up. Without it, such a screen reads as a press that signed out.
+ */
+const afterRelaunchOf = (ctx: Ctx, device: Awaited<ReturnType<Ctx['device']>>, login: ReturnType<typeof crawlLogin>): (() => Promise<void>) | undefined => {
+  const interruptions = ctx.config.cases?.interruptions ?? [];
+  const signIn = typeof login === 'object' ? login : undefined;
+  if (!interruptions.length && !signIn) return undefined;
+  return async () => {
+    await device.idle({ quietMs: 300, timeoutMs: 3000 }).catch(() => undefined);
+    for (const [n, one] of interruptions.entries()) {
+      const see = one.see;
+      const part = typeof see === 'object' && 'text' in see && see.contains === true ? see.text.toLowerCase() : undefined;
+      const found = part
+        ? (await device.screen()).elements.some((e) => !e.hidden && (e.text ?? '').toLowerCase().includes(part))
+        : !!(await device.server.call('find', typeof see === 'string' ? parseTarget(see) : see).catch(() => null));
+      if (!found) continue;
+      const c = {
+        file: 'cases.interruptions',
+        id: `interruption-${n + 1}`,
+        meta: {},
+        setup: [],
+        steps: one.do.map((s) => stepOf(s, 'cases.interruptions')),
+        teardown: [],
+      };
+      await runCase(c, { base: ctx, config: { ...(ctx.config.cases ?? {}), interruptions: [] } });
+    }
+    if (!signIn) return;
+    const shown = signIn.from
+      ? (await device.screen()).route === signIn.from
+      : signIn.shows
+        ? !!(await device.server.call('find', signIn.shows).catch(() => null))
+        : false;
+    if (shown) await signIn.signIn();
+  };
+};
+
+/** Whether one of `cases.interruptions` is up on this screen: its `see` names an element there. */
+export const interruptionShown = (interruptions: NonNullable<CasesConfig['interruptions']>, screen: Screen): boolean =>
+  interruptions.some(({ see }) => {
+    const part = typeof see === 'object' && 'text' in see && see.contains === true ? see.text.toLowerCase() : undefined;
+    const target = typeof see === 'string' ? (parseTarget(see) as { testId?: string; text?: string }) : (see as { testId?: string; text?: string });
+    return screen.elements.some(
+      (e) =>
+        !e.hidden &&
+        (part !== undefined
+          ? (e.text ?? '').toLowerCase().includes(part)
+          : (target.testId !== undefined && e.testId === target.testId) ||
+            (target.text !== undefined && (e.text === target.text || e.accessibilityLabel === target.text))),
+    );
+  });
 
 const OVERLAY_FLAGS = {
   'overlay-when': { type: 'string' as const, help: 'a target the app raises on its own (a lock screen, a rating prompt)', value: 'target' },
@@ -327,11 +380,11 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Open every route that needs no params (or the prefixes given) and record what renders',
     details:
-      'Jumps to each route not known to require params, as the app’s param list types say (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
+      'Jumps to each route not known to require params (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. A route needs params when the app’s param list types say so, or when its screen reads route.params with no default (`route.params.id`, `const { id } = route.params`); one that threw a TypeError when opened without them is counted with those, named with the error. Any other render error is its problem. After a render error smoke restarts the app (what it stored stays), runs cases.interruptions and crawl.login as crawl does, and goes back to the route it started on; it stops early, saying why and which routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way. "logbox": "dismiss" keeps LogBox closed throughout, each error it closed a problem of its route. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.',
     mcp: 'core',
     mcpOmit: ['params', ...Object.keys(OVERLAY_FLAGS)],
     mcpDetails:
-      'Opens every route not known to require params, read from the app’s param list types (or the prefixes given), and answers how many render clean, the ones with problems and where the files are. It jumps, so sign in first to reach the screens behind it.',
+      'Opens every route not known to require params, read from the app’s param list types and its screens’ reads of route.params (or the prefixes given), and answers how many render clean, the ones with problems, the routes that threw opened without params, why it stopped early if it did, and where the files are. It jumps, so sign in first to reach the screens behind it. Reach for it when the question is whether each screen opens: one run instead of a case per screen. It writes no case, so case_coverage does not count it.',
     positionals: [{ name: 'Route.Prefix', help: 'only routes under these prefixes', rest: true }],
     flags: {
       params: { type: 'string', help: 'route params type map, relative to the app', value: 'file' },
@@ -346,7 +399,7 @@ export const runsCommands = [
       const device = await ctx.device();
       const outDir = path.join(runsDir(ctx.root), 'smoke', stamp());
       const started = performance.now();
-      const results = await smoke({
+      const { results, skipped, stopped } = await smoke({
         device,
         graph,
         appRoot: ctx.root,
@@ -358,23 +411,37 @@ export const runsCommands = [
         appId: (ctx.flags.app as string | undefined) ?? device.appId ?? undefined,
         errorCopy: anyOf(ctx.config.errorCopy),
         routeParams: (await runtimeAt(ctx.root)).routeParams(ctx.root, ctx.flags.params as string | undefined, graph),
+        afterRelaunch: afterRelaunchOf(ctx, device, crawlLogin(ctx)),
+        ...(ctx.config.logbox ? { logbox: ctx.config.logbox } : {}),
         onResult: (r) =>
           ctx.err(
             `  ${r.ok ? '✓' : '✗'} ${String(r.ms).padStart(5)}ms ${r.route.padEnd(36)} ${String(r.elements).padStart(3)} el${r.problems.length ? `  ${r.problems.join('; ')}` : ''}`,
           ),
+        onSkip: (s) => ctx.err(`  – ${''.padStart(7)} ${s.route.padEnd(36)} needs params: ${s.why}`),
       });
       const bad = results.filter((r) => !r.ok);
-      const skipped = Object.keys(graph.screens).filter((r) => !ctx.args.length || ctx.args.some((o) => r === o || r.startsWith(o))).length - results.length;
       // Asked by an agent, the answer carries what failed: it saw none of the progress lines.
       // Cut between words, and only past a whole message: half a sentence lost what to do.
       const fit = (t: string) => (t.length > 600 ? `${t.slice(0, t.lastIndexOf(' ', 600))} …` : t);
       const shown = ctx.attached ? bad.slice(0, SMOKE_SHOWN).map((r) => `  ✗ ${r.route}: ${fit(r.problems.join('; '))}`) : [];
+      const threw = skipped.filter((s) => s.by === 'threw');
+      const fromSource = skipped.filter((s) => s.by === 'read' && s.why.startsWith('its screen reads')).length;
+      const why = [
+        ...(fromSource ? [`${fromSource} read route.params with no default`] : []),
+        ...(threw.length ? [`${threw.length} threw when opened without params`] : []),
+      ];
       return {
         text: [
           '',
-          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped > 0 ? `; ${skipped} route(s) require params and were not opened` : ''}`,
+          `  ${results.length - bad.length}/${results.length} screens clean in ${seconds(started)}s${skipped.length ? `; ${skipped.length} route(s) need params and were not opened${why.length ? ` (${why.join(', ')})` : ''}` : ''}`,
+          ...threw.slice(0, SMOKE_SHOWN).map((s) => `  – ${s.route}: ${fit(s.why)}; open it from a case that passes its params`),
           ...shown,
           ...(ctx.attached && bad.length > SMOKE_SHOWN ? [`  … ${bad.length - SMOKE_SHOWN} more in summary.json`] : []),
+          ...(stopped
+            ? [
+                `  stopped early: ${fit(stopped.why)}; ${stopped.untried.length} route(s) not tried, listed in summary.json. Fix that, then run smoke again on those routes or their prefixes`,
+              ]
+            : []),
           `  artifacts: ${outDir}`,
           '',
         ].join('\n'),
@@ -382,12 +449,14 @@ export const runsCommands = [
           ? {
               clean: results.length - bad.length,
               opened: results.length,
-              skipped,
+              skipped: skipped.length,
+              ...(threw.length ? { threw: threw.map((s) => ({ route: s.route, why: s.why })) } : {}),
               problems: bad.map((r) => ({ route: r.route, problems: r.problems })),
+              ...(stopped ? { stopped: { why: stopped.why, untried: stopped.untried.length } } : {}),
               dir: outDir,
             }
-          : results,
-        code: bad.length ? 1 : 0,
+          : { results, skipped, ...(stopped ? { stopped } : {}) },
+        code: bad.length || stopped ? 1 : 0,
       };
     },
   }),
@@ -396,13 +465,13 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Press every control it finds, learn where each leads (feeds map paths and plan)',
     details:
-      'Finishes a screen before it goes anywhere, so the controls that matter are not lost to whatever the first one opened, and remembers in .lynkeus/frontier.jsonl what it did not get to — a second run continues instead of repeating. `--to` walks towards a route instead of exploring everything. Read-only by default: every press happens, but the moment one makes the app write (a POST, PUT, PATCH or DELETE) the crawl reports it and stops exploring past it, and never presses that control again. Controls that must not be pressed at all go in lynkeus.config.json under crawl.never — Lynkeus ships no list of its own, because which controls are irreversible depends on the app. A press that sends the app to the background (a link opened in the browser, another app) leads outside the app: the crawl reports what it opened, never presses that control again, brings the app back to the front the way it launches it (relaunching it only if that fails) and goes on. A press that signs out leaves the way back behind the sign-in: with crawl.login in lynkeus.config.json (a macro that signs in, such as app.signIn) the crawl signs in again there and goes on, and signs in first when it starts on the screen that macro waits for; without it, it stops there and says so. Over MCP it stops after 12 presses unless max says otherwise.',
+      'Finishes a screen before it goes anywhere, so the controls that matter are not lost to whatever the first one opened, and remembers in .lynkeus/frontier.jsonl what it did not get to — a second run continues instead of repeating. Every screen it stood on counts as read for `map show` and `map screens`. `--to` walks towards a route instead of exploring everything. Read-only by default: every press happens, but the moment one makes the app write (a POST, PUT, PATCH or DELETE) the crawl reports it and stops exploring past it, and never presses that control again. Controls that must not be pressed at all go in lynkeus.config.json under crawl.never — Lynkeus ships no list of its own, because which controls are irreversible depends on the app. A press that sends the app to the background (a link opened in the browser, another app) leads outside the app: the crawl reports what it opened, never presses that control again, brings the app back to the front the way it launches it (relaunching it only if that fails) and goes on. A press that puts a view the app did not draw over it (an in-app browser such as SFSafariViewController, a native SDK’s screen), which Lynkeus can neither read nor press through, leaves the app the same way: reported, never pressed again, closed by relaunching the app, and the crawl walks back to where it was. React Native’s LogBox coming up after a press (a development build) is a problem of that press, with the error it shows; the crawl closes it and goes on, and "logbox": "dismiss" in lynkeus.config.json keeps it closed throughout. Switches, checkboxes and other toggles are not pressed by default: what they change (a privacy setting, a preference) can stay changed on the device and break later runs; the answer lists them, and --toggles (or crawl.toggles: true in lynkeus.config.json) presses each and flips it back right after. A plain button whose press changes only words or values in place (an eye that hides a balance) is pressed again to put it back and listed, as a toggle is. A press that signs out leaves the way back behind the sign-in: with crawl.login in lynkeus.config.json (a macro that signs in, such as app.signIn) the crawl signs in again there and goes on, and signs in first when it starts on the screen that macro waits for; without it, it stops there and says so. After every relaunch it runs cases.interruptions whose see is on screen (a lock screen or passcode shown on launch), then crawl.login when its first screen is up; presses on a screen cases.interruptions handles are not learned as edges. Over MCP it stops after 12 presses unless max says otherwise.',
     mcp: 'core',
     mcpOmit: ['overlay-when', 'overlay-flow', 'var-cmd', 'verbose'],
     // One call stays short and its answer small; a longer walk is asked for by name, and the next call continues it.
     mcpDefaults: { depth: 1, max: 12 },
     mcpDetails:
-      'Presses every control on the screen the app is on (or Route), one level deep, and records where each leads: map_plan, case_coverage and case_new then know the way without driving by hand. Read-only: a press that makes the app write is reported and not explored past; one that opens another app (a link in the browser) is reported, never repeated, and the app is brought back. Answers with the screens found, the new edges and the problems, never a line per press. It remembers what it pressed: call it again to continue, or pass max and depth for a longer walk. to walks towards a route and stops there. Behind a sign-in, crawl.login in lynkeus.config.json (a macro such as app.signIn) lets it sign in first and again after a press signs out; without it, it stops at the sign-in and says so.',
+      'Presses every control on the screen the app is on (or Route), one level deep, and records where each leads: map_plan, case_coverage and case_new then know the way without driving by hand. Read-only: a press that makes the app write is reported and not explored past; one that opens another app (a link in the browser) or an in-app browser over it is reported, never repeated, and the app is brought back. LogBox coming up is a problem of the press that raised it, with its error; the crawl closes it. Switches and checkboxes are left alone and listed (their setting can persist); toggles: true presses each and flips it back. A button that changed the screen only in place is pressed again to put it back, and listed. Presses on a screen cases.interruptions handles (a lock keypad) are not learned. Answers with the screens found, the new edges and the problems, never a line per press. It remembers what it pressed: call it again to continue, or pass max and depth for a longer walk. to walks towards a route and stops there. Behind a sign-in, crawl.login in lynkeus.config.json (a macro such as app.signIn) lets it sign in first and again after a press signs out; without it, it stops at the sign-in and says so.',
     positionals: [{ name: 'Route', help: 'where to start (default: the current screen)' }],
     flags: {
       depth: { type: 'number', help: 'how many screens deep', default: 1, value: 'n' },
@@ -414,6 +483,7 @@ export const runsCommands = [
       ...VAR_FLAG,
       'var-cmd': { type: 'list', help: 'a variable produced by a shell command when needed (repeatable)', value: "name='cmd'" },
       'press-anything': { type: 'boolean', help: 'keep exploring past a press that wrote (a disposable environment only)' },
+      toggles: { type: 'boolean', help: 'press switches and checkboxes too, each flipped back right after' },
       verbose: { type: 'boolean', help: 'print every recovery and decision' },
     },
     needs: 'app',
@@ -423,6 +493,7 @@ export const runsCommands = [
       const outDir = path.join(runsDir(ctx.root), 'crawl', stamp());
       const login = crawlLogin(ctx);
       if (typeof login === 'string') return { text: login, code: 2 };
+      const afterRelaunch = afterRelaunchOf(ctx, device, login);
       const started = performance.now();
       const learned = { added: 0, reinforced: 0 };
       const newEdges: string[] = [];
@@ -436,7 +507,7 @@ export const runsCommands = [
       const unpin = device.server.pin?.();
       try {
         // The crawl records its own transitions, from screens it reads itself; the connection learning too would count each twice.
-        const { transitions, states, gate, signedOutOnly } = await device.unlearned(() =>
+        const { transitions, states, gate, signedOutOnly, toggles, inPlace } = await device.unlearned(() =>
           crawl({
             device,
             outDir,
@@ -450,12 +521,18 @@ export const runsCommands = [
             appId: (ctx.flags.app as string | undefined) ?? device.appId ?? undefined,
             ...(ctx.args[0] ? { from: ctx.args[0] } : {}),
             ...(login ? { signIn: login.signIn, ...(login.from ? { signInFrom: login.from } : {}), ...(login.shows ? { signInShows: login.shows } : {}) } : {}),
+            ...(afterRelaunch ? { afterRelaunch } : {}),
+            ...(ctx.config.cases?.interruptions?.length
+              ? { interruption: (screen: Screen) => interruptionShown(ctx.config.cases?.interruptions ?? [], screen) }
+              : {}),
             // Through the navigators that hold a route, as nav goes: a screen in a navigator not open yet is no sign-in.
             nav: async (route: string) => {
               const r = await execute(['nav', route], ctx);
               if (r.error) throw new Error(r.error);
             },
             overlay: overlayOf(ctx.flags),
+            ...(ctx.config.logbox ? { logbox: ctx.config.logbox } : {}),
+            ...(ctx.flags.toggles || rules?.toggles ? { toggles: true } : {}),
             login: loginFlow
               ? {
                   flows: loginFlow.split(',').map((f) => readJson<Flow>(f.trim())),
@@ -475,7 +552,7 @@ export const runsCommands = [
                 `  ${t.problems.length ? '✗' : '✓'} ${String(t.ms).padStart(5)}ms ${(t.fromRoute ?? '?').padEnd(28)} ${b.padEnd(44)} → ${to}${t.problems.length ? `  ${t.problems.join('; ')}` : ''}`,
               );
               // A press that opened a sheet went somewhere even though the route did not change: the layer is the destination.
-              if (t.fromRoute && t.toRoute && (t.fromRoute !== t.toRoute || t.fromLayer !== t.toLayer)) {
+              if (t.fromRoute && t.toRoute && !t.interruption && (t.fromRoute !== t.toRoute || t.fromLayer !== t.toLayer)) {
                 const added = known.record({
                   from: t.fromRoute,
                   to: t.toRoute,
@@ -489,6 +566,7 @@ export const runsCommands = [
             },
           }),
         );
+        rememberScreens(lynkeusDir(ctx.root), states);
         const bad = transitions.filter((t) => t.problems.length);
         const screens = Object.keys(states).length;
         const text = describeCrawl({
@@ -500,6 +578,8 @@ export const runsCommands = [
           outDir,
           ...(gate ? { gate: describeGate(gate, !!login) } : {}),
           ...(signedOutOnly ? { signedOutOnly } : {}),
+          ...(toggles ? { toggles } : {}),
+          ...(inPlace ? { inPlace } : {}),
         });
         return {
           text: `\n${text}\n`,
@@ -543,7 +623,7 @@ export const runsCommands = [
     mcp: 'core',
     mcpOmit: ['out', 'so-far', 'screenshots'],
     mcpDetails:
-      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses meanwhile are recorded too.',
+      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses meanwhile are recorded too: around a flow you drive, start and stop draft its case in one call instead of writing it step by step.',
     run: async (ctx) => {
       const [action, id] = ctx.args;
       if (action === 'start') return startRecording(ctx);

@@ -92,6 +92,26 @@ test('a missing element next to a failed request is put down to that request, mo
   assert.ok(!rules(explain({ screen: s, requests: [mocked], inFlight: 0, target: { text: 'Orders' } })).includes('request-failed'));
 });
 
+test('a failed request an earlier screen sent is not blamed for what this screen lacks', () => {
+  const s = screen([el({ kind: 'text', text: 'Wallet' }, 0)], 'Wallet');
+  const early = { ...req(404, 'http://x/api/promos'), startedAt: 1_000 };
+  const trace = [
+    { seq: 1, t: 4_000, kind: 'touch' as const, x: 1, y: 1, testId: 'wallet-tab' },
+    { seq: 2, t: 4_100, kind: 'route' as const, route: 'Wallet', path: ['Wallet'] },
+  ];
+  const found = explain({ screen: s, requests: [early], inFlight: 0, trace, target: { testId: 'balance' } });
+  assert.ok(!rules(found).includes('request-failed'), rules(found).join());
+  assert.match(
+    found.find((f) => f.rule === 'request-unrelated')?.message ?? '',
+    /^GET \/api\/promos 404 failed before the app reached this screen: likely unrelated to #balance missing/,
+  );
+  // One sent after the press that led here is this screen's.
+  const own = { ...req(500, 'http://x/api/balance'), startedAt: 4_050 };
+  const linked = explain({ screen: s, requests: [early, own], inFlight: 0, trace, target: { testId: 'balance' } });
+  assert.match(linked.find((f) => f.rule === 'request-failed')?.message ?? '', /GET \/api\/balance 500/);
+  assert.doesNotMatch(linked.find((f) => f.rule === 'request-failed')?.message ?? '', /promos/);
+});
+
 test('a missing element whose screen got its data says so, when nothing else explains it', () => {
   const s = screen([el({ kind: 'text', text: 'No orders yet' }, 0)], 'Orders');
   const found = explain({ screen: s, requests: [req(200, 'http://x/api/orders'), req(304, 'http://x/api/me')], inFlight: 0, target: { testId: 'order-0' } });

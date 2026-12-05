@@ -109,6 +109,40 @@ When no simulator is booted and no device was asked for, the CLI assumes a headl
 
 The token is not a configuration key, because it is a secret and the config file is committed. `lynkeus init` makes one for the project in `.lynkeus/token` and keeps it out of git; `LYNKEUS_TOKEN` in the environment wins over that file. See [Environment variables](/reference/environment-variables/#lynkeus_token).
 
+## Development builds
+
+`build` tells [`lynkeus setup`](/reference/cli/#lynkeus-setup) how to make the app's development build when the default is not the one. The default runs the project's CLI with no scheme or variant (`npx expo run:ios`, `npx react-native run-android`), which fails for an app whose build uses a `Dev` scheme or a `devDebug` variant.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `build.ios.scheme` | string | The Xcode scheme to build, such as `AppDev`. Passed as `--scheme`. |
+| `build.ios.configuration` | string | The build configuration, such as `Debug`. Passed as `--configuration` to Expo and as `--mode` to the React Native CLI. |
+| `build.android.variant` | string | The variant, flavor and build type together, such as `devDebug`. Passed as `--variant` to Expo and as `--mode` to the React Native CLI. |
+| `build.ios.appId`, `build.android.appId` | string | The bundle id or application id that build installs, when it is not the app's own (a flavor with an `applicationIdSuffix`). `setup` looks for it, launches it and, with the React Native CLI, passes it as `--appId`. |
+| `build.android.reverse` | number[] | Ports on this machine the Android app reaches at its own `localhost`, such as `[3000]` for a development backend. `setup` and every attach run `adb reverse tcp:<port> tcp:<port>` for each, as they do for Metro and the driver. The port of `apiUrl` or `ci.backend.ready` is forwarded too when it is on `localhost`. A request wait that fails on Android after the app sent to a `localhost` port nobody forwarded names the port and this key. |
+| `build.ios.command`, `build.android.command` | string | The project's own command that builds, installs and opens the app, in place of the ones above. It runs in a shell in the app's folder, with `LYNKEUS_DEVICE_ID` set to the Simulator's udid or the device's `adb` serial that `setup` picked. |
+| `build.env` | object | Environment variables for the build and for Metro, as the project's own run script exports them. |
+
+```json
+"build": {
+  "ios": { "scheme": "AppDev", "configuration": "Debug" },
+  "android": { "variant": "devDebug", "appId": "com.example.app.dev" },
+  "env": { "APP_ENV": "development" }
+}
+```
+
+A change to `build` makes `setup` build again. When a build fails and the app has several shared schemes (`ios/*.xcodeproj` or `*.xcworkspace`, under `xcshareddata/xcschemes`) or product flavors (Gradle's candidates, or `productFlavors` in `android/app/build.gradle`), the answer lists them with the key to set, and the project's scripts that run the build as the alternative.
+
+## LogBox
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `logbox` | `"dismiss"` | none | What a run does with React Native's LogBox in a development build. |
+
+Without the key, LogBox in front of the app is named in the failure, the `screen` listing or the crawl problem it causes, together with the error it shows. That error comes from the app, so it is often worth reporting.
+
+With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while Lynkeus drives the app: `case run`, `smoke`, `crawl`, and `screen`, `press` and the other commands of a session. A relaunched app forgets the setting, so Lynkeus asks for it again each time the app connects. Its notification bar and full-screen inspector never block a press. The errors stay in the report: each one is added to the case's warnings, to the problems of the press that raised it in a crawl, or to the problems of the route smoke had open (errors only; warnings are left out there). Release builds have no LogBox, so the key changes nothing on Lynkeus FastSim or the headless host.
+
 ## Headless host
 
 | Key | Type | Default | Meaning |
@@ -170,6 +204,7 @@ The defaults for contrast are the figures of WCAG 2 level AA.
 | `crawl.close` | string[] | none | Controls that close an overlay the app raises. Without them, the crawl closes an overlay by tapping its backdrop, then by swiping down. |
 | `crawl.back` | string[] | none | Controls that go back. Without them, the crawl takes a small control in the top-left corner for one. |
 | `crawl.login` | string or step[] | none | How to sign in: the name of a macro in `cases.macros` (`"app.signIn"`) or a list of steps. The crawl runs it when a press signed out and the way back is behind the sign-in, and first when it starts on the screen the steps wait for (their first `app.wait` or `app.see` of a route). When that first wait is for a control (`#login-button`), the crawl signs in only while the control is on screen, so a crawl that is already signed in never runs it; a route it cannot reach then is reported as a problem like any other. |
+| `crawl.toggles` | boolean | `false` | Press switches, checkboxes and other toggles too, each flipped back right after. Off, the crawl leaves them alone, because what they change can stay changed on the device, and lists them in its summary. |
 
 The three `crawl` lists are regular expressions matched, without regard to case, against a control's `testID` and its label.
 
@@ -300,7 +335,7 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 | Key | Type | Meaning |
 |---|---|---|
 | `result` | any | What the call resolves with. |
-| `sync` | boolean | Optional, with `result`. The call returns `result` at once instead of resolving a Promise with it. When it is left out, it comes from the module's TurboModule spec: a method declared to return no Promise (`getWindowDimensions: () => WindowDimensions`) returns at once. On Lynkeus FastSim, `result` entries reach the host as it starts, so a call the app makes while it loads is answered too. |
+| `sync` | boolean | Optional, with `result`. The call returns `result` at once instead of resolving a Promise with it. When it is left out, it comes from the module's TurboModule spec: a method declared to return no Promise (`getWindowDimensions: () => WindowDimensions`) returns at once, and `getConstants` always does. On Lynkeus FastSim and the headless host, `result` entries reach the host as it starts, so a call the app makes while it loads is answered too. |
 | `screen` | object | A placeholder page shown in place of the SDK's own screen. |
 | `screen.title` | string | The page's title. |
 | `screen.subtitle` | string | Optional. A second line. |
@@ -336,6 +371,8 @@ FastSim also answers some constants with a placeholder instead of nothing: expo-
 Constants are read when the app first touches the module, so the host applies them as it starts: the CLI passes them in the host's environment (`LYNKEUS_NATIVE_VALUES`, JSON), and the app's `installDefaultMocks` reads them under headless. A `set` in the middle of a case changes only what the app has not read yet.
 
 The right value is in the library's native code. Look in `node_modules/<library>` for the iOS (`constantsToExport`, `getConstants`) or Android (`getConstants()` in the Java or Kotlin module) source that defines it, or ask an agent to: the MCP `case_run` answer carries the same list, with the path to look at.
+
+A constant also answers the module's `getConstants()`, as on a device: `"RNDeviceInfo.isTablet": { "value": false }` serves both `NativeModules.RNDeviceInfo.isTablet` and `NativeModules.RNDeviceInfo.getConstants().isTablet`. The headless host does it for every module, over what the module's own `getConstants()` answers when it has one; FastSim does it for a module it has no stand-in for. To give the whole object at once, key it as the call: `"RNDeviceInfo.getConstants": { "value": { "isTablet": false } }` (a `result` works too).
 
 Only properties read straight off the module are caught. A value the app gets from `getConstants()` is a plain object: a key missing there reads as `undefined` and is not listed.
 

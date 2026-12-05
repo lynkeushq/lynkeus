@@ -27,8 +27,8 @@ import { skillCommands } from './commands/skill.js';
 import { configReader, edgesFile, graphFile, loadGraph, portFromEnv, readToken } from './config.js';
 import { agentMismatch, appSwitched, helloIdentity } from './device/agentVersion.js';
 import { devMenuOnAttach } from './device/devMenu.js';
-import { appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid, simulatorOfPeer } from './device/devices.js';
-import { Device } from './device/driver.js';
+import { androidReversePorts, appDevice, type DeviceInfo, HEADLESS_HOST, pickAgentDevice, reverseAndroid, simulatorOfPeer } from './device/devices.js';
+import { Device, keepLogBoxOut } from './device/driver.js';
 import * as edges from './knowledge/edges.js';
 import { walk } from './knowledge/walk.js';
 import { type Base, commands, find, helpFor, inSession, referenceMarkdown, register, resolve, usage } from './registry.js';
@@ -105,8 +105,9 @@ const contextFor = (
   // What answers last said of the apps on the port: the app driven, those turned away.
   let toldApps: { key?: string; lane?: string; away?: string } = {};
   // Every press this connection makes and sees land somewhere new is one more edge for map plan and case new.
-  const learning = (d: Device) => {
+  const tended = (d: Device) => {
     d.learn(walk((edge) => edges.append(edgesFile(root), edge)));
+    keepLogBoxOut(d, () => currentConfig().logbox === 'dismiss');
     return d;
   };
 
@@ -142,7 +143,7 @@ const contextFor = (
     const wantedDevice = (g.device as string | undefined) ?? process.env.LYNKEUS_DEVICE ?? currentConfig().device;
     const picking = ownHost ? Promise.resolve(HEADLESS_HOST) : pickAgentDevice(wantedDevice);
     if (g.launch && appId) {
-      const d = learning(new Device(await picking, { appId, server }));
+      const d = tended(new Device(await picking, { appId, server }));
       await d.launchApp(appId, { fresh: true });
       driven = d;
       attachedIn(d);
@@ -151,7 +152,7 @@ const contextFor = (
     // Asking the OS which simulators are up takes longer than the app takes to dial in, so listen first.
     picking.catch(() => undefined);
     await server.listen();
-    if (!ownHost) void reverseAndroid(server.port);
+    if (!ownHost) void reverseAndroid(server.port, undefined, androidReversePorts(currentConfig()));
     const hello = await server
       .waitForApp(Number(g['attach-timeout'] ?? process.env.LYNKEUS_ATTACH_TIMEOUT_MS ?? currentConfig().attachTimeout ?? 15000))
       .catch(async (error) => {
@@ -173,7 +174,7 @@ const contextFor = (
             ...(said.platform === 'android' ? {} : { peer: () => simulatorOfPeer(server.peerPort) }),
           })
         : standIn(said);
-    const d = learning(new Device(standIn(hello), { appId: appId ?? null, server, locate }));
+    const d = tended(new Device(standIn(hello), { appId: appId ?? null, server, locate }));
     driven = d;
     current = d;
     attachedIn(d);
@@ -234,9 +235,16 @@ const contextFor = (
           key: helloIdentity(a.hello),
           lane: laneLabel(a.hello) ?? a.hello.platform,
           name: String(a.hello.app?.name ?? a.hello.appId ?? 'an app'),
+          platform: a.hello.platform,
         }));
       const said = drivenNote(
-        { key: helloIdentity(hello), lane: laneLabel(hello, current.info.type) ?? hello.platform, away, port: current.server.port },
+        {
+          key: helloIdentity(hello),
+          lane: laneLabel(hello, current.info.type) ?? hello.platform,
+          name: String(hello.app?.name ?? hello.appId ?? 'the app'),
+          away,
+          port: current.server.port,
+        },
         toldApps,
       );
       toldApps = said.told;

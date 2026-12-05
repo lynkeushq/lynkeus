@@ -25,8 +25,9 @@ import type {
   TraceEvent,
 } from 'lynkeus-protocol';
 
-import { lynkeusDir } from '../config.js';
-import { type Device, describeScreen, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { lynkeusDir, runsDir } from '../config.js';
+import { androidInFront, androidReversePorts, localPort } from '../device/devices.js';
+import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
@@ -263,8 +264,8 @@ export type RunOptions = {
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
    */
   remount?: () => Promise<boolean>;
-  /** A host started again begins with empty storage, where a device keeps it. */
-  forgetsStorage?: boolean;
+  /** A host started again begins with empty storage, where a device keeps it: what keeps it instead. */
+  forgetsStorage?: string;
   /** Told what each frame (and what the step sent) took after its step, with screenshots. */
   onFrames?: (ms: number) => void;
 };
@@ -314,6 +315,8 @@ const phased = (phases: Partial<Record<StepPhase, number>>): Pick<StepReport, 'p
 export const FRAME_NOT_APP = 'frame not of the app';
 /** How a case's warnings start for a frame taken while the host's screen still moved after the step; `evidence` lists them. */
 export const FRAME_MOVING = 'frame of a moving screen';
+/** How a case's warnings start for an action's frame taken while the app's screen still read as before the step; `evidence` lists them. */
+export const FRAME_UNCHANGED = 'frame unchanged after an action';
 /** How a case's warnings start when it was asked for a film and kept none that plays. */
 export const FRAME_MISSING = 'no frame at step(s)';
 
@@ -549,6 +552,58 @@ const soughtBy = (step: Step): Expected | undefined => {
   return Object.keys(sought).length ? sought : undefined;
 };
 
+// A text as a press target names it and nothing else, whatever it looks like (a number, a route).
+const quoteText = (text: string) => (text.includes('"') ? (text.includes("'") ? text : `'${text}'`) : `"${text}"`);
+type Before = { commit: number; content?: string };
+const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
+// How long an action's frame waits for the app's screen to read differently from before the step.
+const EFFECT_WAIT_MS = 1000;
+const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
+const EFFECT_POLL_MS = 100;
+/** What the app's screen says and where: the route, the layer open, and each element's id, text, value, state and place. */
+const contentOf = (screen: Screen): string =>
+  `${screen.route ?? ''}|${screen.presenting?.testId ?? (screen.presenting ? 'layer' : '')}|${screen.elements
+    .map(
+      (e) =>
+        `${e.testId ?? ''}:${e.text ?? ''}:${e.value ?? ''}:${e.enabled ? 1 : 0}${e.focused ? 'f' : ''}${e.hidden ?? ''}:${Math.round(e.frame.x)},${Math.round(e.frame.y)}`,
+    )
+    .join(';')}`;
+
+// A native screen transition (a stack push: about 350 ms on iOS, up to 425 ms on Android) moves nothing React renders,
+// so it is waited for as a quiet spell after the route arrives.
+const ROUTE_SETTLE_MS = 500;
+// A pager keeps coasting after the finger lifts.
+const SWIPE_SETTLE_MS = 700;
+const SETTLE_CAP_MS = 8000;
+
+/** Where each element sits, without what it says: a counter that ticks or a text that fades in place leaves it as it is. */
+export const layoutOf = (screen: Screen): string =>
+  `${screen.route ?? ''}|${screen.elements
+    .map((e) => `${e.testId ?? e.kind}:${Math.round(e.frame.x)},${Math.round(e.frame.y)},${Math.round(e.frame.w)},${Math.round(e.frame.h)}`)
+    .join(';')}`;
+
+/**
+ * Until the app has not rendered for `quietMs`, or has rendered only in place for as long: every element where it was
+ * and nothing loading. A screen that animates a number for ever (a balance counting up) never goes quiet, and would
+ * otherwise hold every step that waits on it to the cap.
+ */
+export const settleOnWallClock = async (d: Pick<Device, 'idle' | 'screen'>, quietMs: number, capMs = SETTLE_CAP_MS): Promise<void> => {
+  const until = Date.now() + capMs;
+  let layout = await d.screen().then(layoutOf, () => undefined);
+  let since = Date.now();
+  while (Date.now() < until) {
+    const quiet = await d.idle({ quietMs, timeoutMs: Math.max(1, Math.min(quietMs + 200, until - Date.now())) }).catch(() => undefined);
+    if (!quiet || quiet.idle) return;
+    const screen = await d.screen().catch(() => undefined);
+    if (!screen) return;
+    const now = layoutOf(screen);
+    if (now !== layout || screen.busy) {
+      layout = now;
+      since = Date.now();
+    } else if (Date.now() - since >= quietMs) return;
+  }
+};
+
 const says = (e: Element, text: string) => textOf(e).toLowerCase().includes(text.toLowerCase());
 // A text matches an element's whole text, case aside, as the agent's own targets do ("Enter your" does not pass
 // against "Enter your email"); `contains: true` asks for part of it.
@@ -631,6 +686,17 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
   );
 };
 
+/** Two frames byte for byte alike: the same picture from the same device. */
+const sameFile = (a: string, b: string): boolean => {
+  try {
+    return fs.readFileSync(a).equals(fs.readFileSync(b));
+  } catch {
+    return false;
+  }
+};
+
+/** The route and the layer over it: a scroll that changes them closed something or left. */
+const layerOf = (screen: Screen): string => `${screen.route ?? ''}|${screen.presenting ? (screen.presenting.testId ?? `layer${screen.presenting.i}`) : ''}`;
 const fingerprint = (screen: Screen): string => JSON.stringify(presented(screen).map((e) => [e.testId, textOf(e), Math.round(e.frame.y)]));
 
 const edgesOf = (screen: Screen): RunEdges => {
@@ -708,12 +774,14 @@ const PASSWORD = /password|contraseña|passwort|mot de passe|senha/i;
 const BUILT_IN = ['press', 'type', 'swipe', 'see', 'requests', 'wait', 'nav', 'call', 'run', 'events', 'event', 'relaunch'];
 
 /** A step's value as named parameters: a bare target (`"#save"`, or an index written as a number) is `target`. */
-const targetParams = (value: StepValue): Record<string, unknown> =>
-  typeof value === 'string' || typeof value === 'number'
-    ? { target: String(value) }
-    : value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
+// `timeout`, the command flag's spelling, is the step's `timeoutMs` too: read as nothing, it left a check on its defaults
+// (3 s, and up to 12 s while the app is busy) whatever it said.
+const targetParams = (value: StepValue): Record<string, unknown> => {
+  if (typeof value === 'string' || typeof value === 'number') return { target: String(value) };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const { timeout, ...rest } = value as Record<string, unknown>;
+  return typeof timeout === 'number' && rest.timeoutMs === undefined ? { ...rest, timeoutMs: timeout } : (value as Record<string, unknown>);
+};
 
 /** How long after the app attached `app.call` waits for it to register a command it does not have yet: an app registers them as it starts. */
 const REGISTRATION_MS = 5000;
@@ -874,6 +942,21 @@ export const fileRequestsByTrace = (steps: StepReport[], spans: Map<string, { in
 export const leftOutside = (opened: string | undefined): string =>
   `this case left the app in the background${opened ? `: a press opened ${opened}` : ' (another app or a system screen is in front)'}; the next case brings it back to the front before it starts`;
 
+/** The Android permission prompt that sent the app to the background, from the device's focused window; undefined on anything else. */
+const inFront = async (d: Device | undefined): Promise<{ prompt?: string; window?: string }> => {
+  if (!d || d.opened || d.server.hello?.platform !== 'android') return {};
+  const info = await Promise.resolve()
+    .then(() => d.resolved())
+    .catch(() => undefined);
+  return info && info.platform === 'android' && info.id !== 'headless' ? androidInFront(info.id) : {};
+};
+
+/** What a case that failed under a system permission prompt says: what was in front, and how a run answers it before it comes. */
+export const promptNote = (prompt: string): string =>
+  prompt === 'inactive'
+    ? 'the app is inactive under a prompt the OS draws (a permission request, most often): grant it before the run, `os permissions grant <service>` (camera, photos, location… on the iOS Simulator; the notifications prompt there is answered once on the Simulator and kept until the app is erased), or have the app skip asking in a QA build'
+    : `an Android permission prompt (${prompt}) is in front of the app, so it went to the background: grant the permission before the run, \`os permissions grant notifications\` (or camera, location, photos, contacts, microphone, calendar, or a full android.permission.X; os_permissions over MCP); a grant lasts until the app is reinstalled or its data cleared`;
+
 // Said once per process: the advice is the same for every case.
 let saidNoFfmpeg = false;
 
@@ -890,7 +973,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // No route graph: only the routes observed so far count.
       }
     }
-    return routesKnown.has(route);
+    return routesKnown.has(route) || routeLog.some((r) => r.route === route);
+  };
+  // The route on screen, and the navigators above it, are the app's own names, whatever the route map calls them.
+  const learnRoutes = async (d: Device): Promise<void> => {
+    const shown = await d.screen().catch(() => undefined);
+    isKnownRoute('');
+    for (const r of [shown?.route, ...(shown?.path ?? [])]) if (r) routesKnown!.add(r);
   };
   const scope: Scope = structuredClone(options.prepared?.scope ?? {});
   seeded(scope, c.id, options.seed);
@@ -961,6 +1050,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let requestsAfter: number | undefined;
   let markedByHand = false;
   let why: string | undefined;
+  // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
+  let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
   const recorded: RunEvent[] = [];
   let buffer: AppEvent[] = [];
@@ -1247,42 +1338,56 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const scrollTo = async (there: () => Promise<boolean>, upward = false, until?: number): Promise<boolean> => {
     const d = await device();
     if (!d.server.hello?.native) return false;
-    const { w, h } = (await d.screen()).window;
+    searchClosed = undefined;
+    const start = await d.screen();
+    const { w, h } = start.window;
     const x = Math.round(w / 2);
-    const listing = async () => fingerprint(await d.screen());
+    const layer = layerOf(start);
+    let moves = 0;
     const pull = async (from: number, to: number, times: number, direction: RunScroll['direction']): Promise<boolean> => {
       let before: string | undefined;
       for (let i = 0; i < times; i++) {
         if (await there()) return true;
         if (until !== undefined && Date.now() > until) return false;
-        const now = await listing();
+        const shown = await d.screen();
+        // A swipe closed what it searched (a sheet pulled down at its top) or left the route: what is on screen now
+        // is not where the target was looked for.
+        if (layerOf(shown) !== layer) {
+          searchClosed = { screen: start, now: shown };
+          return false;
+        }
+        const now = fingerprint(shown);
         if (now === before) return false;
+        if (before !== undefined && direction === 'down') moves += 1;
         before = now;
-        const shown = trail ? await d.screen() : undefined;
-        const edges = shown ? edgesOf(shown) : undefined;
+        const edges = trail ? edgesOf(shown) : undefined;
         await execute(['swipe', '--from', `${x},${from}`, '--to', `${x},${to}`], base);
         await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
         if (trail && edges) {
           trail.scrollsTotal += 1;
           if (trail.scrolls.length < MAX_SCROLLS_KEPT) {
-            const now = await d.screen();
+            const after = await d.screen();
             // Moved is read off every element, not the two at the edges: a fixed header or tab bar stays put.
             trail.scrolls.push({
               atMs: Date.now() - trail.startedMs,
               direction,
-              moved: fingerprint(now) !== fingerprint(shown!),
+              moved: fingerprint(after) !== fingerprint(shown),
               before: edges,
-              after: edgesOf(now),
+              after: edgesOf(after),
             });
           }
         }
       }
       return there();
     };
-    if (!upward && (await pull(Math.round(h * 0.75), Math.round(h * 0.3), 12, 'down'))) return true;
-    if (until !== undefined && Date.now() > until) return there();
+    const down = { from: Math.round(h * 0.75), to: Math.round(h * 0.3) };
+    if (!upward && (await pull(down.from, down.to, 12, 'down'))) return true;
+    if (searchClosed || (until !== undefined && Date.now() > until)) return there();
     const middle = Math.round(h * 0.5);
-    return pull(middle, middle + 110, 30, 'up');
+    const UP = 110;
+    // A sheet or modal pulled down at its top closes: in one, scroll back up no further than the search went down.
+    const ups = start.presenting ? Math.floor((moves * (down.from - down.to)) / UP) : 30;
+    return ups > 0 ? pull(middle, middle + UP, ups, 'up') : there();
   };
 
   /** On a headless host, whether what an `absent` check names is still in the tree inside a list or scroll view. */
@@ -1393,6 +1498,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
+  /**
+   * On an Android device, `localhost` is the device itself: a request to a port on it that nobody forwarded (a dev
+   * backend on this machine) never arrives. Said with the key that forwards it, from what the app sent.
+   */
+  const unforwardedNote = (d: Device, events: RequestRecord[]): string => {
+    if (platformOf(d) !== 'android' || !onWallClock(d)) return '';
+    const forwarded = new Set([d.server.port, METRO_PORT, ...androidReversePorts(base.config)]);
+    const port = events.map((e) => localPort(e.url)).find((p) => p !== undefined && !forwarded.has(p));
+    return port === undefined
+      ? ''
+      : ` — the app sent requests to localhost:${port}, which on Android is the device itself unless forwarded: add ${port} to build.android.reverse in lynkeus.config.json (setup and every attach then run adb reverse tcp:${port} tcp:${port})`;
+  };
   const waitForRequest = async (params: Record<string, unknown>): Promise<void> => {
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
     const deadline = Date.now() + timeoutMs;
@@ -1405,24 +1522,41 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return;
       }
       if (Date.now() > deadline) {
-        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms`);
+        const unforwarded = unforwardedNote(await device(), events);
+        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${unforwarded}`);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
         const answered = other ? `; it answered ${other.status}${other.error ? ` (${other.error})` : ''}` : '';
         throw new Error(
-          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered} — a request wait wants a 2xx unless it names another: pass status to wait for that one`,
+          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || ' — a request wait wants a 2xx unless it names another: pass status to wait for that one'}`,
         );
       }
       await sleep(300);
     }
   };
 
+  let pressMoved: { at: number; note: string } | undefined;
+  // The app's commit count when the last press tapped, as the agent says (0.7.7 and later).
+  let pressedCommit: number | undefined;
   const press = async (value: StepValue): Promise<'skipped' | undefined> => {
     const given = targetParams(value);
     const { text, ...named } = given;
     const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: text };
-    const target = targetIn(params);
+    let target = targetIn(params);
     if (!target) throw new Error('app.press needs a target');
     const d = await device();
+    // `contains: true`, as app.see takes it: the first element whose text holds the target's is pressed by its whole text.
+    if (params.contains === true && 'text' in target) {
+      const whole = await timed('target', () => holding(d, target as Extract<Target, { text: string }>, params));
+      if (!whole) {
+        if (params.optional === true) return 'skipped';
+        throw new Error(`No element matches ${JSON.stringify((target as { text: string }).text)} inside any text`);
+      }
+      target = whole.target;
+      params.target = quoteText(whole.target.text);
+      if (whole.target.nth !== undefined) params.nth = whole.target.nth;
+      else delete params.nth;
+    }
+    delete params.contains;
     if (params.optional === true) {
       // Decided once the app has gone quiet: what it presses (a one-time question, a promo) arrives a moment
       // after the screen before it, and a fast host gets here first.
@@ -1439,14 +1573,41 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const { optional: _optional, timeoutMs: _timeout, ...rest } = params;
     try {
       const outcome = await timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
-      const part = (outcome.json as { part?: unknown } | undefined)?.part;
+      const { part, moved, commit } = (outcome.json ?? {}) as { part?: unknown; moved?: Parameters<typeof movedNote>[0]; commit?: unknown };
+      if (typeof commit === 'number') pressedCommit = commit;
       if (typeof part === 'string') warn(`app.press ${part}: if that is not the one, write its whole label or its testID`);
+      // Said with the step after it if that one fails: the press is what went wrong, the next step only notices.
+      pressMoved = moved ? { at: steps.length, note: movedNote(moved) } : undefined;
     } catch (error) {
       // A one-time sheet can disappear between the presence check and the native press.
       if (params.optional === true && error instanceof Error && error.message.includes('No element matches')) return 'skipped';
       throw error;
     }
     return undefined;
+  };
+
+  /**
+   * The element whose own text holds a press's target text, waited for as long as the step's timeoutMs (else 5 s), as a
+   * target its whole text names: that text, and among elements with the same text its place (`nth`).
+   */
+  const holding = async (
+    d: Device,
+    target: Extract<Target, { text: string }>,
+    params: Record<string, unknown>,
+  ): Promise<{ target: { text: string; nth?: number } } | undefined> => {
+    const until = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : 5000);
+    for (;;) {
+      const screen = await d.screen();
+      const found = (await containing(screen, target)).find((e) => !e.hidden || e.hidden === 'inert');
+      const whole = found && (found.text ?? found.accessibilityLabel);
+      if (found && whole) {
+        const twins = (await containing(screen, { ...target, text: whole, nth: undefined })).filter((e) => (e.text ?? e.accessibilityLabel) === whole);
+        const nth = twins.findIndex((e) => e.i === found.i);
+        return { target: { text: whole, ...(nth > 0 ? { nth } : {}) } };
+      }
+      if (Date.now() >= until) return undefined;
+      await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => undefined);
+    }
   };
 
   /** Until the target is listed, in the window and clear of what covers it, and (by testId) enabled and still. */
@@ -1568,7 +1729,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!found || found.hidden) continue;
       handling = true;
       try {
-        await performAll(one.do);
+        // Presses made to clear it (a passcode keypad) are no way through the app: the connection does not learn them as edges.
+        const unlearned = (d as { unlearned?: <T>(fn: () => Promise<T>) => Promise<T> }).unlearned;
+        await (typeof unlearned === 'function' ? unlearned.call(d, () => performAll(one.do)) : performAll(one.do));
       } catch (error) {
         const still = await lookUp();
         if (still && !still.hidden) throw error;
@@ -1636,7 +1799,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const { timeoutMs: _timeout, ...typed } = params ?? {};
         await timed('action', () => cli(argvFor(find(name)!, name === 'type' && params ? (typed as StepValue) : value, isKnownRoute)));
         // A pager on a device keeps moving after the finger lifts, and swallows a swipe sent into that momentum.
-        if (name === 'swipe' && onWallClock(d)) await timed('settle', () => d.idle({ quietMs: 700, timeoutMs: 8000 }).catch(() => undefined));
+        if (name === 'swipe' && onWallClock(d)) await timed('settle', () => settleOnWallClock(d, SWIPE_SETTLE_MS));
         return undefined;
       }
       case 'see':
@@ -1653,6 +1816,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         else {
           const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
+          if (typeof params?.target === 'string' && isRoute(params.target) && !isKnownRoute(params.target)) await learnRoutes(d);
           if (config.interruptions?.length) {
             const asked: Record<string, unknown> = { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since };
             const deadline = Date.now() + (typeof asked.timeoutMs === 'number' ? asked.timeoutMs : 10_000);
@@ -1679,7 +1843,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
               ),
             );
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
-          if (onWallClock(d) && isRoute(what)) await timed('settle', () => d.idle({ quietMs: 700, timeoutMs: 8000 }).catch(() => undefined));
+          if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
         }
         return undefined;
       }
@@ -1792,7 +1956,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // A check after it about what was saved would pass or fail on nothing.
       if (options.forgetsStorage)
         warn(
-          'this Lynkeus FastSim starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch proves nothing (a newer FastSim keeps it)',
+          `this host starts the relaunched app with empty storage, unlike a device: what the case checks about saved state after app.relaunch (a session, a setting) proves nothing; ${options.forgetsStorage}`,
         );
     } else {
       const d = await device();
@@ -1874,42 +2038,54 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // A macro is one step of the case: the requests it waits for are the ones it set off, from its first
   // action on, not only those of its last (`app.refresh` asks for a refresh, then waits for it to settle).
   let macroDepth = 0;
-  const macro = async (steps: unknown[], value: StepValue): Promise<void> => {
+  const macro = async (steps: unknown[], value: StepValue, name: string): Promise<void> => {
     if (macroDepth === 0 && !handling) {
       const d = await device().catch(() => undefined);
       if (d) await markRequests(d);
     }
     macroDepth++;
     try {
-      await runMacro(steps, value);
+      await runMacro(steps, value, name);
     } finally {
       macroDepth--;
     }
   };
-  const runMacro = async (steps: unknown[], value: StepValue): Promise<void> => {
+  const runMacro = async (steps: unknown[], value: StepValue, name: string): Promise<void> => {
     const given = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : { value };
     // A parameter that names an alias is that alias: `as: u` makes `{{param.as.user_id}}` the user's.
     const param = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' && v in scope ? scope[v] : v]));
     const outer = scope.param;
     scope.param = param;
     try {
-      await performAll(steps, param);
+      await performAll(steps, param, name);
     } finally {
       scope.param = outer;
     }
   };
 
   /** A list of steps as a macro or an interruption writes them: a step, or a `do` block (one step or a list) under `when`, `unless` or `on`. */
-  const performAll = async (steps: unknown[], param: Record<string, unknown> = {}): Promise<void> => {
-    for (const raw of steps) {
+  const performAll = async (steps: unknown[], param: Record<string, unknown> = {}, macroName?: string): Promise<void> => {
+    // A macro's step that fails is named in the case's failure, which otherwise names only the macro.
+    const run = async (step: Step, n: number) => {
+      try {
+        await perform(step);
+      } catch (error) {
+        if (macroName && error instanceof Error) {
+          const inner = error as Error & { macroSteps?: string[] };
+          inner.macroSteps = [`${macroName} step ${n}/${steps.length} ${label(step)}`, ...(inner.macroSteps ?? [])];
+        }
+        throw error;
+      }
+    };
+    for (const [i, raw] of steps.entries()) {
       const entry = raw as Record<string, unknown>;
       if (entry && typeof entry === 'object' && 'do' in entry) {
         const all = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
         if ('when' in entry && !all(entry.when).every((c) => holds(c, param, ran))) continue;
         if ('unless' in entry && all(entry.unless).some((c) => holds(c, param, ran))) continue;
         if ('on' in entry && !(await runsHere(String(entry.on)))) continue;
-        for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) await perform(stepOf(inner));
-      } else await perform(stepOf(entry));
+        for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) await run(stepOf(inner), i + 1);
+      } else await run(stepOf(entry), i + 1);
     }
   };
 
@@ -1949,7 +2125,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const value = interpolate(step.value, scope);
     const custom = config.macros?.[step.verb];
     if (custom) {
-      await macro(custom, value);
+      await macro(custom, value, step.verb);
       return undefined;
     }
     const outcome = await bounded(step, value, async () => {
@@ -2163,6 +2339,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       eventsFrom = await lastRequest(d).catch(() => undefined);
     }
   }
+  // Asked once per case, so a relaunched app keeps LogBox off too; what it showed before the case is not the case's.
+  const keepingLogBoxOut = !options.dry && base.config.logbox === 'dismiss' && (await offers('logbox'));
+  if (keepingLogBoxOut) await (await device()).command('logbox', { keepOut: true }).catch(() => undefined);
   // The same for what it printed.
   const logging = keeping && (await offers('logs'));
   if (logging) await (await device()).command('logs', { take: true }).catch(() => undefined);
@@ -2223,6 +2402,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       () => false,
     );
   };
+  /** Whether the app's screen still reads as `content` EFFECT_WAIT_MS after an action; once it changes, a quiet spell for it to be drawn. */
+  const stillAsBefore = async (d: Device, content: string, quietMs: number): Promise<boolean> => {
+    const until = Date.now() + EFFECT_WAIT_MS;
+    for (let first = true; ; first = false) {
+      const now = await d.screen().then(contentOf, () => undefined);
+      if (now === undefined) return false;
+      // Changed by the time the step's own settle ended: nothing more to wait for.
+      if (now !== content) {
+        if (!first) await d.idle({ quietMs, timeoutMs: Math.max(1000, quietMs * 4) }).catch(() => undefined);
+        return false;
+      }
+      if (Date.now() >= until) return true;
+      await sleep(EFFECT_POLL_MS);
+    }
+  };
   // What a step leaves for a report: the frame after it and what it sent. Nothing here may fail the case.
   const record = async (...args: Parameters<typeof keep>): Promise<void> => {
     if (!evidence?.screenshots || !options.onFrames) return keep(...args);
@@ -2230,7 +2424,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     await keep(...args);
     options.onFrames(Date.now() - from);
   };
-  const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, commitBefore?: number) => {
+  const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, before?: Before) => {
     if (startedAt !== undefined) report.videoS = startedAt;
     if (config.serverEvents && options.fixtures) {
       const { fixture: name, provider } = config.serverEvents;
@@ -2321,7 +2515,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // moment, not of a state. The wait is paid on every step: short for a report, and long enough for what
       // arrives after a short delay (700 ms) where two runs' frames are compared pixel by pixel.
       const quietMs = evidence.settleMs ?? 150;
-      const settled = away ? false : await idleAfter(d, quietMs, commitBefore);
+      const settled = away ? false : await idleAfter(d, quietMs, before?.commit);
+      // A tap reaches the app's JavaScript a moment after it lands: an action whose screen still reads as it did
+      // before the step is given a moment for its effect, or its frame shows the step before's.
+      const unchanged =
+        !away && report.status === 'passed' && before?.content !== undefined && ACTING_STEP.test(report.step) && onWallClock(d)
+          ? await stillAsBefore(d, before.content, quietMs)
+          : false;
       const stem = path.join(
         evidence.dir,
         `${String(index).padStart(2, '0')}-${report.step
@@ -2423,8 +2623,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         }
       }
       if (taken && (encoding.includes(file) || fs.existsSync(file))) {
+        const previous = lastFrame?.file;
         report.screenshot = file;
         lastFrame = { file, shape };
+        // The app's tree can stay as it was while the picture changes (dots a keypad draws, a canvas): only a frame
+        // whose pixels are the step before's too is one where nothing happened.
+        if (unchanged && previous && ![file, previous].some((f) => encoding.includes(f)) && sameFile(previous, file))
+          warn(
+            `${FRAME_UNCHANGED} at step ${index} (${report.step}): the app's screen read as before the step ${EFFECT_WAIT_MS} ms after it, so the action changed nothing the app lists, or its effect came later than the frame`,
+          );
         // The OS tells the agent when something covers the app (a permission prompt, another app): a frame then is
         // not of the app. Read from what the app last said, so it costs no call.
         const state = onPhone(d.server) ? d.server.appState : undefined;
@@ -2452,6 +2659,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
       }
     }
+  };
+
+  // A picture of the device's screen when the app went behind something, for a run that keeps no frames.
+  const awayPicture = async (): Promise<string | undefined> => {
+    const file = path.join(runsDir(base.root), 'away', `${c.id}-${Date.now()}.png`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const taken = await execute(['screenshot', file], base).catch(() => undefined);
+    return taken?.code === 0 && fs.existsSync(file) ? file : undefined;
   };
 
   // The picture of what was there when a step failed, taken before teardown changes the screen. The host's own frame
@@ -2523,7 +2738,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     };
     const real = [...new Set(asked.filter((r) => !r.mocked).map((r) => `${r.method.toUpperCase()} ${pathOf(r.url)}`))];
     const network = real.length ? `; ${real.slice(0, 3).join(', ')}${real.length > 3 ? ` and ${real.length - 3} more` : ''} went to the network` : '';
-    return idle.map((rule) => `${rule} never matched${network}`);
+    // A rule matches a request whose path and query contain it, a slash at its end aside: said where the paths differ.
+    return idle.map(
+      (rule) =>
+        `${rule} never matched${network}${network ? ' (a rule matches a request whose path contains it; a trailing slash on either does not matter)' : ''}`,
+    );
   };
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
@@ -2576,10 +2795,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       ...(wanted ? { target: { found: trail.found, ...(trail.last ? { last: trail.last } : {}), seen: trail.seen } } : {}),
     };
   };
-  const coverNow = async (): Promise<string | undefined> => {
+  const screenNow = async () => {
     if (options.dry) return undefined;
     const d = await device().catch(() => undefined);
-    return d?.server.connected ? d.screen().then(nativeCover, () => undefined) : undefined;
+    return d?.server.connected ? d.screen().catch(() => undefined) : undefined;
   };
   const targetOfWait = (params: Record<string, unknown>): Target | undefined => {
     const what = typeof params.what === 'string' ? params.what : typeof params.target === 'string' ? params.target : undefined;
@@ -2589,12 +2808,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const todo = options.setupOnly ? c.setup : options.prepared ? c.steps : [...c.setup, ...c.steps];
   const setupLength = todo === c.steps ? 0 : c.setup.length;
   const looksFirst = !!evidence?.onChange && !!evidence.stillMs;
-  let held: { report: StepReport; n: number; at: number | undefined; t0: number; looks: StepReport[]; commit?: number } | undefined;
+  let held: { report: StepReport; n: number; at: number | undefined; t0: number; looks: StepReport[]; before?: Before } | undefined;
   const flush = async () => {
     if (!held) return;
     const h = held;
     held = undefined;
-    await record(h.report, h.n, h.at, h.t0, h.commit);
+    await record(h.report, h.n, h.at, h.t0, h.before);
     if (h.report.screenshot) for (const l of h.looks) l.screenshot = h.report.screenshot;
   };
   const firstRun = steps.length;
@@ -2647,16 +2866,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       await (await device()).command('traceContext', { traceparent: traceparent(tracing.traceId, spanId) }).catch(() => undefined);
     }
     const acts = ACTING.test(step.verb) || !!config.macros?.[step.verb];
-    const commitBefore =
+    let commitBefore: Before | undefined =
       evidence?.screenshots && acts && !away
         ? await (await device().catch(() => undefined))?.screen().then(
-            (sc) => sc.commit,
+            (sc) => ({ commit: sc.commit, content: contentOf(sc) }),
             () => undefined,
           )
         : undefined;
+    pressedCommit = undefined;
     trail = undefined;
     try {
       const outcome = await performClear(step);
+      // A render before the tap (an earlier step's, arriving late) is not this step's effect.
+      if (commitBefore && pressedCommit !== undefined && pressedCommit > commitBefore.commit) commitBefore = { ...commitBefore, commit: pressedCommit };
       await unshapedMock();
       if (step.verb.startsWith('app.') || config.macros?.[step.verb]) await timed('events', () => collect(steps.length + 1));
       const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms: Date.now() - t0, ...phased(phases) };
@@ -2669,12 +2891,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (held && step.verb === 'app.see') {
           held.looks.push(done);
           if (evidence?.screenshots) framed.add(done);
-        } else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], commit: commitBefore };
+        } else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], before: commitBefore };
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const missing = error instanceof HostLacks ? error.missing : lacking(message);
+      const raw = error instanceof Error ? error.message : String(error);
+      const within = (error as { macroSteps?: string[] } | undefined)?.macroSteps;
+      const message = within?.length ? `in ${within.join(', in ')}: ${raw}` : raw;
+      const missing = error instanceof HostLacks ? error.missing : lacking(raw);
       if (missing) {
         // Not the app's doing: the rest of the case would be standing on a step that never happened.
         unsupported = true;
@@ -2692,20 +2916,20 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const broke: StepReport = { step: text, status: 'failed', ms: Date.now() - t0, error: message, ...phased(phases) };
       lookedScreen = undefined;
       const looked = await lookedAfter(step);
-      // A see or wait has just read the screen; a press or a type reads it once more, only when it fails.
-      const cover =
-        message.includes(NATIVE_COVER) || message.includes(NOT_DRAWN)
-          ? undefined
-          : lookedScreen
-            ? nativeCover(lookedScreen)
-            : step.verb === 'app.press' || step.verb === 'app.type'
-              ? await coverNow()
-              : undefined;
+      // A see or wait has just read the screen; a press or a type reads it once more, only when it fails. LogBox is
+      // named even when the message already says a view the app did not draw is in front: it is that view.
+      const said = message.includes(NATIVE_COVER) || message.includes(NOT_DRAWN);
+      const seen = lookedScreen ?? (said || step.verb === 'app.press' || step.verb === 'app.type' ? await screenNow() : undefined);
+      const cover = logboxNote(seen) ?? (said || !seen ? undefined : nativeCover(seen));
       if (cover) broke.error = `${message} (${cover})`;
       if (looked) broke.looked = looked;
       if (step.verb === 'app.wait' && looked?.target) {
         const [first = '', ...more] = message.split('\n');
         broke.error = [`${first}${sightingNote(trail)}${cover ? ` (${cover})` : ''}`, ...more].join('\n');
+      }
+      if (pressMoved && steps.length - pressMoved.at <= 1) {
+        const [first = '', ...more] = (broke.error ?? message).split('\n');
+        broke.error = [`${first} (${pressMoved.note})`, ...more].join('\n');
       }
       steps.push(broke);
       log(`  ❌ ${text}  — ${(broke.error ?? message).split('\n')[0]}  (${Date.now() - t0}ms${phaseNote(broke)})`);
@@ -2836,6 +3060,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       warn('films are kept as recorded: with ffmpeg installed they are about a tenth of the size');
     }
   }
+  // Kept off the screen, never out of the report: what LogBox would have shown is said with the case.
+  if (keepingLogBoxOut) {
+    const d = await device().catch(() => undefined);
+    for (const line of d?.server.connected ? await logboxDismissed(d) : []) {
+      warnings.push(line);
+      log(`  ⚠ ${line}`);
+    }
+  }
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
   const browsers = options.dry ? [] : browsersOpened(options.hostLog, browserMark);
@@ -2847,7 +3079,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     const away = unreachable(d?.server);
     // A step that failed on its own reading of the screen left no reasons; ask for them, about this case only.
-    if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}`;
+    const front = away ? await inFront(d) : {};
+    const prompt = front.prompt ?? (!away && d && onPhone(d.server) && d.server.appState === 'inactive' ? 'inactive' : undefined);
+    // What was in front is kept in a picture, whether or not the run keeps frames: the words alone say little.
+    const picture = away && d && onPhone(d.server) && !steps.find((st) => st.status === 'failed')?.screenshot ? await awayPicture() : undefined;
+    const seen = picture ? ` (picture: ${picture})` : '';
+    const appPackage = d?.appId ?? undefined;
+    const other = front.window && !(appPackage && front.window.startsWith(`${appPackage}/`)) ? front.window : undefined;
+    if (prompt) why = `  • ${promptNote(prompt)}${seen}`;
+    else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}${other ? `; in front: ${other}` : ''}${seen}`;
     else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
     const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
@@ -2857,8 +3097,22 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       why = [`  • the app opened an in-app browser during the case (${browsers.join(', ')}): FastSim draws none; on a device it is in front of the app`, why]
         .filter(Boolean)
         .join('\n');
+    let screen = d?.server.connected && !away ? await d.screen().catch(() => undefined) : undefined;
+    if (searchClosed) {
+      const was = searchClosed.screen.presenting
+        ? `closed the ${searchClosed.screen.presenting.modal ? 'modal' : 'sheet'} it searched`
+        : `left ${searchClosed.screen.route ?? 'the screen'}`;
+      why = [
+        `  • scrolling to look for the target ${was} (now on ${searchClosed.now.route ?? '?'}${searchClosed.now.presenting ? ' with a layer' : ''}); the screen below is as it was before the search. Give the step scroll: false, or scroll inside it with app.swipe first`,
+        why,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      screen = searchClosed.screen;
+    }
+    const logbox = logboxNote(screen);
+    if (logbox && !why?.includes("React Native's LogBox")) why = [`  • ${logbox}`, why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
-      const screen = await d.screen().catch(() => undefined);
       const events = await d.trace(mark).catch(() => undefined);
       report.evidence = {
         screen: screen ? describeScreen(screen, { limit: 40 }) : undefined,

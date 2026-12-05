@@ -3,11 +3,12 @@ import path from 'node:path';
 
 import type { Element, Screen } from 'lynkeus-protocol';
 
-import type { Device } from '../device/driver.js';
+import { type Device, logboxDismissed, NOT_DRAWN as NOT_DRAWN_NOTE, nativeCover, SYSTEM_VIEW } from '../device/driver.js';
 import type { Flow } from '../flow/types.js';
 import { pathOf, problemsOf } from '../knowledge/problems.js';
+import * as observedScreens from '../knowledge/screens.js';
 import { createReturns, RecoveryError } from './crawl/return.js';
-import { candidates, controlName, label, layerName, nodeOf, pattern, presented, stateKey, targetOf } from './crawl/state.js';
+import { candidates, controlName, isToggle, label, layerName, nodeOf, pattern, presented, stateKey, targetOf } from './crawl/state.js';
 import { awayAfter } from './drive.js';
 import { clearOverlayIfShown, type Overlay } from './overlay.js';
 
@@ -34,12 +35,51 @@ export type Transition = {
   problems: string[];
   /** The writes the press caused, when it caused any. */
   wrote?: string[];
-  /** The press put another app in front (a link opened in the browser): what it opened, and whether the app had to be relaunched to come back. */
-  outside?: { opened?: string; relaunched?: boolean };
+  /**
+   * The press put another app in front (a link opened in the browser), or a view the app did not draw over it (an
+   * in-app browser, a native SDK's screen): what it opened, whether it was such a view, and whether the app had to be
+   * relaunched to come back.
+   */
+  outside?: { opened?: string; relaunched?: boolean; view?: boolean };
+  /**
+   * The press changed only words or values in place, as a toggle does (an eye that hides a balance): pressed again
+   * to put it back, and whether that worked.
+   */
+  inPlace?: { restored: boolean };
+  /** Pressed on a screen `cases.interruptions` handles (a passcode keypad): not an edge a case should take. */
+  interruption?: boolean;
+};
+
+/**
+ * Whether a press changed the screen in place and nothing else: the same route and layer, every element where it
+ * was, and only words, values or labels different. A plain button that flips a setting (hide a balance, a favorite
+ * star) does that, and what it flipped can stay flipped on the device like a switch's.
+ */
+export const changedInPlace = (before: Screen, after: Screen): boolean => {
+  if (before.route !== after.route || (before.presenting?.i ?? -1) !== (after.presenting?.i ?? -1)) return false;
+  const a = presented(before);
+  const b = presented(after);
+  if (a.length !== b.length || a.length === 0) return false;
+  const place = (e: Element) =>
+    `${e.kind}|${e.testId ?? ''}|${Math.round(e.frame.x)},${Math.round(e.frame.y)},${Math.round(e.frame.w)},${Math.round(e.frame.h)}`;
+  const words = (e: Element) => `${e.text ?? ''}|${e.value ?? ''}|${e.accessibilityLabel ?? ''}`;
+  return a.every((e, i) => place(e) === place(b[i]!)) && a.some((e, i) => words(e) !== words(b[i]!));
 };
 
 /** Where a press that put another app in front leads: no screen of this app. */
 export const OUTSIDE = 'outside';
+
+/**
+ * Whether a view the app did not draw now covers it, one Lynkeus can neither read nor press (an in-app browser such as
+ * SFSafariViewController, a native SDK's screen): the press left the app as surely as one that opened another app. A
+ * system alert whose words are listed is not one: its buttons are pressed by their text.
+ */
+export const foreignCover = (screen: Pick<Screen, 'elements' | 'presenting' | 'system' | 'logbox'>): boolean => {
+  // LogBox's inspector is a window of its own too, but it is the app's error, closed from inside the app.
+  if (screen.logbox) return false;
+  const cover = nativeCover(screen);
+  return cover !== undefined && cover !== SYSTEM_VIEW;
+};
 
 export type CrawlOptions = {
   device: Device;
@@ -55,6 +95,13 @@ export type CrawlOptions = {
   safety?: 'read-only' | 'anything';
   appId?: string;
   overlay?: Overlay;
+  /**
+   * Press switches, checkboxes and other toggles too, each flipped back right after. Off by default: what a toggle
+   * changes (a privacy setting, a preference) can stay changed on the device and break later runs.
+   */
+  toggles?: boolean;
+  /** `dismiss`: the agent keeps LogBox closed for the whole crawl, and what it showed goes into each press's problems. */
+  logbox?: 'dismiss';
   /** How to log in again after a headless host is reset (a crashed screen kills its navigator). */
   login?: LoginRecovery;
   /**
@@ -63,6 +110,13 @@ export type CrawlOptions = {
    * why it failed, or undefined.
    */
   signIn?: () => Promise<string | undefined>;
+  /**
+   * Run after every relaunch the crawl makes, before it goes on: what the app raises on launch (a lock screen, a
+   * passcode, a prompt), as `cases.interruptions` declares it, and the sign-in when it is shown.
+   */
+  afterRelaunch?: () => Promise<void>;
+  /** Whether a screen is one `cases.interruptions` handles (a lock screen): a press made on it is no way through the app. */
+  interruption?: (screen: Screen) => boolean;
   /** The screen the sign-in begins on (its first wait for a route): a crawl that starts there signs in first. */
   signInFrom?: string;
   /**
@@ -91,7 +145,7 @@ export type CrawlOptions = {
 };
 
 /** A route the crawl could not get to because the app's root does not hold it: the other side of a sign-in. */
-export type Gate = { route: string; root: string[]; error?: string };
+export type Gate = { route: string; root: string[]; error?: string; afterRelaunch?: boolean };
 
 const GATE = /No mounted navigator has a screen named (\S+?) \(the root's: ([^)]*)\)/;
 // A sign-in that keeps being undone (every crawl of a screen signs out) is not worth repeating past this.
@@ -101,7 +155,14 @@ class GateError extends Error {}
 
 export const crawl = async (
   options: CrawlOptions,
-): Promise<{ transitions: Transition[]; states: Record<string, Screen>; gate?: Gate; signedOutOnly?: string[] }> => {
+): Promise<{
+  transitions: Transition[];
+  states: Record<string, Screen>;
+  gate?: Gate;
+  signedOutOnly?: string[];
+  toggles?: string[];
+  inPlace?: string[];
+}> => {
   const { device, memory } = options;
   const readOnly = (options.safety ?? 'read-only') === 'read-only';
   fs.mkdirSync(options.outDir, { recursive: true });
@@ -116,6 +177,10 @@ export const crawl = async (
   let start: string | undefined;
   let gate: Gate | undefined;
   const signedOutOnly = new Set<string>();
+  // Switches and checkboxes left alone, by where they are: said in the summary with how to press them.
+  const untoggled = new Set<string>();
+  // Presses that changed the screen in place, as toggles do, put back by pressing them again.
+  const inPlace = new Set<string>();
   // The routes a signed-out app's root holds, as its gates said.
   const signedOutRoots = new Set<string>();
   let signIns = 0;
@@ -171,7 +236,7 @@ export const crawl = async (
           throw new GateError(again);
         }
       }
-      gate = { route, root, ...(failed ? { error: failed } : {}) };
+      gate = { route, root, ...(failed ? { error: failed } : {}), ...(relaunched ? { afterRelaunch: true } : {}) };
       throw new GateError(message);
     }
   };
@@ -188,9 +253,17 @@ export const crawl = async (
     options.onTransition?.(transition);
   };
 
+  // Whether the crawl started the app again: a lock screen it shows on launch then reads as a sign-in.
+  let relaunched = false;
+  const relaunchedNow = async () => {
+    relaunched = true;
+    await options.afterRelaunch?.().catch((error: unknown) => options.log?.(`after the relaunch: ${error instanceof Error ? error.message : String(error)}`));
+  };
   const back = async (): Promise<'returned' | 'relaunched'> => {
     try {
-      return await device.foreground();
+      const how = await device.foreground();
+      if (how === 'relaunched') await relaunchedNow();
+      return how;
     } catch (error) {
       throw new RecoveryError(error instanceof Error ? error.message : String(error));
     }
@@ -200,17 +273,50 @@ export const crawl = async (
    * A press that put another app in front went somewhere, outside the app: like a press that wrote, it is reported
    * and never repeated (it would only leave again), and the app is brought back as it was to go on from there.
    */
-  const wentOutside = async (transition: Transition, button: Element, node: string, t0: number) => {
-    const opened = device.opened;
-    const how = await back();
+  const wentOutside = async (transition: Transition, button: Element, node: string, t0: number, view?: { opened?: string }) => {
+    const opened = view ? (view.opened ?? device.opened) : device.opened;
+    const how = view ? await closeView() : await back();
     transition.to = OUTSIDE;
-    transition.outside = { ...(opened ? { opened } : {}), ...(how === 'relaunched' ? { relaunched: true } : {}) };
+    transition.toRoute = undefined;
+    transition.toLayer = undefined;
+    transition.outside = { ...(opened ? { opened } : {}), ...(how === 'relaunched' ? { relaunched: true } : {}), ...(view ? { view: true } : {}) };
     left.add(pattern(button));
     report(transition, t0);
     memory?.record(node, { tried: [controlName(button)] });
     options.log?.(
-      `${controlName(button)} left the app (${opened ?? 'another app came to the front'}); brought it back${how === 'relaunched' ? ' by relaunching it' : ''}`,
+      `${controlName(button)} left the app (${opened ?? (view ? `a view ${NOT_DRAWN_NOTE} came up over it` : 'another app came to the front')}); brought it back${how === 'relaunched' ? ' by relaunching it' : ''}`,
     );
+  };
+
+  // Nothing inside the app reaches such a view's close button: the app is started again, and the crawl walks back.
+  const closeView = async (): Promise<'relaunched'> => {
+    try {
+      if (device.server.hello?.app?.runtime === 'headless' || !(device.appId ?? options.appId)) await recover();
+      else await device.relaunch();
+      await clearOverlayIfShown(device, options.overlay);
+      await relaunchedNow();
+      return 'relaunched';
+    } catch (error) {
+      throw new RecoveryError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  // An in-app browser can come up after the press was answered: the next control reads as under it.
+  const blameCover = async (prior: typeof last): Promise<boolean> => {
+    if (!prior) return false;
+    const now = await device.screen().catch(() => undefined);
+    if (!now || !foreignCover(now)) return false;
+    const { transition, button, node } = prior;
+    last = undefined;
+    const how = await closeView();
+    transition.to = OUTSIDE;
+    transition.toRoute = undefined;
+    transition.toLayer = undefined;
+    transition.outside = { ...(device.opened ? { opened: device.opened } : {}), ...(how === 'relaunched' ? { relaunched: true } : {}), view: true };
+    left.add(pattern(button));
+    memory?.record(node, { tried: [controlName(button)] });
+    options.log?.(`${controlName(button)} put a view ${NOT_DRAWN_NOTE} over the app after it had answered; brought it back by relaunching it`);
+    return true;
   };
 
   // A link opened after an await puts the other app up once the press is long answered: the press before sent the
@@ -246,7 +352,11 @@ export const crawl = async (
     explored.add(key);
     states[key] = origin;
     const node = nodeOf(origin, layer);
-    const all = candidates(origin, options.neverPress, options.backs, options.closers);
+    const pressable = candidates(origin, options.neverPress, options.backs, options.closers);
+    const all = options.toggles ? pressable : pressable.filter((b) => !isToggle(origin, b));
+    if (!options.toggles)
+      for (const b of pressable)
+        if (isToggle(origin, b)) untoggled.add(`${origin.route ?? '?'}${layer ? `#${layer}` : ''} ${b.testId ? `#${b.testId}` : JSON.stringify(b.text ?? '')}`);
     // Only a testID is promised to a later run: a control known by its text may render differently next time.
     memory?.record(node, { seen: all.filter((b) => b.testId).map(controlName), visited: true });
     const done = new Set(memory?.tried(node) ?? []);
@@ -265,8 +375,18 @@ export const crawl = async (
       if (readOnly && wrote.has(pattern(button))) continue;
       if (left.has(pattern(button))) continue;
       const t0 = performance.now();
-      const transition: Transition = { from: key, fromRoute: origin.route, fromLayer: layer, button: label(button), to: '', ms: 0, problems: [] };
+      const transition: Transition = {
+        from: key,
+        fromRoute: origin.route,
+        fromLayer: layer,
+        button: label(button),
+        to: '',
+        ms: 0,
+        problems: [],
+        ...(options.interruption?.(origin) ? { interruption: true } : {}),
+      };
       let sent = false;
+      let prior = last;
       try {
         if (!(await blameLast()) && device.inBackground) await back();
         if (!device.server.connected) {
@@ -289,6 +409,7 @@ export const crawl = async (
         }
         actions++;
         sent = true;
+        prior = last;
         last = undefined;
         const { opened } = await device.press(targetOf(button));
         await awayAfter(device, opened);
@@ -298,16 +419,54 @@ export const crawl = async (
           continue;
         }
         const after = await settle();
+        if (foreignCover(after) && !foreignCover(origin)) {
+          await wentOutside(transition, button, node, t0, { opened });
+          if (!(await restore(origin, layer))) await goTo(origin.route);
+          continue;
+        }
         transition.to = stateKey(after);
         transition.toRoute = after.route;
         // A press made inside a layer that is still up stays in it; one that raised a layer names it.
         transition.toLayer = layerName(after, origin.presenting ? layer : controlName(button));
         const { requests } = await device.requests(before.requests.at(-1)?.id);
         transition.problems.push(...problemsOf(after, requests, options.errorCopy));
+        // The error LogBox shows is the press's finding; LogBox is closed so the crawl can go on pressing under it.
+        if (after.logbox) {
+          transition.problems.push(
+            `React Native's LogBox came up with ${after.logbox.level === 'warn' ? 'a warning' : 'an error'}: "${after.logbox.message.split('\n')[0]?.slice(0, 200)}"`,
+          );
+          await device.command('logbox', { dismiss: true }).catch(() => undefined);
+        } else if (keepingLogBoxOut) transition.problems.push(...(await logboxDismissed(device)));
         const writes = requests.filter((r) => WRITE_METHODS.has(r.method.toUpperCase()));
         if (writes.length) {
           transition.wrote = [...new Set(writes.map((r) => `${r.method} ${pathOf(r.url)}`))];
           wrote.add(pattern(button));
+        }
+        // A toggle pressed on purpose is flipped back at once: the crawl learns what it does, the device keeps its setting.
+        if (isToggle(origin, button)) {
+          const again = await device
+            .waitFor({ target: targetOf(button), timeoutMs: 800 })
+            .then(() => device.press(targetOf(button)))
+            .then(
+              () => true,
+              () => false,
+            );
+          if (again) await settle();
+          else transition.problems.push('a toggle the crawl could not flip back: its setting may stay changed');
+        } else if (!transition.wrote && changedInPlace(origin, after)) {
+          // A button that flips something in place is put back the same way, so the device keeps its setting.
+          const again = await device
+            .waitFor({ target: targetOf(button), timeoutMs: 800 })
+            .then(() => device.press(targetOf(button)))
+            .then(
+              () => true,
+              () => false,
+            );
+          const back = again ? await settle() : undefined;
+          transition.inPlace = { restored: !!back && !changedInPlace(origin, back) && presented(back).length === presented(origin).length };
+          inPlace.add(
+            `${placeOf(origin.route, layer)} ${button.testId ? `#${button.testId}` : JSON.stringify(button.text ?? '')}${transition.inPlace.restored ? '' : ' (pressing it again did not put it back)'}`,
+          );
         }
         report(transition, t0);
         last = { transition, button, node };
@@ -341,6 +500,14 @@ export const crawl = async (
         if (sent && device.inBackground) {
           await wentOutside(transition, button, node, t0);
           if (!(await restore(origin, layer).catch(() => false))) await goTo(origin.route).catch(() => undefined);
+          continue;
+        }
+        // Under a view the app did not draw that the press before raised: that press left the app, and this control is
+        // tried again once the app is back.
+        const message = error instanceof Error ? error.message : String(error);
+        if ((message.includes(NOT_DRAWN_NOTE) || message.includes('covers the app')) && (await blameCover(prior).catch(() => false))) {
+          if (!(await restore(origin, layer).catch(() => false))) await goTo(origin.route).catch(() => undefined);
+          buttons.push(button);
           continue;
         }
         // Not this control's doing: it is tried again once the app is back.
@@ -414,6 +581,8 @@ export const crawl = async (
 
   if (device.inBackground) await back();
   await clearOverlayIfShown(device, options.overlay);
+  const keepingLogBoxOut = options.logbox === 'dismiss' && !!device.server.hello?.commands?.includes('logbox');
+  if (keepingLogBoxOut) await device.command('logbox', { keepOut: true }).catch(() => undefined);
   // Started on the screen the sign-in begins on: signed in first, so the crawl walks the app behind it.
   const startsSignedOut = options.signInFrom
     ? (await device.screen()).route === options.signInFrom
@@ -447,17 +616,30 @@ export const crawl = async (
     }
     await explore(there, 0, next.split('#')[1]);
   }
-  const more = { ...(gate ? { gate } : {}), ...(signedOutOnly.size ? { signedOutOnly: [...signedOutOnly] } : {}) };
+  const more = {
+    ...(gate ? { gate } : {}),
+    ...(signedOutOnly.size ? { signedOutOnly: [...signedOutOnly] } : {}),
+    ...(untoggled.size ? { toggles: [...untoggled].sort() } : {}),
+    ...(inPlace.size ? { inPlace: [...inPlace].sort() } : {}),
+  };
   fs.writeFileSync(path.join(options.outDir, 'transitions.json'), JSON.stringify({ transitions, states, ...more }, null, 2));
   return { transitions, states, ...more };
+};
+
+/** Each screen a crawl stood on was opened by a run, as `screen` there records it: `map show` and `map screens` say so. */
+export const rememberScreens = (lynkeusDir: string, states: Record<string, Screen>): void => {
+  const lastOfRoute = new Map<string, Screen>();
+  for (const state of Object.values(states)) if (state.route) lastOfRoute.set(state.route, state);
+  for (const state of lastOfRoute.values()) observedScreens.record(lynkeusDir, state);
 };
 
 /** Why a crawl stopped at a sign-in, and what lets it past: a line for its summary. */
 export const describeGate = (gate: Gate, login: boolean): string => {
   const root = gate.root.length ? ` (the app's root holds ${gate.root.join(', ')})` : '';
   if (gate.error) return `stopped at a sign-in: crawl.login failed (${gate.error.split('\n')[0]}), so ${gate.route} could not be reached${root}`;
-  return login
-    ? `stopped at a sign-in: ${gate.route} is not mounted${root} and crawl.login was used ${MAX_SIGN_INS} times already`
+  if (login) return `stopped at a sign-in: ${gate.route} is not mounted${root} and crawl.login was used ${MAX_SIGN_INS} times already`;
+  return gate.afterRelaunch
+    ? `stopped at a sign-in: ${gate.route} is not mounted${root} after the crawl relaunched the app; a press may have signed out, or the app shows a lock screen or passcode on launch: declare it under cases.interruptions (crawl runs them after every relaunch), or set crawl.login in lynkeus.config.json to a macro that signs in (such as "app.signIn")`
     : `stopped at a sign-in: a press signed out and ${gate.route} is not mounted${root}; set crawl.login in lynkeus.config.json to a macro that signs in (such as "app.signIn") and crawl signs in there and goes on`;
 };
 
@@ -480,6 +662,10 @@ export const describeCrawl = (r: {
   gate?: string;
   /** Screens only a signed-out app shows, left once it had signed in. */
   signedOutOnly?: string[];
+  /** Switches and checkboxes not pressed, by where they are. */
+  toggles?: string[];
+  /** Presses that changed the screen in place, put back by pressing them again. */
+  inPlace?: string[];
 }): string => {
   const places = new Set<string>();
   for (const t of r.transitions) {
@@ -500,7 +686,9 @@ export const describeCrawl = (r: {
         .filter((t) => t.outside)
         .map(
           (t) =>
-            `${placeOf(t.fromRoute, t.fromLayer)} ${buttonOf(t)} → ${t.outside!.opened ?? 'another app'}${t.outside!.relaunched ? ' (it did not come back: relaunched)' : ''}`,
+            `${placeOf(t.fromRoute, t.fromLayer)} ${buttonOf(t)} → ${t.outside!.opened ?? (t.outside!.view ? `a view ${NOT_DRAWN_NOTE} (an in-app browser, a native screen)` : 'another app')}${
+              t.outside!.view ? ' (closed by relaunching the app)' : t.outside!.relaunched ? ' (it did not come back: relaunched)' : ''
+            }`,
         ),
     ),
   ];
@@ -514,6 +702,18 @@ export const describeCrawl = (r: {
     ...(r.gate ? [`  ${r.gate}`] : []),
     ...(r.signedOutOnly?.length
       ? [`  left once signed in (the crawl does not sign out to go back): ${r.signedOutOnly.join(', ')}; crawl from there to finish them`]
+      : []),
+    ...(r.toggles?.length
+      ? [
+          '  not pressed: switches and checkboxes (what they change can stay changed on the device); crawl.toggles: true in lynkeus.config.json or --toggles presses them, each flipped back right after',
+          ...listed(r.toggles, 5),
+        ]
+      : []),
+    ...(r.inPlace?.length
+      ? [
+          '  changed the screen in place, as a toggle does (a setting it flips can stay on the device): pressed again to put it back; crawl.never keeps the crawl off one',
+          ...listed(r.inPlace, 5),
+        ]
       : []),
     ...(r.spent ? ['  more to find: the press budget ran out; crawl again to go on where it stopped, or pass a larger max or depth'] : []),
     `  artifacts: ${r.outDir}`,

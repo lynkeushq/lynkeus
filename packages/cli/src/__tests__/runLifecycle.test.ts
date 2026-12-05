@@ -568,6 +568,14 @@ test('a case its targets leave out of a host run is listed as skipped and counte
   fs.writeFileSync(path.join(p.root, 'cases', 'device.md'), '---\nid: device\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
   const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
   assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1 case parsed, nothing run/);
+  // A host command (headless or FastSim) with no --on leaves it out too, with jobs or without.
+  for (const [command, label] of [
+    ['npx lynkeus headless start --port {port}', 'headless'],
+    ['fastsim-run ./bundle {port}', 'fastsim'],
+  ] as const) {
+    const hosted = await execute(['case', 'run', '--host-command', command, '--dry-run'], p.base);
+    assert.match(hosted.text ?? '', new RegExp(`⏭️ device: skipped on ${label}: its targets are ios, android`), hosted.text);
+  }
 });
 
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
@@ -607,6 +615,142 @@ test('a step that shares a device frame follows it when the frame is encoded aga
   assert.equal(frames, 2);
 });
 
+test("a press's frame waits for its effect to reach the app, and one after a press that changed nothing is flagged", async () => {
+  const { runCase, FRAME_UNCHANGED } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  // A keypad: a tap reaches the app's JavaScript a moment after it lands, as on a busy Simulator.
+  // `drawn`: the press draws on the screen (a PIN dot) without changing what the app lists.
+  const keypad = (effect: boolean, drawn = false) => {
+    let amount = '';
+    let dots = 0;
+    let commit = 1;
+    const key = { i: 0, kind: 'button', testId: 'key-1', text: '1', frame: { x: 0, y: 400, w: 100, h: 60 }, enabled: true, depth: 1 };
+    const screen = () => ({
+      ...SCREEN,
+      commit,
+      elements: [key, { i: 1, kind: 'text', testId: 'amount', text: amount || '0', frame: { x: 0, y: 100, w: 300, h: 40 }, enabled: true, depth: 1 }],
+    });
+    return {
+      server: {
+        connected: true,
+        hello: { platform: 'ios', native: true, commands: [] },
+        port: nextPort++,
+        call: async (method: string) => (method === 'find' ? key : null),
+      },
+      info: { type: 'simulator' },
+      screen: async () => screen(),
+      press: async () => {
+        const tapped = commit;
+        if (drawn) dots += 1;
+        if (effect)
+          setTimeout(() => {
+            amount += '1';
+            commit += 1;
+          }, 250);
+        return { x: 50, y: 430, mode: 'native', commit: tapped };
+      },
+      screenshot: async (file: string) => fs.writeFileSync(file, `${amount || '0'}${'•'.repeat(dots)}`),
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: [] }),
+      waitFor: async () => undefined,
+      idle: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { idle: true, commit };
+      },
+      command: async () => ({}),
+    } as unknown as Device;
+  };
+  const run = async (effect: boolean, drawn = false) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-effect-'));
+    const app = keypad(effect, drawn);
+    const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    return runCase(parseCase('---\nid: k\n---\nsteps:\n  - app.press: "#key-1"\n  - app.press: "#key-1"\n', 'k.md'), {
+      base,
+      config: {},
+      evidence: { dir, screenshots: true, frames: 'png' },
+    });
+  };
+  const typed = await run(true);
+  assert.deepEqual(
+    typed.steps.map((x) => fs.readFileSync(x.screenshot!, 'utf8')),
+    ['1', '11'],
+  );
+  assert.ok(!(typed.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)));
+  const dead = await run(false);
+  // The first action has no frame before it to compare with.
+  assert.match((dead.warnings ?? []).join('\n'), /frame unchanged after an action at step 2/);
+  // The tree read as before, but the picture changed: not flagged.
+  const dotted = await run(false, true);
+  assert.ok(!(dotted.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)), (dotted.warnings ?? []).join('\n'));
+});
+
+test('a request wait that fails on Android names a localhost port the app sent to that nobody forwarded, and the key', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const sent = [{ id: 1, method: 'POST', url: 'http://localhost:3000/api/users', status: 0, error: 'connection refused', startedAt: 0 }];
+  const phone = (platform: string) =>
+    ({
+      server: { connected: true, hello: { platform, native: true, commands: [] }, port: nextPort++, call: async () => null },
+      info: { type: 'emulator' },
+      screen: async () => SCREEN,
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: sent }),
+      waitFor: async () => undefined,
+      idle: async () => ({ idle: true }),
+      command: async () => ({}),
+    }) as unknown as Device;
+  const run = async (platform: string, config: Base['config'] = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-reverse-'));
+    const app = phone(platform);
+    const base: Base = { root: dir, config, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    const report = await runCase(parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { request: "POST /api/users", status: 201, timeoutMs: 300 }\n', 'r.md'), {
+      base,
+      config: {},
+    });
+    return report.steps[0]?.error ?? '';
+  };
+  assert.match(await run('android'), /^no 201 POST \/api\/users within 300 ms — the app sent requests to localhost:3000.*add 3000 to build\.android\.reverse/);
+  assert.doesNotMatch(await run('ios'), /build\.android\.reverse/);
+  assert.doesNotMatch(await run('android', { build: { android: { reverse: [3000] } } }), /build\.android\.reverse/);
+});
+
+test('an explicit target that is the route on screen is waited for as that route, though the route map does not name it', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const asked: unknown[] = [];
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => ({ ...SCREEN, route: 'Home.Main', path: ['Home', 'Home.Main'] }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async (params: unknown) => {
+      asked.push(params);
+      return { waitedMs: 0 };
+    },
+    idle: async () => ({ idle: true, commit: 1 }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-route-target-'));
+  const base: Base = {
+    root: dir,
+    config: {},
+    attached: true,
+    err: () => undefined,
+    graph: () => {
+      throw new Error('no graph');
+    },
+    device: async () => app,
+  };
+  const report = await runCase(parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { target: Home.Main, timeoutMs: 300 }\n', 'r.md'), { base, config: {} });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.ok(
+    asked.some((a) => (a as { route?: string }).route === 'Home.Main'),
+    JSON.stringify(asked),
+  );
+  assert.ok(!asked.some((a) => JSON.stringify(a).includes('"text":"Home.Main"')), JSON.stringify(asked));
+});
+
 test('a device run that ran before, or spent much of it on frames, says how to go faster; once per process', async () => {
   const { iterationHints } = await import('../commands/cases.js');
   const slow = { reports: [{ ms: 50_000 }], framesMs: 30_000 };
@@ -642,7 +786,7 @@ test('status lists every app on the port with its device, says which one the ses
 test('an answer about the app says once when the app it drives changed, and when another app on the port is turned away', async () => {
   const { drivenNote } = await import('../runtime.js');
   const ios = { key: 'ios|native||Shop', lane: 'iOS Simulator' };
-  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop' };
+  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop', platform: 'android' };
   let told = {};
   const say = (now: Parameters<typeof drivenNote>[0]) => {
     const r = drivenNote(now, told);
@@ -651,8 +795,8 @@ test('an answer about the app says once when the app it drives changed, and when
   };
   assert.equal(say({ ...ios, away: [], port: 8123 }), undefined);
   assert.equal(
-    say({ ...ios, away: [android], port: 8123 }),
-    'Shop on Android emulator also dials port 8123 and is turned away while the iOS Simulator app is attached: case run and why take --on to reach it; close the iOS Simulator app to drive it here (status lists both)',
+    say({ ...ios, name: 'Shop', away: [android], port: 8123 }),
+    'this answer is from Shop on iOS Simulator, the app attached on port 8123; Shop on Android emulator dials the same port and waits while it is attached (expected with two devices up, not an error): case run and why reach it with --on android; screen, press and the other tools stay on the iOS Simulator app until it closes (status lists both)',
   );
   // Said once, until it changes.
   assert.equal(say({ ...ios, away: [android], port: 8123 }), undefined);

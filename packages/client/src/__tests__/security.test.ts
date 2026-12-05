@@ -84,13 +84,14 @@ test("an app holding another project's token is refused, and the driver says why
     // A real agent's proof, made with the token of another project's .lynkeus/token.
     const nonce = 'c'.repeat(32);
     const proof = createHmac('sha256', 'another-project').update(`lynkeus/app/${message.session}/${message.nonce}/${nonce}`).digest('hex');
-    other.send(JSON.stringify({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], nonce, proof }));
+    other.send(JSON.stringify({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Other App' }, nonce, proof }));
   });
   assert.deepEqual(await closed, { code: 1008, reason: 'invalid token' });
   assert.equal(server.connected, false);
   await assert.rejects(server.waitForApp(50), (error: Error & { code?: string }) => {
     assert.equal(error.code, 'wrong-token');
-    assert.match(error.message, /dialed in once with another token and was refused: it is another project's app/);
+    // The refused app is named as it named itself, so a person can tell which one it is.
+    assert.match(error.message, /An app \(Other App on ios\) dialed in once with another token and was refused: it is another project's app/);
     return true;
   });
 });

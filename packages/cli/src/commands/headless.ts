@@ -14,7 +14,7 @@ import { configFile, DEFAULT_PORT, type LynkeusConfig, lynkeusDir, portFromEnv, 
 import { readJson, writeJson } from '../files.js';
 import { prepareDevMenu } from '../device/devMenu.js';
 import { describeHolder, portHolder } from '../device/portHolder.js';
-import { type DeviceInfo, reverseAndroid } from '../device/devices.js';
+import { androidReversePorts, type DeviceInfo, reverseAndroid } from '../device/devices.js';
 import { describeExplanations, explainError } from '../knowledge/errors.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel } from '../runtime.js';
@@ -305,7 +305,11 @@ export const proposeCasesTargets = (root: string, config: LynkeusConfig, kits: P
   const tried = headlessRecord(root);
   const fastsimTried = fastsimRecord(root);
   const fastsimFails = fastsimTried.passed === 0 && (fastsimTried.failed > 0 || !!fastsimNeverStarted(root));
-  const proposed = proposeTargets({ fastsim: fastsimFails ? [] : kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
+  const proposed = proposeTargets({
+    fastsim: fastsimFails ? [] : kits,
+    platforms: appPlatforms(root),
+    headlessFails: tried.passed === 0 && tried.failed > 0 && !tried.rendered,
+  });
   const from = `${kits.length ? 'the FastSim installed here' : 'this machine (no FastSim installed)'} and the app's platforms`;
   if (write === undefined)
     return `cases.targets: none declared; proposed ${JSON.stringify(proposed)} (from ${from}). Where a case must pass is the person's call: ask them, then write it (\`lynkeus init --targets proposed\`, or --targets headless,ios)`;
@@ -408,7 +412,7 @@ export const headlessCommands = [
       checks.push(await reportsCheck(ctx.root, ctx.config, { offline }));
       checks.push(ciCheck(ctx.root, { offline, config: ctx.config }));
       const found = machine ? await machine : undefined;
-      const reversed = found ? await reverseAndroid(port, found.android) : [];
+      const reversed = found ? await reverseAndroid(port, found.android, androidReversePorts(ctx.config)) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
       const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
       const fastsimDied = isAppFolder(ctx.root) ? fastsimNeverStarted(ctx.root) : undefined;
@@ -573,7 +577,10 @@ export const headlessCommands = [
     summary: 'What Lynkeus mocks, and which native modules still need one',
     flags: {
       ...ENTRY_FLAG,
-      fix: { type: 'boolean', help: 'write stubs for the uncovered modules into the entry' },
+      fix: {
+        type: 'boolean',
+        help: "write stubs for the uncovered modules into the entry, and add lynkeus to the jest config's transformIgnorePatterns allow-list",
+      },
       explain: { type: 'string', help: 'turn a jest error into its usual cause and fix', value: 'text' },
     },
     needs: 'nothing',

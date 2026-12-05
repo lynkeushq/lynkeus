@@ -208,6 +208,22 @@ test('every target that can run takes the cases at once; one that cannot is said
   assert.equal(status.passed, 2);
 });
 
+test('a one-target failure says where the app stood in one line, and does not suggest running that target alone', async () => {
+  const plans = { simulator: { flags: {}, jobs: 1 } };
+  const report = { ...failed('login'), evidence: { screen: 'Wallet (Main > Wallet) +modal#filters\n  #apply button "Apply"' } };
+  const results = { simulator: { code: 1, reports: [report] } };
+  for (const brief of [false, true]) {
+    const text = (await onTargets({ plans, results, brief })).outcome.text ?? '';
+    assert.match(
+      text,
+      /❌ simulator {2}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n {4}screen: Wallet \(Main > Wallet\) \+modal#filters\n/,
+    );
+    assert.doesNotMatch(text, /#apply/);
+    assert.match(text, /a failure's whole screen and requests: run it again with verbose$/);
+    assert.doesNotMatch(text, /alone/);
+  }
+});
+
 test('a failure on any target fails the run, with its step and error on its line; verbose adds the whole failure', async () => {
   const plans = { simulator: { flags: {}, jobs: 1 }, headless: host() };
   const results = { simulator: { code: 0, reports: [passed('login')] }, headless: { code: 1, reports: [failed('login')] } };
@@ -216,7 +232,7 @@ test('a failure on any target fails the run, with its step and error on its line
   assert.match(compact.outcome.text ?? '', /^✅ simulator {2}login\n❌ headless {3}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n/);
   assert.match(
     compact.outcome.text ?? '',
-    /simulator 1\/1 passed · headless 0\/1 passed · fastsim not available\na failure's screen and requests: run that target again alone, or with verbose$/,
+    /simulator 1\/1 passed · headless 0\/1 passed · fastsim not available\na failure's whole screen and requests: run that target again alone, or with verbose$/,
   );
   assert.doesNotMatch(compact.outcome.text ?? '', /the screen/);
   const verbose = await onTargets({ plans, results, verbose: true });
@@ -657,6 +673,17 @@ test('the native values notice two targets give word for word is said once for b
   const text = outcome.text ?? '';
   assert.equal(text.split(note).length, 2);
   assert.match(text, /^ios, headless: native values/m);
+});
+
+test('a long warning every target gives is said once, and in brief cut to its first clause', async () => {
+  const note = `⚠ this app depends on some-blob-lib, a native HTTP client: ${'requests it sends leave from native code; '.repeat(6)}`.trim();
+  const results = { simulator: { code: 0, reports: [passed('login')], notes: [note] }, headless: { code: 0, reports: [passed('login')], notes: [note] } };
+  const plans = { simulator: { flags: { jobs: 1 }, jobs: 1, label: 'ios' }, headless: host() };
+  const full = (await onTargets({ plans, results })).outcome.text ?? '';
+  assert.equal(full.split(note).length, 2);
+  const brief = (await onTargets({ plans, results, brief: true })).outcome.text ?? '';
+  assert.match(brief, /^ios, headless: ⚠ this app depends on some-blob-lib, a native HTTP client … \(in full without brief\)$/m);
+  assert.equal(brief.split('some-blob-lib').length, 2);
 });
 
 test('an app alive on the Simulator but not attached is launched again before ios is called unavailable', async () => {

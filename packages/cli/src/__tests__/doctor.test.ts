@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { doctor } from '../commands/doctor.js';
+import { allowLynkeus, doctor } from '../commands/doctor.js';
 
 test('doctor reads what the code does, not what its comments say', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-doctor-'));
@@ -76,4 +76,25 @@ test('doctor tells a package built on Nitro, --fix mocks Nitro so its objects an
 
   const [why] = explainError('Error: Failed to install Nitro: [object Object]', root);
   assert.match(why?.fix ?? '', /doctor --fix` mocks react-native-nitro-modules.*\(nitro-timer is built on it here\)/);
+});
+
+test('doctor --fix puts Lynkeus in the allow-list of the app’s transformIgnorePatterns, and says when it cannot', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-jest-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app' }));
+  const config =
+    "module.exports = {\n  preset: 'react-native',\n  transformIgnorePatterns: [\n    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)/)',\n  ],\n};\n";
+  fs.writeFileSync(path.join(root, 'jest.config.js'), config);
+  assert.match(doctor(root, 'qa/headless.tsx').join('\n'), /without lynkeus in its allow-list[\s\S]*`--fix` adds it/);
+  const fixed = doctor(root, 'qa/headless.tsx', { fix: true }).join('\n');
+  assert.match(fixed, /--fix added 'lynkeus-\[\^\/\]\+\/' to the allow-list/);
+  const written = fs.readFileSync(path.join(root, 'jest.config.js'), 'utf8');
+  assert.match(written, /'node_modules\/\(\?!lynkeus-\[\^\/\]\+\/\|\(\(jest-\)\?react-native/);
+  // The pattern still ignores what it did, and no longer ignores Lynkeus's packages.
+  const pattern = new RegExp(/'(node_modules[^']+)'/.exec(written)![1]!);
+  assert.ok(!pattern.test('node_modules/lynkeus-agent/lib/index.js'));
+  assert.ok(!pattern.test('node_modules/react-native/index.js'));
+  assert.ok(pattern.test('node_modules/lodash/index.js'));
+  assert.doesNotMatch(doctor(root, 'qa/headless.tsx').join('\n'), /without lynkeus/);
+  // A list with no lookahead is not guessed at.
+  assert.equal(allowLynkeus("module.exports = { transformIgnorePatterns: ['/node_modules/'], moduleNameMapper: { '(?!x)': 'y' } }"), undefined);
 });

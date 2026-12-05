@@ -1,1 +1,134 @@
-{}
+{
+  "surface/help/headless doctor": {
+    "why": "--fix now also adds lynkeus to the jest config's transformIgnorePatterns allow-list, which it used to only report",
+    "now": "3c003220b27a175c"
+  },
+  "surface/help/setup": {
+    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails The build's line names repository files setup changed, and an app that did not attach is said not to run when no process of it does.",
+    "now": "fd3c8e99c5084d82"
+  },
+  "surface/mcp/tool/headless_doctor": {
+    "why": "the fix parameter's description says it also adds lynkeus to the jest allow-list",
+    "now": "55c2fd934c1d4aac"
+  },
+  "surface/mcp/tool/setup": {
+    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens It says the build's line names repository files it changed.",
+    "now": "ed073f08d9563434"
+  },
+  "surface/help/crawl": {
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges.",
+    "now": "d54d3315be93eeaa"
+  },
+  "surface/mcp/instructions": {
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs.",
+    "now": "d4a9622eaac9ded4"
+  },
+  "surface/mcp/tool/crawl": {
+    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles It says in-place presses are restored and interruption screens are not learned.",
+    "now": "a01d2b54dd777127"
+  },
+  "surface/usage": {
+    "why": "crawl gains --toggles",
+    "now": "ba146f1ec9949a26"
+  },
+  "surface/fails/help for press": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
+    "now": "c761eeed8363eb3b"
+  },
+  "surface/fails/press with an unknown flag": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
+    "now": "01f4750c8562b0c0"
+  },
+  "surface/fails/press without a target": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
+    "now": "c761eeed8363eb3b"
+  },
+  "surface/help/press": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
+    "now": "77183b9ab066a2c6"
+  },
+  "surface/mcp/tool/press": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
+    "now": "841341b0b2a5440b"
+  },
+  "surface/help/wait": {
+    "why": "the scroll flag says a pager of tabs is never swiped to reach a target",
+    "now": "fcf65c44716d637e"
+  },
+  "surface/mcp/tool/wait": {
+    "why": "the scroll flag says a pager of tabs is never swiped to reach a target",
+    "now": "20b08184bf675953"
+  },
+  "surface/help/case run": {
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.",
+    "now": "c349bec01ccbf2e1"
+  },
+  "surface/mcp/tool/case_run": {
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.",
+    "now": "c4190ca839d71da9"
+  },
+  "surface/help/evidence": {
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too.",
+    "now": "cba0715926790f94"
+  },
+  "surface/mcp/tool/evidence": {
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before.",
+    "now": "6b3d9bfc7efa868f"
+  },
+  "surface/help/map show": {
+    "why": "map show says a screen crawl stood on counts as read",
+    "now": "334f69e085d4cedb"
+  },
+  "surface/mcp/tool/map_show": {
+    "why": "map show says a screen crawl stood on counts as read",
+    "now": "d8ad44037b000d1a"
+  },
+  "wire/screenshots-each-step": {
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture",
+    "now": "1ed2f1b65548acf7"
+  },
+  "report/answer": {
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
+    "now": "26fa979d46221e3c"
+  },
+  "report/file/cases.jsonl": {
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
+    "now": "9c85b079fd11a948"
+  },
+  "report/file/progress.ndjson": {
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
+    "now": "913acbd1fc128236"
+  },
+  "surface/help/case coverage": {
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",
+    "now": "7448f7b7f6697a65"
+  },
+  "surface/mcp/tool/case_coverage": {
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",
+    "now": "b04b8379647a60ed"
+  },
+  "surface/mcp/tool/record": {
+    "why": "record says it turns a flow the agent drives into a case in one call",
+    "now": "8e39b085f15d81d2"
+  },
+  "surface/mcp/tool/smoke": {
+    "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early.",
+    "now": "2856a64c74d6ce17"
+  },
+  "surface/help/smoke": {
+    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\".",
+    "now": "d9fb8b7edaff9890"
+  },
+  "wire/native-window-scrolls": {
+    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down.",
+    "now": "705bfeeb49b9bd97"
+  },
+  "surface/help/ci setup": {
+    "why": "The time estimate counts only cases whose targets include a CI target, and the help says so.",
+    "now": "f0cb346c84eddb56"
+  },
+  "surface/mcp/tool/ci_setup": {
+    "why": "The description says the time covers only cases whose targets include the CI target.",
+    "now": "70b6d84155aba6b3"
+  }
+}

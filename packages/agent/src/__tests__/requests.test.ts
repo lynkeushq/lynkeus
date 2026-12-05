@@ -14,6 +14,12 @@ describe('redactUrl', () => {
     expect(redactUrl('https://api/x?token%3Dencoded-secret')).not.toContain('encoded-secret');
     expect(redactUrl('/x?token%3Drelative-secret')).toBe('/x?token=…');
   });
+  it('keeps the URL as the app wrote it: no slash added, no query written twice, no empty query', () => {
+    expect(redactUrl('https://api.example.test/v1/eligibility?eligible=true')).toBe('https://api.example.test/v1/eligibility?eligible=true');
+    expect(redactUrl('https://api.example.test/v1/eligibility')).toBe('https://api.example.test/v1/eligibility');
+    expect(redactUrl('https://api.example.test/v1/eligibility?')).toBe('https://api.example.test/v1/eligibility');
+    expect(redactUrl('https://api.example.test/v1/list?page=2&&sort=asc')).toBe('https://api.example.test/v1/list?page=2&sort=asc');
+  });
   it('redacts JWTs in ordinary query parameters, paths and fragments', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJxYS11cmwtc2VjcmV0In0.c2VjcmV0';
     const redacted = redactUrl(`https://api.example.test/tokens/${jwt}?payload=${jwt}#${jwt}`);

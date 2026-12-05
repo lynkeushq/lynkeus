@@ -12,7 +12,7 @@ import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
-import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, NO_FILM, SHORT_FILM } from '../cases/runner.js';
+import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
 import { targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
@@ -34,8 +34,8 @@ const digest = (file: string): string | undefined => {
 
 /**
  * The frames that look wrong: an action's frame identical to the step before's (the press landed nowhere, or the
- * frame was taken before the screen changed), frames the run said are not of the app (a system view in front), and
- * frames a host took while its screen still moved.
+ * frame was taken before the screen changed), an action's frame taken while the app's screen still read as before the
+ * step, frames the run said are not of the app (a system view in front), and frames a host took while its screen still moved.
  */
 export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string | undefined = digest): string[] => {
   const out: string[] = [];
@@ -59,7 +59,7 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
         if (now) before = now;
       });
       for (const w of report.warnings ?? [])
-        if (w.startsWith(FRAME_NOT_APP) || w.startsWith(FRAME_MOVING) || w.startsWith(FRAME_MISSING)) out.push(`${run.label} ${report.id}: ${w}`);
+        if ([FRAME_NOT_APP, FRAME_MOVING, FRAME_MISSING, FRAME_UNCHANGED].some((kind) => w.startsWith(kind))) out.push(`${run.label} ${report.id}: ${w}`);
     }
   return out;
 };
@@ -202,7 +202,7 @@ export const evidenceCommands = [
     group: 'runs',
     summary: 'Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong',
     details:
-      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
+      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
     positionals: [{ name: 'files', help: 'case files (default: every case in cases.dir)', rest: true }],
     flags: {
       on: { type: 'string', help: 'as case run --on (default: the attached app)', value: 'targets' },
@@ -218,7 +218,7 @@ export const evidenceCommands = [
     mcp: 'core',
     mcpDefaults: { budget: 1500 },
     mcpDetails:
-      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action that changed nothing on screen, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames.',
+      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action whose screen and picture both stayed as before it, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames.',
     run: async (ctx) => {
       const out = path.resolve(ctx.root, typeof ctx.flags.out === 'string' ? ctx.flags.out : path.join(runsDir(ctx.root), 'evidence', stamp()));
       const on = typeof ctx.flags.on === 'string' ? ctx.flags.on : undefined;

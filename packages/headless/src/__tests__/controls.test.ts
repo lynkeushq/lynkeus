@@ -52,6 +52,14 @@ describe('netmock rules', () => {
     expect(netControls.match('GET', 'https://api.test/v1/products')).toBeNull();
   });
 
+  it('a trailing slash on the rule or the request does not keep them apart', () => {
+    netmock({ path: '/v1/eligibility/', status: 200 });
+    expect(netControls.match('GET', 'https://api.test/v1/eligibility?eligible=true')?.status).toBe(200);
+    netmock({ action: 'clear' });
+    netmock({ path: '/v1/eligibility', status: 201 });
+    expect(netControls.match('GET', 'https://api.test/v1/eligibility/?eligible=true')?.status).toBe(201);
+  });
+
   it('a path starting with ^ matches as a regex', () => {
     netmock({ path: '^/v1/orders/\\d+$', status: 404 });
     expect(netControls.match('GET', 'https://api.test/v1/orders/12')?.status).toBe(404);

@@ -50,7 +50,7 @@ The file must start with `---` on its first line. A file without frontmatter is 
 | `ticket` | string | none | The ticket the case covers. Shown in a report. Since 0.5.0. |
 | `matrix` | object of lists | none | Inputs to run the case over. See [Matrix](#matrix). |
 | `exclusive` | boolean | `false` | `true` runs the case with no other case at the same time under `case run --jobs`: it waits for the cases in flight to end, and no other starts until it has ended. For a case that changes state every case shares, such as a global feature flag. Its setup is never made ahead. |
-| `targets` | list of strings | `cases.targets` | Where this case must pass, replacing the project's list for this case: `[ios, android]` for a case that needs a feature only a device has. Same names as `cases.targets`. `case run --on targets` and `lynkeus ci` read it. |
+| `targets` | list of strings | `cases.targets` | Where this case must pass, replacing the project's list for this case: `[ios, android]` for a case that needs a feature only a device has. Same names as `cases.targets`. `case run --on targets` and `lynkeus ci` read it, and so does a run on one host (`--host`, or a `--host-command` that starts headless or FastSim hosts, with or without `--jobs`): a case that leaves that host out is skipped and said. |
 
 Other keys are allowed and ignored by the runner.
 
@@ -167,6 +167,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `text` | string | | In place of `target`: the element with that text. Used only when neither `target` nor `testId` is given. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
+| `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. |
 | `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
 | `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
@@ -250,10 +251,12 @@ Waits for something. The value decides for what.
 | `gone` | boolean | `false` | Wait until it leaves the screen. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
 | `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or an object: `{ testId }`, or `{ text, nth? }` with `nth` counted from 0. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. `gone` cannot be combined with it. |
-| `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. |
+| `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. The swipe goes straight up or down the page and starts off any carousel. A pager (tabs swiped sideways) is never swiped: that would change the page. A target that is only on another page of a pager fails with a note to open that page first. |
 | `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. |
 | `status` | number | any 2xx | With `request`: the status the answer must have. |
 | `timeoutMs` | number (ms) | `10000` | Give up after this long. |
+
+On a simulator or emulator, a wait for a route also lets the new screen finish arriving: a native transition draws nothing React renders, so the step ends once the app has gone 0.5 s without rendering. A screen that keeps rendering in place, such as a balance that counts up, ends it once every element has stayed where it was for that long and nothing is loading. Either way the wait stops after 8 s.
 
 A trailing slash does not matter when a request is matched: `GET /api/items` meets a call to `/api/items/`.
 
@@ -299,9 +302,9 @@ Letter case never matters, and spaces around a text do not count. A target that 
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser, so this step checks the URL the app asked to open. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. |
-| `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. While the app reports that it is busy, the step keeps waiting a little longer, up to 12 seconds in total. |
+| `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. A step that gives it is held to it, `absent` included: `timeoutMs: 150` gives up after 150 ms. Without it, a step that runs out while the app reports that it is busy keeps waiting, up to 12 seconds in total. `timeout`, the command flag's spelling, means the same. |
 
-On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
+On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. Inside a bottom sheet or a modal it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
 
 There, what a person cannot see does not count: an element something is over (`covered`), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. `absent` still asks only whether the app lists it.
 
@@ -481,7 +484,7 @@ With `lost: true` the request is sent and reaches the server, and only its answe
 
 A request that a mock answered, or lost, is marked `mocked`. The app's request log and trace carry the mark, `lynkeus requests` and `lynkeus trace` print `(mocked)`, and the evidence of a failed case says `(mocked)` on that request. The reasons a failed case prints read only what the server answered, so a 500 your own step made is not reported as a backend error. The agent marks the answers of its own mocks; a layer below it, such as the headless host's network, marks its answers with the response header `x-lynkeus-mocked`.
 
-A rule that no request matched by the end of the case is a warning in the case's result, with what the app asked the network for after the case's first mock: `mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network`. The path is usually a little off; `lynkeus requests` lists what the app really asks for.
+A rule that no request matched by the end of the case is a warning in the case's result, with what the app asked the network for after the case's first mock: `mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network`. The path is usually a little off; `lynkeus requests` lists what the app really asks for. A rule's path matches a request whose path contains it, and a trailing slash on either side is ignored: a route copied from a device as `/v1/eligibility/` still matches `/v1/eligibility?eligible=true` on the headless host. Since 0.7.7, a device records a request's URL as the app wrote it. React Native's URL polyfill used to add a slash and write the query twice.
 
 ## Steps that prepare and read the backend
 
@@ -707,7 +710,7 @@ A `when` or `unless` condition is written one of three ways:
 | `method=phone` | The case passed `method` with exactly that value. |
 | `ran:create_user` | A step with that verb has already run in this case. |
 
-For reports, timing and requests, a macro is one step of the case. A request it waits for counts from its first action on, not only from its last.
+For reports, timing and requests, a macro is one step of the case. A request it waits for counts from its first action on, not only from its last. When one of its own steps fails, the case's failure starts with that step, through any macro it calls: `in app.login step 2/4 app.press #submit: …`.
 
 ## Interruptions
 

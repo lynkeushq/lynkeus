@@ -136,6 +136,15 @@ test('the app stamp follows the working tree, not the excluded folders', () => {
   fs.writeFileSync(path.join(dir, 'app.ts'), 'b\n');
   assert.notEqual(appStamp(dir, ['cases']), first);
   assert.equal(appStamp(os.tmpdir()), undefined);
+  // Only the case files are left out with a glob; a fixtures file beside them, or a config git does not track yet, counts.
+  const now = appStamp(dir, ['cases/**/*.md'], ['lynkeus.config.json', 'cases/fixtures.mjs']);
+  fs.writeFileSync(path.join(dir, 'cases', 'x.md'), 'z\n');
+  assert.equal(appStamp(dir, ['cases/**/*.md'], ['lynkeus.config.json', 'cases/fixtures.mjs']), now);
+  fs.writeFileSync(path.join(dir, 'lynkeus.config.json'), '{"cases":{"nativeMocks":{}}}');
+  const configured = appStamp(dir, ['cases/**/*.md'], ['lynkeus.config.json', 'cases/fixtures.mjs']);
+  assert.notEqual(configured, now);
+  fs.writeFileSync(path.join(dir, 'cases', 'fixtures.mjs'), 'export {}\n');
+  assert.notEqual(appStamp(dir, ['cases/**/*.md'], ['lynkeus.config.json', 'cases/fixtures.mjs']), configured);
 });
 
 test('a run given other launch facts is not compared with the case’s usual runs', () => {

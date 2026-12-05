@@ -47,6 +47,17 @@ export type Element = {
   offscreen?: boolean;
   /** A control's own text, each piece with its frame (a card's name next to its balance), when the control holds more than one. Not elements: `see` and `find` still match the control's `text`. */
   texts?: { text: string; frame: Frame }[];
+  /**
+   * A control that flips a setting rather than going somewhere: its role is switch, checkbox, radio or togglebutton,
+   * or it has a checked state. What it changes often persists in the app.
+   */
+  toggle?: boolean;
+  /**
+   * The nearest container around it that scrolls sideways, and where it stands: a pager (tabs swiped sideways, one
+   * page at a time) or a horizontal list (a carousel). A vertical scroll is not started on it, and a pager is never
+   * swiped to reach a target: that changes the page.
+   */
+  across?: { frame: Frame; pager: boolean };
   /** Words of a view the app's React tree did not draw (a system alert, a native SDK's sheet), listed after the app's own: see `Screen.system`. */
   system?: boolean;
 };
@@ -70,9 +81,18 @@ export type Screen = {
    * Save Password prompt), and then no touch from inside the app reaches it.
    */
   system?: { frame: Frame };
+  /**
+   * React Native's LogBox is up in a development build: its full-screen inspector (a render error, an uncaught
+   * exception, a broken bundle) or its notification bar at the bottom (console.error, console.warn). The log it shows
+   * first, and how many it holds: the message is often a real bug in the app.
+   */
+  logbox?: LogBoxShown;
   /** Milliseconds spent building this snapshot inside the app. */
   costMs: number;
 };
+
+export type LogBoxEntry = { level: 'warn' | 'error' | 'fatal' | 'syntax'; message: string };
+export type LogBoxShown = LogBoxEntry & { shown: 'inspector' | 'notification'; logs: number };
 
 /** Where to look for a target: the element this names, then each container up from it, nearest first. */
 export type Scope = { testId: string } | { text: string };
@@ -164,8 +184,13 @@ export type CoreMethods = {
   find: { params: Target; result: Element | null };
   press: {
     params: Target & PressOptions;
-    /** `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in front. */
-    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string };
+    /**
+     * `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in
+     * front. `moved`: right after the tap the target stood elsewhere, no longer under the finger (content above it was
+     * still loading): the press may have landed on what was there before. `commit`: the app's commit count just before
+     * the tap, so a render after it is the press's own and one before it (an earlier step's, arriving late) is not.
+     */
+    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string; moved?: { from: Frame; to: Frame }; commit?: number };
   };
   type: {
     params: { text: string; target?: Target; clear?: boolean; paste?: boolean; submit?: boolean };

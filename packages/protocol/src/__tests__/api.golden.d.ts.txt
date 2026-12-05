@@ -69,6 +69,11 @@ export type Element = {
         text: string;
         frame: Frame;
     }[];
+    toggle?: boolean;
+    across?: {
+        frame: Frame;
+        pager: boolean;
+    };
     system?: boolean;
 };
 export type Screen = {
@@ -90,7 +95,16 @@ export type Screen = {
     system?: {
         frame: Frame;
     };
+    logbox?: LogBoxShown;
     costMs: number;
+};
+export type LogBoxEntry = {
+    level: 'warn' | 'error' | 'fatal' | 'syntax';
+    message: string;
+};
+export type LogBoxShown = LogBoxEntry & {
+    shown: 'inspector' | 'notification';
+    logs: number;
 };
 export type Scope = {
     testId: string;
@@ -233,6 +247,11 @@ export type CoreMethods = {
             element?: Element;
             mode: 'native' | 'js';
             opened?: string;
+            moved?: {
+                from: Frame;
+                to: Frame;
+            };
+            commit?: number;
         };
     };
     type: {

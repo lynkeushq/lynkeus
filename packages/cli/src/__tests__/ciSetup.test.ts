@@ -472,6 +472,22 @@ test('the time estimate leaves out runs that kept frames or film, and says which
   );
 });
 
+test('the time estimate counts only the cases whose targets include the CI target', async () => {
+  const { Flakes } = await import('../cases/flakes.js');
+  const { root, config } = repo('', { cases: { targets: ['headless'] } });
+  fs.writeFileSync(path.join(root, 'cases', 'camera.md'), '---\nid: camera\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
+  const ledger = new Flakes(path.join(root, '.lynkeus', 'flakes.headless.json'));
+  const passed = (id: string, ms: number) => ({ id, file: `${id}.md`, result: 'passed' as const, ms, steps: [] });
+  ledger.note(passed('home', 4000), new Date('2026-11-28T10:00:00Z'));
+  // Timed on a device once, with the plain ledger: not a headless case.
+  const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+  plain.note(passed('camera', 60000), new Date('2026-11-28T10:00:00Z'));
+  plain.save();
+  ledger.save();
+  const said = setupCi(root, config).lines.join('\n');
+  assert.match(said, /all 1 cases about 2 s on 2 hosts .*; 1 more are not run in CI \(their targets: name no CI target\)/);
+});
+
 test('ci setup warns that a headless job would fail every case when no case ever passed on headless here', async () => {
   const { Flakes } = await import('../cases/flakes.js');
   const { root, config } = repo('', {});

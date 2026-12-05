@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { headlessMissing, init, installFailure, mountAgent, setupChecks } from '../commands/init.js';
+import { ageGateHint, headlessMissing, init, installFailure, mountAgent, setupChecks } from '../commands/init.js';
 import { LYNKEUS_GITIGNORE } from '../config.js';
 import { explainError } from '../knowledge/errors.js';
 
@@ -182,6 +182,36 @@ test('a failed install says why, not where npm keeps its logs', () => {
     'ERESOLVE unable to resolve dependency tree; While resolving: demo@1.0.0; Found: react@19.2.0; react@"19.2.0" from the root project; Could not resolve dependency:; peer react@"^19.2.3" from react-native@0.86.0',
   );
   assert.equal(installFailure({ stderr: '', error: new Error('spawnSync yarn ENOENT') }), 'spawnSync yarn ENOENT');
+});
+
+test('a Yarn 2+ install failure is read from stdout, without its progress lines', () => {
+  // As Yarn 4 prints it into a pipe, on stdout, with nothing on stderr.
+  const stdout = [
+    '➤ YN0000: · Yarn 4.18.0',
+    '➤ YN0000: ┌ Resolution step',
+    '➤ YN0016: │ lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined',
+    '➤ YN0000: └ Completed',
+    '➤ YN0000: · Failed with errors in 0s 19ms',
+  ].join('\n');
+  assert.equal(installFailure({ stdout, stderr: '' }), 'lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined');
+});
+
+test('a release held back by the package manager’s minimum age says the exception that package manager takes', () => {
+  const yarn = ageGateHint(
+    'yarn',
+    'YN0016: │ lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined',
+    ['lynkeus-agent@1.2.3'],
+    ['yarn', 'add', 'lynkeus-agent@1.2.3'],
+  );
+  assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent"\]` to \.yarnrc\.yml/);
+  assert.match(yarn ?? '', /YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3/);
+  assert.match(yarn ?? '', /older than that age/);
+  const pnpm = ageGateHint('pnpm', 'ERR_PNPM_NO_MATURE_MATCHING_VERSION No matching version found', ['lynkeus-headless@1.2.3'], []);
+  assert.match(pnpm ?? '', /minimumReleaseAgeExclude: \["lynkeus-headless"\]` to pnpm-workspace\.yaml/);
+  const npm = ageGateHint('npm', 'No matching version found for lynkeus-agent@1.2.3 with a date before 12/1/2026', ['lynkeus-agent@1.2.3'], []);
+  assert.match(npm ?? '', /min-release-age-exclude\[\]=lynkeus-agent` to \.npmrc/);
+  // Any other failure is the package manager's own to explain.
+  assert.equal(ageGateHint('yarn', 'YN0035: │ lynkeus-agent@npm:1.2.3: Package not found', ['lynkeus-agent@1.2.3'], []), undefined);
 });
 
 test('headless init hosts an Expo Router app through its router, with jest-expo', () => {

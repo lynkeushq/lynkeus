@@ -1,6 +1,21 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
 describe('netmock on a device', () => {
+  it('matches a rule copied with a trailing slash, and a request sent with one', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const { trackRequests } = require('../requests') as typeof import('../requests');
+      const { mockFor } = require('../netmock') as typeof import('../netmock');
+      const { host } = require('../registry') as typeof import('../registry');
+      trackRequests();
+      const netmock = host.get('netmock')!;
+      await netmock({ method: 'GET', path: '/v1/eligibility/', status: 200, body: {} });
+      expect(mockFor('GET', 'https://api.example.test/v1/eligibility?eligible=true')?.status).toBe(200);
+      await netmock({ action: 'clear' });
+      await netmock({ method: 'GET', path: '/v1/eligibility', status: 201, body: {} });
+      expect(mockFor('GET', 'https://api.example.test/v1/eligibility/')?.status).toBe(201);
+    });
+  });
+
   it("answers a matching request from its rule through React Native's XMLHttpRequest callbacks, and sends the rest", async () => {
     const sent: string[] = [];
     // The callbacks React Native's networking module calls on its XMLHttpRequest.

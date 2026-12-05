@@ -48,9 +48,11 @@ export const runTargetOf = (hello: Parameters<typeof whereOf>[0]): string | unde
 
 /**
  * The app's source as a short hash: the commit and what the working tree changed on top of it, leaving out `excluded`
- * (the cases and Lynkeus's own files, which `caseVersion` already follows). Undefined outside git.
+ * (the case files and Lynkeus's own, which `caseVersion` already follows; a `*` makes it a glob), and the content of
+ * `watched` files, tracked or not (the config, the headless entry, the fixtures: what a case is written against while
+ * it is authored, which git's diff misses until they are committed). Undefined outside git.
  */
-export const appStamp = (root: string, excluded: string[] = []): string | undefined => {
+export const appStamp = (root: string, excluded: string[] = [], watched: string[] = []): string | undefined => {
   const git = (...args: string[]) => {
     try {
       return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
@@ -60,8 +62,17 @@ export const appStamp = (root: string, excluded: string[] = []): string | undefi
   };
   const head = git('rev-parse', 'HEAD')?.trim();
   if (!head) return undefined;
-  const diff = git('diff', 'HEAD', '--no-ext-diff', '--', '.', ...excluded.map((p) => `:(exclude)${p}`)) ?? '';
-  return createHash('sha1').update(head).update(diff).digest('hex').slice(0, 12);
+  const diff = git('diff', 'HEAD', '--no-ext-diff', '--', '.', ...excluded.map((p) => `:(exclude${p.includes('*') ? ',glob' : ''})${p}`)) ?? '';
+  const hash = createHash('sha1').update(head).update(diff);
+  for (const file of watched) {
+    hash.update(`\0${file}\0`);
+    try {
+      hash.update(fs.readFileSync(path.resolve(root, file)));
+    } catch {
+      // Not there is a state too.
+    }
+  }
+  return hash.digest('hex').slice(0, 12);
 };
 /** `version`: what the case ran when these runs were kept (`caseVersion`); another version starts the history again. */
 export type Ledger = Record<string, { runs: number; failed: number; retried: number; last: Outcome[]; version?: string }>;
@@ -91,16 +102,17 @@ export const caseVersion = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, macro
 
 // Failures that fail the same way every time until someone changes something: no app to drive, or a case or project
 // that cannot run as written. They say nothing about whether the case passes and fails on its own.
+// Each from the error's start, or from where a macro's step that failed is named (`in app.signIn step 2/3 …: `).
 const STEADY = [
-  /^No app attached/,
-  /^Port \d+ is already taken/,
+  /(?:^|: )No app attached/,
+  /(?:^|: )Port \d+ is already taken/,
   /is not a step/,
   /\bneeds an? /,
-  /^no alias /,
-  /^a recorded draft left this value to fill/,
+  /(?:^|: )no alias /,
+  /(?:^|: )a recorded draft left this value to fill/,
   /declares no fixtures/,
   /declares none/,
-  /^no command \S+ registered/,
+  /(?:^|: )no command \S+ registered/,
 ];
 
 export const countsForFlakiness = (o: Outcome): boolean => !(o.result === 'failed' && o.error && STEADY.some((p) => p.test(o.error!)));
@@ -201,8 +213,25 @@ export class Flakes {
  * Whether a headless host has rendered this app: the cases kept on it (every ledger under .lynkeus, by `where`),
  * passed and failed. A host that starts is no proof: one may render nothing.
  */
-export const headlessRecord = (root: string): { passed: number; failed: number } =>
-  recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+export const headlessRecord = (root: string): { passed: number; failed: number; rendered?: boolean } => {
+  const record = recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+  return fs.existsSync(renderedFile(root)) ? { ...record, rendered: true } : record;
+};
+
+const renderedFile = (root: string) => path.join(root, '.lynkeus', 'headless-rendered.json');
+
+/**
+ * Notes that a headless host drew this app's screen (`case here --host` read one with elements on it): failed cases
+ * written while authoring no longer make status call headless unable to render it.
+ */
+export const markHeadlessRendered = (root: string, route: string | undefined): void => {
+  try {
+    fs.mkdirSync(path.dirname(renderedFile(root)), { recursive: true });
+    fs.writeFileSync(renderedFile(root), `${JSON.stringify({ at: new Date().toISOString(), route })}\n`);
+  } catch {
+    // A note, not the read's answer.
+  }
+};
 
 /** The same for FastSim: one that is installed and starts may still not start this app. */
 export const fastsimRecord = (root: string): { passed: number; failed: number } => recordOn(root, (where) => !!where?.startsWith('fastsim:'));

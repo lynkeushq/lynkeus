@@ -15,9 +15,14 @@
 - An expired or refused sign-in with nobody at a terminal exits 2 (was 1). Run `lynkeus login` in a terminal.
 - `case run --push` without a reports key runs the cases and keeps their exit code (it exited 2); a failed upload ends with `⚠ report not uploaded`.
 - The pull request comment's download link points at the uploaded artifact. Regenerate the workflow with `ci setup --write --force`.
+- `smoke --json` and its `summary.json` are an object, `{ results, skipped, stopped? }`, not the array of results: `skipped` lists the routes not opened for want of params and why, `stopped` why the run ended early and the routes it did not try. A run that stopped early exits 1.
 
 ### Added
 
+- `build.android.reverse` in `lynkeus.config.json` lists ports on this machine the Android app reaches at its own `localhost` (a dev backend on 3000). `setup` and every attach run `adb reverse` for them, and for the port of a `localhost` `apiUrl` or `ci.backend.ready`. A request wait that fails on Android after the app sent to an unforwarded `localhost` port names the port and the key.
+- `case coverage` under 80 % ends with what to cover next: the untouched screens grouped under the covered screen the fewest presses away (from the route graph and crawl's edges), with the macro that lands there, then the screens no known way reaches, and that `smoke` opens every screen in one run. `--json` has it under `next`. The MCP instructions tell an agent asked to cover an app to repeat `case_coverage` and write cases until only screens needing data it cannot produce remain, and when to use `smoke` and `record`.
+- `app.press` takes `contains: true`, as `app.see` does: it presses the first element whose text contains the target text (`"60"` for a chip that reads `+$60`), waiting up to `timeoutMs` for it.
+- `"logbox": "dismiss"` in `lynkeus.config.json` keeps React Native's LogBox closed in a development build whenever Lynkeus drives the app (`case run`, `smoke`, `crawl`, `screen`, `press`), asked again each time the app connects so a relaunch keeps it; each error it would have shown goes into the case's warnings, the crawl press's problems or the smoke route's problems. The agent reports LogBox in `screen` (`logbox`) and answers a `logbox` command.
 - `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.
 - `lynkeus setup [--platform] [--rebuild] [--targets]` connects an app in one call: init, device, Metro, CocoaPods, dev build, launch and `status`. New `avd` config key.
 - `cases.targets` declares where cases must pass (a case's `targets:` frontmatter overrides it); `case run --on targets` runs each case there and nowhere else.
@@ -43,6 +48,11 @@
 - `os` commands take `--device`; `os language` takes `--app`, works on Android, and on iOS survives every relaunch (`LYNKEUS_LAUNCH_ARGS_DIR` moves the store).
 - The agent sends the app id in its hello, so relaunches no longer need `app` or `--app`; `lynkeus-agent` exports `enabledByDefault`.
 - Protocol (optional fields): `HelloEvent.appId`, `js: { loadedMs, refreshedMs }` in hello and ping, `Response.method`, `RunStep.phases`, `RunCase.warnings`, `NavigationAdapter.declares`.
+- `build` in `lynkeus.config.json` tells `setup` the iOS `scheme` and `configuration`, the Android `variant` (`devDebug`), the `appId` that build installs, the project's own `command` (run with `LYNKEUS_DEVICE_ID`), and the `env` the build and Metro get.
+- `headless doctor --fix` adds `lynkeus-[^/]+/` to the allow-list of the jest config's `transformIgnorePatterns`.
+- On headless, `cases.nativeMocks` answers `getConstants()` with the constants it sets, takes `"Module.getConstants"` as the call, and returns a `{ "result": r, "sync": true }` answer directly, from the host's start.
+- `crawl` presses a plain button again when its press changed the screen only in place (an eye button that hides a balance), to put the setting back, and lists such presses in its summary.
+- `setup` names the files in the repository its prepare steps and build changed (`pod install` rewrites `ios/Podfile.lock`), so you can keep or revert them.
 
 ### Changed
 
@@ -60,6 +70,21 @@
 
 ### Fixed
 
+- `smoke` no longer opens a route whose screen reads `route.params` with no default (`route.params.id`, `const { id } = route.params`, `'id' in route.params`), whatever its params type says. A route that threw a TypeError when opened without params is counted with those that need params and named with the error, not as a failure.
+- After a render error `smoke` restarts the app (it only brought it to the front, so the unmounted screens stayed gone and every later route failed "Navigation container not found yet"), runs `cases.interruptions` and `crawl.login` as crawl does, and goes back to the route it started on. It stops early, with the reason and the routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way.
+- After every relaunch it makes, `crawl` runs the `cases.interruptions` on screen and then `crawl.login` when its first screen is up, so a lock screen or passcode shown on launch no longer reads as a press that signed out. A stop at a sign-in after a relaunch names that cause and both keys.
+- An explicit `target:` that is the route on screen (or one a run, `screen` or `crawl` saw) is waited for as that route, though the route graph names it otherwise. `route:Name` always means the route.
+- An action's frame (`--screenshots`, `evidence`) on a simulator or emulator waits up to a second for the app's screen to change, and a render that came before the tap no longer counts as the press's: quick taps on a keypad no longer leave every frame one digit behind. `evidence` lists an action whose frame still read as before the step. The agent's native press answers `commit`, the commit count at the tap.
+- A wait for a route on a simulator or emulator lets the screen settle for 0.5 s instead of 0.7 s, and a screen that keeps rendering in place (a balance counting up) ends it once its elements stand still, instead of running to the 8 s cap. A swipe's settle stops the same way.
+- `app.see` and `app.press` read `timeout` as `timeoutMs`; an `absent` check that spelled it so ran on the defaults (3 s, up to 12 s while the app was busy).
+- `map show` and `map screens` count the screens a `crawl` stood on as read, instead of saying "never opened by a run".
+- A device run warns about launch facts (`locale`, `seed`, …) it cannot apply only when its own flags asked for them; `launch` in the configuration is for hosts. `run.json` still lists them.
+- A note that several targets give word for word (a library's warning) is said once for all of them, and `--brief` cuts a long note to its first clause.
+- A scroll wait (`app.wait` with `scroll: true`) never swipes a pager (tabs swiped sideways) to reach a target. It scrolls the page strictly vertically, starts off carousels, prefers the match that is across the window, and says when the target is only on another page of the pager. A carousel is still swiped along its own row. A press right after a swipe, on a device, waits for the scroll to stop coasting. The agent marks elements inside a sideways container with `across`.
+- A press on a device waits, up to a second, for a screen that is still committing to stop moving and measures its target again, so a control pushed down by content loading above it is pressed where it ends up. A control that still moves out from under the finger is named in the press's answer and in the failure of the step after it, with `app.idle` as the fix. The agent's `press` answer carries `moved`.
+- `crawl` no longer presses switches, checkboxes or other toggles (role `switch`/`checkbox`/`radio`/`togglebutton`, a checked state, a row holding a native switch): what they change could stay changed on the device and break later cases. The summary lists them; `--toggles` or `crawl.toggles: true` presses each and flips it back right after. The agent marks such controls `toggle` in `screen`.
+- A crawl press that opens an in-app browser (`SFSafariViewController`, a Custom Tab) or another view the app did not draw is recorded as leaving the app, never pressed again; the crawl relaunches the app to close it and goes on, instead of failing every later press under it.
+- React Native's LogBox in front of the app is named, with the error it shows, in the step failure, the case diagnosis, `screen` and the crawl problem, instead of a bare `is under a view the app did not draw`.
 - `why` reads only the current case's logs and each route's latest answer, explains unusable mocked bodies, names the closest text or control on screen, and says when a target scrolled out or a FastSim request never left.
 - Two devices on one port no longer steal it from each other; screenshots, films and `os` commands follow the attached app's device, and replies reach the call that asked.
 - Presses inside iOS sheets, fields with floating labels, Android modals and headless `zIndex`/`box-none` layers no longer miss or read `~covered`; iOS's Save Password prompt, Expo's dev-menu sheet and the "Refreshing..." banner no longer block cases.
@@ -67,6 +92,24 @@
 - Headless: virtualized lists scroll, drawers can be driven, expo-localization follows the launch locale, `require.context` and `fetch` work, and the jest cache stays warm on any port.
 - FastSim and films: crashes at load are reported at once, bundles are rebuilt when stale or missing the token, and Android and relaunched films play.
 - Commands wait up to 60 s for a reloading app; concurrent sign-in renewals no longer log you out; `setup` follows a React Native CLI app's own scripts.
+- `init`, `setup` and `headless init` show the package manager's error when an install fails (Yarn 2+ and pnpm print it on stdout), and when the project's minimum release age holds back a new Lynkeus they name the exception that package manager takes.
+- `setup` hints are true and specific: with no device to boot it names the device argument and the config key (init writes no config) and lists the Simulators or AVDs; a failed build of an app with several schemes or flavors names them and the `build` key; an installed build of the project's own is opened before building.
+- `status` no longer says headless cannot render an app after `case here --host` drew its screen; failed authoring runs leave it as not proven yet.
+- A case that fails inside a macro names the macro's step that failed (`in app.login step 2/4 app.press #submit: …`).
+- A case that fails under an Android permission prompt says so and how to grant it (`os permissions grant notifications`), instead of only that the app went to the background.
+- The flaky warning compares runs only against the same config, headless entry and fixtures, so failures while a case was being written are not counted against it.
+- The note about a second device's app on the same port says which app answered and that the other waits (not an error); an app refused for another token is named.
+- `app.see` searching inside a bottom sheet or modal no longer scrolls up further than it scrolled down, which closed the sheet; a search that still closes it or leaves the screen stops, and the failure shows the screen as it was before the search.
+- Request URLs recorded on a device no longer carry a trailing `/` and a doubled query (React Native's URL polyfill), and mock rules ignore a trailing slash, so a route copied from a device matches on headless; the "never matched" warning says how paths match.
+- `case run --host-command … --jobs` honors a case's `targets:` and skips a case that leaves headless (or FastSim) out.
+- `why` no longer blames a request that failed before the app reached the screen for a missing target; it calls it unrelated.
+- A failure on a one-target run no longer suggests running that target alone, and `--brief` failures on device targets include the screen's first line.
+- Evidence and the unchanged-frame warning no longer flag a press whose picture changed (a keypad drawing its dots) when the element tree did not.
+- `crawl` does not learn edges from presses on a screen `cases.interruptions` handles (a lock-screen keypad), and `case new` starts from a project macro that begins on the case's start screen.
+- "The app went to the background" names the Android window in front (a system permission dialog) and attaches a picture of the device.
+- `setup` says when no process of the app runs after a launch that did not attach, instead of saying it was launched.
+- `ci setup`'s time estimate counts only the cases whose targets include the CI target, and says how many it left out.
+- A headless host started again for `app.relaunch` (one per case with `--host-command`) warns that the app came back with empty storage, and names `--keep-hosts`.
 
 ## 0.7.6
 

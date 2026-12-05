@@ -349,6 +349,12 @@ export const myRouterAdapter = (router: MyRouter): NavigationAdapter => ({
 | `resetToRoot()` | no | Volver a la ruta inicial. Se llama en `reset`, para que un host que no reabre la app empiece cada test desde el principio. |
 | `resetTo(name, params?)` | no | Reemplazar toda la pila por una sola ruta, como hace una app después de iniciar sesión. |
 
+## LogBox
+
+En un build de desarrollo el agente lee el LogBox de React Native. Mientras está en pantalla, `screen` trae un campo `logbox` con cuatro datos: si se ve el inspector a pantalla completa o la barra de avisos, el nivel (`warn`, `error`, `fatal` o `syntax`), el mensaje, y cuántos registros guarda el LogBox. La barra se apaga mientras hay un driver conectado (ver más arriba), pero el inspector que abre un error de render o una excepción sin capturar aparece igual.
+
+El agente responde además al comando `logbox`. Con `{ "dismiss": true }` cierra el LogBox una vez; con `{ "keepOut": true }` lo cierra cada vez que aparece, hasta que la app se reinicie, que es lo que pide `"logbox": "dismiss"` en `lynkeus.config.json`. Cada llamada devuelve lo que el LogBox mostró y el agente cerró desde la llamada anterior, y así los errores llegan al reporte. Los builds de release no tienen LogBox y no anuncian este comando.
+
 ## Lo que el agente guarda en memoria
 
 El agente no escribe nada en disco. Guarda tres listas en memoria, y cada una descarta lo más viejo cuando se llena:
