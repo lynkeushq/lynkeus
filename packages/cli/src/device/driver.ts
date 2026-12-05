@@ -434,6 +434,13 @@ export const REMOTE_SYSTEM_VIEW = `a view ${NOT_DRAWN} is in front of it, drawn 
  * what is over them is a native view of its own (expo-dev-client's onboarding sheet on a first launch, say).
  */
 /**
+ * A press whose target stood elsewhere right after the tap: the layout moved under the finger (a banner or an image
+ * arriving above it), and the press may have opened nothing or something else.
+ */
+export const movedNote = (moved: { from: { x: number; y: number }; to: { x: number; y: number } }): string =>
+  `the control moved while it was pressed (from ${Math.round(moved.from.x)},${Math.round(moved.from.y)} to ${Math.round(moved.to.x)},${Math.round(moved.to.y)}): content above it was still loading, so the press may have landed on what was there before. Let the screen settle first (\`app.idle\` before the press in a case, \`idle\` when driving) and press again`;
+
+/**
  * React Native's LogBox in front of the app in a development build, with the error it shows: often a real bug in the
  * app, worth reporting, and the reason presses under it fail.
  */

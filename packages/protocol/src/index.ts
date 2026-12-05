@@ -178,8 +178,12 @@ export type CoreMethods = {
   find: { params: Target; result: Element | null };
   press: {
     params: Target & PressOptions;
-    /** `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in front. */
-    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string };
+    /**
+     * `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in
+     * front. `moved`: right after the tap the target stood elsewhere, no longer under the finger (content above it was
+     * still loading): the press may have landed on what was there before.
+     */
+    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string; moved?: { from: Frame; to: Frame } };
   };
   type: {
     params: { text: string; target?: Target; clear?: boolean; paste?: boolean; submit?: boolean };

@@ -16,6 +16,10 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const MIN_SETTLE_LOOKS = 30;
 // Longer than a conditional navigator takes to render its other branch, short enough that a wrong name fails fast.
 const NAVIGATOR_SWAP_MS = 1500;
+// No commit for this long after the target held still: the layout around it has stopped moving.
+const LAYOUT_QUIET_MS = 120;
+// The most a press waits for a screen that keeps committing (a ticking clock never stops).
+const LAYOUT_MAX_MS = 1000;
 
 // How well an element answers a target: 0 = no, higher = better. Exact text
 // on a control beats the same text in a paragraph, and a substring of a
@@ -278,8 +282,37 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     );
   };
 
+  // A screen still committing while its target held still for one look (a banner arriving above, an image sizing
+  // itself) moves the target a moment later, and the tap lands where it was. On a device the press waits, within a
+  // bound, for the commits to stop, and measures again. Counted in looks, for a host whose clock jumps ahead.
+  const laidOut = async (target: Target, point: Point, commitsBefore: number): Promise<Point> => {
+    if (!backend.native || 'x' in target || backend.commitCount() === commitsBefore) return point;
+    const quietLooks = Math.ceil(LAYOUT_QUIET_MS / stillLookMs);
+    let commit = backend.commitCount();
+    let quiet = 0;
+    for (let looks = 0; looks < Math.ceil(LAYOUT_MAX_MS / stillLookMs) && quiet < quietLooks; looks++) {
+      await sleep(stillLookMs);
+      const now = backend.commitCount();
+      quiet = now === commit ? quiet + 1 : 0;
+      commit = now;
+    }
+    return settled(target);
+  };
+
+  // Where the target stands right after the tap, when that is no longer where the finger went: the press may have
+  // landed on what was there before the layout moved.
+  const movedUnder = (target: Target, point: Point): { from: Element['frame']; to: Element['frame'] } | undefined => {
+    if (!point.element || 'x' in target) return undefined;
+    const now = find(target);
+    if (!now || sameFrame(now, point.element)) return undefined;
+    const { frame } = now;
+    const inside = point.x >= frame.x && point.x <= frame.x + frame.w && point.y >= frame.y && point.y <= frame.y + frame.h;
+    return inside ? undefined : { from: point.element.frame, to: frame };
+  };
+
   const pressNative = async (target: Target, holdMs: number) => {
-    let point = await settled(target);
+    const commitsBefore = backend.commitCount();
+    let point = await laidOut(target, await settled(target), commitsBefore);
     // With the keyboard up, a tap outside the field only dismisses it (the
     // scroll view swallows it): close it first and measure again once the layout moves back.
     if (point.element?.kind !== 'input' && elements().some((e) => e.focused)) {
@@ -293,7 +326,8 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     if (point.element) await backend.press(point.element, holdMs);
     else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
-    return { ...point, mode: 'native' as const, ...(opened ? { opened } : {}) };
+    const moved = movedUnder(target, point);
+    return { ...point, mode: 'native' as const, ...(opened ? { opened } : {}), ...(moved ? { moved } : {}) };
   };
 
   // No touch, no gesture recognizer, no settle wait; but a disabled or covered

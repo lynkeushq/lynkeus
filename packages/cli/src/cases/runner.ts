@@ -27,7 +27,7 @@ import type {
 
 import { lynkeusDir } from '../config.js';
 import { androidPermissionPrompt } from '../device/devices.js';
-import { type Device, describeScreen, logboxDismissed, logboxNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
@@ -1432,6 +1432,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
+  let pressMoved: { at: number; note: string } | undefined;
   const press = async (value: StepValue): Promise<'skipped' | undefined> => {
     const given = targetParams(value);
     const { text, ...named } = given;
@@ -1455,8 +1456,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const { optional: _optional, timeoutMs: _timeout, ...rest } = params;
     try {
       const outcome = await timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
-      const part = (outcome.json as { part?: unknown } | undefined)?.part;
+      const { part, moved } = (outcome.json ?? {}) as { part?: unknown; moved?: Parameters<typeof movedNote>[0] };
       if (typeof part === 'string') warn(`app.press ${part}: if that is not the one, write its whole label or its testID`);
+      // Said with the step after it if that one fails: the press is what went wrong, the next step only notices.
+      pressMoved = moved ? { at: steps.length, note: movedNote(moved) } : undefined;
     } catch (error) {
       // A one-time sheet can disappear between the presence check and the native press.
       if (params.optional === true && error instanceof Error && error.message.includes('No element matches')) return 'skipped';
@@ -2735,6 +2738,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (step.verb === 'app.wait' && looked?.target) {
         const [first = '', ...more] = message.split('\n');
         broke.error = [`${first}${sightingNote(trail)}${cover ? ` (${cover})` : ''}`, ...more].join('\n');
+      }
+      if (pressMoved && steps.length - pressMoved.at <= 1) {
+        const [first = '', ...more] = (broke.error ?? message).split('\n');
+        broke.error = [`${first} (${pressMoved.note})`, ...more].join('\n');
       }
       steps.push(broke);
       log(`  ❌ ${text}  — ${(broke.error ?? message).split('\n')[0]}  (${Date.now() - t0}ms${phaseNote(broke)})`);

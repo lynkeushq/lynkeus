@@ -243,6 +243,10 @@ export type CoreMethods = {
             element?: Element;
             mode: 'native' | 'js';
             opened?: string;
+            moved?: {
+                from: Frame;
+                to: Frame;
+            };
         };
     };
     type: {

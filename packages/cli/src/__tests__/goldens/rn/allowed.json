@@ -30,5 +30,25 @@
   "surface/usage": {
     "why": "crawl gains --toggles",
     "now": "ba146f1ec9949a26"
+  },
+  "surface/fails/help for press": {
+    "why": "press help says it waits for a still layout on a device and names a control that moved under the finger",
+    "now": "b3b2152ab40dc666"
+  },
+  "surface/fails/press with an unknown flag": {
+    "why": "press help says it waits for a still layout on a device and names a control that moved under the finger",
+    "now": "2474f6e75abf498a"
+  },
+  "surface/fails/press without a target": {
+    "why": "press help says it waits for a still layout on a device and names a control that moved under the finger",
+    "now": "b3b2152ab40dc666"
+  },
+  "surface/help/press": {
+    "why": "press help says it waits for a still layout on a device and names a control that moved under the finger",
+    "now": "902ac19517d88521"
+  },
+  "surface/mcp/tool/press": {
+    "why": "press help says it waits for a still layout on a device and names a control that moved under the finger",
+    "now": "a88dffc260f7865e"
   }
 }

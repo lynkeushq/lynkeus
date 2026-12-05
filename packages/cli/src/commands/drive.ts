@@ -6,7 +6,7 @@ import type { Element, Screen, Target } from 'lynkeus-protocol';
 import { PNG } from 'pngjs';
 
 import { lynkeusDir } from '../config.js';
-import { type Device, describeScreen, describeTrace, logboxNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, describeTrace, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { lintContrast } from '../knowledge/contrast.js';
 import { describeFindings, lintScreen } from '../knowledge/lint.js';
@@ -271,6 +271,8 @@ export const driveCommands = [
     mcpOmit: ['hold', 'js', 'nth'],
     group: 'drive',
     summary: 'A finger on an element',
+    details:
+      'Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.',
     positionals: [{ name: 'target', help: TARGET_HELP, required: true }],
     flags: {
       ...SCOPE_FLAGS,
@@ -304,7 +306,10 @@ export const driveCommands = [
       if (away) return { text: `! ${away}`, json: { ...result, away } };
       const part = partMatchNote(scopedTarget(ctx.args[0]!, ctx.flags), result.element);
       const pressed = part ? { ...result, part } : result;
-      const note = part ? `! pressed ${part}: if that is not the one, write its whole label or its testID` : undefined;
+      const note =
+        [part ? `! pressed ${part}: if that is not the one, write its whole label or its testID` : '', result.moved ? `! ${movedNote(result.moved)}` : '']
+          .filter(Boolean)
+          .join('\n') || undefined;
       if (!ctx.flags.settle) return note ? { text: note, json: pressed } : { json: pressed };
       const screen = await settledScreen(device);
       const late = awayNote(device.server);

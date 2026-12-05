@@ -510,3 +510,55 @@ describe('a scroll wait with a drawer open', () => {
     expect(from[0]!.x).toBeLessThan(300);
   });
 });
+
+describe('a press on a screen whose content above is still loading', () => {
+  it('on a device, waits for the commits to stop and presses the target where it ends up', async () => {
+    const buy = element({ testId: 'buy', frame: { x: 0, y: 100, w: 100, h: 40 } });
+    const { backend } = fakeBackend([buy]);
+    let commits = 0;
+    const pressed: number[] = [];
+    Object.assign(backend, {
+      native: true,
+      commitCount: () => commits,
+      press: async (e: Element) => {
+        pressed.push(e.frame.y);
+      },
+    });
+    // A banner arrives above after the target has held still for one look, and pushes it down.
+    const commit = setInterval(() => commits++, 30);
+    setTimeout(() => {
+      buy.frame = { ...buy.frame, y: 180 };
+    }, 150);
+    setTimeout(() => clearInterval(commit), 250);
+    const handlers = createHandlers(noNavigation, backend);
+    const result = (await dispatch(handlers, 'press', { testId: 'buy' })) as { y: number; moved?: unknown };
+    expect(pressed).toEqual([180]);
+    expect(result.y).toBe(200);
+    expect(result.moved).toBeUndefined();
+  });
+
+  it('says the target moved out from under the finger when it does so during the tap', async () => {
+    const shown = [element({ testId: 'buy', frame: { x: 0, y: 100, w: 100, h: 40 } })];
+    const { backend } = fakeBackend(shown);
+    Object.assign(backend, {
+      // Each read is a new snapshot, as the agent's tree walk makes one.
+      press: async () => {
+        shown[0] = element({ testId: 'buy', frame: { x: 0, y: 300, w: 100, h: 40 } });
+      },
+    });
+    const handlers = createHandlers(noNavigation, backend);
+    const result = (await dispatch(handlers, 'press', { testId: 'buy' })) as { moved?: unknown };
+    expect(result.moved).toEqual({ from: { x: 0, y: 100, w: 100, h: 40 }, to: { x: 0, y: 300, w: 100, h: 40 } });
+  });
+
+  it('on a quiet screen, presses without waiting for anything more', async () => {
+    const buy = element({ testId: 'buy' });
+    const { backend } = fakeBackend([buy]);
+    Object.assign(backend, { native: true });
+    const handlers = createHandlers(noNavigation, backend);
+    const started = Date.now();
+    const result = (await dispatch(handlers, 'press', { testId: 'buy' })) as { moved?: unknown };
+    expect(Date.now() - started).toBeLessThan(300);
+    expect(result.moved).toBeUndefined();
+  });
+});

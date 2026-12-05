@@ -33,7 +33,12 @@ type Launch = { appId: string; fresh: boolean };
  * A phone's app as the driver sees it: a showroom screen whose Community control opens a link, which puts the
  * browser in front. While the app is in the background it answers nothing, as a suspended app does.
  */
-const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late' | 'view' | 'late-view' | 'logbox'; comesBack?: boolean; withToggle?: boolean }) => {
+const phoneApp = (options: {
+  opensWith: 'url' | 'appstate' | 'late' | 'view' | 'late-view' | 'logbox';
+  comesBack?: boolean;
+  withToggle?: boolean;
+  moves?: boolean;
+}) => {
   const server = Object.assign(new EventEmitter(), {
     connected: true,
     appState: 'active' as string,
@@ -80,6 +85,8 @@ const phoneApp = (options: { opensWith: 'url' | 'appstate' | 'late' | 'view' | '
         return { dismissed: kept.splice(0) };
       }
       if (method === 'press') {
+        if (options.moves && params?.testId === 'community-about')
+          return { x: 200, y: 320, mode: 'native', moved: { from: { x: 100, y: 300, w: 200, h: 40 }, to: { x: 100, y: 420, w: 200, h: 40 } } };
         if (params?.testId !== 'community-slack') return { x: 0, y: 0, mode: 'native' };
         if (options.opensWith === 'late') late = true;
         else if (options.opensWith === 'view') screen.system = { frame: { x: 0, y: 0, w: 400, h: 800 } };
@@ -520,4 +527,24 @@ test('a crawl leaves switches and checkboxes alone and lists them; with toggles 
   assert.equal(pressed.calls.filter((c) => c === 'press hide-balance').length, 2, 'pressed, then flipped back');
   assert.equal(pressed.calls.filter((c) => c === 'press notifications-row').length, 2);
   assert.deepEqual(all.transitions.find((t) => t.button.testId === 'hide-balance')?.problems, []);
+});
+
+test('a press whose control moved under the finger says so, and the step after it that fails names it as the likely cause', async () => {
+  const { device } = phoneApp({ opensWith: 'appstate', moves: true });
+  const shifting = parseCase(
+    '---\nid: shifting\n---\nsteps:\n  - app.press: "#community-about"\n  - app.see: { text: "About us", timeoutMs: 200 }\n',
+    'shifting.md',
+  );
+  const report = await runCase(shifting, { base: baseFor(device), config: {}, log: () => undefined });
+  assert.equal(report.result, 'failed');
+  const broke = report.steps.find((s) => s.status === 'failed');
+  assert.match(
+    broke?.error?.split('\n')[0] ?? '',
+    /\(the control moved while it was pressed \(from 100,300 to 100,420\): content above it was still loading.*`app\.idle` before the press/,
+  );
+
+  const still = parseCase('---\nid: still\n---\nsteps:\n  - app.press: "#community-slack"\n  - app.see: { text: "About us", timeoutMs: 200 }\n', 'still.md');
+  const other = phoneApp({ opensWith: 'appstate' });
+  const plain = await runCase(still, { base: baseFor(other.device), config: {}, log: () => undefined });
+  assert.doesNotMatch(plain.steps.find((s) => s.status === 'failed')?.error ?? '', /moved while it was pressed/);
 });
