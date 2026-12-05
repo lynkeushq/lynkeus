@@ -255,6 +255,35 @@ const markCovered = (elements: Element[]): void => {
   });
 };
 
+const TOUCHABLE = new Set(['button', 'input', 'switch']);
+
+/**
+ * The control a touch at a point reached. `chain` is what the native hit test says a touch there reaches, the view and
+ * its ancestors, innermost first: the first control on it is the one. Without it, the smallest control there that is
+ * presented and not covered: what an open sheet or modal covers (the screen under it) is never the one, however small.
+ */
+export const controlAt = (elements: Element[], point: { x: number; y: number }, chain?: number[] | null): Element | undefined => {
+  const there = elements.filter(
+    (e) =>
+      TOUCHABLE.has(e.kind) &&
+      e.hidden === undefined &&
+      e.frame.w > 0 &&
+      point.x >= e.frame.x &&
+      point.x <= e.frame.x + e.frame.w &&
+      point.y >= e.frame.y &&
+      point.y <= e.frame.y + e.frame.h,
+  );
+  if (chain?.length) {
+    const byTag = new Map(there.filter((e) => e.tag !== undefined).map((e) => [e.tag as number, e]));
+    for (const tag of chain) {
+      const hit = byTag.get(tag);
+      if (hit) return hit;
+    }
+  }
+  const open = there.filter((e) => !e.covered);
+  return (open.length ? open : there).sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h || b.i - a.i)[0];
+};
+
 const rectOf = ([x = 0, y = 0, w = 0, h = 0]: number[]): Frame => ({ x, y, w, h });
 
 // What another window shows over the app is read as words with frames, after the app's own elements: the overlay

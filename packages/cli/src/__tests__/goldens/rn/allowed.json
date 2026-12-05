@@ -108,8 +108,8 @@
     "now": "b04b8379647a60ed"
   },
   "surface/mcp/tool/record": {
-    "why": "record says it turns a flow the agent drives into a case in one call",
-    "now": "8e39b085f15d81d2"
+    "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",
+    "now": "35630147e7358493"
   },
   "surface/mcp/tool/smoke": {
     "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early.",
@@ -130,5 +130,13 @@
   "surface/mcp/tool/ci_setup": {
     "why": "The description says the time covers only cases whose targets include the CI target.",
     "now": "70b6d84155aba6b3"
+  },
+  "wire/retries-until-enabled-and-listed": {
+    "why": "An optional press whose target did not show reads the screen once more, to tell a target that is moving (waited for, as a plain press waits) from one that is absent (skipped at once).",
+    "now": "8a1cf007f865f1bf"
+  },
+  "surface/help/record": {
+    "why": "The help says touches are named after the control the native hit test reached (a sheet before what it covers), a touch past 10 points is a drag, a tool's target swipe becomes app.swipe, a press just before start is kept, and the drafted way only goes through pressable controls.",
+    "now": "84ef32e9c6a51b37"
   }
 }

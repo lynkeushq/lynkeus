@@ -474,8 +474,11 @@ export const wayHere = (ctx: Base, route: string | undefined): string[] | undefi
   const from = config.start ?? Object.keys(graph.screens)[0];
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
   const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config);
-  const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
-  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path, from);
+  // A drafted setup only takes steps with a control to press: a navigation with no visible trigger, through a screen
+  // that has nothing to do with this one, is not a way a case can follow.
+  const triggered = { triggered: true };
+  const path = from && from !== route ? (plan(graph, from, route, observed, 6, triggered) ?? undefined) : undefined;
+  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed, 6, triggered), path, from);
   if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });
   if (!from || from === route) return undefined;
   return wayLines({ from, to: route, path });

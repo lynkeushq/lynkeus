@@ -50,20 +50,50 @@ export type Transition = {
   interruption?: boolean;
 };
 
-/**
- * Whether a press changed the screen in place and nothing else: the same route and layer, every element where it
- * was, and only words, values or labels different. A plain button that flips a setting (hide a balance, a favorite
- * star) does that, and what it flipped can stay flipped on the device like a switch's.
- */
-export const changedInPlace = (before: Screen, after: Screen): boolean => {
+const CONTROL_KINDS = new Set(['button', 'input', 'switch']);
+const wordsOf = (e: Element) => [e.text, e.value, e.accessibilityLabel].filter((w): w is string => w !== undefined).join(' | ');
+const bag = (elements: Element[]) => {
+  const out = new Map<string, number>();
+  for (const w of elements.map(wordsOf).filter((w) => w.trim())) out.set(w, (out.get(w) ?? 0) + 1);
+  return out;
+};
+const minus = (a: Map<string, number>, b: Map<string, number>) => [...a].flatMap(([w, n]) => Array(Math.max(0, n - (b.get(w) ?? 0))).fill(w) as string[]);
+// The same route, layer and controls: the screen's shape. A balance's text, masked or not, moves, resizes and may go.
+const sameShape = (before: Screen, after: Screen): boolean => {
   if (before.route !== after.route || (before.presenting?.i ?? -1) !== (after.presenting?.i ?? -1)) return false;
-  const a = presented(before);
-  const b = presented(after);
-  if (a.length !== b.length || a.length === 0) return false;
-  const place = (e: Element) =>
-    `${e.kind}|${e.testId ?? ''}|${Math.round(e.frame.x)},${Math.round(e.frame.y)},${Math.round(e.frame.w)},${Math.round(e.frame.h)}`;
-  const words = (e: Element) => `${e.text ?? ''}|${e.value ?? ''}|${e.accessibilityLabel ?? ''}`;
-  return a.every((e, i) => place(e) === place(b[i]!)) && a.some((e, i) => words(e) !== words(b[i]!));
+  const controls = (screen: Screen) =>
+    presented(screen)
+      .filter((e) => CONTROL_KINDS.has(e.kind))
+      .map((e) => `${e.kind}|${e.testId ?? ''}`)
+      .sort()
+      .join('\n');
+  return controls(before) === controls(after);
+};
+
+/**
+ * What a press changed on the screen in place, anywhere on it, when it changed nothing else: the same route and layer,
+ * the same controls, and only words, values or labels different, a text gone or come (a balance masked or emptied).
+ * A plain button that flips a setting (an eye that hides a balance, a favorite star) does that, often to another
+ * element than itself, and what it flipped can stay flipped on the device like a switch's. Undefined when the press
+ * did more (another screen, a control come or gone) or nothing.
+ */
+export const inPlaceChange = (before: Screen, after: Screen): { from: string[]; to: string[] } | undefined => {
+  if (!sameShape(before, after) || presented(before).length === 0) return undefined;
+  const was = bag(presented(before));
+  const now = bag(presented(after));
+  const from = minus(was, now);
+  const to = minus(now, was);
+  return from.length || to.length ? { from, to } : undefined;
+};
+
+export const changedInPlace = (before: Screen, after: Screen): boolean => inPlaceChange(before, after) !== undefined;
+
+/** A change in place as the summary says it: what read differently, a few words of it. */
+const changeText = (change: { from: string[]; to: string[] }): string => {
+  const cut = (w: string | undefined) => (w === undefined ? 'nothing' : JSON.stringify(w.length > 30 ? `${w.slice(0, 29)}…` : w));
+  const pairs = Array.from({ length: Math.min(2, Math.max(change.from.length, change.to.length)) }, (_, i) => `${cut(change.from[i])} → ${cut(change.to[i])}`);
+  const more = Math.max(change.from.length, change.to.length) - pairs.length;
+  return `${pairs.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 };
 
 /** Where a press that put another app in front leads: no screen of this app. */
@@ -453,20 +483,27 @@ export const crawl = async (
             );
           if (again) await settle();
           else transition.problems.push('a toggle the crawl could not flip back: its setting may stay changed');
-        } else if (!transition.wrote && changedInPlace(origin, after)) {
-          // A button that flips something in place is put back the same way, so the device keeps its setting.
-          const again = await device
-            .waitFor({ target: targetOf(button), timeoutMs: 800 })
-            .then(() => device.press(targetOf(button)))
-            .then(
-              () => true,
-              () => false,
-            );
-          const back = again ? await settle() : undefined;
-          transition.inPlace = { restored: !!back && !changedInPlace(origin, back) && presented(back).length === presented(origin).length };
-          inPlace.add(
-            `${placeOf(origin.route, layer)} ${button.testId ? `#${button.testId}` : JSON.stringify(button.text ?? '')}${transition.inPlace.restored ? '' : ' (pressing it again did not put it back)'}`,
-          );
+        } else if (inPlaceChange(origin, after)) {
+          const change = inPlaceChange(origin, after)!;
+          const name = `${placeOf(origin.route, layer)} ${button.testId ? `#${button.testId}` : JSON.stringify(button.text ?? '')}: ${changeText(change)}`;
+          if (transition.wrote) {
+            // Pressed again it would write again (a payment twice); what it changed is said for the person to undo.
+            transition.inPlace = { restored: false };
+            inPlace.add(`${name} (it wrote, so it was not pressed again: undo it on the device)`);
+          } else {
+            // A button that flips something in place is put back the same way, so the device keeps its setting; put
+            // back means the screen reads as it did before the first press.
+            const again = await device
+              .waitFor({ target: targetOf(button), timeoutMs: 800 })
+              .then(() => device.press(targetOf(button)))
+              .then(
+                () => true,
+                () => false,
+              );
+            const back = again ? await settle() : undefined;
+            transition.inPlace = { restored: !!back && sameShape(origin, back) && inPlaceChange(origin, back) === undefined };
+            inPlace.add(`${name}${transition.inPlace.restored ? '' : ' (pressing it again did not put it back)'}`);
+          }
         }
         report(transition, t0);
         last = { transition, button, node };

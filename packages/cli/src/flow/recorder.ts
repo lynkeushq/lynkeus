@@ -9,7 +9,7 @@ import { pathOf } from '../knowledge/problems.js';
 import { parseTarget } from '../targets.js';
 
 export type RecorderDevice = {
-  trace: (since?: number) => Promise<{ events: TraceEvent[]; last: number }>;
+  trace: (since?: number) => Promise<{ events: TraceEvent[]; last: number; now?: number }>;
   screen: () => Promise<Screen>;
   /** The app that said hello on the port: another one (an emulator's, once the Simulator's app went) is not recorded. */
   server?: { hello?: { platform?: string; appId?: string; app?: Record<string, unknown> } | null };
@@ -24,13 +24,21 @@ type Selector = { target: string; nth?: number };
 export type Recorded =
   | { kind: 'press'; at: Selector; route?: string; scrolled?: boolean }
   | { kind: 'type'; at: Selector; text: string; secret: boolean; replaced: boolean }
-  | { kind: 'unnamed'; x: number; y: number; route?: string }
+  | { kind: 'unnamed'; x: number; y: number; route?: string; dragged?: boolean }
+  /** A swipe the driver made of a named target (`swipe`, `app.swipe`), drafted as the step it was. */
+  | { kind: 'swipe'; at: Selector; direction?: string }
   | { kind: 'route'; route: string }
   | { kind: 'request'; method: string; path: string }
   /** A view another process drew over the app (iOS's Save Password prompt), and how the recording got past it. */
   | { kind: 'system'; how: 'answered' | 'relaunched'; route?: string };
 
 const WRITES = /^(POST|PUT|PATCH|DELETE)$/;
+
+/** How far a finger may move, in points, and still have pressed: past it, the touch was a drag that scrolled. */
+export const SLOP = 10;
+
+/** A touch this long before `record start` returned still counts: the press that came right before it. */
+const EARLY_MS = 1000;
 
 const labelOf = (e: Element) => e.text ?? e.accessibilityLabel;
 
@@ -53,7 +61,8 @@ export const selectorFor = (
   const same = touch.testId ? all.filter((e) => e.testId === touch.testId) : touch.text ? all.filter((e) => !e.testId && labelOf(e) === touch.text) : [];
   const target = touch.testId ? `#${touch.testId}` : touch.text ? textTarget(touch.text) : undefined;
   if (!target) return {};
-  const element = same.find((e) => inside(e, touch.x, touch.y)) ?? same[0];
+  // What an open sheet covers is not what the touch reached, when one of the same name on the sheet is there too.
+  const element = same.find((e) => !e.covered && inside(e, touch.x, touch.y)) ?? same.find((e) => inside(e, touch.x, touch.y)) ?? same[0];
   const nth = element && same.length > 1 ? same.indexOf(element) : undefined;
   return { at: { target, ...(nth !== undefined ? { nth } : {}) }, ...(element ? { element } : {}) };
 };
@@ -78,6 +87,8 @@ export class Recorder {
   /** The press of a field, kept back until it is known whether something was typed into it. */
   #fieldPress: { key: string; press: Recorded } | undefined;
   #app: string | undefined;
+  /** Drags recorded, with when: a swipe the driver made is its own step, and the drags it made are dropped for it. */
+  #drags: { item: Recorded; t: number }[] = [];
   /** Which app took the port from the one recorded, when one did: nothing after that is in the draft. */
   switched: string | undefined;
 
@@ -94,10 +105,22 @@ export class Recorder {
   blocked: string | undefined;
 
   async start(intervalMs = 400): Promise<void> {
+    const begun = Date.now();
     this.#app = appOf(this.device.server?.hello);
-    this.#since = (await this.device.trace()).last;
+    const head = await this.device.trace();
+    this.#since = head.last;
     this.last = await this.device.screen();
     this.startRoute = this.last.route;
+    // A touch made while the start call ran, or just before it (the press that led here), is the recording's first:
+    // the app's own clock says when, as it answered.
+    if (head.now !== undefined) {
+      const from = head.now - (Date.now() - begun) - EARLY_MS;
+      const first = head.events.find((e) => e.kind === 'touch' && e.t >= from);
+      if (first) {
+        this.#since = first.seq - 1;
+        if (first.kind === 'touch' && first.route) this.startRoute = first.route;
+      }
+    }
     this.#remember(this.last);
     if (intervalMs > 0) this.#timer = setInterval(() => void this.tick(), intervalMs);
   }
@@ -186,7 +209,9 @@ export class Recorder {
   #event(event: TraceEvent, before: Screen | undefined, after: Screen | undefined) {
     if (event.kind === 'touch') {
       this.touches += 1;
-      const named = selectorFor(before, event);
+      // The screen read before may predate a sheet that opened since: what the touch named is looked for on the one after too.
+      const early = selectorFor(before, event);
+      const named = early.element || !after ? early : { ...early, ...selectorFor(after, event) };
       // An input with no testID or text of its own, only a placeholder or a label (Lynkeus's own `type` taps one):
       // the field the touch landed in, so what is typed there is its step, not a touch that hit nothing.
       const field = named.at || !before ? undefined : shown(before).find((e) => e.kind === 'input' && inside(e, event.x, event.y));
@@ -195,18 +220,36 @@ export class Recorder {
       const key = element?.kind === 'input' ? fieldKey(before?.route, element) : undefined;
       if (key && (this.#typed?.key === key || this.#fieldPress?.key === key)) return;
       this.#flushTyped();
+      // The agent says how far the finger went (0.7.7 and later): a press unless it went past the slop. Before, the
+      // control under the finger having moved between two reads stood for it, which a list updating also did.
+      const dragged = event.moved !== undefined ? event.moved > SLOP : undefined;
       if (!at) {
-        this.recorded.push({ kind: 'unnamed', x: event.x, y: event.y, ...(event.route ? { route: event.route } : {}) });
+        const item: Recorded = { kind: 'unnamed', x: event.x, y: event.y, ...(event.route ? { route: event.route } : {}), ...(dragged ? { dragged } : {}) };
+        this.recorded.push(item);
+        if (dragged) this.#drags.push({ item, t: event.t });
         return;
       }
-      // The control under the finger moved with it: the touch was a drag that scrolled, not a press.
       // The same one of several that look alike, before and after.
       const alike = (screen: Screen) => shown(screen).filter((e) => e.testId === element?.testId && labelOf(e) === labelOf(element!));
       const moved = element && before && after && after.route === before.route ? alike(after)[alike(before).indexOf(element)] : undefined;
-      const scrolled = !!moved && Math.abs(moved.frame.y - element!.frame.y) + Math.abs(moved.frame.x - element!.frame.x) > 24;
+      const scrolled = dragged ?? (!!moved && Math.abs(moved.frame.y - element!.frame.y) + Math.abs(moved.frame.x - element!.frame.x) > 24);
       const press: Recorded = { kind: 'press', at, ...(event.route ? { route: event.route } : {}), ...(scrolled ? { scrolled } : {}) };
-      if (key) this.#fieldPress = { key, press };
+      if (key && !scrolled) this.#fieldPress = { key, press };
       else this.recorded.push(press);
+      if (scrolled) this.#drags.push({ item: press, t: event.t });
+    } else if (event.kind === 'command' && event.method === 'swipe' && !event.error && event.target && !('x' in event.target) && !('i' in event.target)) {
+      // The drags the swipe made on its way are not steps of their own.
+      const started = event.t - event.ms - 300;
+      const made = new Set(this.#drags.filter((d) => d.t >= started).map((d) => d.item));
+      for (let i = this.recorded.length - 1; i >= 0; i--) if (made.has(this.recorded[i]!)) this.recorded.splice(i, 1);
+      this.#drags = this.#drags.filter((d) => !made.has(d.item));
+      this.#flushTyped();
+      this.touches += 1;
+      const at: Selector =
+        'testId' in event.target
+          ? { target: `#${event.target.testId}`, ...(event.target.nth !== undefined ? { nth: event.target.nth } : {}) }
+          : { target: textTarget(event.target.text), ...(event.target.nth !== undefined ? { nth: event.target.nth } : {}) };
+      this.recorded.push({ kind: 'swipe', at, ...(event.direction ? { direction: event.direction } : {}) });
     } else if (event.kind === 'route' && event.route) {
       this.#flushTyped();
       if (this.touches > 0) this.recorded.push({ kind: 'route', route: event.route });
@@ -236,7 +279,13 @@ export const recordedSteps = (recorded: Recorded[]): string[] =>
         : [`  - app.type: { target: ${stepTarget(r.at)}, text: ${yaml(r.text)}${clear} }`];
     }
     if (r.kind === 'unnamed')
-      return [`  # A touch at ${r.x},${r.y}${r.route ? ` on ${r.route}` : ''} hit nothing with a testID or text: add a testID there, or drop it.`];
+      return r.dragged
+        ? [`  # A drag that ended at ${r.x},${r.y}${r.route ? ` on ${r.route}` : ''} (a scroll or a swipe): if the case needs it, app.swipe a target there.`]
+        : [`  # A touch at ${r.x},${r.y}${r.route ? ` on ${r.route}` : ''} hit nothing with a testID or text: add a testID there, or drop it.`];
+    if (r.kind === 'swipe') {
+      const target = r.at.nth === undefined ? stepTarget(r.at) : `${stepTarget(r.at)}, nth: ${r.at.nth}`;
+      return [`  - app.swipe: { target: ${target}${r.direction ? `, direction: ${r.direction}` : ''} }`];
+    }
     if (r.kind === 'route') return recorded[i + 1]?.kind === 'route' ? [] : [`  - app.wait: ${routeStep(r.route)}`];
     if (r.kind === 'system')
       return r.how === 'answered'

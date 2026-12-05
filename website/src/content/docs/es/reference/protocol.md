@@ -181,7 +181,7 @@ type Target =
 | `idle` | `{ quietMs?, timeoutMs?, after? }` | `{ commit, idle }` |
 | `deepLink` | `{ url }` | `{ opened }` |
 | `requests` | `{ since? }` | `{ inFlight, held, requests }` |
-| `trace` | `{ since? }` | `{ last, events }` |
+| `trace` | `{ since? }` | `{ last, events, now? }` |
 | `dismissKeyboard` | ninguno | `true` |
 | `batch` | `{ calls: [{ method, params? }] }` | `{ results }` |
 | `debug` | libre | Lo que ve el recorredor del árbol. Para diagnóstico. |
@@ -273,6 +273,8 @@ Estos son los valores por defecto del protocolo. El CLI envía los suyos: `lynke
 ### `requests` y `trace`
 
 `requests` devuelve las peticiones HTTP que hizo la app, y `trace`, la línea de tiempo completa. Los dos aceptan `since` para pedir solo lo nuevo: en `requests` es el `id` de la última petición que ya viste, y en `trace`, el número de secuencia que vino en `last`.
+
+Desde el agente 0.7.7, `trace` responde también `now`: la hora del reloj de la app al contestar, la misma que usan los `t` de cada entrada.
 
 `requests` responde también `inFlight` (peticiones aún abiertas) y `held` (las retenidas por un `hold` de `netmock`, que no cuentan en `inFlight` ni las espera `idle`).
 
@@ -420,8 +422,8 @@ Cada entrada de la traza tiene un número de secuencia `seq`, un instante `t` y 
 | `request` | `method`, `url`, `status?`, `ms?`, `error?`, `mocked?` | Una petición que terminó. `mocked` es `true` si la contestó una regla del driver y no el servidor. |
 | `store` | `store`, `changed` | Un cambio en un store observado con `qa.observe`: por cada clave de primer nivel que cambió, `{ from, to }`. Los valores van en forma corta: un objeto como su tamaño (`{3}`), una lista como su largo (`[12]`), un texto de más de 80 caracteres cortado, y el valor de una clave con nombre de secreto (`token`, `password`, `session`…) como `…`. |
 | `event` | `name`, `props?`, `route?` | Un evento de analítica informado con `qa.event`. |
-| `command` | `method`, `ms`, `error?` | Un método que ejecutó el driver. Las lecturas (`screen`, `find`, `trace`, `requests`, `ping`, `idle`, `waitFor`) no se anotan, salvo cuando fallan. |
-| `touch` | `x`, `y`, `testId?`, `text?`, `route?` | El dedo de una persona, resuelto al control que había debajo. Solo en builds de dispositivo montados con `auto()`. |
+| `command` | `method`, `ms`, `error?`, `target?`, `direction?` | Un método que ejecutó el driver. Las lecturas (`screen`, `find`, `trace`, `requests`, `ping`, `idle`, `waitFor`) no se anotan, salvo cuando fallan. Desde el agente 0.7.7, un `swipe` sobre un objetivo guarda también el `target` y la `direction` que recibió, para que una grabación lo convierta en paso. |
+| `touch` | `x`, `y`, `testId?`, `text?`, `route?`, `moved?` | El dedo de una persona, resuelto al control que alcanzó según la prueba de toque nativa: si hay una hoja o un modal abierto, gana sobre lo que tapa. Solo en builds de dispositivo montados con `auto()`. Desde el agente 0.7.7, `moved` dice cuántos puntos se alejó el dedo de donde apoyó. |
 | `stall` | `renders`, `windowMs`, `component?` | El host cortó un ciclo de renders sin fin. |
 | `crash` | `message`, `stack?`, `route?` | Algo lanzó un error que nadie atrapó. |
 

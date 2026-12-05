@@ -10,7 +10,7 @@ import type { Element, Screen } from 'lynkeus-protocol';
 
 import { parseCase } from '../cases/format.js';
 import { runCase } from '../cases/runner.js';
-import { crawl, describeCrawl } from '../commands/crawl.js';
+import { crawl, describeCrawl, inPlaceChange } from '../commands/crawl.js';
 import { driveCommands } from '../commands/drive.js';
 import { Device } from '../device/driver.js';
 import type { PlatformLifecycle } from '../device/platform.js';
@@ -90,7 +90,11 @@ const phoneApp = (options: {
         if (params?.testId === 'balance-eye') {
           const balance = screen.elements.find((e) => e.testId === 'balance')!;
           if (options.withEye === 'counter') balance.text = String(Number(balance.text) + 1);
-          else balance.text = balance.text === '$1,234' ? '••••' : '$1,234';
+          else {
+            // Masked, as a privacy mode empties a balance: another element than the pressed one, resized.
+            balance.text = balance.text === '$1,234' ? '' : '$1,234';
+            balance.frame = { ...balance.frame, w: balance.text ? 200 : 40 };
+          }
           return { x: 0, y: 0, mode: 'native' };
         }
         if (options.moves && params?.testId === 'community-about')
@@ -573,17 +577,43 @@ test('a plain button that changes the screen only in place is pressed again to p
   const { transitions, inPlace, states } = await crawl({ device: eye.device, outDir: out, depth: 1, maxActions: 20 });
   assert.equal(eye.calls.filter((c) => c === 'press balance-eye').length, 2, 'pressed, then pressed again');
   assert.deepEqual(transitions.find((t) => t.button.testId === 'balance-eye')?.inPlace, { restored: true });
-  assert.deepEqual(inPlace, ['Demo.Community #balance-eye']);
+  assert.deepEqual(inPlace, ['Demo.Community #balance-eye: "$1,234" → nothing']);
   const balance = Object.values(states)
     .flatMap((st) => st.elements)
     .find((e) => e.testId === 'balance');
   assert.equal(balance?.text, '$1,234');
   const text = describeCrawl({ transitions, learned: [], reinforced: 0, seconds: 1, spent: false, outDir: out, ...(inPlace ? { inPlace } : {}) });
-  assert.match(text, /changed the screen in place, as a toggle does .*pressed again to put it back.*\n {4}Demo\.Community #balance-eye/);
+  assert.match(text, /changed the screen in place, as a toggle does .*pressed again to put it back.*\n {4}Demo\.Community #balance-eye: "\$1,234" → nothing/);
 
   const counter = phoneApp({ opensWith: 'appstate', withEye: 'counter' });
   const counted = await crawl({ device: counter.device, outDir: outDir(), depth: 1, maxActions: 20 });
-  assert.deepEqual(counted.inPlace, ['Demo.Community #balance-eye (pressing it again did not put it back)']);
+  assert.deepEqual(counted.inPlace, ['Demo.Community #balance-eye: "0" → "1" (pressing it again did not put it back)']);
+});
+
+test('a change in place is found anywhere on the screen, and not when a control came or the screen changed', () => {
+  const el = (i: number, kind: 'button' | 'text', testId: string, text: string | undefined, w = 200) => ({
+    i,
+    kind,
+    testId,
+    ...(text !== undefined ? { text } : {}),
+    frame: { x: 20, y: 100 + i * 40, w, h: 30 },
+    enabled: true,
+    depth: 1,
+  });
+  const screen = (elements: ReturnType<typeof el>[], route = 'Home') => ({ route, path: [route], window: { w: 390, h: 844 }, elements }) as unknown as Screen;
+  const home = screen([el(0, 'button', 'privacy', undefined), el(1, 'text', 'balance', '$120'), el(2, 'text', 'title', 'Home')]);
+  // The balance emptied and shrunk; the pressed eye did not change at all.
+  assert.deepEqual(inPlaceChange(home, screen([el(0, 'button', 'privacy', undefined), el(1, 'text', 'balance', '', 40), el(2, 'text', 'title', 'Home')])), {
+    from: ['$120'],
+    to: [],
+  });
+  assert.equal(inPlaceChange(home, home), undefined);
+  assert.equal(
+    inPlaceChange(home, screen([...home.elements, el(3, 'button', 'confirm', 'Confirm')] as never)),
+    undefined,
+    'a control came: more than in place',
+  );
+  assert.equal(inPlaceChange(home, screen(home.elements as never, 'Settings')), undefined);
 });
 
 test('a crawl press on a screen cases.interruptions handles is marked, so no edge is learned through it', async () => {

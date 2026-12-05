@@ -53,6 +53,7 @@
 - On headless, `cases.nativeMocks` answers `getConstants()` with the constants it sets, takes `"Module.getConstants"` as the call, and returns a `{ "result": r, "sync": true }` answer directly, from the host's start.
 - `crawl` presses a plain button again when its press changed the screen only in place (an eye button that hides a balance), to put the setting back, and lists such presses in its summary.
 - `setup` names the files in the repository its prepare steps and build changed (`pod install` rewrites `ios/Podfile.lock`), so you can keep or revert them.
+- Protocol (optional fields): a `touch` trace entry's `moved`, a `swipe` command entry's `target` and `direction`, and `trace`'s `now`.
 
 ### Changed
 
@@ -110,6 +111,9 @@
 - `setup` says when no process of the app runs after a launch that did not attach, instead of saying it was launched.
 - `ci setup`'s time estimate counts only the cases whose targets include the CI target, and says how many it left out.
 - A headless host started again for `app.relaunch` (one per case with `--host-command`) warns that the app came back with empty storage, and names `--keep-hosts`.
+- `record` names a touch after the control the native hit test says it reached, so a press on an open sheet or modal is no longer recorded as the control under it. It takes a touch as a press unless the finger moved more than 10 points. It drafts a swipe of a target as `app.swipe`, and includes a press made just before `record start`. The way it drafts to the start screen leaves out navigations with no visible trigger.
+- An `optional: true` press of a target that is there but moving (an auto-advancing carousel) waits for it to hold still, as a plain press does, and says so when it is skipped because it never did.
+- `crawl` finds a change in place anywhere on the screen after a press (a balance emptied by an eye button), not only when every element kept its frame, and checks that pressing again makes the screen read as before. A press that also wrote is listed but not pressed again.
 
 ## 0.7.6
 

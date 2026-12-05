@@ -606,7 +606,7 @@ export const runsCommands = [
     group: 'runs',
     summary: 'Watch what a person does in the app; Ctrl-C writes a flow with what each step caused',
     details:
-      'Touches are traced on Simulator and emulator development builds mounted with auto(). In a terminal, `record` watches until Ctrl-C and writes a flow (a host records routes and requests only); lines typed on stdin run as commands meanwhile. Over MCP or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop` drafts a case from it: each touch as a step on its testID or text (with nth when several match), what was typed into a field, the screens it led to and the writes it sent, the way to where it began, and checks of where it ended to keep or drop. Hosts that trace no touches (headless, Lynkeus FastSim) refuse to start.',
+      'Touches are traced on Simulator and emulator development builds mounted with auto(). In a terminal, `record` watches until Ctrl-C and writes a flow (a host records routes and requests only); lines typed on stdin run as commands meanwhile. Over MCP or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop` drafts a case from it: each touch as a step on its testID or text (with nth when several match), resolved to the control the touch reached on the topmost layer (an open sheet, not the screen under it), a touch whose finger moved past a few points left as a commented-out drag, a swipe a tool made of a target as `app.swipe`, a press made just before `record start` included, what was typed into a field, the screens it led to and the writes it sent, the way to where it began (only through controls a case can press), and checks of where it ended to keep or drop. Hosts that trace no touches (headless, Lynkeus FastSim) refuse to start.',
     positionals: [
       { name: 'action', help: 'start or stop (MCP and session)', choices: ['start', 'stop'] },
       { name: 'id', help: 'stop: the case id (default recorded-<time>)' },
@@ -623,7 +623,7 @@ export const runsCommands = [
     mcp: 'core',
     mcpOmit: ['out', 'so-far', 'screenshots'],
     mcpDetails:
-      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses meanwhile are recorded too: around a flow you drive, start and stop draft its case in one call instead of writing it step by step.',
+      'When the person wants to show the agent what to test: action start, then ask them to use the app on the Simulator or emulator, then action stop (write: true saves the case). Run the drafted case with case_run to verify it, and fill its TODOs. Your own presses and target swipes meanwhile are recorded too, and a press made right before start is its first step: around a flow you drive, start and stop draft its case in one call instead of writing it step by step.',
     run: async (ctx) => {
       const [action, id] = ctx.args;
       if (action === 'start') return startRecording(ctx);

@@ -168,7 +168,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. |
-| `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. |
+| `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
 | `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
 | `js` | boolean | `false` | Call the element's `onPress` directly instead of synthesizing a touch. |

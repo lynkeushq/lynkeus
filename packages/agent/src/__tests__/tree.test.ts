@@ -4,7 +4,7 @@ import { Dimensions, Platform } from 'react-native';
 
 import { touch } from '../native';
 import type { Element } from '../protocol';
-import { moveToViews, snapshotElements } from '../tree';
+import { controlAt, moveToViews, snapshotElements } from '../tree';
 
 type FakeFiber = {
   tag: number;
@@ -509,6 +509,38 @@ describe('snapshotElements', () => {
     const username = snapshotElements().elements.find((e) => e.testId === 'username')!;
     expect(username.covered).toBe(true);
     expect(username.touchAt).toBeUndefined();
+  });
+});
+
+describe('controlAt', () => {
+  const el = (i: number, testId: string, frame: Element['frame'], extra: Partial<Element> = {}): Element => ({
+    i,
+    kind: 'button',
+    testId,
+    frame,
+    enabled: true,
+    depth: 1,
+    tag: 100 + i,
+    ...extra,
+  });
+  // A card under an open sheet, and the sheet's own close area over it: the card is smaller, and covered.
+  const card = el(0, 'card-button', { x: 20, y: 500, w: 100, h: 60 }, { covered: true });
+  const closable = el(1, 'bottom-sheet-closable-area', { x: 0, y: 0, w: 390, h: 600 });
+  const behind = el(2, 'header-close-button', { x: 340, y: 520, w: 40, h: 40 }, { hidden: 'behind-modal' });
+
+  it('takes the first control on the native hit test chain', () => {
+    expect(controlAt([card, closable, behind], { x: 60, y: 530 }, [999, 101, 1])?.testId).toBe('bottom-sheet-closable-area');
+  });
+
+  it('without a chain, never takes what the sheet covers or hides, however small', () => {
+    expect(controlAt([card, closable], { x: 60, y: 530 })?.testId).toBe('bottom-sheet-closable-area');
+    expect(controlAt([closable, behind], { x: 350, y: 530 })?.testId).toBe('bottom-sheet-closable-area');
+  });
+
+  it('takes the smallest of nested controls that are not covered', () => {
+    const row = el(3, 'row', { x: 0, y: 100, w: 390, h: 60 });
+    const send = el(4, 'send-button', { x: 300, y: 110, w: 60, h: 40 });
+    expect(controlAt([row, send], { x: 320, y: 120 })?.testId).toBe('send-button');
   });
 });
 

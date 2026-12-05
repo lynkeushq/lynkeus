@@ -184,7 +184,7 @@ Elements that are hidden are never matched, with one exception: an `inert` eleme
 | [`idle`](#idle) | `{ quietMs?, timeoutMs?, after? }` | `{ commit, idle }` |
 | [`deepLink`](#deeplink) | `{ url }` | `{ opened }` |
 | [`requests`](#requests) | `{ since? }` | `{ inFlight, held, requests }` |
-| [`trace`](#trace) | `{ since? }` | `{ last, events }` |
+| [`trace`](#trace) | `{ since? }` | `{ last, events, now? }` |
 | [`dismissKeyboard`](#dismisskeyboard) | none | `true` |
 | [`batch`](#batch) | `{ calls }` | `{ results }` |
 | [`debug`](#debug) | any | what the tree walker can see |
@@ -313,7 +313,7 @@ It also looks inside values: a URL's query, JSON kept as text and `name=value` p
 
 ### `trace`
 
-Answers `{ last, events }`: the sequence number of the newest entry, and the recent entries as [`TraceEvent`](#traceevent)s. With `since`, only entries whose `seq` is greater. The app keeps the last 500.
+Answers `{ last, events, now }`: the sequence number of the newest entry, the recent entries as [`TraceEvent`](#traceevent)s, and the app's clock as it answered, which the entries' `t` are on (`now` from agent 0.7.7). With `since`, only entries whose `seq` is greater. The app keeps the last 500.
 
 Pass the `last` you got as the next `since` to read only what is new.
 
@@ -488,8 +488,8 @@ Every entry has `seq` (a sequence number) and `t` (a timestamp in milliseconds),
 | `request` | `method`, `url`, `status?`, `ms?`, `error?`, `mocked?` | A request finished. |
 | `store` | `store`, `changed` | A store observed with `qa.observe` changed. `changed` maps each top-level key that changed to `{ from, to }`. The two values are kept short: an object as its number of keys (`{3}`), an array as its length (`[12]`), a string over 80 characters cut, and the value of a key named like a secret (`token`, `password`, `session`, …) as `…`. The `stores` command returns the state in full. |
 | `event` | `name`, `props?`, `route?` | The app reported an analytics event through `qa.event`. |
-| `command` | `method`, `ms`, `error?` | The driver ran a method that acts. Reads such as `screen`, `find` and `waitFor` are left out, unless they fail. |
-| `touch` | `x`, `y`, `testId?`, `text?`, `route?` | A person touched the screen, on a device build mounted with `auto()`. |
+| `command` | `method`, `ms`, `error?`, `target?`, `direction?` | The driver ran a method that acts. Reads such as `screen`, `find` and `waitFor` are left out, unless they fail. A `swipe` of a target carries the `target` and `direction` it was given, so a recording can draft it as a step (agent 0.7.7 and later). |
+| `touch` | `x`, `y`, `testId?`, `text?`, `route?`, `moved?` | A person touched the screen, on a device build mounted with `auto()`. The control is the one the native hit test says the touch reached, so a sheet or modal comes before what it covers. `moved` is how far, in points, the finger went from where it came down (agent 0.7.7 and later). |
 | `stall` | `renders`, `windowMs`, `component?` | The headless host broke a runaway render loop. |
 | `crash` | `message`, `stack?`, `route?` | Something threw where nothing caught it, and the screen may be gone. |
 

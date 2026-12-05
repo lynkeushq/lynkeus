@@ -337,6 +337,36 @@ test('an optional press of something that is not there is skipped, not failed', 
   );
 });
 
+test('an optional press waits for a target that is there but moving, and says so when it never held still', async () => {
+  const c = parseCase('---\nid: opt-moving\n---\nsteps:\n  - app.press: { target: "#refresh", optional: true, timeoutMs: 800 }\n', 'opt-moving.md');
+  // An auto-advancing carousel: the app never goes quiet, and the control slides through without ever holding still.
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const waits: number[] = [];
+  (device as unknown as { idle: () => Promise<unknown> }).idle = async () => ({ commit: 9, idle: false });
+  (device as unknown as { waitFor: (p: { timeoutMs: number }) => Promise<never> }).waitFor = async (p) => {
+    waits.push(p.timeoutMs);
+    throw new Error('Timed out');
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped'],
+  );
+  assert.deepEqual(waits, [300, 800]);
+  assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(optional\) was skipped because it kept moving, not because it was absent: .*800 ms/);
+  // Once it holds still in the longer wait, it is pressed.
+  let tries = 0;
+  (device as unknown as { waitFor: () => Promise<unknown> }).waitFor = async () => {
+    if (++tries === 1) throw new Error('Timed out');
+    return { waitedMs: 400 };
+  };
+  const pressed = await runCase(c, { base, config, fixtures });
+  assert.equal(pressed.result, 'passed', JSON.stringify(pressed.steps));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 1);
+});
+
 test('an optional press is skipped when its one-time control disappears before the native tap', async () => {
   const c = parseCase('---\nid: opt-race\n---\nsteps:\n  - app.press: { target: "#refresh", optional: true }\n', 'opt-race.md');
   const { base } = fakeApp();

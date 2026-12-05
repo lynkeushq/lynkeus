@@ -687,6 +687,13 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
 };
 
 /** Two frames byte for byte alike: the same picture from the same device. */
+/** Whether the app's tree holds the target in any state: hidden, outside the window, or under something. */
+const treeHolds = async (d: Device, target: Target): Promise<boolean> => {
+  const screen = await d.screen().catch(() => undefined);
+  if (!screen || 'x' in target || 'i' in target) return false;
+  return screen.elements.some((e) => ('testId' in target ? e.testId === target.testId : e.text === target.text || e.accessibilityLabel === target.text));
+};
+
 const sameFile = (a: string, b: string): boolean => {
   try {
     return fs.readFileSync(a).equals(fs.readFileSync(b));
@@ -1557,16 +1564,35 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       else delete params.nth;
     }
     delete params.contains;
+    const shownAs = 'testId' in target ? `#${target.testId}` : 'text' in target ? JSON.stringify(target.text) : 'its target';
+    const movingNote = (ms: number) =>
+      `app.press ${shownAs} (optional) was skipped because it kept moving, not because it was absent: it was in the app's tree but never held still in the window for ${ms} ms (a carousel that advances by itself moves it); give the step a longer timeoutMs, or stop what moves it first`;
+    const optionalWait = typeof params.timeoutMs === 'number' ? (params.timeoutMs as number) : 3000;
     if (params.optional === true) {
       // Decided once the app has gone quiet: what it presses (a one-time question, a promo) arrives a moment
       // after the screen before it, and a fast host gets here first.
-      const there = await timed('target', async () => {
-        await d.idle({ quietMs: 150, timeoutMs: 1000 }).catch(() => undefined);
-        return d.waitFor({ target, timeoutMs: 300 }).then(
+      const there = await timed('target', async (): Promise<boolean | 'moving'> => {
+        const quiet = (await d.idle({ quietMs: 150, timeoutMs: 1000 }).catch(() => undefined)) as { idle?: boolean } | undefined;
+        const shown = () =>
+          d.waitFor({ target, timeoutMs: 300 }).then(
+            () => true,
+            () => false,
+          );
+        if (await shown()) return true;
+        // In the tree but not in the window, or on a screen that never went quiet (an auto-advancing carousel): moving,
+        // not absent. It gets the wait a press gets for its control to hold still before it is skipped.
+        const inTree = await treeHolds(d, target);
+        if (!inTree && quiet?.idle !== false) return false;
+        const found = await d.waitFor({ target, timeoutMs: optionalWait }).then(
           () => true,
           () => false,
         );
+        return found || (inTree ? 'moving' : false);
       });
+      if (there === 'moving') {
+        warn(movingNote(optionalWait));
+        return 'skipped';
+      }
       if (!there) return 'skipped';
     }
     await timed('target', () => pressable(d, target, params));
@@ -1580,7 +1606,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       pressMoved = moved ? { at: steps.length, note: movedNote(moved) } : undefined;
     } catch (error) {
       // A one-time sheet can disappear between the presence check and the native press.
-      if (params.optional === true && error instanceof Error && error.message.includes('No element matches')) return 'skipped';
+      if (params.optional === true && error instanceof Error && error.message.includes('No element matches')) {
+        if (/while the press waited for it to hold still/.test(error.message)) warn(movingNote(optionalWait));
+        return 'skipped';
+      }
       throw error;
     }
     return undefined;

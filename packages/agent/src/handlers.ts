@@ -689,7 +689,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       return { opened: params.url };
     },
     requests: (params) => ({ inFlight: requestsInFlight(), held: requestsHeld(), requests: recentRequests(params?.since) }),
-    trace: (params) => ({ last: lastSeq(), events: traceSince(params?.since) }),
+    trace: (params) => ({ last: lastSeq(), events: traceSince(params?.since), now: Date.now() }),
     dismissKeyboard: async () => {
       await backend.dismissKeyboard();
       return true;

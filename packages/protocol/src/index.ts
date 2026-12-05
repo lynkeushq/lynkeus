@@ -145,11 +145,13 @@ export type TraceEvent = { seq: number; t: number } & (
   | { kind: 'store'; store: string; changed: Record<string, { from: unknown; to: unknown }> }
   /** Something the app told its analytics, through `qa.event`. */
   | { kind: 'event'; name: string; props?: Record<string, unknown>; route?: string }
-  | { kind: 'command'; method: string; ms: number; error?: string }
+  /** `target` and `direction`: what a swipe was given, so a recording drafts it as the step it was. */
+  | { kind: 'command'; method: string; ms: number; error?: string; target?: Target; direction?: 'up' | 'down' | 'left' | 'right' }
   /** The host broke a runaway render loop: `renders` updates in `windowMs`. */
   | { kind: 'stall'; renders: number; windowMs: number; component?: string }
   /** A finger on the screen (device builds mounted with `auto()`), resolved to the element under it. */
-  | { kind: 'touch'; x: number; y: number; testId?: string; text?: string; route?: string }
+  /** `moved`: how far the finger went from where it came down, in points: a drag that scrolled, past a few. */
+  | { kind: 'touch'; x: number; y: number; testId?: string; text?: string; route?: string; moved?: number }
   /** Something threw where nothing caught it, and the screen may be gone. */
   | { kind: 'crash'; message: string; stack?: string; route?: string }
 );
@@ -222,7 +224,8 @@ export type CoreMethods = {
   };
   trace: {
     params: { since?: number } | undefined;
-    result: { last: number; events: TraceEvent[] };
+    /** `now`: the app's clock as it answered, which the events' `t` are on. */
+    result: { last: number; events: TraceEvent[]; now?: number };
   };
   dismissKeyboard: { params: undefined; result: boolean };
   /** Several calls in one round trip, in order; stops at the first error. */
