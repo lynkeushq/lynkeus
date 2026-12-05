@@ -24,7 +24,7 @@ One line per element: index, kind, #testId, label, value and state (`!disabled`,
 
 A finger on an element
 
-Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.
+Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.
 
 | Argument | |
 |---|---|
@@ -102,7 +102,7 @@ Until a route or element appears (or leaves), any of several targets appears, or
 | `--nth <n>` | the nth match, from 0 |
 | `--anyOf <target>` | accept any of these targets (repeatable) |
 | `--gone` | until it leaves the screen |
-| `--scroll` | scroll until it is in the window and not covered (by a tab bar, a header) |
+| `--scroll` | scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped |
 | `--enabled` | until it is present, enabled and taking touches (a form button that waits on its fields, a pager whose last page has not landed) |
 | `--timeout <ms>` | give up after (default `10000`) |
 | `--since <seq>` | a trace mark: a route reached after it counts, even if already left |

@@ -64,6 +64,7 @@
 
 ### Fixed
 
+- A scroll wait (`app.wait` with `scroll: true`) never swipes a pager (tabs swiped sideways) to reach a target. It scrolls the page strictly vertically, starts off carousels, prefers the match that is across the window, and says when the target is only on another page of the pager. A carousel is still swiped along its own row. A press right after a swipe, on a device, waits for the scroll to stop coasting. The agent marks elements inside a sideways container with `across`.
 - A press on a device waits, up to a second, for a screen that is still committing to stop moving and measures its target again, so a control pushed down by content loading above it is pressed where it ends up. A control that still moves out from under the finger is named in the press's answer and in the failure of the step after it, with `app.idle` as the fix. The agent's `press` answer carries `moved`.
 - `crawl` no longer presses switches, checkboxes or other toggles (role `switch`/`checkbox`/`radio`/`togglebutton`, a checked state, a row holding a native switch): what they change could stay changed on the device and break later cases. The summary lists them; `--toggles` or `crawl.toggles: true` presses each and flips it back right after. The agent marks such controls `toggle` in `screen`.
 - A crawl press that opens an in-app browser (`SFSafariViewController`, a Custom Tab) or another view the app did not draw is recorded as leaving the app, never pressed again; the crawl relaunches the app to close it and goes on, instead of failing every later press under it.
