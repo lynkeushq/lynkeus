@@ -62,11 +62,31 @@ const members = (body: string): string[] => {
   return out;
 };
 
-const freeShape = (shape: string): boolean => {
-  if (/(^|\|)\s*undefined\s*(\||$)/.test(shape)) return true;
-  if (!shape.startsWith('{')) return true;
-  return members(bodyAt(shape, 0)).every((m) => /^['"]?[\w$]+['"]?\?/.test(m) || m.startsWith('['));
+// A union's branches at its top level: `| { id: string } | { item: Item }` is two, each of which needs a param.
+const branches = (shape: string): string[] => {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i <= shape.length; i++) {
+    const c = shape[i];
+    if (c === '{' || c === '(' || c === '[' || c === '<') depth++;
+    else if (c === '}' || c === ')' || c === ']' || (c === '>' && shape[i - 1] !== '=')) depth--;
+    else if (i === shape.length || (depth === 0 && c === '|')) {
+      const branch = shape.slice(from, i).trim();
+      if (branch) out.push(branch);
+      from = i + 1;
+    }
+  }
+  return out;
 };
+
+// Free unless every branch is an object literal with a required key: `undefined`, all keys optional, or a type not
+// spelled out here (an alias, a generic) may be opened without params.
+const freeShape = (shape: string): boolean =>
+  branches(shape).some((branch) => {
+    if (branch === 'undefined' || !branch.startsWith('{')) return true;
+    return members(bodyAt(branch, 0)).every((m) => /^['"]?[\w$]+['"]?\?/.test(m) || m.startsWith('['));
+  });
 
 /** The routes of every `…ParamList` type (or the type a navigator is created with) in these files. */
 const declared = (files: string[]): RouteParamsInfo[] => {
@@ -101,14 +121,15 @@ const NO_FALLBACK = String.raw`(?!\s*(?:\?\?|\|\||\?\.|&&|\?(?!\.)))`;
 const READS_PARAMS = [
   new RegExp(`${ROUTE_PARAMS}(?:\\.[A-Za-z_$]|\\[)`, 'g'),
   new RegExp(String.raw`\}\s*=\s*(?:[\w$]+\.)?` + ROUTE_PARAMS + String.raw`(?![\w$.\[])` + NO_FALLBACK, 'g'),
-  new RegExp(String.raw`\bin\s+(?:[\w$]+\.)?` + ROUTE_PARAMS + String.raw`(?![\w$.\[])` + NO_FALLBACK, 'g'),
+  // An `in` test throws on undefined whatever follows it (`'id' in params ? … : …`).
+  new RegExp(String.raw`\bin\s+(?:[\w$]+\.)?` + ROUTE_PARAMS + String.raw`(?![\w$.\[])`, 'g'),
 ];
 // `params` taken out of the route with no default (`const { params } = route`, `({ route: { params } })`), then read.
 const PARAMS_TAKEN = /\{[^{}=]*\bparams\b(?!\s*[=:])[^{}=]*\}\s*=\s*(?:[\w$]+\.)?(?:route\b|useRoute(?:<[^()]*?>)?\(\))|\broute\s*:\s*\{\s*params\s*\}/;
 const READS_TAKEN = [
   /(?<![.\w$])params!?(?:\.[A-Za-z_$]|\[)/g,
   new RegExp(String.raw`\}\s*=\s*params(?![\w$.\[])` + NO_FALLBACK, 'g'),
-  new RegExp(String.raw`\bin\s+params(?![\w$.\[])` + NO_FALLBACK, 'g'),
+  /\bin\s+params(?![\w$.[])/g,
 ];
 
 /** Where a screen's source reads its params with no default, as `route.params.id (Detail.tsx:12)`; undefined when it does not. */
@@ -151,6 +172,38 @@ export const readRouteParams = (root: string, paramsFile?: string, graph?: Scree
   return [...out.values()];
 };
 
+// An entry's type from `at`: an object literal, a line, or a union of them over several lines (`| { id: string }`).
+const shapeAt = (text: string, at: number): string => {
+  const parts: string[] = [];
+  let i = at;
+  for (;;) {
+    while (/\s/.test(text[i] ?? '')) i++;
+    if (text[i] === '|') {
+      i++;
+      while (/\s/.test(text[i] ?? '')) i++;
+    }
+    if (text[i] === '{') {
+      const body = bodyAt(text, i);
+      parts.push(`{${body}}`);
+      i += body.length + 2;
+    } else {
+      const end = text.indexOf('\n', i);
+      const line = text.slice(i, end === -1 ? undefined : end).trim();
+      parts.push(line);
+      i = end === -1 ? text.length : end;
+      if (!line.endsWith('|')) {
+        if (!/^\s*\|/.test(text.slice(i))) break;
+        continue;
+      }
+    }
+    if (!/^\s*\|/.test(text.slice(i))) break;
+  }
+  return parts
+    .join(' | ')
+    .replace(/\|\s*\|/g, '|')
+    .replace(/[;,]$/, '');
+};
+
 const typedRouteParams = (root: string, paramsFile?: string): RouteParamsInfo[] => {
   const named = path.join(root, paramsFile ?? DEFAULT_FILE);
   if (paramsFile !== undefined || fs.existsSync(named)) {
@@ -160,8 +213,7 @@ const typedRouteParams = (root: string, paramsFile?: string): RouteParamsInfo[] 
     // A file of quoted entries with no ParamList type around them (generated route maps).
     const text = withoutComments(fs.readFileSync(named, 'utf8'));
     return [...text.matchAll(/'([A-Z][\w.]+)':\s*/g)].map((match) => {
-      const at = match.index + match[0].length;
-      const shape = text[at] === '{' ? `{${bodyAt(text, at)}}` : text.slice(at, text.indexOf('\n', at)).trim().replace(/[;,]$/, '');
+      const shape = shapeAt(text, match.index + match[0].length);
       return { route: match[1]!, free: freeShape(shape), shape: shape.replace(/\s+/g, ' ').slice(0, 120) };
     });
   }

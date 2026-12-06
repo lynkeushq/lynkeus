@@ -113,6 +113,39 @@ const ASKS_FOR: [string, RegExp][] = [
 // What `os permissions grant` takes (granted after the prompt showed, a Simulator still queues it: before the run).
 const GRANTABLE = new Set(['camera', 'photos', 'microphone', 'location', 'contacts', 'calendar', 'reminders', 'motion', 'notifications']);
 
+const EARLIER = ', in an earlier smoke run; name the route to open it again';
+
+/**
+ * The routes earlier smoke runs (sibling folders of `outDir`) skipped because they threw or crashed the app when opened
+ * without params, with why; a later run that opened one (named) forgets it.
+ */
+const earlierSkips = (outDir: string): Map<string, string> => {
+  const parent = path.dirname(outDir);
+  const learned = new Map<string, string>();
+  let runs: string[] = [];
+  try {
+    // Run folders are named by their start time, so they sort in the order they ran.
+    runs = fs
+      .readdirSync(parent)
+      .filter((d) => /^\d{4}-\d\d-\d\dT/.test(d) && path.join(parent, d) !== outDir)
+      .sort();
+  } catch {
+    return learned;
+  }
+  for (const run of runs) {
+    let summary: { results?: { route: string }[]; skipped?: SmokeSkip[] };
+    try {
+      summary = JSON.parse(fs.readFileSync(path.join(parent, run, 'summary.json'), 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const r of summary.results ?? []) learned.delete(r.route);
+    for (const s of summary.skipped ?? [])
+      if (s.by === 'threw' || s.by === 'crashed' || s.why.endsWith(EARLIER)) learned.set(s.route, s.why.replace(EARLIER, ''));
+  }
+  return learned;
+};
+
 // A native transition runs on after the JavaScript is quiet (a picture shows the screen before, then half of the
 // push): wait out a push, then take pictures until two in a row match.
 const stillShot = async (device: Device, file: string): Promise<void> => {
@@ -137,6 +170,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   // and its screens are opened instead. Named whole in `only`, it is tried.
   const containers = new Set(navigatorRoutes(graph));
   const navigators: string[] = [];
+  const learned = earlierSkips(options.outDir);
   const routes = Object.keys(graph.screens)
     .filter((r) => (options.only ? options.only.some((o) => r === o || r.startsWith(o)) : true))
     .sort()
@@ -148,8 +182,14 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     // A route whose params are unknown is tried: what it cannot do without one shows as its problem.
     .filter((route) => {
       const known = params.get(route);
-      if (known?.free ?? true) return true;
-      skipped.push({ route, why: known!.why ?? `its params type requires one: ${known!.shape}`, by: 'read' });
+      if (known && !known.free) {
+        skipped.push({ route, why: known.why ?? `its params type requires one: ${known.shape}`, by: 'read' });
+        return false;
+      }
+      // One an earlier run found throwing or crashing the app without params is not opened again, unless named.
+      const before = learned.get(route);
+      if (!before || options.only?.includes(route)) return true;
+      skipped.push({ route, why: `${before}${EARLIER}`, by: 'read' });
       return false;
     });
   fs.mkdirSync(options.outDir, { recursive: true });

@@ -605,3 +605,39 @@ test('on the headless host smoke mounts the app again, keeping what it stored', 
   );
   assert.ok(run.results.find((r) => r.route === 'Settings')!.ok);
 });
+
+test('a route an earlier smoke run found throwing without params is not opened again unless named', async () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-earlier-'));
+  fs.mkdirSync(path.join(parent, '2026-01-01T00-00-00-000Z'));
+  fs.writeFileSync(
+    path.join(parent, '2026-01-01T00-00-00-000Z', 'summary.json'),
+    JSON.stringify({ results: [], skipped: [{ route: 'Detail', why: 'it threw when opened without params: TypeError: x', by: 'threw' }] }),
+  );
+  const opened: string[] = [];
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => void opened.push(name),
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ route: opened.at(-1) ?? 'About', path: [opened.at(-1) ?? 'About'], window: { w: 390, h: 844 }, elements: [] }),
+  } as unknown as Device;
+  const graph = { screens: { About: {}, Detail: {} } };
+  const first = await smoke({ device, graph: graph as never, appRoot: parent, outDir: path.join(parent, '2026-01-02T00-00-00-000Z'), routeParams: [] });
+  assert.deepEqual(opened, ['About']);
+  assert.deepEqual(first.skipped, [
+    { route: 'Detail', why: 'it threw when opened without params: TypeError: x, in an earlier smoke run; name the route to open it again', by: 'read' },
+  ]);
+  // Remembered through the run that skipped it, and opened when named.
+  const named = await smoke({
+    device,
+    graph: graph as never,
+    appRoot: parent,
+    outDir: path.join(parent, '2026-01-03T00-00-00-000Z'),
+    routeParams: [],
+    only: ['Detail'],
+  });
+  assert.deepEqual(named.skipped, []);
+  assert.deepEqual(opened, ['About', 'Detail']);
+  const after = await smoke({ device, graph: graph as never, appRoot: parent, outDir: path.join(parent, '2026-01-04T00-00-00-000Z'), routeParams: [] });
+  assert.deepEqual(after.skipped, []);
+});
