@@ -219,7 +219,7 @@ test('status lists where cases run, reverses Android to the port, and marks what
   assert.deepEqual(
     up.checks.map((c) => `${c.ok ? '✓' : '○'} ${c.what}`),
     [
-      '✓ iOS Simulator: iPhone 17 Pro (booted)',
+      '✓ iOS Simulator: iPhone 17 Pro (booted, AAAA-1111)',
       '✓ Android emulator: emulator-5554 (adb reverse tcp:8200 done)',
       '✓ headless, in Node with no simulator: ready',
       '✓ Lynkeus FastSim: 0.9.0, ios',
@@ -228,6 +228,24 @@ test('status lists where cases run, reverses Android to the port, and marks what
   assert.equal(
     up.advice,
     'write cases on FastSim; a case is done when `case run --on targets` passes on the targets the project declared (cases.targets); in CI: FastSim hosts side by side (`case run --jobs <n> --host-command`, see its README)',
+  );
+});
+
+test('status and case run --on ios tell the same Simulator facts: a failed simctl is not "none booted", one shut down since is named', async () => {
+  const unknown = runTargets({
+    port: 8123,
+    simulators: [],
+    simulatorsError: 'xcrun: error: unable to find utility "simctl"',
+    android: [],
+    headless: headlessReady,
+    fastsim: [],
+  });
+  assert.equal(unknown.checks[0]!.what, 'iOS Simulator: not known (xcrun simctl failed: xcrun: error: unable to find utility "simctl")');
+  const { noSimulatorBooted } = await import('../device/devices.js');
+  assert.equal(noSimulatorBooted(undefined), 'no iOS Simulator is booted (xcrun simctl lists none)');
+  assert.match(
+    noSimulatorBooted({ at: new Date(2026, 11, 6, 15, 49, 2).getTime(), devices: [sim] }),
+    /^no iOS Simulator is booted now \(xcrun simctl lists none\): iPhone 17 Pro \(AAAA-1111\) was booted when Lynkeus asked at 15:49:02, and has been shut down since$/,
   );
 });
 

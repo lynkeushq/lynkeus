@@ -425,6 +425,7 @@ export const headlessCommands = [
         attached,
         port,
         simulators: found?.simulators,
+        ...(found?.simulatorsError ? { simulatorsError: found.simulatorsError } : {}),
         android: found?.android.map((d) => ({ ...d, reversed: reversed.includes(d.id) })),
         headless: runtime.headlessCheck(ctx.root, entryOf(ctx)),
         headlessRecord: headlessRecord(ctx.root),

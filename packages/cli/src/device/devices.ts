@@ -15,6 +15,14 @@ export type DeviceInfo = {
   connected: boolean;
 };
 
+/** The Simulators this process last found booted, and when: a later answer of none is told against it. */
+let lastBooted: { at: number; devices: DeviceInfo[] } | undefined;
+
+/**
+ * The booted iOS Simulators, as `xcrun simctl` lists them now: the one source `status`, `case run --on` and setup ask.
+ * Each asks at its own moment, so a Simulator shut down between two calls is booted for the first and not the second;
+ * `simulatorsLastSeen` keeps what an earlier call found, for the later one to say so.
+ */
 export const bootedSimulators = async (): Promise<DeviceInfo[]> => {
   // No Xcode (Linux, CI) means no simulators, not a crash: the app may be hosted headless.
   let stdout: string;
@@ -25,10 +33,22 @@ export const bootedSimulators = async (): Promise<DeviceInfo[]> => {
     throw error;
   }
   const parsed = JSON.parse(stdout) as { devices: Record<string, { udid: string; name: string; state: string }[]> };
-  return Object.values(parsed.devices)
+  const booted = Object.values(parsed.devices)
     .flat()
     .filter((d) => d.state === 'Booted')
-    .map((d) => ({ id: d.udid, name: d.name, platform: 'ios', type: 'simulator', connected: true }));
+    .map((d): DeviceInfo => ({ id: d.udid, name: d.name, platform: 'ios', type: 'simulator', connected: true }));
+  if (booted.length) lastBooted = { at: Date.now(), devices: booted };
+  return booted;
+};
+
+export const simulatorsLastSeen = (): { at: number; devices: DeviceInfo[] } | undefined => lastBooted;
+
+/** Why no iOS Simulator is there, with the one an earlier call of this process found booted when there was one. */
+export const noSimulatorBooted = (seen: { at: number; devices: DeviceInfo[] } | undefined): string => {
+  if (!seen) return 'no iOS Simulator is booted (xcrun simctl lists none)';
+  const time = new Date(seen.at).toTimeString().slice(0, 8);
+  const names = seen.devices.map((d) => `${d.name} (${d.id})`).join(', ');
+  return `no iOS Simulator is booted now (xcrun simctl lists none): ${names} was booted when Lynkeus asked at ${time}, and has been shut down since`;
 };
 
 /** The serials `adb devices` lists as ready, in its order; none when there is no adb to ask. */
