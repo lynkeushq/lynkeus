@@ -4,7 +4,7 @@
  * only launching, screenshots and the status bar go through simctl or adb.
  */
 import { AgentServer } from 'lynkeus-client';
-import type { CoreMethods, HelloEvent, Screen, TraceEvent } from 'lynkeus-protocol';
+import type { CoreMethods, HelloEvent, LogBoxEntry, Screen, TraceEvent } from 'lynkeus-protocol';
 
 import { portFromEnv, readToken } from '../config.js';
 import { withoutHost } from '../knowledge/problems.js';
@@ -57,6 +57,7 @@ export const nextHello = (server: Pick<AgentServer, 'on' | 'off'>, timeoutMs: nu
 const OBSERVING = new Set([
   'events',
   'logs',
+  'logbox',
   'analytics',
   'networkBodies',
   'traceContext',
@@ -72,6 +73,47 @@ const OBSERVING = new Set([
 // After Lynkeus starts the app again, the commands that follow wait this long for it to attach: a development build
 // fetching its bundle from Metro can take well past the 10 s an app that just left gets.
 const RELAUNCH_BACK_MS = 60_000;
+
+/**
+ * Starts the app again keeping what it stored, the way its target can: a phone's app is terminated and launched
+ * (simctl, adb), which needs its id; FastSim runs the app's JavaScript over in its own process (`relaunch`); a headless
+ * host mounts the app again (`reset` with `relaunch`). Neither host has a device id simctl or adb would know.
+ */
+export const startAppAgain = async (device: Device, appId: string | undefined, timeoutMs = RELAUNCH_BACK_MS): Promise<void> => {
+  // A phone's app that crashed said no hello since: what it said last tells the target.
+  const hello = device.server.hello;
+  if (onPhone({ hello: hello ?? device.lastHello })) {
+    if (!appId)
+      throw new Error(
+        'Lynkeus does not know the app’s bundle id or application id to relaunch it: set app in lynkeus.config.json, or pass --app (the app’s agent did not say it either)',
+      );
+    await device.launchApp(appId, { fresh: true });
+    return;
+  }
+  if (!device.server.connected || !hello)
+    throw new Error(
+      'the host is gone (it crashed or was stopped), and a host cannot be started again from here: start it again (fastsim_start, or the run’s host)',
+    );
+  if (hello.commands?.includes('relaunch')) {
+    // The call is answered by the process that comes back, its request resent on the new hello; held past the
+    // reconnect grace it fails instead, and the new process still holds the ask until a second call clears it.
+    const attached = nextHello(device.server, timeoutMs);
+    device.server.expectBack?.(timeoutMs);
+    const answered = device.command('relaunch', undefined, timeoutMs).then(
+      () => true,
+      () => false,
+    );
+    if (!(await attached.done)) throw new Error(`the app did not attach again within ${timeoutMs} ms of its relaunch on the host`);
+    if (!(await answered)) await device.command('relaunch', undefined, timeoutMs);
+    return;
+  }
+  // Only the headless host's own remount keeps storage: an app's `reset` on another host is its own (a sign-out, say).
+  if (hello.app?.runtime === 'headless') {
+    await device.command('reset', { relaunch: true });
+    return;
+  }
+  throw new Error('this host cannot start the app again by itself (it has no relaunch or reset command): start the host again');
+};
 
 export class Device {
   info: DeviceInfo;
@@ -163,6 +205,12 @@ export class Device {
       this.#resolving = undefined;
     }
     return this.info;
+  }
+
+  /** The app's hello on this connection, or the last one while it is away (crashed, relaunching). */
+  get lastHello(): HelloEvent | null {
+    this.#hello = this.server.hello ?? this.#hello;
+    return this.#hello;
   }
 
   /** The id the caller gave (config, --app), else the one the app said in its hello. */
@@ -370,10 +418,10 @@ export class Device {
   }
 
   /** A command the app registered with `qa.register`. */
-  command<T = unknown>(name: string, params?: unknown): Promise<T> {
+  command<T = unknown>(name: string, params?: unknown, timeoutMs?: number): Promise<T> {
     // An app's own command may move it anywhere (a reset, a sign-in); Lynkeus's own observers move nothing.
     if (!OBSERVING.has(name)) this.#walk?.acted(true);
-    return this.server.call<T>(name, params);
+    return this.server.call<T>(name, params, timeoutMs);
   }
 }
 
@@ -432,6 +480,48 @@ export const REMOTE_SYSTEM_VIEW = `a view ${NOT_DRAWN} is in front of it, drawn 
  * centre would land elsewhere; when every presented control is covered at once and the tree shows nothing on top,
  * what is over them is a native view of its own (expo-dev-client's onboarding sheet on a first launch, say).
  */
+/**
+ * A press whose target stood elsewhere right after the tap: the layout moved under the finger (a banner or an image
+ * arriving above it), and the press may have opened nothing or something else.
+ */
+export const movedNote = (moved: { from: { x: number; y: number }; to: { x: number; y: number } }): string =>
+  `the control moved while it was pressed (from ${Math.round(moved.from.x)},${Math.round(moved.from.y)} to ${Math.round(moved.to.x)},${Math.round(moved.to.y)}): content above it was still loading, so the press may have landed on what was there before. Let the screen settle first (\`app.idle\` before the press in a case, \`idle\` when driving) and press again`;
+
+/**
+ * React Native's LogBox in front of the app in a development build, with the error it shows: often a real bug in the
+ * app, worth reporting, and the reason presses under it fail.
+ */
+export const logboxNote = (screen: Pick<Screen, 'logbox'> | undefined): string | undefined => {
+  const box = screen?.logbox;
+  if (!box) return undefined;
+  const where = box.shown === 'inspector' ? 'its full-screen inspector covers the app' : 'its notification bar covers the bottom of the app';
+  return `React Native's LogBox is up (${where}) with ${logboxWhat(box)}${box.logs > 1 ? ` (${box.logs} logs)` : ''}; it is the app's own, worth reporting. To keep LogBox off the screen in runs, set "logbox": "dismiss" in lynkeus.config.json (the errors still go into the report)`;
+};
+
+const logboxWhat = (entry: LogBoxEntry): string =>
+  `${entry.level === 'warn' ? 'a warning' : entry.level === 'syntax' ? 'a syntax error' : 'an error'}: "${entry.message.split('\n')[0]?.slice(0, 200) ?? ''}"`;
+
+/**
+ * With "logbox": "dismiss", the agent closes LogBox each time it comes up, until its app restarts: asked again at every
+ * hello (a launch, a relaunch, a reload), so every command that drives the app keeps it closed, after a relaunch too.
+ */
+export const keepLogBoxOut = (device: Pick<Device, 'server'>, wanted: () => boolean): void => {
+  const ask = () => {
+    if (wanted() && device.server.hello?.commands?.includes('logbox')) void device.server.call('logbox', { keepOut: true }).catch(() => undefined);
+  };
+  if (device.server.connected) ask();
+  if (typeof device.server.on === 'function') device.server.on('hello', ask);
+};
+
+/** What LogBox showed and the agent closed since the last ask, for a run with `"logbox": "dismiss"`: one line each. */
+export const logboxDismissed = async (device: Pick<Device, 'command' | 'server'>, { warnings = true } = {}): Promise<string[]> => {
+  if (!device.server.hello?.commands?.includes('logbox')) return [];
+  const answer = await device.command<{ dismissed?: LogBoxEntry[] }>('logbox', {}).catch(() => undefined);
+  return (Array.isArray(answer?.dismissed) ? answer.dismissed : [])
+    .filter((e) => warnings || e.level !== 'warn')
+    .map((e) => `LogBox showed ${logboxWhat(e)} (closed by "logbox": "dismiss")`);
+};
+
 export const nativeCover = (screen: Pick<Screen, 'elements' | 'presenting' | 'system'>): string | undefined => {
   if (screen.system) return screen.elements.some((e) => e.system) ? SYSTEM_VIEW : REMOTE_SYSTEM_VIEW;
   const controls = screen.elements.filter((e) => !e.hidden && (e.kind === 'button' || e.kind === 'input'));
@@ -440,7 +530,7 @@ export const nativeCover = (screen: Pick<Screen, 'elements' | 'presenting' | 'sy
 
 export const describeScreen = (screen: Screen, options: DescribeOptions = {}): string => {
   const { limit = 80, all = false, frames = false, verbose = false } = options;
-  const layer = `${screen.presenting ? ` +${screen.presenting.modal ? 'modal' : 'overlay'}${screen.presenting.testId ? `#${screen.presenting.testId}` : ''}` : ''}${screen.system ? ' +system' : ''}`;
+  const layer = `${screen.presenting ? ` +${screen.presenting.modal ? 'modal' : 'overlay'}${screen.presenting.testId ? `#${screen.presenting.testId}` : ''}` : ''}${screen.system ? ' +system' : ''}${screen.logbox ? ' +logbox' : ''}`;
   // Plain views are layout; one that names itself (a testID, a label) is content.
   const named = screen.elements.filter((e) => e.kind !== 'view' || e.accessibilityLabel !== undefined || e.testId !== undefined);
   // What sits inside a button is the button: its icon is not something else to read or press.
@@ -483,6 +573,6 @@ export const describeScreen = (screen: Screen, options: DescribeOptions = {}): s
     return `${index}${e.kind}${id}${label ? ` ${quote(shortened(label))}` : ''}${value}${state}${at}`;
   });
   const rest = listed.length - lines.length;
-  const cover = nativeCover(screen);
+  const cover = logboxNote(screen) ?? nativeCover(screen);
   return [header, cover ? `! ${cover}` : '', ...lines, rest > 0 ? `… ${rest} more` : ''].filter(Boolean).join('\n');
 };

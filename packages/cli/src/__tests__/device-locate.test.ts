@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import type { AgentServer } from 'lynkeus-client';
 import type { HelloEvent } from 'lynkeus-protocol';
 
-import { appDevice, type DeviceInfo, type Platform, simulatorOfPeer } from '../device/devices.js';
+import { promptNote } from '../cases/runner.js';
+import { appDevice, type DeviceInfo, focusedWindowOf, permissionPromptOf, type Platform, simulatorOfPeer } from '../device/devices.js';
 import { Device } from '../device/driver.js';
 
 const sim = (id: string, name = 'iPhone 17 Pro'): DeviceInfo => ({ id, name, platform: 'ios', type: 'simulator', connected: true });
@@ -109,4 +110,29 @@ test('the process holding the app’s port says its Simulator', async (t) => {
       ? { stdout: 'p100\nn127.0.0.1:8123->127.0.0.1:52000\np200\nn127.0.0.1:52000->127.0.0.1:8123\n', stderr: '' }
       : { stdout: `/Users/x/Library/Developer/CoreSimulator/Devices/${udid}/data/Containers/Bundle/Application/A/Shop.app/Shop\n`, stderr: '' }) as never;
   assert.equal(await simulatorOfPeer(52000, exec), udid);
+});
+
+test('an Android permission prompt in front of the app is read from the focused window', () => {
+  const prompt =
+    '  mCurrentFocus=Window{4f2a u0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity}\n  mFocusedApp=ActivityRecord{…}';
+  assert.equal(permissionPromptOf(prompt), 'com.google.android.permissioncontroller');
+  assert.equal(permissionPromptOf('  mCurrentFocus=Window{9b1 u0 com.shop/com.shop.MainActivity}'), undefined);
+  assert.match(promptNote('com.google.android.permissioncontroller'), /an Android permission prompt .* `os permissions grant notifications`/);
+  assert.match(promptNote('inactive'), /inactive under a prompt the OS draws/);
+});
+
+test('whatever window is in front of an Android app is named, a permission prompt drawn by any activity of the controller too', () => {
+  assert.equal(
+    focusedWindowOf('  mCurrentFocus=Window{9b1 u0 com.android.vending/com.google.android.finsky.activities.MainActivity}'),
+    'com.android.vending/com.google.android.finsky.activities.MainActivity',
+  );
+  assert.equal(focusedWindowOf('  mCurrentFocus=Window{77 u0 NotificationShade}'), 'NotificationShade');
+  assert.equal(focusedWindowOf('  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{5c u0 com.shop/.MainActivity t12}'), 'com.shop/.MainActivity');
+  assert.equal(focusedWindowOf('nothing here'), undefined);
+  assert.equal(
+    permissionPromptOf(
+      '  mCurrentFocus=Window{4f u0 com.android.permissioncontroller/com.android.permissioncontroller.permission.ui.ReviewPermissionsActivity}',
+    ),
+    'com.android.permissioncontroller',
+  );
 });

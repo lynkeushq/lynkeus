@@ -57,6 +57,19 @@ const OWN_PROBES = new Set([
   'clock',
 ]);
 
+/** What a touch at a covered element's centre reaches instead, named as a step would: a testId, a text, else its kind and place. */
+export const coverName = (elements: Element[], el: Element): string => {
+  const by = el.coveredBy === undefined ? undefined : elements.find((e) => e.i === el.coveredBy);
+  if (!by) return 'covered: something is over it';
+  const f = by.frame;
+  const named = by.testId
+    ? `#${by.testId}`
+    : (by.text ?? by.value ?? by.accessibilityLabel ?? '')
+      ? JSON.stringify((by.text ?? by.value ?? by.accessibilityLabel ?? '').slice(0, 40))
+      : `a ${by.kind}`;
+  return `covered by ${named} at ${Math.round(f.x)},${Math.round(f.y)} ${Math.round(f.w)}×${Math.round(f.h)}`;
+};
+
 export type Finding = { rule: string; message: string };
 
 // React's test renderer warns about updates outside act() on the headless host: the host's doing, never why a step failed.
@@ -152,16 +165,32 @@ const nearestControls = (sought: string, els: Element[]): { near: boolean; named
   return { near: close.length > 0, named: [...new Set(shown.map(named))] };
 };
 
-/** The text on screen closest to the one sought, when one is close enough. */
-const closestText = (sought: string, texts: string[]): string | undefined => {
+/** A testId's words: `preference-security-settings-item` and `securitySettingsItem` both hold "security" and "settings". */
+const idWords = (id: string): Set<string> => words(fold(id.replace(/([a-z\d])([A-Z])/g, '$1 $2')));
+
+/**
+ * The text on screen closest to the one sought, when one is close enough, with the testId of the element that shows it.
+ * Texts as close as each other ("Security" and "Settings" for "Security settings") are told apart by the element's
+ * testId holding the sought words (`#preference-security-settings-item`), then by being a control rather than a label
+ * (a header), then by fewer edits.
+ */
+const closestText = (sought: string, els: Element[]): { text: string; testId?: string } | undefined => {
   const want = fold(sought);
-  let best: { text: string; score: number } | undefined;
-  for (const t of new Set(texts)) {
-    if (t === sought) continue;
-    const score = closeness(fold(t), want);
-    if (score > 0 && (!best || score > best.score)) best = { text: t, score };
-  }
-  return best?.text;
+  const wanted = [...words(want)];
+  const ranked = els
+    .filter((el) => !el.hidden || el.hidden === 'inert')
+    .flatMap((el) => {
+      const text = el.text ?? el.accessibilityLabel;
+      if (!text || text === sought) return [];
+      const score = Math.round(closeness(fold(text), want) * 1000);
+      if (score <= 0) return [];
+      const ids = el.testId ? idWords(el.testId) : undefined;
+      const named = ids && wanted.length ? wanted.filter((w) => ids.has(w)).length / wanted.length : 0;
+      return [{ text, testId: el.testId, score, named, control: el.kind === 'text' ? 0 : 1, edits: distance(fold(text), want) }];
+    })
+    .sort((a, b) => b.score - a.score || b.named - a.named || b.control - a.control || a.edits - b.edits);
+  const best = ranked[0];
+  return best && { text: best.text, ...(best.testId ? { testId: best.testId } : {}) };
 };
 
 const clip = (line: string) => {
@@ -290,6 +319,16 @@ const BODY_TROUBLE = /error|exception|fail|invalid|unexpected|undefined|null is 
 // Logged for other reasons than data: a missing translation, a deprecation.
 const NOT_ABOUT_DATA = /translation|MISSING_TRANSLATION|i18n|intl|deprecat/i;
 
+/**
+ * When the app's current screen began, on the requests' clock: the last press before it reached the route it is on,
+ * or its arrival there without one. Undefined when the trace says neither.
+ */
+const screenSince = (trace: TraceEvent[] | undefined): number | undefined => {
+  const arrived = trace?.findLast((t) => t.kind === 'route')?.t;
+  if (arrived === undefined) return undefined;
+  return trace!.findLast((t) => t.kind === 'touch' && t.t <= arrived)?.t ?? arrived;
+};
+
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   const els = e.screen.elements;
@@ -390,7 +429,7 @@ export const explain = (e: Evidence): Finding[] => {
     if (sought?.covered)
       out.push({
         rule: 'covered',
-        message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but covered: a sheet or overlay is over it. Close it, or press what covers it.`,
+        message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but ${sought.coveredBy === undefined ? 'covered: a sheet or overlay is over it' : coverName(els, sought)}. Close it, or press what covers it.`,
       });
     if (sought && !sought.enabled)
       out.push({
@@ -399,10 +438,7 @@ export const explain = (e: Evidence): Finding[] => {
       });
     if (!sought && text) {
       const want = fold(text);
-      const near = closestText(
-        text,
-        els.map((el) => el.text ?? el.accessibilityLabel).filter((t): t is string => !!t),
-      );
+      const near = closestText(text, els);
       const change = e.sourceDiff ? textChangeIn(e.sourceDiff, text) : undefined;
       const where =
         change &&
@@ -416,11 +452,11 @@ export const explain = (e: Evidence): Finding[] => {
           );
       // Only a list is of items to pick among: one text of its kind is the same one reworded.
       const alike = kin.length >= 2 ? kin : [];
-      const reworded = near ?? (kin.length === 1 ? kin[0] : undefined);
+      const reworded = near ?? (kin.length === 1 ? { text: kin[0]! } : undefined);
       if (reworded && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded)} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded.text)}${reworded.testId ? ` (#${reworded.testId})` : ''} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)
@@ -453,7 +489,12 @@ export const explain = (e: Evidence): Finding[] => {
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
     if (missing && target) {
-      const failed = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      // A request is this screen's when it started after the action that brought the app here (or, without one, after
+      // the app got here); one an earlier screen sent says nothing about what this one lacks.
+      const since = screenSince(e.trace);
+      const failed = since === undefined ? failing : failing.filter((r) => r.startedAt >= since);
+      const elsewhere = failing.filter((r) => !failed.includes(r));
       const again = [...new Set(recovered.map(routeOfRequest))].slice(-3).map((route) => latest.get(route)!);
       if (!failed.length && !offline.length && again.length)
         out.push({
@@ -471,6 +512,11 @@ export const explain = (e: Evidence): Finding[] => {
             .join(
               ', ',
             )} failed: the screen is likely showing its empty or error state instead.${failed.some((r) => r.mocked) ? ' A mocked answer is the case’s own (app.mock): check the case wants it here.' : ''}`,
+        });
+      else if (elsewhere.length)
+        out.push({
+          rule: 'request-unrelated',
+          message: `${elsewhere.slice(-3).map(describeRequest).join(', ')} failed before the app reached this screen: likely unrelated to ${target} missing`,
         });
     }
     if (route && e.screen.route && e.screen.route !== route) {

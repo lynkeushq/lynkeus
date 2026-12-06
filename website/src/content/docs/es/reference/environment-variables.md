@@ -23,6 +23,7 @@ Hay tres lectores posibles. El **CLI** es el proceso `lynkeus` que ejecutas en l
 | [`LYNKEUS_TIME_ZONE`](#lynkeus_locale-lynkeus_time_zone-y-lynkeus_epoch) | CLI, host sin pantalla | La zona horaria con la que arranca el host. |
 | [`LYNKEUS_EPOCH`](#lynkeus_locale-lynkeus_time_zone-y-lynkeus_epoch) | CLI, host sin pantalla | El instante en que empieza el reloj de la app. |
 | [`LYNKEUS_RECORD_SCREENS`](#lynkeus_record_screens) | CLI | Graba la estructura de cada pantalla que se lee. |
+| [`LYNKEUS_LOCK_DIR` y `LYNKEUS_PICK_PORTS_FROM`](#lynkeus_lock_dir-y-lynkeus_pick_ports_from) | CLI | Separan un grupo de corridas del resto de las corridas de la máquina. |
 | [`LYNKEUS_REPORTS_URL`](#lynkeus_reports_url-y-lynkeus_reports_key) | CLI | La dirección del servicio de reportes. |
 | [`LYNKEUS_REPORTS_KEY`](#lynkeus_reports_url-y-lynkeus_reports_key) | CLI | La clave de API de la organización. |
 
@@ -183,6 +184,16 @@ LYNKEUS_RECORD_SCREENS=1 npx lynkeus screen
 ```
 
 Solo el valor exacto `1` la activa. Lo grabado es lo que después lee `lynkeus map changes`.
+
+### `LYNKEUS_LOCK_DIR` y `LYNKEUS_PICK_PORTS_FROM`
+
+Las lee el CLI. Cada `case run` reserva sus puertos de driver con un archivo por puerto en la carpeta temporal de la máquina, para que dos corridas no manejen la misma app; si una corrida encuentra el puerto reservado, no arranca. Cuando la corrida elige puertos libres por su cuenta (`--jobs`, `--host` o `--host-command` sin `--ports`), los busca a partir del siguiente al puerto por defecto.
+
+`LYNKEUS_LOCK_DIR` lleva esos archivos a otra carpeta y `LYNKEUS_PICK_PORTS_FROM` fija el puerto más bajo que se puede elegir. Conviene definir las dos en procesos que nunca deben cruzarse con las corridas reales de la máquina: los tests unitarios de Lynkeus lo hacen, y también sirve para un entorno aislado o para un segundo job de CI en un runner compartido con puertos propios. Las corridas con valores distintos no ven las reservas de las otras, así que dales rangos de puertos que no se pisen.
+
+```bash
+LYNKEUS_LOCK_DIR=$(mktemp -d) LYNKEUS_PICK_PORTS_FROM=40000 npx lynkeus case run --jobs 4 --host
+```
 
 ## Reportes
 

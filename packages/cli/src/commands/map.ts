@@ -19,6 +19,7 @@ import { define } from '../registry.js';
 import type { RuntimeAdapter } from '../runtimes/index.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { changedAppEntry } from './appEntry.js';
+import { projectBuildEnv } from './appEnv.js';
 import { pushes } from '../reportsConfig.js';
 import { describeGraphDiff, diffGraphs } from './check.js';
 import { ciInstall } from './init.js';
@@ -80,11 +81,46 @@ const diffFailure = (root: string, base: string, error: unknown): DiffError => {
   return new DiffError(`could not diff against ${base}: ${said}\n${fix}`);
 };
 
+// A line `init` writes into the app's own files: the agent's mount and its comment, Metro's blockList for .lynkeus.
+const SETUP_LINE = /lynkeus|Dev-only QA agent; a release build never evaluates the client/i;
+// The token plugin `init` puts at the head of an existing plugins list, on a line the app already had.
+const SETUP_FRAGMENT = /(['"])lynkeus-agent\/babel\1,\s*/g;
+
+/**
+ * Whether a file's diff (`git diff`, any context) changes nothing but the lines `lynkeus init` writes: the agent's
+ * mount in the entry, Metro's blockList, the Babel token plugin. Such a file changes no screen, and an entry changed
+ * this way would make every case "affected".
+ */
+export const onlyLynkeusSetup = (diff: string): boolean => {
+  const added: string[] = [];
+  const removed: string[] = [];
+  let setup = false;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---') || (line[0] !== '+' && line[0] !== '-')) continue;
+    const body = line.slice(1);
+    const kept = line[0] === '+' ? body.replace(SETUP_FRAGMENT, '') : body;
+    if (kept !== body) setup = true;
+    if (SETUP_LINE.test(kept)) {
+      setup = true;
+      continue;
+    }
+    if (kept.trim()) (line[0] === '+' ? added : removed).push(kept.trim());
+  }
+  if (!setup || added.length !== removed.length) return false;
+  const left = [...removed].sort();
+  return [...added].sort().every((l, i) => l === left[i]);
+};
+
+/** The line that says which changed files were left out as Lynkeus's own setup. */
+export const setupOnlyNote = (files: string[]): string =>
+  `not counted, changed only by Lynkeus's own setup (the agent's mount, Metro's blockList for .lynkeus, the Babel token plugin): ${files.join(', ')}`;
+
 /**
  * Source files a branch changed against `base`, committed or not. Throws a DiffError when git cannot make the diff
- * (an unknown ref, a shallow checkout without the base): no list is not an empty list.
+ * (an unknown ref, a shallow checkout without the base): no list is not an empty list. A file whose change is only
+ * Lynkeus's own setup (`onlyLynkeusSetup`) is left out and named in `setupOnly` when given.
  */
-export const changedSources = (root: string, base: string, sources: RuntimeAdapter['sources']): string[] => {
+export const changedSources = (root: string, base: string, sources: RuntimeAdapter['sources'], setupOnly?: string[]): string[] => {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const diff = sources.relative ? ['diff', '--name-only', '--relative'] : ['diff', '--name-only'];
   const source = sources.pattern;
@@ -111,7 +147,7 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
       return false;
     }
   };
-  return [
+  const listed = [
     ...new Set(
       names
         .split('\n')
@@ -119,6 +155,27 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
         .filter((l) => source.test(l) || table(l)),
     ),
   ];
+  // Where the branch left `base`, to the working tree: what the branch and its uncommitted edits did to each file.
+  const from = (() => {
+    try {
+      return git('merge-base', base, 'HEAD').trim();
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!from) return listed;
+  const cwd = sources.relative ? root : top;
+  return listed.filter((file) => {
+    let diff: string;
+    try {
+      diff = execFileSync('git', ['diff', '--no-ext-diff', '--unified=0', from, '--', file], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return true;
+    }
+    if (!onlyLynkeusSetup(diff)) return true;
+    setupOnly?.push(file);
+    return false;
+  });
 };
 
 /**
@@ -250,6 +307,8 @@ export const mapCommands = [
     mcp: 'core',
     group: 'map',
     summary: 'testIDs and navigations a screen is likely to have, from source',
+    details:
+      'Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
     positionals: [{ name: 'route', help: 'e.g. Settings.Main', required: true }],
     needs: 'graph',
     run: async (ctx) => {
@@ -421,14 +480,20 @@ export const mapCommands = [
       const graph = ctx.graph();
       const base = ctx.flags.base as string;
       const runtime = await runtimeAt(ctx.root);
-      const changed = changedSources(ctx.root, base, runtime.sources);
+      const setupOnly: string[] = [];
+      const changed = changedSources(ctx.root, base, runtime.sources, setupOnly);
       const { affected, notes } = await reachOfChanges(ctx.root, graph, changed, {
         base,
         depth: ctx.flags.depth as number,
         runtime,
         relative: runtime.sources.relative,
       });
-      const lines = [`changed against ${base}: ${changed.length} source file(s)`, ...notes.map((n) => `  ${n}`), ...describeAffected(affected, true)];
+      const lines = [
+        `changed against ${base}: ${changed.length} source file(s)`,
+        ...(setupOnly.length ? [`  ${setupOnlyNote(setupOnly)}`] : []),
+        ...notes.map((n) => `  ${n}`),
+        ...describeAffected(affected, true),
+      ];
       if (!affected.length && changed.length) lines.push('  (no screen imports these files within the depth)');
       const baseFile = (ctx.flags['graph-base'] as string | undefined) ?? baseGraphFile(ctx.root);
       const graphDiff = fs.existsSync(baseFile) ? diffGraphs(readJson<ScreenGraph>(baseFile), graph) : undefined;
@@ -603,6 +668,8 @@ export type CasesJobPlan = {
   secrets: string[];
   /** Whether ci.backend brings a backend up. */
   backend: boolean;
+  /** What lynkeus.config.json adds to the environment the app is bundled in (`build.env`, `apiUrl`). */
+  bundleEnv?: Record<string, string>;
 };
 
 /** What a cases job of the workflow would run and need, from the configuration; a sentence when cases.targets is wrong. */
@@ -611,12 +678,14 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
   if (typeof declared === 'string') return declared;
   const targets = (declared ?? []).filter((t) => CI_TARGETS.includes(t));
   const fastsim = targets.some((t) => t.startsWith('fastsim')) || (!declared && /fastsim-run/.test(config.ci?.hosts?.command ?? ''));
+  const bundleEnv = fastsim ? projectBuildEnv(config, config.apiEnv, {}) : {};
   return {
     declared: declared !== undefined,
     targets,
     // The token is per machine and kept out of git: the job's hosts and driver need the same one.
     secrets: ['LYNKEUS_TOKEN', ...(fastsim ? ['LYNKEUS_CLOUD_KEY'] : []), ...(pushes(config, 'ci') ? ['LYNKEUS_REPORTS_KEY'] : [])],
     backend: config.ci?.backend !== undefined,
+    ...(Object.keys(bundleEnv).length ? { bundleEnv } : {}),
   };
 };
 
@@ -624,14 +693,19 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
  * The steps that put FastSim and the app's bundle in place, per declared FastSim platform: the bundles live in the
  * git-ignored .lynkeus, so a job makes them before `lynkeus ci` looks for them.
  */
-export const bundleSteps = (npx: string, targets: TargetName[]): string => {
+export const bundleSteps = (npx: string, targets: TargetName[], env: Record<string, string> = {}): string => {
+  // build.env as the device build gets it: the bundle inlines the backend's address it is made with.
+  const project = Object.entries(env)
+    .filter(([name]) => name !== 'EXPO_PUBLIC_LYNKEUS_TOKEN' && name !== 'LYNKEUS_CLOUD_KEY')
+    .map(([name, value]) => `          ${name}: ${JSON.stringify(value)}\n`)
+    .join('');
   return (['ios', 'android'] as const)
     .filter((p) => targets.includes(`fastsim:${p}`))
     .map(
       (p) => `      - name: Install Lynkeus FastSim for ${p} and bundle the app
         # The bundle carries the token its agent proves to the run: .env.local is not in the checkout.
         env:
-          EXPO_PUBLIC_LYNKEUS_TOKEN: \${{ secrets.LYNKEUS_TOKEN }}
+${project}          EXPO_PUBLIC_LYNKEUS_TOKEN: \${{ secrets.LYNKEUS_TOKEN }}
           LYNKEUS_CLOUD_KEY: \${{ secrets.LYNKEUS_CLOUD_KEY }}
         run: |
           kit=$(${npx} fastsim install --platform ${p} --json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0, 'utf8')).dir)")
@@ -659,7 +733,7 @@ export const seenCache = (
 /** The job that runs the cases a pull request reaches. */
 const casesJob = (version: string, o: CasesJobPlan & { install: string }): string => {
   const npx = `npx --yes 'lynkeus@${version}'`;
-  const bundles = bundleSteps(npx, o.targets);
+  const bundles = bundleSteps(npx, o.targets, o.bundleEnv);
   // FastSim iOS runs on a Mac runner (Apple Silicon); Android and headless run anywhere.
   const runner = o.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest';
   return `

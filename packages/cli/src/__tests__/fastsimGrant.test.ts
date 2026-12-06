@@ -257,3 +257,30 @@ test('FastSim asks the service signed in to, not the reports one, and keeps the 
     delete process.env.LYNKEUS_REPORTS_KEY;
   }
 });
+
+test('status knows whether the organization has Lynkeus FastSim without it installed: asked once a day and kept', async () => {
+  const { fastsimEntitlement } = await import('../commands/fastsim.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-entitled-'));
+  const saved = { cache: process.env.XDG_CACHE_HOME, key: process.env.LYNKEUS_CLOUD_KEY };
+  process.env.XDG_CACHE_HOME = path.join(home, 'cache');
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
+  try {
+    let asked = 0;
+    const refuse: typeof fetch = async () => {
+      asked += 1;
+      return new Response(JSON.stringify({ error: 'organization has no Lynkeus FastSim entitlement' }), { status: 403 });
+    };
+    assert.equal((await fastsimEntitlement({ cloud: 'https://cloud.example.test', fetchImpl: refuse }))?.enabled, false);
+    assert.equal((await fastsimEntitlement({ cloud: 'https://cloud.example.test', fetchImpl: refuse }))?.enabled, false);
+    assert.equal(asked, 1, 'the answer is kept');
+    const allow: typeof fetch = async () => new Response(JSON.stringify({ releases: [] }), { status: 200 });
+    assert.equal((await fastsimEntitlement({ cloud: 'https://other.example.test', fetchImpl: allow }))?.enabled, true);
+    const down: typeof fetch = async () => new Response('', { status: 502 });
+    assert.equal(await fastsimEntitlement({ cloud: 'https://down.example.test', fetchImpl: down }), undefined);
+  } finally {
+    if (saved.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = saved.cache;
+    if (saved.key === undefined) delete process.env.LYNKEUS_CLOUD_KEY;
+    else process.env.LYNKEUS_CLOUD_KEY = saved.key;
+  }
+});

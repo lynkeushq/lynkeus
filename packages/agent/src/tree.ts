@@ -1,7 +1,7 @@
 import { Dimensions, Platform, StyleSheet, TextInput } from 'react-native';
 
 import { centre, type Snapshot } from './backend';
-import { kindOf, SCREEN_CONTAINERS } from './hosts';
+import { acrossOf, isToggle, kindOf, SCREEN_CONTAINERS } from './hosts';
 import { touch } from './native';
 import {
   blocksTouches,
@@ -232,9 +232,18 @@ const markCovered = (elements: Element[]): void => {
   }
   if (!chains) return;
   const missed: Element[] = [];
+  const byTag = new Map(elements.filter((e) => e.tag !== undefined).map((e) => [e.tag as number, e]));
+  // The chain runs from the view a touch reaches up through its ancestors: the first listed one is what is on top.
+  const coverOf = (chain: number[] | undefined, e: Element) => chain?.map((t) => byTag.get(t)).find((x) => x !== undefined && x !== e)?.i;
+  const covers = new Map<Element, number | undefined>();
   controls.forEach((e, index) => {
-    if (chains[index]?.includes(e.tag as number)) delete e.covered;
-    else missed.push(e);
+    if (chains[index]?.includes(e.tag as number)) {
+      delete e.covered;
+      delete e.coveredBy;
+    } else {
+      missed.push(e);
+      covers.set(e, coverOf(chains[index], e));
+    }
   });
   // Covered only when no point inside reaches it (a field under its floating label read covered).
   const points = missed.flatMap((e) => INNER.map(([fx, fy]) => ({ x: e.frame.x + e.frame.w * fx, y: e.frame.y + e.frame.h * fy })));
@@ -248,11 +257,44 @@ const markCovered = (elements: Element[]): void => {
     const at = inner ? INNER.findIndex((_, k) => inner![index * INNER.length + k]?.includes(e.tag as number)) : -1;
     if (at === -1) {
       e.covered = true;
+      const by = covers.get(e);
+      if (by !== undefined) e.coveredBy = by;
+      else delete e.coveredBy;
       return;
     }
     delete e.covered;
+    delete e.coveredBy;
     e.touchAt = points[index * INNER.length + at]!;
   });
+};
+
+const TOUCHABLE = new Set(['button', 'input', 'switch']);
+
+/**
+ * The control a touch at a point reached. `chain` is what the native hit test says a touch there reaches, the view and
+ * its ancestors, innermost first: the first control on it is the one. Without it, the smallest control there that is
+ * presented and not covered: what an open sheet or modal covers (the screen under it) is never the one, however small.
+ */
+export const controlAt = (elements: Element[], point: { x: number; y: number }, chain?: number[] | null): Element | undefined => {
+  const there = elements.filter(
+    (e) =>
+      TOUCHABLE.has(e.kind) &&
+      e.hidden === undefined &&
+      e.frame.w > 0 &&
+      point.x >= e.frame.x &&
+      point.x <= e.frame.x + e.frame.w &&
+      point.y >= e.frame.y &&
+      point.y <= e.frame.y + e.frame.h,
+  );
+  if (chain?.length) {
+    const byTag = new Map(there.filter((e) => e.tag !== undefined).map((e) => [e.tag as number, e]));
+    for (const tag of chain) {
+      const hit = byTag.get(tag);
+      if (hit) return hit;
+    }
+  }
+  const open = there.filter((e) => !e.covered);
+  return (open.length ? open : there).sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h || b.i - a.i)[0];
 };
 
 const rectOf = ([x = 0, y = 0, w = 0, h = 0]: number[]): Frame => ({ x, y, w, h });
@@ -382,6 +424,8 @@ type Walk = {
   hidden?: HiddenReason;
   /** Still a direct child of the app's root, so a full-size view is a layer. */
   rootAttached: boolean;
+  /** The nearest container above that scrolls sideways. */
+  across?: { frame: Frame; pager: boolean };
 };
 
 export const snapshotElements = (): Snapshot => {
@@ -414,10 +458,13 @@ export const snapshotElements = (): Snapshot => {
 
     const hidden = at.hidden ?? (isA11yHidden(p) ? 'a11y' : blocksTouches(p) ? 'inert' : undefined);
     const layer = layerKindOf(name, p, at.rootAttached);
+    const sideways = acrossOf(name, p);
+    const sidewaysFrame = sideways ? measure(node) : undefined;
     const inside: Walk = {
       ...at,
       hidden,
       rootAttached: at.rootAttached && layer === null && !opaqueContainer(name, p),
+      ...(sideways && sidewaysFrame ? { across: { frame: sidewaysFrame, pager: sideways.pager } } : {}),
     };
 
     const kind = kindOf(name, p);
@@ -462,6 +509,8 @@ export const snapshotElements = (): Snapshot => {
       hidden,
     };
     if (aboveHeader) element.offscreen = true;
+    if (kind === 'button' && isToggle(p)) element.toggle = true;
+    if (at.across) element.across = at.across;
     if (kind === 'input') {
       const value = p.text ?? p.value ?? p.defaultValue;
       // A masked field stays masked here too: the agent learns the length, not the secret.

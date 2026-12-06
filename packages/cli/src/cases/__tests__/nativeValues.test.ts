@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import type { RunNativeValue } from 'lynkeus-protocol';
 
-import { describeNativeValues, mergeNativeValues, nativeValuesEnv, readsOf } from '../nativeValues.js';
+import { describeNativeValues, mergeNativeValues, nativeValuesEnv, readsOf, shortNotice } from '../nativeValues.js';
 import { RunFile } from '../runfile.js';
 
 const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativeValue => ({
@@ -26,6 +26,7 @@ test('the host gets the constants and call results of nativeMocks, and none of t
     'RNFoo.gone': { absent: ['android'] },
     'SNSMobileSDKModule.launch': { result: { success: true } },
     'RNFoo.measure': { result: 3, sync: true },
+    'RNFoo.getConstants': { result: { region: 'eu' } },
     'Sumsub.launch': { screen: { title: 'Sumsub', buttons: { Submit: {} } }, result: {} },
   });
   assert.deepEqual(JSON.parse(env ?? ''), {
@@ -34,8 +35,36 @@ test('the host gets the constants and call results of nativeMocks, and none of t
     'RNFoo.gone': { absent: ['android'] },
     'SNSMobileSDKModule.launch': { result: { success: true } },
     'RNFoo.measure': { result: 3, sync: true },
+    // getConstants returns its object directly on every module.
+    'RNFoo.getConstants': { result: { region: 'eu' }, sync: true },
+    'RNFoo.region': { value: 'eu' },
   });
   assert.equal(nativeValuesEnv(undefined), undefined);
+});
+
+test('a getConstants entry gives each of its constants by name too, under the entries a constant has of its own', () => {
+  const env = JSON.parse(
+    nativeValuesEnv({
+      'AppUpdater.getConstants': { result: { BUNDLE_VERSION: 211, CHANNEL: 'beta' }, sync: true },
+      'AppUpdater.CHANNEL': { value: 'stable' },
+      'AppFlags.getConstants': { value: { DARK: true } },
+    }) ?? '',
+  );
+  assert.deepEqual(env, {
+    'AppUpdater.getConstants': { result: { BUNDLE_VERSION: 211, CHANNEL: 'beta' }, sync: true },
+    'AppUpdater.BUNDLE_VERSION': { value: 211 },
+    'AppUpdater.CHANNEL': { value: 'stable' },
+    // A value for getConstants goes as its answer: as a value, the method would no longer be a function.
+    'AppFlags.getConstants': { result: { DARK: true }, sync: true },
+    'AppFlags.DARK': { value: true },
+  });
+});
+
+test('a getConstants entry that gives no object of constants is refused, with what to write instead', () => {
+  assert.throws(
+    () => nativeValuesEnv({ 'AppUpdater.getConstants': { result: 211, sync: true } }),
+    /nativeMocks AppUpdater\.getConstants: getConstants\(\) answers an object of the module's constants, and this entry gives 211; write \{ "result": \{ "NAME": value, … \} \}, or one entry per constant \("AppUpdater\.NAME": \{ "value": … \}\)/,
+  );
 });
 
 test('a call result is answered at once where the module’s spec declares no Promise, unless the entry says otherwise', () => {
@@ -111,6 +140,29 @@ test('headless says undefined, and a module it does not have gets no snippet lin
   assert.match(text, /RNFoo\.isTablet on android, which headless does not know; it read as undefined/);
   assert.match(text, /the native module RNGone on android/);
   assert.doesNotMatch(text, /"RNGone/);
+});
+
+test('a FastSim read of a constant nativeMocks sets was made before the mock was in place, and says how to get it in place', () => {
+  const lines = describeNativeValues([fastsim('appVersion'), fastsim('isTablet')], {
+    nativeMocks: { 'RNFoo.appVersion': { value: '3.2.3' } },
+  });
+  assert.deepEqual(lines.slice(0, 2), ['nativeMocks not in place when the app read them on Lynkeus FastSim (1):', '  • RNFoo.appVersion']);
+  assert.match(
+    shortNotice(lines)[0]!,
+    /^nativeMocks not in place when the app read them on Lynkeus FastSim \(1\): RNFoo\.appVersion \(the latest FastSim gets them as it starts/,
+  );
+  assert.match(lines[2]!, /a host lynkeus starts \(case run, fastsim start\) gets nativeMocks as it starts.*`lynkeus fastsim install --platform ios`/);
+  assert.doesNotMatch(lines.join('\n'), /2026\.11\.27/);
+  assert.match(lines.join('\n'), /RNFoo\.isTablet on ios/);
+  assert.equal(lines.filter((l) => l.includes('RNFoo.appVersion')).length, 1);
+});
+
+test('a FastSim read of a call nativeMocks answers is how FastSim answers it, not a mock that came late', () => {
+  const mocks = { 'RNFoo.getConfig': { result: { API_URL: 'http://localhost' }, sync: true }, 'RNFoo.load': { result: 1 } };
+  assert.deepEqual(describeNativeValues([fastsim('getConfig', { called: true }), fastsim('load')], { nativeMocks: mocks }), []);
+  const lines = describeNativeValues([fastsim('getConfig', { called: true }), fastsim('isTablet')], { nativeMocks: mocks });
+  assert.doesNotMatch(lines.join('\n'), /not in place|getConfig/);
+  assert.match(lines.join('\n'), /RNFoo\.isTablet on ios/);
 });
 
 test('nothing to say when every read was called or none was made', () => {

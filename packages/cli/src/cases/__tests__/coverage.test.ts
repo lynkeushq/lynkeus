@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
-import { coverageOf, impactOf, routesNamed, UNRECORDED, withTextScreens, withUnrecorded } from '../coverage.js';
+import { coverageOf, impactOf, pruneSeen, readSeen, routesNamed, UNRECORDED, withTextScreens, withUnrecorded } from '../coverage.js';
 import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
@@ -154,4 +157,12 @@ test('a screen a changed string reaches is touched by no case only when coverage
   );
   assert.deepEqual(impact.untested, ['Settings']);
   assert.deepEqual(impact.unchecked, ['Genres']);
+});
+test('what case run kept for a case that no longer exists is removed, so its screens stop counting as covered', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-seen-'));
+  fs.writeFileSync(path.join(dir, 'sign-in.json'), JSON.stringify({ id: 'sign-in', routes: ['Login'] }));
+  fs.writeFileSync(path.join(dir, 'old-checkout.json'), JSON.stringify({ id: 'old-checkout', routes: ['Checkout'] }));
+  assert.deepEqual(pruneSeen(dir, new Set(['sign-in'])), ['old-checkout']);
+  assert.deepEqual(readSeen(dir), { 'sign-in': ['Login'] });
+  assert.deepEqual(pruneSeen(path.join(dir, 'missing'), new Set()), []);
 });

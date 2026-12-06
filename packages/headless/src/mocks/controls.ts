@@ -417,8 +417,13 @@ export const pathOf = (url: string) => {
   }
 };
 
+// A slash that ends the path is no part of what a rule names: a route copied from a device's request list
+// (`/eligibility/`) matches the same request elsewhere (`/eligibility?eligible=true`).
+const looseSlash = (path: string) => path.replace(/\/(?=[?#]|$)/g, '');
+
 const matches = (rule: Pick<NetRule, 'method' | 'path'>, method: string, path: string) =>
-  (rule.method === '*' || rule.method === method) && (rule.path.startsWith('^') ? new RegExp(rule.path).test(path) : path.includes(rule.path));
+  (rule.method === '*' || rule.method === method) &&
+  (rule.path.startsWith('^') ? new RegExp(rule.path).test(path) : path.includes(rule.path) || looseSlash(path).includes(looseSlash(rule.path)));
 
 // Consulted by the fetch fence before the real network.
 export const netControls = {

@@ -3,6 +3,7 @@
  * hosted in Node (lynkeus stands in for the OS) or runs on a simulator (simctl
  * and adb do it); each command's summary says which it supports.
  */
+import { fullUrlRoute } from '../cases/format.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { appIdsOf } from '../device/devMenu.js';
@@ -188,7 +189,7 @@ export const osCommands = [
       "With a route and no other flag, the matching requests are answered by a rule (`--status`, `--body`, `--delay`, `--times`, `--lost`). `--hold` is a gate instead: matching requests wait, as far as the app can tell still in flight, so a loading state stays on screen as long as you want; `--release [route]` lets the held ones go on, to a rule or to the network, oldest first, and the gate stays for the next requests (`--times n` holds only the first n). `--clear` drops every rule and gate and lets whatever is held go; so does an app reset on a host, unless the hold is `--sticky`. `--list` also shows what is held and for how long. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight`. Works wherever `--status` does (headless, a device with the agent, Lynkeus FastSim); a host that has no netmock answers `Unknown method`.",
     mcpDetails:
       'Answer a request from a rule instead of the server (status, body, delay, times, lost), or hold requests with `hold` and let them go with `release`: for a loading state that must stay on screen while you look at it. Held requests wait before any rule or the network sees them; `release` (optionally with a route) sends them on, `clear` drops everything and lets them go. `list` shows what is held.',
-    positionals: [{ name: 'route', help: "'GET /path' (a bare path matches any method)" }],
+    positionals: [{ name: 'route', help: "'GET /path' (a bare path matches any method; a path and query, never a full URL, which is refused)" }],
     mcp: 'core',
     flags: {
       status: { type: 'number', help: 'HTTP status to answer', default: 200, value: 'code' },
@@ -216,6 +217,8 @@ export const osCommands = [
           ? (['status', 'body', 'delay', 'lost'] as const).filter((f) => ctx.flags[f] !== undefined && !(f === 'status' && ctx.flags[f] === 200))
           : [];
       if (alone.length) return { text: `--${held[0]} takes no answer to shape: --${alone.join(', --')} would be dropped`, code: 2 };
+      const url = fullUrlRoute(ctx.args[0]);
+      if (url) return { text: url, code: 2 };
       const device = await ctx.device();
       if (ctx.flags.clear) return { json: await device.command('netmock', { action: 'clear' }) };
       const gate = (): { method: string; path: string } | undefined => {
@@ -299,7 +302,7 @@ export const osCommands = [
       device: deviceFlag,
     },
     details:
-      'Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+.',
+      'Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+. Every relaunch Lynkeus makes keeps it (iOS gets the same launch arguments again). A language the app stores itself (an in-app picker saved in its storage) wins over it: reset that in the app too, or the app keeps the language it saved.',
     needs: 'app',
     run: async (ctx) => {
       const tag = ctx.args[0] ?? ctx.config.locale?.languageTag ?? ctx.config.language;

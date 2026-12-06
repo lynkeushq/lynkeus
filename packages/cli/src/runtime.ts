@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
+import { withoutModule } from './cases/flakes.js';
 import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
@@ -33,13 +34,23 @@ export const unreachable = (server: Partial<Pick<AgentServer, 'gone' | 'appState
   return undefined;
 };
 
+type HelloLane = { platform?: string; native?: boolean; backend?: string; commands?: string[] };
+
+export { withoutModule };
+
+/** What to do about `withoutModule`, said wherever such an app is refused. */
+export const moduleFix = (platform: string | undefined, appId?: string): string =>
+  `${appId ? `${appId} is` : 'the app is'} a build without the Lynkeus native module (another build installed over the one setup made, or one built before lynkeus-agent was added), so nothing can press in it: build and install it again (\`lynkeus setup${platform ? ` --platform ${platform}` : ''} --rebuild\`)`;
+
 /**
  * The lane an app runs in, from its hello, for an answer to name: a FastSim host, the headless host, or a phone's OS
  * (`type` tells an iPhone from a Simulator once the device is known).
  */
-export const laneLabel = (hello: { platform?: string; native?: boolean; commands?: string[] } | null | undefined, type?: string): string | undefined => {
+export const laneLabel = (hello: HelloLane | null | undefined, type?: string): string | undefined => {
   if (!hello?.platform) return undefined;
   const ios = hello.platform === 'ios';
+  if (withoutModule(hello))
+    return `${type === 'physical' ? (ios ? 'iPhone' : 'Android phone') : ios ? 'iOS Simulator' : 'Android emulator'}, without the native module`;
   if (!hello.native) return 'headless';
   if (hello.commands?.includes('clock')) return `FastSim ${ios ? 'iOS' : 'Android'}`;
   if (type === 'physical') return ios ? 'iPhone' : 'Android phone';
@@ -51,7 +62,7 @@ export const laneLabel = (hello: { platform?: string; native?: boolean; commands
  * turned away. Answers the note, or undefined when nothing changed, and what to remember for the next answer.
  */
 export const drivenNote = (
-  now: { key: string; lane: string; away: { key: string; lane: string; name: string }[]; port: number },
+  now: { key: string; lane: string; name?: string; away: { key: string; lane: string; name: string; platform?: string }[]; port: number },
   told: { key?: string; lane?: string; away?: string },
 ): { note?: string; told: { key: string; lane: string; away: string } } => {
   const notes: string[] = [];
@@ -63,8 +74,9 @@ export const drivenNote = (
     .join(',');
   if (now.away.length && away !== told.away) {
     const others = [...new Set(now.away.map((a) => `${a.name} on ${a.lane}`))].join(', ');
+    const platforms = [...new Set(now.away.flatMap((a) => (a.platform ? [a.platform] : [])))];
     notes.push(
-      `${others} also dials port ${now.port} and is turned away while the ${now.lane} app is attached: case run and why take --on to reach it; close the ${now.lane} app to drive it here (status lists both)`,
+      `this answer is from ${now.name ? `${now.name} on ` : 'the app on '}${now.lane}, the app attached on port ${now.port}; ${others} dials the same port and waits while it is attached (expected with two devices up, not an error): case run and why reach it with --on${platforms.length ? ` ${platforms.join('|')}` : ''}; screen, press and the other tools stay on the ${now.lane} app until it closes (status lists both)`,
     );
   }
   return { ...(notes.length ? { note: notes.join('; ') } : {}), told: { key: now.key, lane: now.lane, away } };
@@ -113,8 +125,9 @@ export const whyScope = (port: number | undefined, platform?: string): WhyScope 
 export const platformOf = (device: { server?: { hello?: { platform?: string } | null } } | undefined): string | undefined => device?.server?.hello?.platform;
 
 /** The `--on` name of the lane an app runs in, from its hello: `fastsim:ios`, `headless`, `android`… */
-export const targetOf = (hello: { platform?: string; native?: boolean; commands?: string[] } | null | undefined): string | undefined => {
+export const targetOf = (hello: HelloLane | null | undefined): string | undefined => {
   if (!hello?.platform) return undefined;
+  if (withoutModule(hello)) return hello.platform;
   if (!hello.native) return 'headless';
   return hello.commands?.includes('clock') ? `fastsim:${hello.platform}` : hello.platform;
 };

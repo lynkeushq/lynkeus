@@ -97,6 +97,9 @@ export const skippedOn = (meta: Record<string, unknown>, target: TargetName, lab
   return hit ? undefined : `skipped on ${label}: its targets are ${own.join(', ')}`;
 };
 
+/** The first line of a failure's screen as the report kept it: route, navigators, the layer over it. */
+const screenLine = (report: CaseReport): string | undefined => report.evidence?.screen?.split('\n')[0]?.trim() || undefined;
+
 export type SuiteReport = CaseReport & { retried?: boolean; firstTry?: string };
 /** What one target's run answers: `reports` is missing when it could not start (its `text` says why). */
 export type SuiteResult = Result & { reports?: SuiteReport[]; notes?: string[] };
@@ -171,6 +174,12 @@ export const retryNote = (first: CaseReport, again: CaseReport): string | undefi
   return `${said}; it was on ${then} there and the retry on ${now}${at === 0 ? ': it began in another state, so something carried over into it (app storage, backend data, a host another run shared)' : ''}`;
 };
 
+/** How many of the passes came on the second attempt, as the count line says it: ` (2 on the 2nd attempt)`, or nothing. */
+export const onRetry = (reports: SuiteReport[]): string => {
+  const n = reports.filter((r) => r.result === 'passed' && r.retried).length;
+  return n ? ` (${n} on the 2nd attempt)` : '';
+};
+
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
   const head = `${MARK[report.result]} ${label}  ${report.id}`;
@@ -195,6 +204,15 @@ const stopPlans = (planned: { plan: TargetPlan }[]) =>
   Promise.all(planned.map(({ plan }) => ('stop' in plan && plan.stop ? plan.stop().catch(() => undefined) : undefined)));
 
 const wants = (c: OnTargetsOptions['cases'][number], t: TargetName) => !c.targets || c.targets.includes(t);
+
+const BRIEF_NOTE = 160;
+
+/** A note in `brief`: its first line, and of a long one its first clause, the rest left for a run without brief. */
+export const briefNote = (note: string): string => {
+  if (note.length <= BRIEF_NOTE) return note;
+  const clause = note.indexOf(': ');
+  return `${clause > 0 && clause < BRIEF_NOTE ? note.slice(0, clause) : `${note.slice(0, BRIEF_NOTE).replace(/\s+\S*$/, '')}`} … (in full without brief)`;
+};
 
 export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Result> => {
   const startedAt = Date.now();
@@ -274,6 +292,19 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   });
 
   let results: { lane: (typeof lanes)[number]; result: SuiteResult }[];
+  // The apps on a Simulator, an emulator or a phone all dial the driver's one port: run side by side, a relaunch of one
+  // could come back on the other's connection (cases landed on the other device's flow, "App disconnected mid-call").
+  // They run one after the other; hosts, each on ports of its own, run beside them.
+  const deviceLanes = lanes.filter((lane) => DEVICE_TARGETS.includes(lane.target));
+  let deviceTurn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(lane: (typeof lanes)[number], go: () => Promise<T>): Promise<T> => {
+    if (!DEVICE_TARGETS.includes(lane.target)) return go();
+    const mine = deviceTurn.then(go, go);
+    deviceTurn = mine.catch(() => undefined);
+    return mine;
+  };
+  if (deviceLanes.length > 1)
+    ctx.err(`${deviceLanes.map((l) => l.label).join(' and ')} run one after the other: their apps dial the same driver port; the hosts run beside them`);
   try {
     results = await Promise.all(
       lanes.map(async (lane) => {
@@ -292,7 +323,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           },
           signal: halt.signal,
         };
-        const result = await o.run(sub, lane.target).catch((error: unknown): SuiteResult => ({ text: (error as Error).message, code: 1 }));
+        const result = await inTurn(lane, () =>
+          halt.signal.aborted ? Promise.resolve<SuiteResult>({ text: `not run: ${String(halt.signal.reason)}`, code: 1 }) : o.run(sub, lane.target),
+        ).catch((error: unknown): SuiteResult => ({ text: (error as Error).message, code: 1 }));
         return { lane, result };
       }),
     );
@@ -340,11 +373,16 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           `${MARK.failed} ${lane.label.padEnd(width)}  ${alike.length} cases${line.slice(line.indexOf(' — '))}: ${shown.join(', ')}${alike.length > shown.length ? ` and ${alike.length - shown.length} more` : ''}`,
         );
         if (o.verbose) lines.push(indent(o.detail(report), '    '));
+        else if (screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
         continue;
       }
       lines.push(line);
       if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
-      else lines.push(...telling.map((w) => `    ⚠ ${w}`));
+      else {
+        // Where the app stood when it failed, in one line: the route, the layer over it.
+        if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
+        lines.push(...telling.map((w) => `    ⚠ ${w}`));
+      }
     }
   if (warned.length)
     lines.push(
@@ -359,15 +397,16 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       );
     }
   lines.push(...skipped, ...missing);
-  // The native values notice several targets give word for word is said once, for all of them.
-  const native = new Map<string, string[]>();
+  // A one-line note several targets give word for word (the native values notice, a library's warning) is said once,
+  // for all of them.
+  const shared = new Map<string, string[]>();
   for (const { lane, result } of results)
-    for (const n of result.notes ?? []) if (/^(native values|answered empty by default)[^\n]*$/.test(n)) native.set(n, [...(native.get(n) ?? []), lane.label]);
-  for (const [note, labels] of native) if (labels.length > 1) lines.push(`${labels.join(', ')}: ${note}`);
+    for (const n of new Set(result.notes ?? [])) if (!n.includes('\n')) shared.set(n, [...(shared.get(n) ?? []), lane.label]);
+  for (const [note, labels] of shared) if (labels.length > 1) lines.push(`${labels.join(', ')}: ${o.brief ? briefNote(note) : note}`);
   for (const { lane, result } of results) {
-    const own = (result.notes ?? []).filter((n) => (native.get(n)?.length ?? 0) < 2);
+    const own = (result.notes ?? []).filter((n) => (shared.get(n)?.length ?? 0) < 2);
     const all = own.flatMap((n) => n.split('\n'));
-    const notes = o.brief ? own.flatMap((n) => n.split('\n').slice(0, 1)) : all;
+    const notes = o.brief ? own.map((n) => briefNote(n.split('\n')[0]!)) : all;
     if (notes.length === 1) lines.push(`${lane.label}: ${notes[0]}`);
     else if (notes.length > 1) lines.push(`${lane.label}:`, ...notes.map((n) => `  ${n}`));
   }
@@ -376,7 +415,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),
@@ -385,7 +424,11 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   if (incomplete) lines.push(incomplete);
   const failed = results.some(({ result }) => (result.code ?? 0) !== 0 || !result.reports) || incomplete !== undefined;
   if (failed && !o.verbose && results.some(({ result }) => count(result.reports, 'failed') > 0))
-    lines.push("a failure's screen and requests: run that target again alone, or with verbose");
+    lines.push(
+      results.length > 1
+        ? "a failure's whole screen and requests: run that target again alone, or with verbose"
+        : "a failure's whole screen and requests: run it again with verbose",
+    );
 
   // `case stop` in this process stops each target's run itself, not this one.
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : results.some(({ result }) => result.code === 130) ? 'stopped with case stop' : undefined;

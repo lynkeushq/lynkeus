@@ -7,13 +7,24 @@ import { createHandlers, dispatch } from './handlers';
 import type { NavigationAdapter } from './navigation';
 import { hmacSha256Hex, sameHex } from './hmac';
 import { installHostControls } from './hostControls';
-import { AGENT_VERSION, type AgentEvent, type AuthEvent, type HelloEvent, PROTOCOL_VERSION, type Request, type Response, type VerifiedEvent } from './protocol';
+import {
+  AGENT_VERSION,
+  type AgentEvent,
+  type AuthEvent,
+  type HelloEvent,
+  PROTOCOL_VERSION,
+  type Request,
+  type Response,
+  type Target,
+  type VerifiedEvent,
+} from './protocol';
 import { addDefault, host } from './registry';
 import { trackOpenedUrls } from './opened';
 import { trackRequests } from './requests';
 import { appId } from './native';
 import { watchDevLoading } from './devLoading';
 import { jsAge, watchFastRefresh } from './jsAge';
+import { logboxCommand, watchLogBox } from './logbox';
 import { readLogs, tapLogs } from './logs';
 import { readSdkCalls, tapSdks } from './sdks';
 import { record as trace } from './trace';
@@ -52,8 +63,24 @@ export type Socket = {
 
 const OPEN = 1;
 const EAGER_MS = 3000;
+// While a command runs, a beat this often tells the driver the JavaScript thread is free and the command still waiting:
+// a call that hears none for its whole timeout found that thread blocked.
+const HEARTBEAT_MS = 1000;
 const REPLAY_WINDOW = 64;
 // Reads would drown the timeline; only actions are worth a line.
+const DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
+
+// A swipe of a named target is traced with what it was given, so `record` drafts it as `app.swipe`, not as a drag.
+const swipeOf = (request: Request): { target?: Target; direction?: 'up' | 'down' | 'left' | 'right' } => {
+  if (request.method !== 'swipe') return {};
+  const params = (request.params ?? {}) as { target?: Target; direction?: string };
+  if (!params.target || 'x' in params.target || 'i' in params.target) return {};
+  return {
+    target: params.target,
+    ...(params.direction && DIRECTIONS.has(params.direction) ? { direction: params.direction as 'up' | 'down' | 'left' | 'right' } : {}),
+  };
+};
+
 const UNTRACED = new Set(['screen', 'find', 'trace', 'requests', 'ping', 'debug', 'idle', 'waitFor', 'busy']);
 
 const NO_TOKEN =
@@ -121,6 +148,8 @@ export const start = (given: ClientOptions): (() => void) => {
   if (tapLogs()) addDefault('logs', readLogs);
   const { navigation } = options;
   const backend = options.backend ?? fabricBackend();
+  // Only a development build on a device has LogBox to read or keep off the screen; a host draws none.
+  if (backend.native && watchLogBox()) addDefault('logbox', logboxCommand);
   const handlers = createHandlers(navigation, backend);
   // The computer is 10.0.2.2 from the Android emulator, and localhost from a phone on USB once the CLI has run
   // `adb reverse`: with no host given, an Android app tries one, then the other, until one answers.
@@ -151,6 +180,7 @@ export const start = (given: ClientOptions): (() => void) => {
     agentVersion: AGENT_VERSION,
     platform: Platform.OS,
     native: backend.native,
+    backend: backend.name,
     commands: host.commands(),
     route: navigation.currentRoute()?.name,
     app: options.app,
@@ -158,6 +188,7 @@ export const start = (given: ClientOptions): (() => void) => {
     ...(typeof AppState.currentState === 'string' ? { appState: AppState.currentState } : {}),
     locale: deviceLocale(),
     js: jsAge(),
+    heartbeatMs: HEARTBEAT_MS,
     ...proof,
   });
 
@@ -170,6 +201,14 @@ export const start = (given: ClientOptions): (() => void) => {
   const replies = new Map<string, Response>();
   const running = new Map<string, Promise<void>>();
   let session = '';
+  let beating: ReturnType<typeof setInterval> | null = null;
+  const stopBeating = () => {
+    if (beating) clearInterval(beating);
+    beating = null;
+  };
+  const startBeating = () => {
+    beating ??= setInterval(() => (running.size ? send({ event: 'heartbeat', running: running.size }) : stopBeating()), HEARTBEAT_MS);
+  };
 
   const serve = async (request: Request) => {
     // Parsed from JSON, so it serializes back.
@@ -189,7 +228,7 @@ export const start = (given: ClientOptions): (() => void) => {
       let reply: Response;
       try {
         const result = await dispatch(handlers, request.method, request.params, navigation);
-        if (!UNTRACED.has(request.method)) trace({ kind: 'command', method: request.method, ms: Date.now() - started });
+        if (!UNTRACED.has(request.method)) trace({ kind: 'command', method: request.method, ms: Date.now() - started, ...swipeOf(request) });
         reply = { id: request.id, method: request.method, result };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -202,10 +241,12 @@ export const start = (given: ClientOptions): (() => void) => {
       send(reply);
     })();
     running.set(key, run);
+    startBeating();
     try {
       await run;
     } finally {
       running.delete(key);
+      if (running.size === 0) stopBeating();
     }
   };
 
@@ -305,6 +346,7 @@ export const start = (given: ClientOptions): (() => void) => {
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);
+    stopBeating();
     unsubscribe();
     appState?.remove();
     socket?.close();

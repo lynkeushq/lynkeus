@@ -27,9 +27,18 @@ export const isAppFolder = (root: string): boolean => ['package.json', 'pubspec.
 export const proposeTargets = (o: { fastsim: readonly Platform[]; platforms: readonly Platform[]; headlessFails?: boolean }): TargetName[] =>
   o.fastsim.length > 0 ? o.platforms.map((p): TargetName => `fastsim:${p}`) : [...(o.headlessFails ? [] : (['headless'] as TargetName[])), ...o.platforms];
 
-/** Headless runs this app's cases as far as its record says: set up and passed one; set up and never passed one in several tries. */
+/**
+ * Headless runs this app's cases as far as its record says: set up and passed one; set up and never passed one in
+ * several tries, nor drew one of its screens; neither yet.
+ */
 export const headlessProven = (facts: Pick<RunFacts, 'headless' | 'headlessRecord'>): 'yes' | 'no' | 'unknown' | 'unset' =>
-  !facts.headless.ok ? 'unset' : !facts.headlessRecord ? 'yes' : facts.headlessRecord.passed > 0 ? 'yes' : facts.headlessRecord.failed > 0 ? 'no' : 'unknown';
+  !facts.headless.ok
+    ? 'unset'
+    : !facts.headlessRecord || facts.headlessRecord.passed > 0
+      ? 'yes'
+      : facts.headlessRecord.failed > 0 && !facts.headlessRecord.rendered
+        ? 'no'
+        : 'unknown';
 
 /**
  * FastSim runs this app as far as its record says: a case passed on it; the last host's app never started, or cases
@@ -46,9 +55,17 @@ export const fastsimProven = (facts: Pick<RunFacts, 'fastsim' | 'fastsimRefused'
         : 'unknown';
 
 /** The simulators, emulators and phones this machine has up; asking takes a fraction of a second, and none without Xcode or adb. */
-export const machineTargets = async (): Promise<{ simulators: DeviceInfo[]; android: DeviceInfo[] }> => {
-  const [simulators, android] = await Promise.all([bootedSimulators().catch(() => []), androidDevices().catch(() => [])]);
-  return { simulators, android };
+export const machineTargets = async (): Promise<{ simulators: DeviceInfo[]; android: DeviceInfo[]; simulatorsError?: string }> => {
+  let simulatorsError: string | undefined;
+  const [simulators, android] = await Promise.all([
+    bootedSimulators().catch((error: unknown): DeviceInfo[] => {
+      // Not "none booted": `case run --on ios` takes a failed ask as no proof either way, and status says the same.
+      simulatorsError = (error instanceof Error ? error.message : String(error)).split('\n')[0];
+      return [];
+    }),
+    androidDevices().catch(() => []),
+  ]);
+  return { simulators, android, ...(simulatorsError ? { simulatorsError } : {}) };
 };
 
 export type RunFacts = {
@@ -56,10 +73,12 @@ export type RunFacts = {
   port: number;
   /** Undefined when the machine was not asked (`--offline`). */
   simulators?: DeviceInfo[];
+  /** Why `xcrun simctl` could not say which Simulators are booted; `simulators` is then empty and proves nothing. */
+  simulatorsError?: string;
   android?: (DeviceInfo & { reversed?: boolean })[];
   headless: SetupCheck;
   /** The cases headless has passed and failed on this app; undefined when not read. */
-  headlessRecord?: { passed: number; failed: number };
+  headlessRecord?: { passed: number; failed: number; rendered?: boolean };
   fastsim: { version: string; variant: string }[];
   /** The cases FastSim has passed and failed on this app; undefined when not read (not an app's folder). */
   fastsimRecord?: { passed: number; failed: number };
@@ -69,6 +88,8 @@ export type RunFacts = {
   fastsimRefused?: string;
   /** Installed, but whether it may start was not asked (`--offline`). */
   fastsimUnchecked?: boolean;
+  /** Whether the signed-in organization has Lynkeus FastSim, as lynkeus.io said; undefined when it could not be asked. */
+  fastsimEntitled?: boolean;
   /** The FastSim folder those were read from, with the variable that moved it. */
   fastsimCache?: string;
   /** What `cases.targets` says and what to propose without it; left out, status says nothing of the project's targets. */
@@ -87,12 +108,11 @@ export type RunFacts = {
 export const targetGap = (t: TargetName, facts: RunFacts): string | undefined => {
   const kits = facts.targets?.kits ?? [];
   if (t.startsWith('fastsim') && facts.fastsimRefused) return facts.fastsimRefused;
+  // A platform with no bundle yet is still ready: the first run makes it.
   const fastsim = (p: Platform) =>
-    !kits.includes(p)
-      ? `Lynkeus FastSim for ${p} not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''} (\`lynkeus fastsim install --platform ${p}\`)`
-      : facts.targets?.bundles.includes(p)
-        ? undefined
-        : `no ${p} bundle under .lynkeus yet (\`case run --on targets\` says the fastsim-bundle command)`;
+    kits.includes(p)
+      ? undefined
+      : `Lynkeus FastSim for ${p} not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''} (\`lynkeus fastsim install --platform ${p}\`)`;
   const devices = (list: DeviceInfo[] | undefined, none: string) => (list === undefined ? 'not asked (--offline)' : list.length ? undefined : none);
   switch (t) {
     case 'headless':
@@ -104,7 +124,9 @@ export const targetGap = (t: TargetName, facts: RunFacts): string | undefined =>
     case 'fastsim':
       return kits.length ? undefined : `Lynkeus FastSim not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}`;
     case 'ios':
-      return devices(facts.simulators, 'no iOS Simulator booted with the app');
+      return facts.simulatorsError
+        ? `whether an iOS Simulator is booted is not known (xcrun simctl failed: ${facts.simulatorsError})`
+        : devices(facts.simulators, 'no iOS Simulator booted with the app');
     case 'android':
       return devices(facts.android, 'no Android emulator or phone with the app');
     case 'simulator':
@@ -142,7 +164,13 @@ const declaredChecks = (facts: RunFacts): SetupCheck[] => {
   }
   return t.declared.map((target) => {
     const gap = targetGap(target, facts);
-    return gap ? { what: `${target}: not available here`, ok: false, group, fix: gap } : { what: `${target}: available here`, ok: true, group };
+    if (gap) return { what: `${target}: not available here`, ok: false, group, fix: gap };
+    const unbundled = (target === 'fastsim:ios' || target === 'fastsim:android') && !t.bundles.includes(target.slice(8));
+    return {
+      what: `${target}: available here${unbundled ? `, and the first run makes its bundle in .lynkeus/fastsim-${target.slice(8)} (about 1-2 min)` : ''}`,
+      ok: true,
+      group,
+    };
   });
 };
 
@@ -157,8 +185,16 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
   if (facts.simulators)
     checks.push(
       facts.simulators.length
-        ? { what: `iOS Simulator: ${facts.simulators.map((d) => d.name).join(', ')} (booted)`, ok: true, group }
-        : { what: 'iOS Simulator: none booted', ok: false, optional: true, group, fix: 'boot one and open a development build of the app on it' },
+        ? { what: `iOS Simulator: ${facts.simulators.map((d) => `${d.name} (booted, ${d.id})`).join(', ')}`, ok: true, group }
+        : facts.simulatorsError
+          ? {
+              what: `iOS Simulator: not known (xcrun simctl failed: ${facts.simulatorsError})`,
+              ok: false,
+              optional: true,
+              group,
+              fix: 'run `xcrun simctl list devices booted` to see why',
+            }
+          : { what: 'iOS Simulator: none booted', ok: false, optional: true, group, fix: 'boot one and open a development build of the app on it' },
     );
   if (facts.android) {
     const emulators = facts.android.filter((d) => d.type === 'emulator');
@@ -187,13 +223,21 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
               group,
               fix: '`lynkeus headless doctor` says which native module it lacks; a Simulator or emulator runs the app as it is',
             }
-          : {
-              what: 'headless, in Node with no simulator: set up, not yet seen running this app',
-              ok: false,
-              optional: true,
-              group,
-              fix: 'run one case there (`case run --host <case>`) before writing on it: a host that starts may still render nothing of an app whose native modules it lacks',
-            },
+          : record?.rendered
+            ? {
+                what: `headless, in Node with no simulator: set up, and it drew this app's screen; no case has passed on it yet${record.failed ? ` (${record.failed} failed)` : ''}`,
+                ok: false,
+                optional: true,
+                group,
+                fix: 'pass one case there (`case run --host <case>`) before writing on it',
+              }
+            : {
+                what: 'headless, in Node with no simulator: set up, not yet seen running this app',
+                ok: false,
+                optional: true,
+                group,
+                fix: 'run one case there (`case run --host <case>`) before writing on it: a host that starts may still render nothing of an app whose native modules it lacks',
+              },
   );
   checks.push(
     facts.fastsim.length && facts.fastsimRefused
@@ -228,13 +272,37 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
                 ok: true,
                 group,
               }
-            : {
-                what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}`,
-                ok: false,
-                optional: true,
-                group,
-                fix: '`lynkeus fastsim install --platform ios|android` when your organization has Lynkeus FastSim enabled (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
-              },
+            : facts.fastsimUnchecked && facts.fastsimEntitled === undefined
+              ? {
+                  what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}`,
+                  ok: false,
+                  optional: true,
+                  group,
+                  fix: '`lynkeus fastsim install --platform ios|android` when your organization has Lynkeus FastSim enabled (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
+                }
+              : facts.fastsimEntitled === true
+                ? {
+                    what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}; your organization has it`,
+                    ok: false,
+                    optional: true,
+                    group,
+                    fix: '`lynkeus fastsim install --platform ios|android`',
+                  }
+                : facts.fastsimEntitled === false
+                  ? {
+                      what: 'Lynkeus FastSim: your organization does not have it enabled',
+                      ok: false,
+                      optional: true,
+                      group,
+                      fix: 'to ask for it, write to admin@lynkeus.io; headless and a Simulator or emulator cover the same cases',
+                    }
+                  : {
+                      what: `Lynkeus FastSim: not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}; whether your organization has it is not known here`,
+                      ok: false,
+                      optional: true,
+                      group,
+                      fix: '`lynkeus login` (the person, in a terminal) lets status ask lynkeus.io; with Lynkeus FastSim enabled, `lynkeus fastsim install --platform ios|android` (to ask for it, write to admin@lynkeus.io); headless and a Simulator or emulator cover the same cases',
+                    },
   );
   const device = facts.simulators?.[0]?.name ?? facts.android?.[0]?.name;
   // Write where a run is cheapest and has no system prompts or browsers to wander into; a device when the case needs
@@ -262,7 +330,7 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
     : usable
       ? 'FastSim hosts side by side (`case run --jobs <n> --host-command`, see its README)'
       : proven === 'no'
-        ? 'nothing yet: headless has not rendered this app, and devices are not in CI'
+        ? 'nothing yet: no case has passed on headless for this app, and devices are not in CI'
         : `headless (\`case run --host\`, no simulator and no build${facts.headless.ok ? '' : ', after `lynkeus headless init`'})`;
   const done = declared
     ? `a case is done when \`case run --on targets\` passes on the project's targets (${declared.join(', ')})`

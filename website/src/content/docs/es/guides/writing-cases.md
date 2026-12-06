@@ -141,6 +141,8 @@ steps:
   - app.mock: clear
 ```
 
+La ruta lleva el método y el camino de la petición, más la query si importa (`"GET /api/orders?page=2"`), y vale para cualquier servidor. Si escribes la URL completa, con `https://` y el dominio, el caso no corre: Lynkeus lo rechaza antes de empezar y te muestra cómo escribir la ruta, porque así no coincidiría con ninguna petición.
+
 Con `lost: true`, la petición sale y el servidor la recibe y actúa, y lo que se pierde es la respuesta: a la app le llega un fallo de red, como si la conexión se hubiera caído a medio camino. Es la forma de probar qué hace la app cuando cree que algo falló y en el backend ya ocurrió (un pedido, un pago):
 
 ```yaml
@@ -203,6 +205,8 @@ steps:
 Desde la versión 0.3.0, con la variable `LYNKEUS_SEED` definida, cada caso saca siempre los mismos valores aleatorios, distintos de los del caso de al lado. Es lo que hace falta para comparar las pantallas de dos ejecuciones.
 
 Si usas un alias que nadie creó, el caso falla con `` no alias 'u' (add `as: u` to the step that creates it) ``.
+
+Cuando hace falta un valor que el backend nunca haya visto, como el email de un registro o un nombre de usuario, ármalo con una de esas expresiones: `email: "qa-{{random.letters}}@example.com"`. Ten en cuenta que con `LYNKEUS_SEED` el valor se repite en cada ejecución. Si el backend guarda lo que el caso crea, bórralo en el `teardown` del caso o corre sin semilla.
 
 ## Un caso, varias entradas
 
@@ -371,7 +375,7 @@ ios 1/1 passed · android 1/1 passed · headless 1/1 passed · fastsim:ios not a
 
 Cada caso ocupa una línea por destino. También puedes nombrar los destinos separados por comas: `ios`, `android`, `fastsim:ios`, `fastsim:android` y `headless`; `all` equivale a esos cinco, y `fastsim` a secas usa el último bundle que hiciste, sea de la plataforma que sea. Corren al mismo tiempo, así que revisar varios tarda más o menos lo que tarda el más lento.
 
-Si tienes abiertos un simulador de iOS y un emulador de Android, las dos apps se conectan al mismo puerto de Lynkeus y cada una queda en su propia conexión. Así las ejecuciones de iOS y de Android avanzan en paralelo, sin recompilar ninguna app ni cambiarle el puerto. El destino `simulator` sigue existiendo y significa la app de dispositivo que esté conectada, sea cual sea la plataforma; con dos apps abiertas, es la última que se conectó (en Android su línea dice `emulator`).
+Si tienes abiertos un simulador de iOS y un emulador de Android, las dos apps se conectan al mismo puerto de Lynkeus y cada una queda en su propia conexión. No hace falta recompilar ninguna app ni cambiarle el puerto. Eso sí, los dos destinos de dispositivo van por turnos: primero `ios` corre sus casos y después `android` los suyos. Las dos apps llaman al mismo puerto, y si una se reiniciaba mientras corría la otra, podía volver por la conexión equivocada y los casos terminaban en el flujo del otro dispositivo. La ejecución lo avisa con una línea al empezar. Los destinos de host (`headless`, FastSim) tienen sus propios puertos y corren al mismo tiempo que los de dispositivo. El destino `simulator` sigue existiendo y significa la app de dispositivo que esté conectada, sea cual sea la plataforma; con dos apps abiertas, es la última que se conectó (en Android su línea dice `emulator`). Los comandos interactivos (`screen`, `press` y compañía) manejan una sola app por vez: la que está conectada al puerto. La primera respuesta después de que llama la otra dice de qué app viene, que la otra espera su turno (es lo normal con dos dispositivos, no un error) y que `--on` la alcanza.
 
 Con `all` o con una lista de nombres, si en esta máquina falta un destino la respuesta lo dice una vez y explica por qué, sin dar la ejecución por fallida: no hay un simulador o emulador de esa plataforma encendido, o su app no se conectó en 3 segundos, el modo headless no está preparado (`npx lynkeus headless init`), o FastSim no está instalado, no tiene un bundle o el servicio no da acceso. Cada destino de FastSim usa el último bundle de su plataforma dentro de `.lynkeus`, o el que indiques con `--bundle`. Basta con que el caso falle en un destino que corrió para que el comando termine con código 1; la línea dice el paso y el error, y `--verbose` agrega la pantalla y las peticiones.
 
@@ -390,7 +394,7 @@ npx lynkeus case run --jobs 2 --ports 8123,8124
 
 Los casos más largos empiezan primero, para que los trabajos terminen juntos; `--in-order` respeta el orden dado. Sin `--ports`, Lynkeus elige puertos libres después del que usa la app conectada y los muestra al empezar. Si `--ports` trae menos puertos que trabajos verás `--jobs and --host-command need a driver port per job: --ports with 2`.
 
-Los casos que corren uno al lado del otro comparten el backend. Un caso que cambia lo que ven todos (un flag global, un ajuste para todos los usuarios) rompería a los que corren a su lado: un inicio de sesión que debía rechazarse entra porque otro caso encendió el flag. Márcalo con `exclusive: true` en su encabezado y corre solo: espera a que terminen los que están en curso, ningún otro empieza hasta que termina, y su `setup` nunca se prepara por adelantado.
+Los casos que corren uno al lado del otro comparten el backend. Un caso que cambia lo que ven todos (un flag global, un ajuste para todos los usuarios) rompería a los que corren a su lado: un inicio de sesión que debía rechazarse entra porque otro caso encendió el flag. Márcalo con `exclusive: true` en su encabezado y corre solo: espera a que terminen los que están en curso, ningún otro empieza hasta que termina, y su `setup` nunca se prepara por adelantado. Con `--on`, eso vale para todos los destinos a la vez: mientras el caso corre en FastSim iOS, tampoco corre nada en FastSim Android.
 
 ```yaml
 ---
@@ -398,6 +402,8 @@ id: login-blocked-by-flag
 exclusive: true
 ---
 ```
+
+Sumar trabajos no siempre acelera la corrida, porque todas las apps le hablan al mismo backend. Un servidor de desarrollo local (un solo proceso que recarga el código cuando cambia) suele aguantar unas dos apps a la vez. Con más, las peticiones tardan varios segundos o responden 503 o 429, los inicios de sesión vencen y los toques se quedan esperando datos: la corrida tarda más y falla más. Antes de subir, mide la suite con `--jobs 1` y con `--jobs 2`, y recuerda que con `--on` cada destino suma esa misma cantidad de apps. Un backend levantado como en producción (el código cargado una vez, varios workers) soporta más.
 
 `--host-command <comando>` va un paso más allá: arranca un host nuevo para cada caso y lo detiene al terminar. En el comando, `{port}` es el puerto al que debe marcar el host y `{job}` el número de trabajo.
 
@@ -422,6 +428,8 @@ Con `--host`, si el host muere a mitad de la ejecución o su app deja de contest
 **`has do without on`.** Un bloque `do` necesita su `on`.
 
 **`no cases under cases`.** No hay casos en la carpeta configurada. `cases.dir` en `lynkeus.config.json` dice dónde buscar.
+
+**Un caso que cambia de usuario sigue mostrando datos del primero.** Entrar como otra persona con un enlace de dev-login, o iniciar sesión dos veces en el mismo caso, puede dejar en la app el estado del usuario anterior: pantallas en caché, ajustes guardados, un flujo a medio terminar. Empieza el caso con `app.relaunch` (el almacenamiento se conserva) o con el comando de reset de la propia app (`app.call: { command: reset }`) antes del enlace, y comprueba en pantalla el nombre del nuevo usuario antes de seguir.
 
 **Los casos viven en otro repositorio.** `LYNKEUS_CONFIG` nombra un segundo archivo de configuración que se lee encima del de la app; las rutas bajo su clave `cases` son relativas a ese archivo.
 

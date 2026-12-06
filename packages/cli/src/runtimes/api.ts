@@ -35,6 +35,9 @@ export const reactNativeExtractor = () => import('../knowledge/extract.js');
 /** The simulator, emulator or phone `setup` builds for: `avd` is an emulator's AVD name, which some build tools want instead of its serial. */
 export type BuildDevice = { platform: 'ios' | 'android'; id: string; name: string; type: 'simulator' | 'emulator' | 'physical'; avd?: string; only: boolean };
 
+/** Which build of the app `setup` asks for, from the project's `build` config: an iOS scheme and configuration, an Android variant. */
+export type BuildChoice = { scheme?: string; configuration?: string; variant?: string; appId?: string };
+
 /** What the core asks a runtime, instead of asking which runtime a folder is. */
 export type RuntimeAdapter = {
   id: RuntimeId;
@@ -77,7 +80,7 @@ export type RuntimeAdapter = {
    * `setup`: the project's own commands that build a development build, install it on `device` and open it there
    * without starting a bundler, and that start the bundler (Metro). Without them, setup stops after init.
    */
-  devBuild?: (root: string, device: BuildDevice) => string[];
+  devBuild?: (root: string, device: BuildDevice, choice?: BuildChoice) => string[];
   /**
    * What must run before devBuild can succeed, and why (CocoaPods not installed, or missing a native module init
    * added): each command with the folder it runs in. None when the project is ready.

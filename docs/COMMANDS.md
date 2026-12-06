@@ -20,9 +20,11 @@ One line per element: index, kind, #testId, label, value and state (`!disabled`,
 | `--frames` | with each centre, in points |
 | `--verbose` | commit count and read cost in the header |
 
-### `lynkeus press <target> [--in <target>] [--nth <n>] [--hold <ms>] [--js] [--settle]`
+### `lynkeus press <target> [--in <target>] [--nth <n>] [--hold <ms>] [--js] [--settle] [--covered]`
 
 A finger on an element
+
+Waits for the target to hold still first, and for what covers it to go (3 s); one still covered then is refused, naming what covers it, since the tap would reach that instead (`--covered` taps it anyway; `--js` calls its onPress and ignores covering). On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.
 
 | Argument | |
 |---|---|
@@ -35,6 +37,7 @@ A finger on an element
 | `--hold <ms>` | hold for this long |
 | `--js` | call onPress directly instead of a synthesized touch |
 | `--settle` | wait for the app to stop committing and nothing to move, then print the screen |
+| `--covered` | tap the target where it is even though something covers it: the tap reaches what covers it |
 
 ### `lynkeus type <text> [target] [--in <target>] [--nth <n>] [--paste] [--submit] [--clear]`
 
@@ -100,7 +103,7 @@ Until a route or element appears (or leaves), any of several targets appears, or
 | `--nth <n>` | the nth match, from 0 |
 | `--anyOf <target>` | accept any of these targets (repeatable) |
 | `--gone` | until it leaves the screen |
-| `--scroll` | scroll until it is in the window and not covered (by a tab bar, a header) |
+| `--scroll` | scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped |
 | `--enabled` | until it is present, enabled and taking touches (a form button that waits on its fields, a pager whose last page has not landed) |
 | `--timeout <ms>` | give up after (default `10000`) |
 | `--since <seq>` | a trace mark: a route reached after it counts, even if already left |
@@ -243,7 +246,7 @@ React Native or Expo (an Expo Router app gets an entry of its own). Safe to run 
 
 What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports
 
-The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.
+The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended; without it, whether the signed-in organization has it (asked once a day and kept). `--offline` skips waiting for the app and those calls.
 
 | Flag | |
 |---|---|
@@ -253,7 +256,7 @@ The first thing to call in a project you do not know: each line that fails says 
 
 From a fresh app to an attached one, in one call: init, the device, Metro, the development build, launch, attach, status
 
-Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`), unless the build it made last is installed (then it only launches it; `--rebuild` builds again), with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path. It never wipes a device, and boots only one the project or `--device` names.
+Does what connecting an app takes: `init` when the agent is not set up; for each platform (`--platform`, else the ios and android in cases.targets, else the app's), the device (a booted Simulator, a running emulator or phone; one the project names, `device` for a Simulator or `avd` for an emulator in lynkeus.config.json, is booted when none is up, and said); Metro, started with its own log when it is not running; the project's own build (`npx expo run:ios --no-bundler`, `npx react-native run-android --no-packager`; `build` in lynkeus.config.json names the iOS `scheme` and `configuration`, the Android `variant` such as devDebug, the `appId` that build installs, the project's own `command` (run with LYNKEUS_DEVICE_ID set), and the `env` the build and Metro get, which FastSim bundles and the headless host get too), unless the build it made last is installed (then it only launches it; `--rebuild` builds again) or the app is installed from a build of the project's own and attaches when opened, with a bare app's CocoaPods installed first when they are missing, out of step or lack a native module of its dependencies (`bundle exec pod install` when there is a Gemfile, else `pod install`); on a Simulator it opens a dev client itself, also when Expo's own open step fails; the launch, and the wait for the app to attach; then `status`. Safe to run again: a step already done is said and skipped. The answer is a line per step; logs, init's and status's whole answers are in .lynkeus/runs/setup. A failed step answers with its last log lines and the log's path; a failed build of an app with several schemes or flavors names them and the `build` key that picks one. The build's line names the files in the repository the prepare steps and the build changed (`pod install` rewrites ios/Podfile.lock), and an app that did not attach is said not to run when no process of it does. It never wipes a device, and boots only one the project or `--device` names.
 
 | Flag | |
 |---|---|
@@ -387,7 +390,7 @@ With a route and no other flag, the matching requests are answered by a rule (`-
 
 | Argument | |
 |---|---|
-| `route` | 'GET /path' (a bare path matches any method) (optional) |
+| `route` | 'GET /path' (a bare path matches any method; a path and query, never a full URL, which is refused) (optional) |
 
 | Flag | |
 |---|---|
@@ -455,7 +458,7 @@ Simulator: where the device is
 
 Simulator: relaunch the app in a locale; Android (API 33+): set the app’s own locale
 
-Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+.
+Acts on the device the app is attached to: the simulator for an iOS app, the emulator or phone for an Android one. With several devices up, pick one with the global `--device` (or `LYNKEUS_DEVICE`). On Android it sets the app’s own locale with `cmd locale set-app-locales`, which needs API 33+. Every relaunch Lynkeus makes keeps it (iOS gets the same launch arguments again). A language the app stores itself (an in-app picker saved in its storage) wins over it: reset that in the app too, or the app keeps the language it saved.
 
 | Argument | |
 |---|---|
@@ -487,6 +490,8 @@ Every route in the graph, and every route a run has actually opened
 ### `lynkeus map show <route>`
 
 testIDs and navigations a screen is likely to have, from source
+
+Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.
 
 | Argument | |
 |---|---|
@@ -632,7 +637,7 @@ The same flow n times: how often it passes, and the step and error it dies on
 
 Open every route that needs no params (or the prefixes given) and record what renders
 
-Jumps to each route not known to require params, as the app’s param list types say (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.
+Jumps to each route not known to require params (`app.nav`, so it works where the route is mounted: sign in first for the screens behind it), waits for it to go quiet and records what is wrong: it landed elsewhere, a failed request, error copy, an error screen, nothing to touch. A route needs params when the app’s param list types say so, or when its screen reads route.params with no default (`route.params.id`, `const { id } = route.params`); one that threw a TypeError when opened without them is counted with those, named with the error, and later runs leave it out too until it is named exactly. Any other render error is its problem. A screen inside a tab or stack not open yet is opened through its parent navigator, from the route graph’s nesting, else through each navigator route in turn. A route that crashes the app when opened without params is counted with those too, and the app is started again. A system alert or permission prompt a screen raises (the camera’s, say) is its problem, named with what it asks for, and closed before the next route (its deny button, in English or the device’s language, else a relaunch); one it cannot close stops the run there, saying how to grant it beforehand. A route that is a navigator (it declares other routes) is not opened, its screens are, unless named whole. After a render error smoke restarts the app (what it stored stays): a Simulator, emulator or phone by its app id, FastSim and the headless host through the agent, with no app id, runs cases.interruptions and crawl.login as crawl does, and goes back to the route it started on; it stops early, saying why and which routes it did not try, when the app comes back without its navigation or three routes in a row fail the same way. "logbox": "dismiss" keeps LogBox closed throughout, each error it closed a problem of its route. Each screen and its requests are written under .lynkeus/runs/smoke/<time>, with summary.json. The answer counts them and lists the ones with problems.
 
 | Argument | |
 |---|---|
@@ -645,11 +650,11 @@ Jumps to each route not known to require params, as the app’s param list types
 | `--overlay-when <target>` | a target the app raises on its own (a lock screen, a rating prompt) |
 | `--overlay-flow <flow.json>` | the flow that clears it |
 
-### `lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--verbose]`
+### `lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]`
 
 Press every control it finds, learn where each leads (feeds map paths and plan)
 
-Finishes a screen before it goes anywhere, so the controls that matter are not lost to whatever the first one opened, and remembers in .lynkeus/frontier.jsonl what it did not get to — a second run continues instead of repeating. `--to` walks towards a route instead of exploring everything. Read-only by default: every press happens, but the moment one makes the app write (a POST, PUT, PATCH or DELETE) the crawl reports it and stops exploring past it, and never presses that control again. Controls that must not be pressed at all go in lynkeus.config.json under crawl.never — Lynkeus ships no list of its own, because which controls are irreversible depends on the app. A press that sends the app to the background (a link opened in the browser, another app) leads outside the app: the crawl reports what it opened, never presses that control again, brings the app back to the front the way it launches it (relaunching it only if that fails) and goes on. A press that signs out leaves the way back behind the sign-in: with crawl.login in lynkeus.config.json (a macro that signs in, such as app.signIn) the crawl signs in again there and goes on, and signs in first when it starts on the screen that macro waits for; without it, it stops there and says so. Over MCP it stops after 12 presses unless max says otherwise.
+Finishes a screen before it goes anywhere, so the controls that matter are not lost to whatever the first one opened, and remembers in .lynkeus/frontier.jsonl what it did not get to — a second run continues instead of repeating. Every screen it stood on counts as read for `map show` and `map screens`. `--to` walks towards a route instead of exploring everything. Read-only by default: every press happens, but the moment one makes the app write (a POST, PUT, PATCH or DELETE) the crawl reports it and stops exploring past it, and never presses that control again. Controls that must not be pressed at all go in lynkeus.config.json under crawl.never — Lynkeus ships no list of its own, because which controls are irreversible depends on the app. A press that sends the app to the background (a link opened in the browser, another app) leads outside the app: the crawl reports what it opened, never presses that control again, brings the app back to the front the way it launches it (relaunching it only if that fails) and goes on. A press that puts a view the app did not draw over it (an in-app browser such as SFSafariViewController, a native SDK’s screen), which Lynkeus can neither read nor press through, leaves the app the same way: reported, never pressed again, closed by relaunching the app, and the crawl walks back to where it was. React Native’s LogBox coming up after a press (a development build) is a problem of that press, with the error it shows; the crawl closes it and goes on, and "logbox": "dismiss" in lynkeus.config.json keeps it closed throughout. Switches, checkboxes and other toggles are not pressed by default: what they change (a privacy setting, a preference) can stay changed on the device and break later runs; the answer lists them, and --toggles (or crawl.toggles: true in lynkeus.config.json) presses each and flips it back right after. A plain button whose press changes only words or values in place (an eye that hides a balance) is pressed again to put it back and listed, as a toggle is. A press that signs out leaves the way back behind the sign-in: with crawl.login in lynkeus.config.json (a macro that signs in, such as app.signIn) the crawl signs in again there and goes on, and signs in first when it starts on the screen that macro waits for; without it, it stops there and says so. After every relaunch it runs cases.interruptions whose see is on screen (a lock screen or passcode shown on launch), then crawl.login when its first screen is up; presses on a screen cases.interruptions handles are not learned as edges. Over MCP it stops after 12 presses unless max says otherwise.
 
 | Argument | |
 |---|---|
@@ -667,13 +672,14 @@ Finishes a screen before it goes anywhere, so the controls that matter are not l
 | `--var <k=v>` | a flow variable (repeatable) |
 | `--var-cmd <name='cmd'>` | a variable produced by a shell command when needed (repeatable) |
 | `--press-anything` | keep exploring past a press that wrote (a disposable environment only) |
+| `--toggles` | press switches and checkboxes too, each flipped back right after |
 | `--verbose` | print every recovery and decision |
 
 ### `lynkeus record [action] [id] [--write] [--title <text>] [--out <flow.json>] [--so-far] [--screenshots]`
 
 Watch what a person does in the app; Ctrl-C writes a flow with what each step caused
 
-Touches are traced on Simulator and emulator development builds mounted with auto(). In a terminal, `record` watches until Ctrl-C and writes a flow (a host records routes and requests only); lines typed on stdin run as commands meanwhile. Over MCP or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop` drafts a case from it: each touch as a step on its testID or text (with nth when several match), what was typed into a field, the screens it led to and the writes it sent, the way to where it began, and checks of where it ended to keep or drop. Hosts that trace no touches (headless, Lynkeus FastSim) refuse to start.
+Touches are traced on Simulator and emulator development builds mounted with auto(). In a terminal, `record` watches until Ctrl-C and writes a flow (a host records routes and requests only); lines typed on stdin run as commands meanwhile. Over MCP or in `lynkeus session`, `record start` begins watching and returns at once, and `record stop` drafts a case from it: each touch as a step on its testID or text (with nth when several match), resolved to the control the touch reached on the topmost layer (an open sheet, not the screen under it), a touch whose finger moved past a few points left as a commented-out drag, a swipe a tool made of a target as `app.swipe`, a press made just before `record start` included, what was typed into a field, the screens it led to and the writes it sent, the way to where it began (only through controls a case can press), and checks of where it ended to keep or drop. Hosts that trace no touches (headless, Lynkeus FastSim) refuse to start.
 
 | Argument | |
 |---|---|
@@ -709,7 +715,7 @@ The tree is the screen as nested lines of meaning: kinds, labels, testIDs, value
 
 Run cases: setup through fixtures, steps against the app, the evidence when one fails
 
-A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, so both run side by side without a rebuild; `simulator` is whichever device's app is attached.
+A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached.
 
 | Argument | |
 |---|---|
@@ -718,7 +724,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | Flag | |
 |---|---|
 | `--on <targets>` | run the cases on several targets at once: targets (each case's declared ones, cases.targets; a missing one makes the check incomplete), all (every one this machine has; a missing one is said, not failed), or names, comma-separated: headless, fastsim:ios, fastsim:android, ios (the app on the iOS Simulator or an iPhone), android (the app on the Android emulator or a phone), fastsim (the last bundle), simulator (whichever device app is attached; emulator and device are the same) |
-| `--bundle <dir>` | with --on and a FastSim target: the folder fastsim-bundle made (default: the last one under .lynkeus of the target's platform) |
+| `--bundle <dir>` | with --on and a FastSim target: the folder fastsim-bundle made, or the one to make it in (default: the last one under .lynkeus of the target's platform, else .lynkeus/fastsim-<platform>, made first) |
 | `--host` | start `headless start` for the run (one per job with --jobs), each on a free driver port of its own, and stop it after |
 | `--host-heap <percent>` | with --host or --keep-hosts: start a host again before a case when its heap is past this percent of its limit (default `60`) |
 | `--seed <text>` | make the random values of the cases repeatable, and tell a host the run starts (default: launch.seed, LYNKEUS_SEED) |
@@ -758,7 +764,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--ahead <n>` | make up to this many setups ahead of their cases while others run (0: none) (default `0`) |
 | `--idle <share>` | with --ahead: start a setup only while this share of the CPU is idle (default `0.25`) |
 | `--dry-run` | parse and list the steps without running them |
-| `--brief` | with --on: only the cases that did not pass, each target's count and notes cut to a line (a suite on several targets) |
+| `--brief` | with --on: only the cases that did not pass, each target's count and notes cut to a line, a long one to its first clause, and a failure's first screen line (a suite on several targets) |
 | `--verbose` | a failed case with its whole screen, every request and its full error; without it the screen is cut to what a check can name, and the native values notice is one line |
 | `--budget <s>` | stop the run after this many seconds, as case stop does: no case starts after it and the answer names the cases not run (over MCP 1500 unless given; 0: none) |
 | `--progress <json|none>` | how the run says where it is, besides <out>/progress.ndjson (`case status` reads it): json, one event per line on stdout (the summary then goes to stderr); none, no live status line in a terminal |
@@ -812,7 +818,7 @@ Write an example case, the reference of the format and a fixtures server to star
 
 Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong
 
-The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.
+The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.
 
 | Argument | |
 |---|---|
@@ -832,7 +838,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 
 Which of the app’s screens the cases touch, which none does, and which a case names that the app no longer has
 
-A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once.
+A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. Under 80 % it ends with what to cover next, cheapest first: the uncovered screens grouped under the covered screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; then those no known way reaches; and that `smoke` opens every screen in one run.
 
 | Flag | |
 |---|---|
@@ -843,7 +849,7 @@ A screen counts as touched when a case, or a macro it calls, goes to it (`app.na
 
 The cases a branch’s changes reach, to run only those, and the reached screens no case covers
 
-The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.
+The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx="a:b"`, `strings.a.b`, or `t('b')` under `useTranslation('a')` or a `keyPrefix`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.
 
 | Flag | |
 |---|---|
@@ -889,7 +895,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed or no bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
+Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed fails the job as an incomplete check, and one with no bundle yet gets one made first (in `.lynkeus/fastsim-<platform>`, in the job’s environment). --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -908,7 +914,7 @@ Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’
 
 Propose how CI runs the cases on each pull request, and write the GitHub workflow once the person agrees
 
-Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long, and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the run kept as an artifact, and one pull request comment, updated each push: what broke and which change caused it, expected against on screen, the steps, how to reproduce it, and the picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).
+Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the CI targets and whether the app needs a backend; says what each pull request would run, on which runner and about how long (from this machine’s last passing runs of the cases whose targets: include a CI target; device-only cases are counted apart), and the secrets it reads with the commands that set them (names only: no value is asked for or read; `gh` marks those already set). Writes nothing without --write. With it, writes `.github/workflows/lynkeus.yml` at the repository’s top: `lynkeus ci --affected`, the run kept as an artifact, and one pull request comment, updated each push: what broke and which change caused it, expected against on screen, the steps, how to reproduce it, and the picture and report link when the run is pushed. A workflow that is there, or another that already runs Lynkeus, is left as it is (--force).
 
 | Flag | |
 |---|---|
@@ -1074,7 +1080,7 @@ Creates a per-run token with LYNKEUS_REPORTS_KEY (or LYNKEUS_CLOUD_KEY), connect
 
 Download Lynkeus FastSim for this machine and a platform from lynkeus.io, when your organization has it enabled
 
-Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, faster. Lynkeus enables it for specific organizations on request (write to admin@lynkeus.io); without it, use headless or a Simulator or emulator. Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization does not have FastSim enabled, the machine has no build, or the download fails.
+Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, faster. Lynkeus enables it for specific organizations on request (write to admin@lynkeus.io); without it, use headless or a Simulator or emulator. Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. A refusal names the credential used (the sign-in, or LYNKEUS_CLOUD_KEY or LYNKEUS_REPORTS_KEY, which win over it) and its organization, and the other organizations you belong to that have FastSim: `lynkeus login` again and pick one there. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization does not have FastSim enabled, the machine has no build, or the download fails.
 
 | Flag | |
 |---|---|
@@ -1099,18 +1105,19 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--print` | print the token even at a terminal (it is printed anyway when stdout is a pipe) |
 
-### `lynkeus fastsim start <bundle> [--kit <dir>] [--timeout <ms>]`
+### `lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <dir>] [--timeout <ms>]`
 
 Start a Lynkeus FastSim host on a bundle for this session, to explore the app with screen, press and type
 
-Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.
+Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. Without a folder it takes the last bundle under .lynkeus for --platform (default: the platform installed, iOS when both are); a folder with no bundle in it yet (or none under .lynkeus: .lynkeus/fastsim-<platform>) is made first with FastSim's bin/fastsim-bundle, for the platform its name says (`fastsim-android`) or --platform, as case run makes one, in about 1-2 min. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code, or made with another environment than lynkeus.config.json's `build.env` (and `apiUrl` under `apiEnv`), is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment with those added, `build.env` winning); when that fails, the host is not started and the answer gives the command to run.
 
 | Argument | |
 |---|---|
-| `bundle` | the folder fastsim-bundle made |
+| `bundle` | the folder fastsim-bundle made, or the one to make it in (default: the last under .lynkeus for --platform, else .lynkeus/fastsim-<platform>) (optional) |
 
 | Flag | |
 |---|---|
+| `--platform <ios|android>` | ios or android: the bundle to take or make (default: the one its folder says, else the platform installed) |
 | `--kit <dir>` | the Lynkeus FastSim folder (default: the newest installed for the bundle's platform) |
 | `--timeout <ms>` | how long to wait for the app to attach (default `60000`) |
 
@@ -1122,7 +1129,7 @@ Stop the Lynkeus FastSim host fastsim start started for this session
 
 Sign in to lynkeus.io in a browser, so this machine can use Lynkeus services without a key
 
-Opens the sign-in page of lynkeus.io (--cloud names another; LYNKEUS_REPORTS_URL, which says where reports go, does not) in your browser, where you sign in and pick the organization. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.
+Opens the sign-in page of lynkeus.io (--cloud names another; LYNKEUS_REPORTS_URL, which says where reports go, does not) in your browser, where you sign in and pick the organization. The sign-in is for that organization only: to use another, run lynkeus login again and pick it. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.
 
 | Flag | |
 |---|---|
@@ -1147,7 +1154,7 @@ the app hosted in Node under jest, no simulator.
 
 Host the app in Node (jest + RNTL) and wait for a driver; same protocol, no simulator
 
-Needs the project's token: the one `lynkeus init` wrote to .lynkeus/token, or LYNKEUS_TOKEN in the environment. The app's API base comes from the environment variable `apiEnv` names, or else from `apiUrl` in lynkeus.config.json. LYNKEUS_PORT moves the host and its driver together; LYNKEUS_HOST says where the driver is listening, for a host that is not in the same place as its driver (a container dialling out, say). Arguments after `--` go to jest. When the host crashes, the last lines say what the error usually means.
+Needs the project's token: the one `lynkeus init` wrote to .lynkeus/token, or LYNKEUS_TOKEN in the environment. The app's API base comes from the environment variable `apiEnv` names, or else from `apiUrl` in lynkeus.config.json; `build.env` there is set over the environment, as for the device build and FastSim bundles, so every target calls the same backend. LYNKEUS_PORT moves the host and its driver together; LYNKEUS_HOST says where the driver is listening, for a host that is not in the same place as its driver (a container dialling out, say). Arguments after `--` go to jest. When the host crashes, the last lines say what the error usually means.
 
 | Flag | |
 |---|---|
@@ -1175,7 +1182,7 @@ What Lynkeus mocks, and which native modules still need one
 | Flag | |
 |---|---|
 | `--entry <file>` | the headless entry (or `entry` in lynkeus.config.json) |
-| `--fix` | write stubs for the uncovered modules into the entry |
+| `--fix` | write stubs for the uncovered modules into the entry, and add lynkeus to the jest config's transformIgnorePatterns allow-list |
 | `--explain <text>` | turn a jest error into its usual cause and fix |
 
 ## Modes

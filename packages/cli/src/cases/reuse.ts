@@ -77,11 +77,12 @@ export const macroLanding = (
   name: string,
   macros: Record<string, unknown[]>,
   seen: Set<string> = new Set(),
-): { lands?: string; starts?: string; moved?: boolean } => {
+): { lands?: string; starts?: string; begins?: string; moved?: boolean } => {
   if (seen.has(name) || JSON.stringify(macros[name] ?? []).includes('{{param.')) return {};
   seen.add(name);
   let lands: string | undefined;
   let starts: string | undefined;
+  let begins: string | undefined;
   let moved = false;
   for (const raw of macros[name] ?? []) {
     let step: Step;
@@ -92,17 +93,25 @@ export const macroLanding = (
     }
     if (macros[step.verb]) {
       const inner = macroLanding(step.verb, macros, seen);
+      if (starts === undefined) begins = inner.begins;
       starts ??= inner.starts;
       if (inner.lands) [lands, moved] = [inner.lands, false];
       else if (inner.moved) moved = true;
       continue;
     }
-    starts ??= step.verb;
     const route = routeOf(step);
+    // A macro that opens by waiting for a route (a sign-in waiting for its screen) begins there.
+    if (starts === undefined && route && (step.verb === 'app.wait' || step.verb === 'app.see')) begins = route;
+    starts ??= step.verb;
     if (route) [lands, moved] = [route, false];
     else if (MOVES.test(step.verb)) moved = true;
   }
-  return { ...(lands && !moved ? { lands } : {}), ...(starts ? { starts } : {}), ...(moved ? { moved } : {}) };
+  return {
+    ...(lands && !moved ? { lands } : {}),
+    ...(starts ? { starts } : {}),
+    ...(begins ? { begins } : {}),
+    ...(moved ? { moved } : {}),
+  };
 };
 
 /**
@@ -118,8 +127,9 @@ export const macroWay = (
   from?: string,
 ): { macro: string; lands: string; path: PlanStep[] } | undefined => {
   const ways = Object.keys(macros).flatMap((macro) => {
-    const { lands, starts } = macroLanding(macro, macros);
-    if (!lands || !starts || !SELF_STARTING.test(starts)) return [];
+    const { lands, starts, begins } = macroLanding(macro, macros);
+    // One that begins on the screen the way starts from (a sign-in on the start screen) is how a case gets past it.
+    if (!lands || !starts || !(SELF_STARTING.test(starts) || (from !== undefined && begins === from && lands !== from))) return [];
     const path = lands === to ? [] : planFrom(lands);
     return path ? [{ macro, lands, path }] : [];
   });

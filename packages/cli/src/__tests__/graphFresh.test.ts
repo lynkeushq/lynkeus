@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { rememberScreens } from '../commands/crawl.js';
 import { mapCommands } from '../commands/map.js';
 import { graphFile, loadGraph } from '../config.js';
 import { type Base, register } from '../registry.js';
@@ -97,4 +98,14 @@ test('a graph an older Lynkeus wrote is built again, though the source is unchan
   later(file, 60_000);
   await execute(['map', 'screens'], base);
   assert.equal(loadGraph(root)?.screens['Home.Main']?.declaredBy, 'Nav');
+});
+
+test('a screen a crawl stood on is not told as never opened', async () => {
+  const { root, base } = project();
+  assert.match((await execute(['map', 'show', 'Home.Main'], base)).text ?? '', /never opened by a run/);
+  const screen = { route: 'Home.Main', path: ['Home.Main'], elements: [], commit: 1, busy: false, window: { w: 400, h: 800 }, costMs: 1 };
+  rememberScreens(path.join(root, '.lynkeus'), { 'Home.Main|a': screen, 'Home.Main|b': screen });
+  const shown = (await execute(['map', 'show', 'Home.Main'], base)).text ?? '';
+  assert.doesNotMatch(shown, /never opened/);
+  assert.match(shown, /seen 1x/);
 });

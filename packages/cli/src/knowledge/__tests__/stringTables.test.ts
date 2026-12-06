@@ -138,6 +138,17 @@ test('a source names a key as a string, a member chain or a literal prefix of a 
   assert.ok(!namesKey("t('demoCommunityScreen.title.more')", key));
 });
 
+test('a key under a namespace or key prefix the file binds is named by the rest of it', () => {
+  const key = ['screens', 'profile', 'security', 'changePin'];
+  assert.ok(namesKey("const { t } = useTranslation('screens.profile.security');\n<Text>{t('changePin')}</Text>", key));
+  assert.ok(namesKey("const { t } = useTranslation(['screens']);\nt('profile.security.changePin')", key));
+  assert.ok(namesKey("useTranslation('screens', { keyPrefix: 'profile.security' }); t('changePin')", key));
+  assert.ok(namesKey("export default withTranslation('screens.profile')(Security); t('security.changePin')", key));
+  assert.ok(namesKey("t('screens:profile.security.changePin')", key));
+  assert.ok(!namesKey("useTranslation('screens.settings'); t('changePin')", key));
+  assert.ok(!namesKey("useTranslation('screens.profile.security'); t('changePinCode')", key));
+});
+
 const graph = (files: Record<string, string[]>, screens: Record<string, string>): Pick<ScreenGraph, 'files' | 'screens'> => ({
   files: Object.fromEntries(Object.entries(files).map(([f, imports]) => [f, { selectors: [], navigates: [], imports }])),
   screens: Object.fromEntries(Object.entries(screens).map(([route, file]) => [route, { route, component: route, file, declaredIn: 'nav.tsx' }])),
@@ -179,12 +190,20 @@ test('a changed translation reaches the files that name its key, with its old an
   assert.match(narrowed.notes[0]!, /^app\/i18n\/en\.ts: only strings changed \(demoCommunityScreen\.title\)/);
 });
 
-test('a changed string no file names by its whole key keeps every importer, and says why', async () => {
-  const now = { ...SOURCES, 'app/screens/Community.tsx': 'const { t } = useTranslation("demoCommunityScreen"); t("title")' };
+test('a changed string no file names, whole or under the namespace it binds, keeps every importer, and says why', async () => {
+  // A key read from a variable: nothing names it.
+  const now = { ...SOURCES, 'app/screens/Community.tsx': 'const { t } = useTranslation(); const k = pick(); t(k)' };
   const narrowed = await narrowStringTables(['app/i18n/en.ts'], APP, reading(now, { ...now, 'app/i18n/en.ts': EN }));
   assert.deepEqual(narrowed.files, ['app/i18n/en.ts']);
+  // Under the namespace the screen binds, the rest of the key names it.
+  const bound = { ...SOURCES, 'app/screens/Community.tsx': 'const { t } = useTranslation("demoCommunityScreen"); t("title")' };
+  const named = await narrowStringTables(['app/i18n/en.ts'], APP, reading(bound, { ...bound, 'app/i18n/en.ts': EN }));
+  assert.deepEqual(named.files, ['app/screens/Community.tsx']);
   assert.deepEqual(narrowed.texts, []);
-  assert.equal(narrowed.notes[0], 'app/i18n/en.ts: a string table, but no file names `demoCommunityScreen.title` by its whole key, so every importer counts');
+  assert.equal(
+    narrowed.notes[0],
+    'app/i18n/en.ts: a string table, but no file names `demoCommunityScreen.title` by its whole key, nor by the rest of it under a namespace it binds, so every importer counts',
+  );
 });
 
 test('code, a new file, an unchanged file and a file that was code at the base all keep every importer', async () => {

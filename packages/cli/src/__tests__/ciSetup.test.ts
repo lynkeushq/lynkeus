@@ -470,6 +470,24 @@ test('the time estimate leaves out runs that kept frames or film, and says which
     said,
     /all 1 cases about 2 s on 2 hosts \(from the last passing run of 1 of them on this machine, 2026-11-28, leaving out runs that kept frames or film;/,
   );
+  // Hosts side by side share the backend: the estimate says it divides by hosts only if the backend keeps up.
+  assert.match(said, /it assumes the backend keeps up with 2 apps at once: a development server often serves about 2 .* time `--jobs 1` and `--jobs 2`/);
+});
+
+test('the time estimate counts only the cases whose targets include the CI target', async () => {
+  const { Flakes } = await import('../cases/flakes.js');
+  const { root, config } = repo('', { cases: { targets: ['headless'] } });
+  fs.writeFileSync(path.join(root, 'cases', 'camera.md'), '---\nid: camera\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
+  const ledger = new Flakes(path.join(root, '.lynkeus', 'flakes.headless.json'));
+  const passed = (id: string, ms: number) => ({ id, file: `${id}.md`, result: 'passed' as const, ms, steps: [] });
+  ledger.note(passed('home', 4000), new Date('2026-11-28T10:00:00Z'));
+  // Timed on a device once, with the plain ledger: not a headless case.
+  const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+  plain.note(passed('camera', 60000), new Date('2026-11-28T10:00:00Z'));
+  plain.save();
+  ledger.save();
+  const said = setupCi(root, config).lines.join('\n');
+  assert.match(said, /all 1 cases about 2 s on 2 hosts .*; 1 more are not run in CI \(their targets: name no CI target\)/);
 });
 
 test('ci setup warns that a headless job would fail every case when no case ever passed on headless here', async () => {
@@ -483,8 +501,54 @@ test('ci setup warns that a headless job would fail every case when no case ever
     { where: 'host:ios' },
   );
   ledger.save();
-  assert.match(setupCi(root, config).lines[0]!, /^⚠ no case has passed on headless for this app \(1 failed\): a CI job there would fail every case/);
+  assert.match(
+    setupCi(root, config).lines[0]!,
+    /^⚠ no case has passed on headless for this app \(1 failed, in the flake ledgers and the runs under \.lynkeus\/runs\): a CI job there would fail every case/,
+  );
+  // A pass another run kept in its own folder (`--out .lynkeus/runs/<name>`, a target's folder of an --on run) counts.
+  const run = path.join(root, '.lynkeus', 'runs', 'nightly', 'headless');
+  fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, 'run.json'), JSON.stringify({ schema: 1, startedAt: '2026-12-01T00:00:00Z', target: 'headless' }));
+  fs.writeFileSync(path.join(run, 'cases.jsonl'), `${JSON.stringify({ id: 'login', result: 'passed' })}\n`);
+  assert.doesNotMatch(setupCi(root, config).lines.join('\n'), /no case has passed on headless/);
+  fs.rmSync(path.join(root, '.lynkeus', 'runs'), { recursive: true });
   ledger.note({ id: 'home', file: 'home.md', result: 'passed', ms: 900, steps: [] }, new Date(), undefined, { where: 'host:ios' });
   ledger.save();
   assert.doesNotMatch(setupCi(root, config).lines.join('\n'), /no case has passed on headless/);
+});
+
+test('ci setup refuses a plan that would run nothing, and writes no workflow for it', () => {
+  const { top, root, config } = repo('', { cases: { targets: ['ios', 'android'] } });
+  const done = setupCi(root, config, { write: true });
+  const said = done.lines.join('\n');
+  assert.equal(done.ok, false);
+  assert.match(
+    said,
+    /^per pull request: nothing: cases\.targets names only targets a CI job cannot start \(ios, android\); add headless or a FastSim target$/m,
+  );
+  assert.doesNotMatch(said, /rough time|on headless/);
+  assert.match(said, /nothing written: a workflow would run no case$/);
+  assert.equal(fs.existsSync(path.join(top, '.github', 'workflows', 'lynkeus.yml')), false);
+});
+
+test('the time estimate counts only passes on the CI target, and says how many cases never passed there', async () => {
+  const { Flakes } = await import('../cases/flakes.js');
+  const { root, config } = repo('', { cases: { targets: ['headless'] } });
+  for (const id of ['a', 'b', 'c']) fs.writeFileSync(path.join(root, 'cases', `${id}.md`), `---\nid: ${id}\n---\nsteps:\n  - app.press: "#x"\n`);
+  const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+  const ran = (id: string, result: 'passed' | 'failed', ms: number, where: string) =>
+    plain.note({ id, file: `${id}.md`, result, ms, steps: [] }, new Date('2026-12-01T10:00:00Z'), undefined, { where });
+  // One signed-out case passes on headless in a second; the others fail there early, and pass on the Simulator.
+  ran('home', 'passed', 1000, 'host:ios');
+  for (const id of ['a', 'b', 'c']) {
+    ran(id, 'failed', 300, 'host:ios');
+    ran(id, 'passed', 30000, 'ios');
+  }
+  plain.save();
+  const said = setupCi(root, config).lines.join('\n');
+  assert.match(said, /^⚠ only 1 of 4 cases have passed on headless on this machine: as they stand, a CI job there would fail the others/m);
+  assert.match(
+    said,
+    /1 of 4 cases about 1 s on 2 hosts \(from the last passing run of 1 of them .*\); the other 3 have not passed on these targets here, so the estimate leaves them out/,
+  );
 });

@@ -244,3 +244,65 @@ test('a recording gets past iOS’s Save Password prompt as a case run does, and
   await stuck.tick();
   assert.match(stuck.blocked ?? '', /answer it on the device \(iOS's Save Password prompt: "Not Now"\)/);
 });
+
+test('a recording keeps the press made just before it started, tells taps from drags by how far the finger went, and drafts a driver swipe by its target', async () => {
+  const home = screen('Home', [
+    el(1, 'button', { testId: 'send-button', text: 'Send' }),
+    el(2, 'scroll', { testId: 'carousel', frame: { x: 0, y: 300, w: 390, h: 200 } }),
+  ]);
+  // The list updated under the tap: the button moved between two reads, though the finger did not.
+  const updated = screen('Home', [
+    el(1, 'button', { testId: 'send-button', text: 'Send', frame: { x: 16, y: 160, w: 200, h: 44 } }),
+    el(2, 'scroll', { testId: 'carousel', frame: { x: 0, y: 300, w: 390, h: 200 } }),
+  ]);
+  const clock = 50_000;
+  const trace: TraceEvent[] = [
+    { seq: 1, t: clock - 20_000, kind: 'touch', x: 10, y: 10, route: 'Splash', testId: 'old', moved: 0 },
+    // The press that led here, a moment before record start.
+    { seq: 2, t: clock - 400, kind: 'touch', x: 50, y: 20, route: 'Menu', testId: 'open-home', moved: 1 },
+    { seq: 3, t: clock - 300, kind: 'route', route: 'Home', path: ['Home'] },
+  ];
+  let shown = home;
+  const device = {
+    server: { hello: { platform: 'ios', native: true, commands: [] } },
+    screen: async () => shown,
+    trace: async (since?: number) => ({ events: trace.filter((e) => since === undefined || e.seq > since), last: trace.at(-1)!.seq, now: clock }),
+  } as unknown as Device;
+  const recorder = new Recorder(device);
+  await recorder.start(0);
+  assert.equal(recorder.startRoute, 'Menu');
+  const add = (e: Record<string, unknown>) => trace.push({ seq: trace.length + 1, t: clock + 1000 * trace.length, ...e } as TraceEvent);
+  add({ kind: 'touch', x: 50, y: 70, route: 'Home', testId: 'send-button', text: 'Send', moved: 3 });
+  shown = updated;
+  await recorder.tick();
+  add({ kind: 'touch', x: 50, y: 180, route: 'Home', testId: 'send-button', text: 'Send', moved: 140 });
+  await recorder.tick();
+  // A swipe the driver made: its finger is a long drag that ends on nothing named, then the command says what it was.
+  add({ kind: 'touch', x: 40, y: 400, route: 'Home', moved: 280 });
+  trace.push({ seq: trace.length + 1, t: trace.at(-1)!.t + 500, kind: 'command', method: 'swipe', ms: 400, target: { testId: 'carousel' }, direction: 'left' });
+  await recorder.stop();
+  const draft = recordedCase({ id: 'r', startRoute: recorder.startRoute, recorded: recorder.recorded });
+  const steps = draft.slice(draft.indexOf('steps:'), draft.indexOf('expected:'));
+  assert.match(
+    steps,
+    /- app\.press: "#open-home"\n {2}- app\.wait: Home\n {2}- app\.press: "#send-button"\n {2}# The list moved under this touch.*\n {2}# - app\.press: "#send-button"\n {2}- app\.swipe: \{ target: "#carousel", direction: left \}\n/,
+  );
+  assert.doesNotMatch(steps, /old|A drag that ended|A touch at/);
+});
+
+test('a touch on an open sheet is the sheet’s control, also when the screen read before the touch predates the sheet', async () => {
+  const under = screen('Home', [el(1, 'button', { testId: 'card-button', frame: { x: 0, y: 500, w: 200, h: 60 } })]);
+  const sheet = screen('Home', [
+    el(1, 'button', { testId: 'card-button', frame: { x: 0, y: 500, w: 200, h: 60 }, covered: true }),
+    el(2, 'button', { testId: 'sheet-close', text: 'Close', frame: { x: 0, y: 400, w: 390, h: 300 } }),
+  ]);
+  const { device, next } = app([
+    { screen: under },
+    { screen: sheet, events: [{ kind: 'touch', x: 50, y: 520, route: 'Home', testId: 'sheet-close', text: 'Close', moved: 0 }] },
+  ]);
+  const recorder = new Recorder(device);
+  await recorder.start(0);
+  next();
+  await recorder.stop();
+  assert.deepEqual(recorder.recorded, [{ kind: 'press', at: { target: '#sheet-close' }, route: 'Home' }]);
+});

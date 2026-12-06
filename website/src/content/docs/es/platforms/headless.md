@@ -67,7 +67,7 @@ Al terminar imprime qué escribió y dos recordatorios. Uno de ellos importa: si
 npx lynkeus headless doctor
 ```
 
-`doctor` lista qué módulos nativos va a simular Lynkeus y cuáles usa tu app sin que nadie los cubra. Un módulo nativo que nadie provee recibe una respuesta vacía por defecto; cada ejecución y `doctor` los listan y dicen cómo dar una respuesta real. También comprueba la versión de React Native Testing Library (se admiten la 12, la 13 y la 14). Para los módulos sin cubrir, `--fix` escribe mocks vacíos en el archivo de entrada, que después puedes completar:
+`doctor` lista qué módulos nativos va a simular Lynkeus y cuáles usa tu app sin que nadie los cubra. Un módulo nativo que nadie provee recibe una respuesta vacía por defecto; cada ejecución y `doctor` los listan y dicen cómo dar una respuesta real. También comprueba la versión de React Native Testing Library (se admiten la 12, la 13 y la 14). Para los módulos sin cubrir, `--fix` escribe mocks vacíos en el archivo de entrada, que después puedes completar. Si el `transformIgnorePatterns` de tu configuración de jest no deja pasar a Lynkeus, también agrega `lynkeus-[^/]+/` al principio de la lista `(?!…)` de su primer patrón; sin eso, jest no transforma `lynkeus-agent` y el host se corta con `Unexpected token 'export'`:
 
 ```bash
 npx lynkeus headless doctor --fix
@@ -156,7 +156,7 @@ Las pantallas de SDK nativos que jest no puede ejecutar (verificación de identi
 
 Reanimated y gesture-handler quedan intactos a propósito: su soporte para Jest es un plugin de Babel, no un `jest.mock`. Si tu app los quiere simulados, pásalos en `overrides`.
 
-Las opciones que acepta son `skip`, `overrides`, `network`, `networkHosts`, `websocket`, `animations`, `deviceVersion` y `locale`.
+Las opciones que acepta son `skip`, `overrides`, `network`, `networkHosts`, `websocket`, `animations`, `deviceVersion` y `locale`. El mock de device-info informa la versión 9.9.9 (build 9999) para pasar cualquier control de versión del backend, salvo que indiques otra: con `deviceVersion`, o en `cases.nativeMocks` sobre `RNDeviceInfo` (`"RNDeviceInfo.appVersion": { "value": "3.2.3" }`, y lo mismo con `buildNumber`, `model`, `isTablet` y las demás constantes que leen sus funciones). Así responde igual que FastSim y que un dispositivo con esos valores.
 
 **Idioma y zona horaria.** Si la ejecución arranca con `--locale es-ES` (o con `launch.locale` en `lynkeus.config.json`), la app ve ese idioma en todos los lugares donde lo consulta: expo-localization, react-native-localize y el propio `Intl`. Un `toLocaleString()` o un `new Intl.NumberFormat()` sin idioma da formato de es-AR. Los separadores, la moneda, el reloj de 12 o 24 horas y el primer día de la semana salen de lo que Intl dice que muestra un teléfono configurado así. `--time-zone` cambia a la vez la zona que informan esas bibliotecas y la zona en la que corre `Date` (el `TZ` del host). La opción `locale` de la entrada da las mismas respuestas cuando la ejecución no fija otra, pero no mueve la zona de `Date`: eso solo lo hace el entorno del host.
 
@@ -206,13 +206,15 @@ En un simulador o un emulador, `lynkeus mock` también funciona: responde el age
 El host ejecuta el JavaScript de tu app contra un backend real, con la capa nativa simulada. Eso deja afuera, a propósito:
 
 - **La cámara real y el decodificador.** `os scan` le entrega un valor al escáner; no prueba que el escáner lea.
-- **Los gestos nativos complejos.** Un deslizamiento pasa por el manejador de gestos, no por un dedo.
+- **Los gestos nativos complejos.** Un deslizamiento pasa por el manejador de gestos, no por un dedo. Por eso un paginador nativo (`react-native-pager-view` y las vistas de pestañas que lo usan) no cambia de página cuando se desliza. Lo que sí la cambia es tocar su pestaña o un control que llame a `setPage`.
 - **La entrega de notificaciones push.**
 - **Lo que renderiza un WebView.** Sí se puede probar el borde: qué le envía la app y qué hace con los mensajes que vuelven.
 - **Los fallos nativos.**
 - **Los píxeles.** `lynkeus screenshot` y `lynkeus snapshot --pixels` necesitan un simulador. La comparación por árbol de `snapshot` sí funciona en el host.
 - **Una película del caso.** `case run --video` filma solo donde el host ofrece un comando `record`. Este host no dibuja nada y no lo ofrece.
 - **Que algo salga de la ventana.** Aquí una lista conserva las filas que dibujó y no saca ninguna de la vista, así que no puede pasar una comprobación de que un texto quedó fuera de la vista (`app.see: { text: …, absent: true }` sobre un elemento que sigue dentro de una lista o de un scroll). Si se agota el tiempo con un elemento así, el paso queda como no compatible (`this host has no window (…)`), no como fallido. Eso necesita que la lista tenga `testID` o etiqueta de accesibilidad; si no tiene ninguno no se la puede reconocer, así que el paso falla, y el error y `why` explican el motivo. Tampoco se dibujan todas las filas: una lista muestra las primeras (`initialNumToRender`) hasta que se desplaza, y aquí `app.see` no se desplaza; para llegar a una fila de más abajo usa `app.wait: { target: …, scroll: true }`. Comprobar que algo desapareció del árbol, como un modal que se cerró o un error que se fue, sigue funcionando, y falla si eso sigue ahí.
+
+Ojo con los casos que revisan algo guardado después de `app.relaunch`, por ejemplo que la sesión siga iniciada. Si el host se arranca para cada caso con `--host-command`, el relanzamiento lo vuelve a arrancar: es un proceso nuevo, y como AsyncStorage, el Keychain o MMKV viven en su memoria, la app vuelve con todo vacío. La corrida avisa que esa comprobación no demuestra nada. Con `--host` o `--keep-hosts`, cada job conserva su host y el relanzamiento vuelve a montar la app sin tocar lo guardado, como en un dispositivo.
 
 Para todo eso, ejecuta los mismos casos en un simulador.
 

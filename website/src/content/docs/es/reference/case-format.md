@@ -38,7 +38,7 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 
 | Clave | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `id` | texto | el nombre del archivo sin `.md` | El identificador del caso. Es el que aparece en los reportes y el que recibe `lynkeus report history`. |
+| `id` | texto | el nombre del archivo sin `.md` | El identificador del caso. Es el que aparece en los reportes y el que recibe `lynkeus report history`. Si dos archivos tienen el mismo `id`, la corrida no arranca y nombra los dos archivos: con un mismo nombre no habría forma de saber de cuál es cada resultado, reintento, historial o captura. |
 | `title` | texto | ninguno | Una frase que dice qué demuestra el caso. |
 | `description` | texto | ninguno | Qué prueba el caso, en un párrafo. Aparece arriba de los pasos en el reporte. |
 | `why` | texto | ninguno | Qué se rompe para la gente si falla. Aparece en el reporte. Desde 0.5.0. |
@@ -46,7 +46,7 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 | `ticket` | texto | ninguno | El ticket que cubre. Aparece en el reporte. Desde 0.5.0. |
 | `matrix` | objeto | ninguno | Ejecuta el caso una vez por cada combinación de valores. Ver [Matrices](#matrices). |
 | `exclusive` | booleano | `false` | Con `true`, `case run --jobs` lo ejecuta sin ningún otro caso al mismo tiempo: espera a que terminen los que están en curso y no empieza ninguno hasta que termina. Para un caso que cambia algo que comparten todos, como un flag global. Su preparación nunca se hace por adelantado. |
-| `targets` | lista de textos | `cases.targets` | Dónde tiene que pasar este caso; reemplaza la lista del proyecto solo para él. Por ejemplo `[ios, android]` para un caso que usa algo que solo tiene un dispositivo. Acepta los mismos nombres que `cases.targets`, y lo leen `case run --on targets` y `lynkeus ci`. |
+| `targets` | lista de textos | `cases.targets` | Dónde tiene que pasar este caso; reemplaza la lista del proyecto solo para él. Por ejemplo `[ios, android]` para un caso que usa algo que solo tiene un dispositivo. Acepta los mismos nombres que `cases.targets`, y lo leen `case run --on targets` y `lynkeus ci`. También lo respeta una corrida sobre un solo host (`--host`, o un `--host-command` que levanta hosts headless o de FastSim, con `--jobs` o sin él): si el caso no incluye ese host, se salta y lo avisa. |
 
 ### Las secciones
 
@@ -152,12 +152,17 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `text` | texto | ninguno | En lugar de `target`: el texto del control. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
-| `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. |
+| `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. |
+| `scroll` | booleano | ninguno | Si no lo indicas, un objetivo que no está en el listado o queda fuera de la ventana se busca desplazando la página, igual que en `app.see`. Con `scroll: true`, un `optional` también baja por la página a buscarlo antes de omitir el paso. Con `scroll: false` solo se pulsa lo que ya está a la vista, sin desplazarse. |
+| `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. Si el control no está en el árbol de la app, el paso lo da por ausente en un segundo, aunque la pantalla siga cambiando, y la corrida avisa que se omitió por ausente. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |
 | `js` | booleano | `false` | Llama a `onPress` directamente, sin sintetizar un toque. |
+| `covered` | booleano | `false` | Pulsa el control aunque algo lo tape. El toque le llega a lo que está encima. |
 
 Si el objetivo no aparece en el listado, `app.press` espera un momento y después se desplaza por la página para buscarlo. Lo mismo si está en el listado pero fuera de la ventana.
+
+Si el control sigue tapado cuando se acaba la espera, el paso falla en vez de pulsar. El toque le llegaría a lo que está encima, y antes el paso pasaba sin haber pulsado nada. El error dice qué lo tapa, por ejemplo `#logout is covered by #promo-sheet at 0,400 390×444`. Cierra eso primero (púlsalo o usa `app.back`), o agrega `covered: true` si de verdad quieres tocar ahí.
 
 Un punto en coordenadas (`app.press: "390,450"`) se pulsa tal cual: no se busca, no se desplaza la página ni se espera a que nada lo destape, aunque lo cubra algo (el fondo de un menú lateral, por ejemplo). Si un paso tarda más de 3 s en encontrar su objetivo, pase o no, el caso lo anota entre sus advertencias con el tiempo que tardó.
 
@@ -229,11 +234,13 @@ Con una ruta o un objetivo:
 |---|---|---|---|
 | `target` | ruta u objetivo | obligatorio | Lo que se espera. Un elemento también como `testId`. |
 | `within`, `nth` | | | Eligen entre varias coincidencias. |
-| `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. |
+| `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Un paginador (pestañas que se pasan de lado) nunca se desliza, porque eso cambia de página; si el objetivo solo está en otra página, el paso falla y avisa que hay que abrir esa página primero. |
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
 | `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. No se combina con `gone`. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
+
+En un simulador o emulador, después de que aparece la ruta el paso espera a que la pantalla termine de entrar. La transición nativa no pasa por React, así que no hay render que la muestre: el paso termina cuando la app lleva medio segundo sin renderizar. Si la pantalla sigue renderizando sin moverse (un saldo que va subiendo, por ejemplo), alcanza con que todos los elementos sigan en el mismo lugar durante ese medio segundo y no haya nada cargando. Nunca espera más de 8 s.
 
 Con una petición:
 
@@ -260,6 +267,8 @@ Comprueba lo que la app muestra o hizo. Es la aserción principal de un caso. To
 
 Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al final. Un objetivo de texto tiene que ser el texto completo de un elemento (la etiqueta de un control también vale si solo lo contiene). Para encontrar una frase dentro de un párrafo más largo, agregá `contains: true`. `text` sin objetivo ya busca dentro de cualquier texto.
 
+Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un objetivo con `contains: true`, buscan las palabras "33" en `app.press`, `app.see` y `app.wait` por igual. Solo un número suelto como paso completo, por ejemplo `app.press: 2`, elige un elemento por su índice.
+
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `target` | objetivo | ninguno | Un elemento que tiene que estar en pantalla. También como `testId`. |
@@ -276,13 +285,16 @@ Las mayúsculas y minúsculas nunca importan, ni los espacios al principio o al 
 | `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
 | `browser` | texto | ninguno | Solo en Lynkeus FastSim: desde que empezó el caso, la app abrió un navegador dentro de la app (SFSafariViewController, una sesión de autenticación, expo-web-browser) en una URL que contiene este texto, por ejemplo `auth.example.com/login`. FastSim no dibuja el navegador: escribe `fastsim: browser opened <url>` en el log del host, y el paso lee eso. En otros destinos el paso queda como no soportado, porque en un dispositivo el navegador se ve en pantalla y en las capturas. Lo compruebe o no el caso, los navegadores que se abrieron aparecen al terminar, y si el caso falla el diagnóstico los menciona. Si se inicia sesión en ese navegador, la URL de vuelta sale de `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, ver [la configuración](/es/reference/configuration/#la-vuelta-del-inicio-de-sesión-en-un-navegador-dentro-de-la-app)). |
 | `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. |
-| `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. |
+| `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. Si el paso lo indica, se respeta tal cual, también con `absent`: con `timeoutMs: 150` el paso se rinde a los 150 ms. Si no lo indica y el tiempo se acaba mientras la app dice estar ocupada, sigue esperando hasta 12 segundos en total. También se acepta `timeout`, como se llama la opción del comando. |
 
 Dos comportamientos que conviene conocer:
 
 - Mientras la app tiene peticiones en curso, `app.see` sigue esperando más allá de `timeoutMs`, hasta un tope de 12 segundos. Una pantalla que todavía está cargando no es una pantalla equivocada.
-- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Nunca hace un desplazamiento que cerraría una hoja. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`. Headless calcula la pantalla solo de forma aproximada y no se desplaza: ahí, un paso con `scroll: false` sobre algo que su cálculo deja fuera de la ventana queda como no soportado.
-- Ahí no cuenta lo que una persona no puede ver: un elemento con algo encima (`covered`) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
+- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Dentro de una hoja inferior o de un modal nunca sube más de lo que bajó, porque si el scroll de la hoja pasa de su borde superior la hoja se cierra. Si aun así la búsqueda cierra la hoja o cambia de pantalla, el paso se detiene ahí y el fallo muestra la pantalla como estaba antes de buscar. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`. Headless calcula la pantalla solo de forma aproximada y no se desplaza: ahí, un paso con `scroll: false` sobre algo que su cálculo deja fuera de la ventana queda como no soportado.
+- Ahí no cuenta lo que una persona no puede ver: un elemento tapado por una vista que la app no lista (un encabezado, una vista nativa) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
+- Distinto es el caso de un elemento que tiene encima un control que la app sí lista, por ejemplo un pressable transparente sobre una tarjeta. Se sigue viendo, así que el paso pasa. Eso sí, las advertencias del caso dicen qué lo tapa (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), porque un toque ahí caería en ese control.
+- Una clave que el paso no lee es un error, tanto al correr como en `--dry-run`. Antes, `app.see: { testId: continue-button, disabled: true }` pasaba con el botón activo o inactivo; ahora falla con `app.see has no disabled`. `app.see` no mira el estado de un control: para eso está `app.wait: { target: "#continue-button", enabled: true }`, que espera a que el control esté, esté activo y reciba toques. `app.event` hace lo mismo con lo que no sea `name`, `props`, `sdk`, `absent` o `timeoutMs`.
+- La búsqueda con desplazamiento se rinde tras dos deslizamientos seguidos que no mueven nada. Así, una pantalla que no se desplaza, o en la que solo cambia un contador o un carrusel que avanza solo, no recibe decenas de deslizamientos antes de que el paso falle.
 
 ### `app.nav`
 
@@ -436,7 +448,7 @@ Con `lost: true`, la petición sale y el servidor la recibe y actúa; lo que se 
 
 Una petición que contestó un mock (o cuya respuesta se perdió) queda marcada como `mocked` en el registro de peticiones y en la traza de la app, y la evidencia de un caso fallido la lista con `(mocked)`. Las reglas que explican un fallo, como «el backend respondió 500 (error del servidor, no de la app)», leen solo lo que respondió el servidor: un 500 que puso el propio caso no se le atribuye al backend.
 
-Si al terminar el caso una regla no coincidió con ninguna petición, el resultado lo avisa y dice qué pidió la app a la red desde el primer mock: `mock rule GET /api/products never matched; GET /api/v2/products went to the network`. Casi siempre es una ruta mal escrita; `lynkeus requests` muestra lo que la app pide de verdad.
+Si al terminar el caso una regla no coincidió con ninguna petición, el resultado lo avisa y dice qué pidió la app a la red desde el primer mock: `mock rule GET /api/products never matched; GET /api/v2/products went to the network`. Casi siempre es una ruta mal escrita; `lynkeus requests` muestra lo que la app pide de verdad. El aviso dice en qué difiere: la ruta coincide pero el método es otro, la regla incluye un host (solo se compara la ruta con su query), o la app pidió esa ruta antes de que existiera la regla, por ejemplo al abrir o después de un reinicio, y el mock llegó en un paso posterior. En ese último caso el aviso dice `the app asked for … before the rule was set`. Una regla coincide con cualquier petición cuya ruta contenga la suya, y no importa si una de las dos termina en barra: la ruta `/v1/eligibility/` copiada de un dispositivo sirve igual para `/v1/eligibility?eligible=true` en el host headless. Desde 0.7.7 el dispositivo guarda la URL tal como la escribió la app, sin la barra extra ni los parámetros repetidos que agregaba el polyfill de URL de React Native.
 
 Una clave que el comando no reconoce hace fallar el paso con `<comando> has no <clave>`. Un verbo que no corresponde a ningún comando ni a ningún macro falla con `app.<nombre> is not a step: Lynkeus has no command <nombre>, and the project declares no macro for it`.
 
@@ -530,11 +542,30 @@ steps:
 | `headless` | La app corre en el host sin pantalla, en Node. |
 | `fastsim` | La app corre en un host de Lynkeus FastSim. |
 | `host` | La app corre en cualquiera de los dos hosts, el sin pantalla o FastSim. |
-| `ios`, `android` | La app informa esa plataforma. |
+| `ios`, `android` | La app corre en un dispositivo de esa plataforma: el simulador de iOS o un iPhone, el emulador de Android o un teléfono Android. Nunca en un host, aunque dibuje para esa plataforma. |
+| `fastsim:ios`, `fastsim:android` | La app corre en un host de FastSim de esa plataforma. |
+| `headless:ios`, `headless:android` | La app corre en el host sin pantalla, con el diseño de esa plataforma. |
+| `platform:ios`, `platform:android` | La app informa esa plataforma, corra donde corra. |
 | `has:<comando>` | La app registró ese comando. Sirve cuando un build tiene comandos que otro no. |
 | `!<condición>` | Lo contrario de cualquiera de las anteriores: `!ios`, `!has:reset`. |
 
-Un bloque con `do:` y sin `on:` se rechaza.
+Los nombres de plataforma se leen igual que en los `targets:` de un caso, donde `ios` es el dispositivo y `fastsim:ios` el host. Por eso un `exec: xcrun simctl …` dentro de `on: ios` no se ejecuta nunca en el host sin pantalla.
+
+Dentro de `do:` puede ir otro bloque `on:`. Un paso anidado corre solo donde se cumplen todas las condiciones que lo rodean:
+
+```yaml
+steps:
+  - on: platform:android
+    do:
+      - on: device
+        do: { exec: "adb shell pm grant com.example.app android.permission.CAMERA" }
+      - on: host
+        do: { app.call: { command: grantCamera } }
+```
+
+Un bloque con `do:` y sin `on:` se rechaza, igual que una condición que Lynkeus no conoce. `--dry-run` revisa las dos cosas antes de correr nada, tanto en el caso como en las macros que llama.
+
+Antes de 0.7.7, `ios` y `android` se cumplían en cualquier lugar donde la app informara esa plataforma, incluidos el host sin pantalla y FastSim. Ese significado ahora se escribe `platform:ios`.
 
 Antes de 0.7.7, `headless` también se cumplía en FastSim. Pero FastSim corre la app como un dispositivo, así que un paso pensado para el host en Node (por ejemplo, un control de texto que reemplaza a uno nativo) no le corresponde. Para un paso que necesitan los dos hosts, usa `host`.
 
@@ -636,7 +667,7 @@ Las condiciones de `when` y `unless` tienen tres formas:
 | `"method=phone"` | El caso pasó ese parámetro con ese valor. |
 | `"ran:app.login"` | Ese verbo ya se ejecutó antes en este caso. |
 
-Un macro cuenta como un solo paso del caso. En el reporte aparece como una línea, y las peticiones que espera son las que provocó desde su primera acción.
+Un macro cuenta como un solo paso del caso. En el reporte aparece como una línea, y las peticiones que espera son las que provocó desde su primera acción. Si falla uno de sus pasos, el error del caso empieza por ese paso, aunque esté dentro de otro macro: `in app.login step 2/4 app.press #submit: …`.
 
 ## Interrupciones
 
@@ -658,7 +689,7 @@ Una **interrupción** es algo que la app puede poner en medio de cualquier paso:
 | `do` | Los pasos que la resuelven. Pueden ser macros. |
 | `unless` | Opcional. Una expresión regular, sin distinción de mayúsculas. Si el valor del paso en curso coincide, ese paso trata justamente de la interrupción y se deja en paz. |
 
-Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, y mientras un `app.wait` espera. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
+Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, mientras un `app.wait` espera y otra vez justo cuando termina cualquier `app.wait`, sea de una ruta, de una petición o de un tiempo fijo. Es al terminar una espera cuando más suele aparecer la hoja que una pantalla abre al llegar. Esa última revisión no toca una interrupción que la propia espera nombró. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
 
 En el ejemplo, `unless: "keypad"` evita un ciclo: un caso que prueba el teclado de desbloqueo con `app.press: "#unlock-keypad-1"` no se interrumpe a sí mismo.
 

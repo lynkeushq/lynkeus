@@ -312,6 +312,21 @@ const rntlLine = (root: string): string | undefined => {
     : `Testing Library: ${RNTL} ${installed} is outside what lynkeus-headless supports (${range}); install a version in that range.`;
 };
 
+/**
+ * The jest config with Lynkeus's packages first in the allow-list of its first transformIgnorePatterns entry
+ * (`node_modules/(?!(react-native|…)/)` becomes `node_modules/(?!lynkeus-[^/]+/|(react-native|…)/)`), or undefined
+ * when it has no such list. The alternative carries its own slash, so it holds whatever follows the list.
+ */
+export const allowLynkeus = (text: string): string | undefined => {
+  const at = text.search(/transformIgnorePatterns/);
+  if (at < 0) return undefined;
+  const list = text.indexOf('(?!', at);
+  // Past the array, the lookahead belongs to something else.
+  const close = /\]\s*[,;}\n]/.exec(text.slice(at));
+  if (list < 0 || (close && list > at + close.index)) return undefined;
+  return `${text.slice(0, list + 3)}lynkeus-[^/]+/|${text.slice(list + 3)}`;
+};
+
 export const doctor = (root: string, entry: string, options: { fix?: boolean } = {}): string[] => {
   let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } = {};
   try {
@@ -379,8 +394,16 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
   if (jestConfig) {
     const text = fs.readFileSync(jestConfig, 'utf8');
     if (/transformIgnorePatterns/.test(text) && !/lynkeus/.test(text)) {
-      lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
-      lines.push("  Add 'lynkeus-[^/]+' next to react-native, or the host stops at \"Unexpected token 'export'\" in lynkeus-agent.");
+      const fixed = options.fix ? allowLynkeus(text) : undefined;
+      if (fixed) {
+        fs.writeFileSync(jestConfig, fixed);
+        lines.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
+      } else {
+        lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
+        lines.push(
+          `  Add 'lynkeus-[^/]+' next to react-native, or the host stops at "Unexpected token 'export'" in lynkeus-agent.${options.fix ? ' --fix found no (?! allow-list to add it to.' : ' `--fix` adds it.'}`,
+        );
+      }
       lines.push('');
     }
   }

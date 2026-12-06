@@ -123,14 +123,17 @@ const onTargets = async (
     /** Each target's run waits for its own stop instead of `hold`: a run that is never stopped then never ends. */
     holdUntilStopped?: boolean;
     budget?: { ms: number; stop: string };
+    targets?: TargetName[];
+    /** Filled as each target's run starts, for a test that looks before the run ends. */
+    started?: TargetName[];
   },
   root = tmp('lynkeus-on-'),
 ) => {
   const ctx = ctxIn(root, { on: 'all', jobs: 2, verbose: o.verbose }, o.signal);
-  const started: TargetName[] = [];
+  const started: TargetName[] = o.started ?? [];
   const seen: { target: TargetName; flags: Ctx['flags']; signal?: AbortSignal }[] = [];
   const outcome = await runOnTargets(ctx, {
-    targets: ['simulator', 'fastsim', 'headless'],
+    targets: o.targets ?? ['simulator', 'fastsim', 'headless'],
     cases: (o.cases ?? ['login']).map((id) => ({ id })),
     plan: async (t) => o.plans[t] ?? { unavailable: 'nothing here' },
     run: async (sub, t) => {
@@ -208,6 +211,52 @@ test('every target that can run takes the cases at once; one that cannot is said
   assert.equal(status.passed, 2);
 });
 
+test('the device targets run one after the other, since their apps dial one port; hosts run beside them', async () => {
+  const soFar: TargetName[] = [];
+  let release: () => void = () => undefined;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const run = onTargets({
+    plans: { ios: { flags: { jobs: 1 }, jobs: 1 }, android: { flags: { jobs: 1 }, jobs: 1 }, headless: host() },
+    results: {
+      ios: { code: 0, reports: [passed('login')], notes: [] },
+      android: { code: 0, reports: [passed('login')], notes: [] },
+      headless: { code: 0, reports: [passed('login')], notes: [] },
+    },
+    hold,
+    targets: ['ios', 'android', 'headless'],
+    started: soFar,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const early = [...soFar];
+  release();
+  const { outcome, started, ctx } = await run;
+  assert.deepEqual(early.sort(), ['headless', 'ios']);
+  assert.deepEqual(started.sort(), ['android', 'headless', 'ios']);
+  assert.equal(outcome.code, 0);
+  assert.ok(
+    ctx.said.some((l) => l.startsWith('ios and android run one after the other: their apps dial the same driver port')),
+    ctx.said.join('\n'),
+  );
+});
+
+test('a one-target failure says where the app stood in one line, and does not suggest running that target alone', async () => {
+  const plans = { simulator: { flags: {}, jobs: 1 } };
+  const report = { ...failed('login'), evidence: { screen: 'Wallet (Main > Wallet) +modal#filters\n  #apply button "Apply"' } };
+  const results = { simulator: { code: 1, reports: [report] } };
+  for (const brief of [false, true]) {
+    const text = (await onTargets({ plans, results, brief })).outcome.text ?? '';
+    assert.match(
+      text,
+      /❌ simulator {2}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n {4}screen: Wallet \(Main > Wallet\) \+modal#filters\n/,
+    );
+    assert.doesNotMatch(text, /#apply/);
+    assert.match(text, /a failure's whole screen and requests: run it again with verbose$/);
+    assert.doesNotMatch(text, /alone/);
+  }
+});
+
 test('a failure on any target fails the run, with its step and error on its line; verbose adds the whole failure', async () => {
   const plans = { simulator: { flags: {}, jobs: 1 }, headless: host() };
   const results = { simulator: { code: 0, reports: [passed('login')] }, headless: { code: 1, reports: [failed('login')] } };
@@ -216,7 +265,7 @@ test('a failure on any target fails the run, with its step and error on its line
   assert.match(compact.outcome.text ?? '', /^✅ simulator {2}login\n❌ headless {3}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n/);
   assert.match(
     compact.outcome.text ?? '',
-    /simulator 1\/1 passed · headless 0\/1 passed · fastsim not available\na failure's screen and requests: run that target again alone, or with verbose$/,
+    /simulator 1\/1 passed · headless 0\/1 passed · fastsim not available\na failure's whole screen and requests: run that target again alone, or with verbose$/,
   );
   assert.doesNotMatch(compact.outcome.text ?? '', /the screen/);
   const verbose = await onTargets({ plans, results, verbose: true });
@@ -353,14 +402,16 @@ const bundle = (root: string, name: string, platform: string, at: number): strin
   return dir;
 };
 
-test('the FastSim target runs the installed kit on the last bundle under .lynkeus, or says what is missing', () => {
+test('the FastSim target runs the installed kit on the last bundle under .lynkeus, names the folder to make one in, or says what is missing', () => {
   const root = tmp('lynkeus-on-fastsim-');
   const kits = tmp('lynkeus-on-kits-');
   assert.match(JSON.stringify(fastsimHostCommand(root, { kits })), /not installed in [^:]+: `lynkeus fastsim install --platform ios\|android`/);
   const ios = kit(kits, 'ios');
-  const none = fastsimHostCommand(root, { kits });
-  assert.ok('unavailable' in none);
-  assert.ok(none.unavailable.startsWith(`no bundle under .lynkeus: make one with ${path.join(ios, 'bin', 'fastsim-bundle')} ${root}`));
+  // No bundle yet: the run makes one in .lynkeus/fastsim-<platform> before its first host.
+  assert.deepEqual(fastsimHostCommand(root, { kits }), {
+    command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(path.join(root, '.lynkeus', 'fastsim-ios'))} {port}`,
+    missing: true,
+  });
   const older = bundle(root, 'fastsim-ios', 'ios', 1_000);
   const newer = bundle(root, 'fastsim-android', 'android', 2_000);
   assert.deepEqual(fastsimBundles(root), [newer, older]);
@@ -368,6 +419,13 @@ test('the FastSim target runs the installed kit on the last bundle under .lynkeu
   fs.mkdirSync(nested, { recursive: true });
   fs.writeFileSync(path.join(nested, 'host.args'), '--platform ios\n');
   assert.ok(fastsimBundles(root).includes(nested), 'one level into a fastsim folder');
+  const elsewhere = path.join(root, '.lynkeus', 'bundles', 'ios');
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.writeFileSync(path.join(elsewhere, 'host.args'), '--platform ios\n');
+  assert.ok(fastsimBundles(root).includes(elsewhere), 'one level into any other folder');
+  fs.mkdirSync(path.join(root, '.lynkeus', 'runs', 'r1'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.lynkeus', 'runs', 'r1', 'host.args'), '--platform ios\n');
+  assert.ok(!fastsimBundles(root).some((b) => b.includes(`${path.sep}runs${path.sep}`)), 'never into a run folder');
   assert.match(JSON.stringify(fastsimHostCommand(root, { kits })), /the bundle draws android, and no Lynkeus FastSim for it is installed/);
   assert.deepEqual(fastsimHostCommand(root, { kits, bundle: older }), {
     command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(older)} {port}`,
@@ -390,11 +448,19 @@ test('the FastSim target runs the installed kit on the last bundle under .lynkeu
   });
   assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'ios', configured }), { command: configured });
   fs.rmSync(newer, { recursive: true });
-  assert.ok(
-    String((fastsimHostCommand(root, { kits, platform: 'android' }) as { unavailable: string }).unavailable).startsWith(
-      `no android bundle under .lynkeus: make one with ${path.join(android, 'bin', 'fastsim-bundle')} ${root} ${path.join(root, '.lynkeus', 'fastsim-android')} android`,
-    ),
-  );
+  assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'android' }), {
+    command: `${JSON.stringify(path.join(android, 'bin', 'fastsim-run'))} ${JSON.stringify(path.join(root, '.lynkeus', 'fastsim-android'))} {port}`,
+    missing: true,
+  });
+  // A --bundle folder not made yet is made for the platform its name says; the other target takes its own.
+  const mine = path.join(root, 'out', 'android');
+  assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'android', bundle: mine }), {
+    command: `${JSON.stringify(path.join(android, 'bin', 'fastsim-run'))} ${JSON.stringify(mine)} {port}`,
+    missing: true,
+  });
+  assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'ios', bundle: mine }), {
+    command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(older)} {port}`,
+  });
 });
 
 test('an organization that cannot start FastSim is told that, not to make a bundle', async () => {
@@ -485,6 +551,20 @@ test('the simulator target is not available when the attached app runs on a host
   );
 });
 
+test('a Simulator build without the native module is refused with what to do, not taken for a host', async () => {
+  const p = simulatorProject({ native: false, backend: 'fabric', commands: [], platform: 'ios', appId: 'com.example.shop' });
+  const outcome = await withDevices(1, 0, () => execute(['case', 'run', '--on', 'simulator'], p.base));
+  assert.equal(outcome.code, 1);
+  assert.match(
+    outcome.text ?? '',
+    /^○ simulator not available: on port \d+, com\.example\.shop is a build without the Lynkeus native module .*\(`lynkeus setup --platform ios --rebuild`\)\nno target could run the cases$/,
+  );
+  // A plain run on it stops before its first case, saying the same.
+  const plain = await withDevices(1, 0, () => execute(['case', 'run', '--once'], p.base));
+  assert.notEqual(plain.code, 0);
+  assert.match(`${plain.text ?? ''}${plain.error ?? ''}`, /com\.example\.shop is a build without the Lynkeus native module .*\. No case was run/);
+});
+
 test('--on targets runs each case on its declared targets only; a declared target missing here leaves the check incomplete', async () => {
   const root = tmp('lynkeus-on-declared-');
   const ctx = ctxIn(root, { on: 'targets' });
@@ -572,7 +652,7 @@ test('--on refuses the flags that pick one place to run, and names that are not 
   assert.match(unknown.text ?? '', /^--on web: not a target/);
 });
 
-test('--on ios,android runs on the iOS Simulator and the Android emulator side by side, each app on its own connection', async () => {
+test('--on ios,android runs on the iOS Simulator and the Android emulator, each app on its own connection', async () => {
   const ios = simulatorProject({ native: true, commands: [], platform: 'ios' });
   const android = simulatorProject({ native: true, commands: [], platform: 'android' });
   const apps = [await ios.base.device(), await android.base.device()];
@@ -645,7 +725,7 @@ test('brief leaves out the cases that passed and cuts notes to a line; the count
   assert.match(text, /✅ ios\s+tabs {2}⚠ passed on retry/);
   assert.match(text, /headless: native values the headless host did not answer:$/m);
   assert.doesNotMatch(text, /Foo\.bar/);
-  assert.match(text, /ios 2\/3 passed · headless 3\/3 passed/);
+  assert.match(text, /ios 2\/3 passed \(1 on the 2nd attempt\) · headless 3\/3 passed/);
 });
 
 test('the native values notice two targets give word for word is said once for both', async () => {
@@ -657,6 +737,17 @@ test('the native values notice two targets give word for word is said once for b
   const text = outcome.text ?? '';
   assert.equal(text.split(note).length, 2);
   assert.match(text, /^ios, headless: native values/m);
+});
+
+test('a long warning every target gives is said once, and in brief cut to its first clause', async () => {
+  const note = `⚠ this app depends on some-blob-lib, a native HTTP client: ${'requests it sends leave from native code; '.repeat(6)}`.trim();
+  const results = { simulator: { code: 0, reports: [passed('login')], notes: [note] }, headless: { code: 0, reports: [passed('login')], notes: [note] } };
+  const plans = { simulator: { flags: { jobs: 1 }, jobs: 1, label: 'ios' }, headless: host() };
+  const full = (await onTargets({ plans, results })).outcome.text ?? '';
+  assert.equal(full.split(note).length, 2);
+  const brief = (await onTargets({ plans, results, brief: true })).outcome.text ?? '';
+  assert.match(brief, /^ios, headless: ⚠ this app depends on some-blob-lib, a native HTTP client … \(in full without brief\)$/m);
+  assert.equal(brief.split('some-blob-lib').length, 2);
 });
 
 test('an app alive on the Simulator but not attached is launched again before ios is called unavailable', async () => {
@@ -715,6 +806,41 @@ test('FastSim targets run together keep the app’s storage apart, each case in 
   assert.equal(files.length, 2, lines.join('\n'));
   assert.notEqual(files[0], files[1]);
   for (const file of files) assert.ok(!fs.existsSync(path.dirname(file)), `${file} is left behind`);
+});
+
+test('an exclusive case runs alone across targets: FastSim iOS and Android never run it at once', { timeout: 30_000 }, async () => {
+  const root = tmp('lynkeus-on-exclusive-');
+  const kits = tmp('lynkeus-on-exclusive-kits-');
+  const said = path.join(kits, 'said.txt');
+  for (const platform of ['ios', 'android'])
+    fs.writeFileSync(
+      path.join(kit(kits, platform), 'bin', 'fastsim-run'),
+      `#!/bin/sh\necho "${platform} in" >> "${said}"; sleep 0.6; echo "${platform} out" >> "${said}"\nexit 3\n`,
+      {
+        mode: 0o755,
+      },
+    );
+  const future = Date.now() / 1000 + 60;
+  bundle(root, 'fastsim-ios', 'ios', future);
+  bundle(root, 'fastsim-android', 'android', future);
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'flag.md'), '---\nid: flag\nexclusive: true\n---\nsteps:\n  - app.see: { route: Login }\n');
+  const before = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    await execute(['case', 'run', '--on', 'fastsim:ios,fastsim:android', '--once', '--host-timeout', '3000'], {
+      ...ctxIn(root),
+      config: { cases: { dir: 'cases' } },
+      forPort: (() => ({ base: { ...ctxIn(root), device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined })) as never,
+    });
+  } finally {
+    if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = before;
+  }
+  const lines = fs.readFileSync(said, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 4, lines.join('\n'));
+  const first = lines[0]!.split(' ')[0];
+  assert.deepEqual(lines.slice(0, 2), [`${first} in`, `${first} out`], lines.join('\n'));
 });
 
 test('a case that passed on its retry says how its first try failed, and that it began in another state when it did', () => {

@@ -39,6 +39,8 @@ export type Element = {
   tag?: number;
   /** A touch at its centre would not reach it: something is on top. */
   covered?: boolean;
+  /** When covered, the `i` of the listed element a touch at its centre reaches instead (a transparent pressable, an overlay). */
+  coveredBy?: number;
   /** Where a touch reaches it when its centre does not (a floating label drawn over a field's middle): presses go there. */
   touchAt?: { x: number; y: number };
   /** Not presented at all, and why. A hidden element is not on screen. */
@@ -47,6 +49,17 @@ export type Element = {
   offscreen?: boolean;
   /** A control's own text, each piece with its frame (a card's name next to its balance), when the control holds more than one. Not elements: `see` and `find` still match the control's `text`. */
   texts?: { text: string; frame: Frame }[];
+  /**
+   * A control that flips a setting rather than going somewhere: its role is switch, checkbox, radio or togglebutton,
+   * or it has a checked state. What it changes often persists in the app.
+   */
+  toggle?: boolean;
+  /**
+   * The nearest container around it that scrolls sideways, and where it stands: a pager (tabs swiped sideways, one
+   * page at a time) or a horizontal list (a carousel). A vertical scroll is not started on it, and a pager is never
+   * swiped to reach a target: that changes the page.
+   */
+  across?: { frame: Frame; pager: boolean };
   /** Words of a view the app's React tree did not draw (a system alert, a native SDK's sheet), listed after the app's own: see `Screen.system`. */
   system?: boolean;
 };
@@ -70,9 +83,18 @@ export type Screen = {
    * Save Password prompt), and then no touch from inside the app reaches it.
    */
   system?: { frame: Frame };
+  /**
+   * React Native's LogBox is up in a development build: its full-screen inspector (a render error, an uncaught
+   * exception, a broken bundle) or its notification bar at the bottom (console.error, console.warn). The log it shows
+   * first, and how many it holds: the message is often a real bug in the app.
+   */
+  logbox?: LogBoxShown;
   /** Milliseconds spent building this snapshot inside the app. */
   costMs: number;
 };
+
+export type LogBoxEntry = { level: 'warn' | 'error' | 'fatal' | 'syntax'; message: string };
+export type LogBoxShown = LogBoxEntry & { shown: 'inspector' | 'notification'; logs: number };
 
 /** Where to look for a target: the element this names, then each container up from it, nearest first. */
 export type Scope = { testId: string } | { text: string };
@@ -125,11 +147,13 @@ export type TraceEvent = { seq: number; t: number } & (
   | { kind: 'store'; store: string; changed: Record<string, { from: unknown; to: unknown }> }
   /** Something the app told its analytics, through `qa.event`. */
   | { kind: 'event'; name: string; props?: Record<string, unknown>; route?: string }
-  | { kind: 'command'; method: string; ms: number; error?: string }
+  /** `target` and `direction`: what a swipe was given, so a recording drafts it as the step it was. */
+  | { kind: 'command'; method: string; ms: number; error?: string; target?: Target; direction?: 'up' | 'down' | 'left' | 'right' }
   /** The host broke a runaway render loop: `renders` updates in `windowMs`. */
   | { kind: 'stall'; renders: number; windowMs: number; component?: string }
   /** A finger on the screen (device builds mounted with `auto()`), resolved to the element under it. */
-  | { kind: 'touch'; x: number; y: number; testId?: string; text?: string; route?: string }
+  /** `moved`: how far the finger went from where it came down, in points: a drag that scrolled, past a few. */
+  | { kind: 'touch'; x: number; y: number; testId?: string; text?: string; route?: string; moved?: number }
   /** Something threw where nothing caught it, and the screen may be gone. */
   | { kind: 'crash'; message: string; stack?: string; route?: string }
 );
@@ -164,8 +188,13 @@ export type CoreMethods = {
   find: { params: Target; result: Element | null };
   press: {
     params: Target & PressOptions;
-    /** `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in front. */
-    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string };
+    /**
+     * `opened`: a URL the press made the app hand the OS (`Linking.openURL`), which puts the browser or another app in
+     * front. `moved`: right after the tap the target stood elsewhere, no longer under the finger (content above it was
+     * still loading): the press may have landed on what was there before. `commit`: the app's commit count just before
+     * the tap, so a render after it is the press's own and one before it (an earlier step's, arriving late) is not.
+     */
+    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string; moved?: { from: Frame; to: Frame }; commit?: number };
   };
   type: {
     params: { text: string; target?: Target; clear?: boolean; paste?: boolean; submit?: boolean };
@@ -197,7 +226,8 @@ export type CoreMethods = {
   };
   trace: {
     params: { since?: number } | undefined;
-    result: { last: number; events: TraceEvent[] };
+    /** `now`: the app's clock as it answered, which the events' `t` are on. */
+    result: { last: number; events: TraceEvent[]; now?: number };
   };
   dismissKeyboard: { params: undefined; result: boolean };
   /** Several calls in one round trip, in order; stops at the first error. */
@@ -221,6 +251,11 @@ export type HelloEvent = {
   agentVersion?: string;
   platform: 'ios' | 'android' | string;
   native: boolean;
+  /**
+   * What drives the app: `fabric` on a device or FastSim, `headless` in the headless host. A `fabric` app that says
+   * `native: false` runs on a device in a build without the agent's native module. Absent from older agents.
+   */
+  backend?: string;
   commands: string[];
   route?: string;
   app?: Record<string, unknown>;
@@ -235,6 +270,8 @@ export type HelloEvent = {
   appState?: string;
   /** How old the JavaScript the app runs is, so a driver can tell it from source changed since; absent from older agents. */
   js?: JsAge;
+  /** How often the agent sends a `heartbeat` while it runs a command; absent from agents that send none. */
+  heartbeatMs?: number;
 };
 /**
  * The age of the JavaScript an app runs, in ms before the message that carries it (ages, not instants, so a device
@@ -249,6 +286,11 @@ export type NavigationEvent = { event: 'navigation'; route?: string };
  */
 export type AppStateEvent = { event: 'appstate'; state: string };
 /**
+ * Sent every `heartbeatMs` while the agent runs a command (`running` of them): its JavaScript thread is free and the
+ * command is still waiting on something. A call with no heartbeat for its whole timeout found that thread blocked.
+ */
+export type HeartbeatEvent = { event: 'heartbeat'; running: number };
+/**
  * The driver's first message. `session` is random per driver process, so the app can tell a reconnect (whose resent
  * requests it may have answered) from a new driver reusing request ids; `nonce` is fresh per connection.
  * The handshake proves the token both ways without either side sending it: the driver sends `auth`, the app answers
@@ -258,7 +300,7 @@ export type AppStateEvent = { event: 'appstate'; state: string };
  */
 export type AuthEvent = { event: 'auth'; session: string; nonce?: string };
 export type VerifiedEvent = { event: 'verified'; proof?: string };
-export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent;
+export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent | HeartbeatEvent;
 
 export * from './run.js';
 export * from './fixtures.js';

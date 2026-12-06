@@ -32,15 +32,43 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
   const calls = entries.filter((pair): pair is [string, { result: unknown; sync?: unknown }] => isCall(pair[1]));
   const unsaid = calls.filter(([, e]) => typeof e.sync !== 'boolean').map(([key]) => key.slice(0, Math.max(0, key.indexOf('.'))));
   const declared = root && unsaid.length ? readSyncMethods(root, unsaid.filter(Boolean)) : new Map<string, Set<string>>();
+  // getConstants is synchronous on every module, spec or not.
   const syncOf = (key: string, e: { sync?: unknown }) =>
-    typeof e.sync === 'boolean' ? e.sync : !!declared.get(key.slice(0, key.indexOf('.')))?.has(key.slice(key.indexOf('.') + 1));
+    typeof e.sync === 'boolean'
+      ? e.sync
+      : key.endsWith('.getConstants') || !!declared.get(key.slice(0, key.indexOf('.')))?.has(key.slice(key.indexOf('.') + 1));
   const out: Record<string, unknown> = {};
   for (const [key, entry] of entries) {
     if (isConstant(entry)) out[key] = entry;
     else if (isCall(entry) && key.includes('.')) out[key] = { result: entry.result, ...(syncOf(key, entry) ? { sync: true } : {}) };
   }
+  // Each constant of a getConstants entry also goes as its own entry: a FastSim kit up to 2026.12.07 applies constants
+  // only by name and left the module's getConstants() and properties without them.
+  for (const [key, constants] of getConstantsEntries(mocks)) {
+    // As a call's answer, also when written as a value: a value would make getConstants no longer a function.
+    out[key] = { result: constants, sync: true };
+    const module = key.slice(0, key.indexOf('.'));
+    for (const [name, value] of Object.entries(constants)) if (!Object.hasOwn(mocks ?? {}, `${module}.${name}`)) out[`${module}.${name}`] = { value };
+  }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : undefined;
 };
+
+/**
+ * The `"Module.getConstants"` entries of `nativeMocks`, each with the constants it gives (its `result`, or its `value`).
+ * One whose answer is not an object of constants is refused: no host could apply it, and a run that went on would test
+ * the app without the values the entry was written for.
+ */
+export const getConstantsEntries = (mocks: Record<string, unknown> | undefined): [string, Record<string, unknown>][] =>
+  Object.entries(mocks ?? {}).flatMap(([key, entry]): [string, Record<string, unknown>][] => {
+    if (!key.endsWith('.getConstants') || key.indexOf('.') !== key.lastIndexOf('.') || typeof entry !== 'object' || entry === null) return [];
+    if (Object.hasOwn(entry, 'absent') || Object.hasOwn(entry, 'ios') || Object.hasOwn(entry, 'android')) return [];
+    const given = Object.hasOwn(entry, 'result') ? (entry as { result: unknown }).result : (entry as { value?: unknown }).value;
+    if (typeof given === 'object' && given !== null && !Array.isArray(given)) return [[key, given as Record<string, unknown>]];
+    const module = key.slice(0, key.indexOf('.'));
+    throw new Error(
+      `nativeMocks ${key}: getConstants() answers an object of the module's constants, and this entry gives ${JSON.stringify(given) ?? 'nothing'}; write { "result": { "NAME": value, … } }, or one entry per constant ("${module}.NAME": { "value": … })`,
+    );
+  });
 
 const keyOf = (r: RunNativeValue) => `${r.platform}:${r.module}.${r.property ?? ''}`;
 
@@ -88,7 +116,34 @@ export const describeNativeValues = (
   reads: RunNativeValue[],
   options: { entry?: string; nativeMocks?: Record<string, unknown>; specs?: NativeSpecs } = {},
 ): string[] => {
-  reads = reads.filter((r) => !declaredAbsent(options.nativeMocks?.[r.module], r.platform));
+  const entryOf = (r: RunNativeValue) => (r.property === undefined ? undefined : options.nativeMocks?.[`${r.module}.${r.property}`]);
+  // FastSim answers a call nativeMocks gives through the function it hands out for the method, so its read is no news.
+  // One answered too late shows as the call answering nothing, which the host's log names.
+  reads = reads.filter((r) => !declaredAbsent(options.nativeMocks?.[r.module], r.platform) && !isCall(entryOf(r)));
+  // A host that has a constant's mock never reports a read of it: one reported anyway was read before the mock was in place.
+  const mocked = (r: RunNativeValue) => r.host === 'fastsim' && isConstant(entryOf(r));
+  const early = reads.filter(mocked);
+  reads = reads.filter((r) => !mocked(r));
+  const late = early.length ? lateMocks(early) : [];
+  const rest = describeUnanswered(reads, options);
+  return [...late, ...rest];
+};
+
+/**
+ * The constants a FastSim host read before the config's nativeMocks reached it. The host takes them from its
+ * environment as it starts, so this is a host started without them, or an older FastSim.
+ */
+export const lateMocks = (reads: RunNativeValue[]): string[] => {
+  const keys = [...new Set(reads.map((r) => `${r.module}.${r.property}`))];
+  const platforms = [...new Set(reads.map((r) => r.platform))];
+  return [
+    `nativeMocks not in place when the app read them on Lynkeus FastSim (${keys.length}):`,
+    ...keys.map((k) => `  • ${k}`),
+    `  this FastSim did not have ${keys.length === 1 ? 'it' : 'them'} when the app read ${keys.length === 1 ? 'it' : 'them'}: a host lynkeus starts (case run, fastsim start) gets nativeMocks as it starts, before the bundle's first module runs; on an older FastSim, install the latest: ${platforms.map((p) => `\`lynkeus fastsim install --platform ${p}\``).join(', ')}`,
+  ];
+};
+
+const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; nativeMocks?: Record<string, unknown>; specs?: NativeSpecs }): string[] => {
   const fallback = new Set(reads.filter((r) => r.readAs === 'empty').map((r) => `${r.platform}:${r.module}`));
   const answered = describeFallbacks(
     reads.filter((r) => fallback.has(`${r.platform}:${r.module}`)),
@@ -133,14 +188,18 @@ const list = (names: string[], max = 6) => (names.length > max ? `${names.slice(
 export const shortNotice = (lines: string[]): string[] => {
   const out: { title: string; names: Set<string> }[] = [];
   for (const line of lines) {
-    const title = /^(native values .+?|answered empty by default) \((\d+)/.exec(line)?.[1];
+    const title = /^(native values .+?|nativeMocks not in place .+?|answered empty by default) \((\d+)/.exec(line)?.[1];
     if (title) out.push({ title, names: new Set() });
     const name = /^ {2}• (?:your app read (?:the native module )?)?([\w$.]+)/.exec(line)?.[1];
     if (name) out.at(-1)?.names.add(name);
   }
   return out.map(({ title, names }) => {
     const note =
-      /does not apply nativeMocks to Expo modules/.test(lines.join('\n')) && /guessed/.test(title) ? ' (this FastSim does not apply nativeMocks to them)' : '';
+      /does not apply nativeMocks to Expo modules/.test(lines.join('\n')) && /guessed/.test(title)
+        ? ' (this FastSim does not apply nativeMocks to them)'
+        : /^nativeMocks not in place/.test(title)
+          ? ' (the latest FastSim gets them as it starts: `lynkeus fastsim install`)'
+          : '';
     return `${title} (${names.size}): ${list([...names], 4)}${note}; verbose says what each read as and how to answer it`;
   });
 };

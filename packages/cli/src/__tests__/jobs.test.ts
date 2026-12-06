@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -7,9 +8,21 @@ import { test } from 'node:test';
 import type { HelloEvent } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
-import { FRAME_MOVING, FRAME_NOT_APP } from '../cases/runner.js';
+import { FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED } from '../cases/runner.js';
 import { bandShift, bandSuspects, caseResults, suspectFrames } from '../commands/evidence.js';
-import { emulatorBinary, pickAndroid, pickSimulator, platformsFor, relevantTail, runSetup, type SetupDeps, setupText } from '../commands/setup.js';
+import {
+  androidVariants,
+  emulatorBinary,
+  iosSchemes,
+  pickAndroid,
+  pickSimulator,
+  platformsFor,
+  relevantTail,
+  runSetup,
+  type SetupDeps,
+  setupText,
+} from '../commands/setup.js';
+import { foreignMetro, metroRootOn } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import type { Ctx } from '../registry.js';
 import { isExpo, podsStale, reactNative } from '../runtimes/react-native/index.js';
@@ -34,7 +47,7 @@ const simulators = (booted: boolean) =>
     },
   });
 
-type Fake = SetupDeps & { calls: string[]; streamed: string[][]; detached: string[][] };
+type Fake = SetupDeps & { calls: string[]; streamed: string[][]; detached: string[][]; envs: (Record<string, string> | undefined)[] };
 
 /** A machine that answers as told and keeps every command setup would have run. */
 const fakeDeps = (o: {
@@ -46,6 +59,7 @@ const fakeDeps = (o: {
   const calls: string[] = [];
   const streamed: string[][] = [];
   const detached: string[][] = [];
+  const envs: (Record<string, string> | undefined)[] = [];
   let clock = 0;
   return {
     // These tests drive a Mac's Simulator, also when CI runs them on Linux.
@@ -53,6 +67,7 @@ const fakeDeps = (o: {
     calls,
     streamed,
     detached,
+    envs,
     exec: async (command, args) => {
       const argv = [command, ...args];
       calls.push(argv.join(' '));
@@ -60,11 +75,13 @@ const fakeDeps = (o: {
     },
     stream: async (command, args, s) => {
       streamed.push([command, ...args]);
+      envs.push(s.env);
       s.line('› Compiling app');
       return o.build ? o.build(s.log) : 0;
     },
-    detach: (command, args) => {
+    detach: (command, args, d) => {
       detached.push([command, ...args]);
+      envs.push(d.env);
       return 4242;
     },
     metroUp: async () => o.metro?.() ?? false,
@@ -118,7 +135,12 @@ test('a booted Simulator is taken as it is; one the project names is booted and 
 
   const none = fakeDeps({ answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(false) } : undefined) });
   const refused = await pickSimulator(none, undefined);
-  assert.ok('failed' in refused && /no iOS Simulator is booted, and the project names none/.test(refused.failed));
+  assert.ok('failed' in refused && /no iOS Simulator is booted, and none is named to boot/.test(refused.failed));
+  // The way to name one is true for a project with no lynkeus.config.json yet, and the Simulators here are named.
+  assert.match(
+    refused.failed,
+    /--device "<name>"`\), or "device": "<name or udid>" in lynkeus\.config\.json \(create the file when there is none\); some here: iPhone 17 Pro, iPhone 17/,
+  );
   assert.ok(!none.calls.some((c) => c.includes(' boot ')));
 });
 
@@ -271,6 +293,30 @@ test("setup on a set-up app takes the booted Simulator, starts Metro, builds wit
   assert.match(third.lines.at(-1)!.text, /^was attached while Metro was not running/);
 });
 
+test('setup refuses a Metro that serves another project (another worktree), and takes one that serves this app or the monorepo it is in', async () => {
+  const root = fs.realpathSync(readyApp());
+  const hello: HelloEvent = { event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Shop' } };
+  const machine = (served: string | undefined) => {
+    const deps = fakeDeps({ answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined), metro: () => true, attach: () => hello });
+    deps.metroRoot = async () => served;
+    return deps;
+  };
+  const other = tmp('lynkeus-other-worktree-');
+  const refused = await runSetup(ctxFor(root, []), {}, machine(other));
+  assert.equal(refused.ok, false);
+  const metro = refused.lines.find((l) => l.step === 'metro');
+  assert.equal(metro?.ok, false);
+  assert.match(
+    metro?.text ?? '',
+    /^port 8081 is held by a Metro serving .*lynkeus-other-worktree-.*, not this app \(.*\): .*Stop that Metro, or give this app a port of its own \(RCT_METRO_PORT=8082/,
+  );
+  for (const served of [root, path.dirname(root), undefined]) {
+    const taken = await runSetup(ctxFor(root, []), {}, machine(served));
+    assert.equal(taken.ok, true, JSON.stringify(taken.lines));
+    assert.match(taken.lines.at(-1)!.text, /^already attached/);
+  }
+});
+
 test("a new Expo development build's dev-menu onboarding sheet is marked seen after it attaches, and the app launched once more without it", async () => {
   const root = readyApp();
   let built = false;
@@ -316,8 +362,11 @@ test('setup opens a dev client itself on the Simulator it built for, when Expo�
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, 'expo-dev-client': '~55.0.0' } }));
   fs.writeFileSync(path.join(root, 'app.json'), JSON.stringify({ expo: { ios: { bundleIdentifier: 'com.shop' } } }));
   let opened = false;
+  let built = false;
   const answer = (a: string[]) => {
     if (a.includes('launch')) opened = true;
+    // Not installed before the build: an installed one would be opened instead of built.
+    if (a.includes('get_app_container') && !built) return { code: 1, stdout: '' };
     return a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined;
   };
   const deps = fakeDeps({
@@ -325,6 +374,7 @@ test('setup opens a dev client itself on the Simulator it built for, when Expo�
     metro: () => true,
     attach: () => (opened ? hello : undefined),
     build: (log) => {
+      built = true;
       fs.appendFileSync(log, '› Build Succeeded\nCommandError: No development build (com.shop) for this project is installed.\n');
       return 1;
     },
@@ -341,7 +391,10 @@ test('setup opens a dev client itself on the Simulator it built for, when Expo�
   const again = await runSetup(ctxFor(root, []), {}, silent);
   assert.equal(again.ok, false);
   assert.deepEqual(silent.streamed, []);
-  assert.match(again.lines.at(-1)!.text, /installed and was launched, but it did not attach.*rebuild: true/);
+  assert.match(
+    again.lines.at(-1)!.text,
+    /installed and its launch was asked for, but it did not attach on port \d+; no process of com\.shop runs on the device.*rebuild: true/,
+  );
 });
 
 test('a dev client on Android is launched with Metro’s URL, not from its icon', async () => {
@@ -365,8 +418,12 @@ test('a dev client on Android is launched with Metro’s URL, not from its icon'
     },
   });
   deps.devMenu = async () => 'done';
-  const result = await runSetup(ctxFor(root, []), { platforms: ['android'] }, deps);
+  const ctx = ctxFor(root, []);
+  ctx.config = { ...ctx.config, build: { android: { reverse: [3000] } }, apiUrl: 'http://localhost:4000/api' };
+  const result = await runSetup(ctx, { platforms: ['android'] }, deps);
   assert.equal(result.ok, true, JSON.stringify(result.lines));
+  // The app's own backend on this machine is at the emulator's localhost too, as Metro is.
+  for (const port of [8081, 3000, 4000]) assert.ok(deps.calls.includes(`adb -s emulator-5554 reverse tcp:${port} tcp:${port}`), deps.calls.join('\n'));
   assert.ok(
     deps.calls.includes(
       "adb -s emulator-5554 shell am start -n com.shop/.MainActivity -a android.intent.action.VIEW -d 'exp+lynkeus://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081'",
@@ -399,6 +456,184 @@ test('a failed build answers with its step, the log lines that say why and the l
   assert.match(text, /✗ ios build: .*exited 65/);
   assert.match(text, /whole log: \.lynkeus\/runs\/setup\/build-ios\.log/);
   assert.ok(text.split('\n').length <= 15, text);
+});
+
+test('a scheme, configuration or variant the project names goes to each CLI under its own flag', () => {
+  const expo = tmp('lynkeus-expo-');
+  write(expo, { 'package.json': JSON.stringify({ dependencies: { expo: '55.0.5', 'react-native': '0.83.2' } }) });
+  const bare = tmp('lynkeus-bare-');
+  write(bare, { 'package.json': JSON.stringify({ dependencies: { 'react-native': '0.83.2' } }) });
+  const sim = { platform: 'ios' as const, id: UDID, name: 'iPhone 17 Pro', type: 'simulator' as const, only: true };
+  const emu = { platform: 'android' as const, id: 'emulator-5554', name: 'pixel', avd: 'pixel', type: 'emulator' as const, only: true };
+  const ios = { scheme: 'AppDev', configuration: 'Debug' };
+  assert.deepEqual(reactNative.devBuild!(expo, sim, ios), [
+    'npx',
+    'expo',
+    'run:ios',
+    '--device',
+    UDID,
+    '--scheme',
+    'AppDev',
+    '--configuration',
+    'Debug',
+    '--no-bundler',
+  ]);
+  assert.deepEqual(reactNative.devBuild!(expo, emu, { variant: 'devDebug' }), [
+    'npx',
+    'expo',
+    'run:android',
+    '--device',
+    'pixel',
+    '--variant',
+    'devDebug',
+    '--no-bundler',
+  ]);
+  assert.deepEqual(reactNative.devBuild!(bare, sim, ios), [
+    'npx',
+    'react-native',
+    'run-ios',
+    '--udid',
+    UDID,
+    '--scheme',
+    'AppDev',
+    '--mode',
+    'Debug',
+    '--no-packager',
+  ]);
+  assert.deepEqual(reactNative.devBuild!(bare, emu, { variant: 'devDebug', appId: 'com.shop.dev' }), [
+    ...['npx', 'react-native', 'run-android', '--deviceId', 'emulator-5554'],
+    ...['--mode', 'devDebug', '--appId', 'com.shop.dev', '--no-packager'],
+  ]);
+});
+
+test('the schemes and flavors a project has are read from its native projects, and a failed Gradle build names its variants', () => {
+  const root = tmp('lynkeus-flavors-');
+  write(root, {
+    'ios/App.xcodeproj/xcshareddata/xcschemes/AppProd.xcscheme': '',
+    'ios/App.xcodeproj/xcshareddata/xcschemes/AppDev.xcscheme': '',
+    'android/app/build.gradle': [
+      'android {',
+      '  flavorDimensions "env"',
+      '  productFlavors {',
+      '    dev {',
+      '      dimension "env"',
+      '      applicationIdSuffix ".dev"',
+      '    }',
+      '    prod { dimension "env" }',
+      '  }',
+      '  buildTypes { release { minifyEnabled true } }',
+      '}',
+    ].join('\n'),
+  });
+  assert.deepEqual(iosSchemes(root), ['AppDev', 'AppProd']);
+  assert.deepEqual(androidVariants(root), ['devDebug', 'prodDebug']);
+  const kts = tmp('lynkeus-kts-');
+  write(kts, { 'android/app/build.gradle.kts': 'android {\n  productFlavors {\n    create("staging") { dimension = "env" }\n  }\n}\n' });
+  assert.deepEqual(androidVariants(kts), ['stagingDebug']);
+  const log = "Task 'installDebug' is ambiguous in project ':app'. Candidates are: 'installDevDebug', 'installProdDebug'.";
+  assert.deepEqual(androidVariants(tmp('lynkeus-none-'), log), ['devDebug', 'prodDebug']);
+});
+
+test("a failed build of an app with several schemes says the config key that picks one, and the project's own script", async () => {
+  const root = readyApp();
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as Record<string, unknown>;
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...manifest, scripts: { 'ios:dev': 'APP_ENV=dev expo run:ios --scheme AppDev' } }));
+  write(root, {
+    'ios/App.xcworkspace/xcshareddata/xcschemes/AppDev.xcscheme': '',
+    'ios/App.xcworkspace/xcshareddata/xcschemes/AppQA.xcscheme': '',
+  });
+  const deps = fakeDeps({
+    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : a.includes('get_app_container') ? { code: 1, stdout: '' } : undefined),
+    metro: () => true,
+    build: (log) => {
+      fs.appendFileSync(log, 'CommandError: Could not load the shared scheme for App. Your project configuration includes: <AppDev>, <AppQA>\n');
+      return 1;
+    },
+  });
+  const result = await runSetup(ctxFor(root, []), {}, deps);
+  const last = result.lines.at(-1)!;
+  assert.equal(last.step, 'ios build');
+  assert.match(
+    last.text,
+    /the project has the schemes AppDev, AppQA: name one in lynkeus\.config\.json, "build": \{ "ios": \{ "scheme": "AppDev", "configuration": "Debug" \} \}/,
+  );
+  assert.match(last.text, /or the project's own command \(its scripts ios:dev build it\): "build": \{ "ios": \{ "command": "npm run ios:dev" \} \}/);
+});
+
+test("the project's build config: its scheme and env reach the build and Metro, its own command runs with the device it is for", async () => {
+  const root = readyApp();
+  let built = false;
+  let metro = false;
+  const ctx = ctxFor(root, []);
+  ctx.config = { ...ctx.config, build: { ios: { scheme: 'AppDev', appId: 'com.shop.dev' }, env: { APP_ENV: 'dev' } } };
+  const deps = fakeDeps({
+    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : a.includes('get_app_container') ? { code: 1, stdout: '' } : undefined),
+    metro: () => metro,
+    attach: () => (built ? hello : undefined),
+    build: () => {
+      built = true;
+      return 0;
+    },
+  });
+  const detach = deps.detach;
+  deps.detach = (c, a, o) => {
+    metro = true;
+    return detach(c, a, o);
+  };
+  const result = await runSetup(ctx, {}, deps);
+  assert.equal(result.ok, true, JSON.stringify(result.lines));
+  assert.deepEqual(deps.streamed, [['npx', 'expo', 'run:ios', '--device', UDID, '--scheme', 'AppDev', '--no-bundler']]);
+  // Metro first, then the build: both with the project's env.
+  assert.deepEqual(deps.envs, [{ APP_ENV: 'dev' }, { APP_ENV: 'dev' }]);
+
+  const own = readyApp();
+  built = false;
+  const ownCtx = ctxFor(own, []);
+  ownCtx.config = { ...ownCtx.config, build: { ios: { command: 'yarn ios:dev --udid "$LYNKEUS_DEVICE_ID"' } } };
+  const ran = fakeDeps({
+    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : a.includes('get_app_container') ? { code: 1, stdout: '' } : undefined),
+    metro: () => true,
+    attach: () => (built ? hello : undefined),
+    build: () => {
+      built = true;
+      return 0;
+    },
+  });
+  const second = await runSetup(ownCtx, {}, ran);
+  assert.equal(second.ok, true, JSON.stringify(second.lines));
+  assert.deepEqual(ran.streamed, [['sh', '-c', 'yarn ios:dev --udid "$LYNKEUS_DEVICE_ID"']]);
+  assert.deepEqual(ran.envs, [{ LYNKEUS_DEVICE_ID: UDID }]);
+});
+
+test('an installed build setup did not make is opened first, and used when it attaches; one that does not is built', async () => {
+  const root = readyApp();
+  let launched = false;
+  const deps = fakeDeps({
+    answer: (a) => {
+      if (a.includes('launch')) launched = true;
+      return a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined;
+    },
+    metro: () => true,
+    attach: () => (launched ? hello : undefined),
+  });
+  const result = await runSetup(ctxFor(root, []), {}, deps);
+  assert.equal(result.ok, true, JSON.stringify(result.lines));
+  assert.deepEqual(deps.streamed, []);
+  assert.match(result.lines.at(-1)!.text, /the installed build of com\.shop \(not made by setup\) launched and attached/);
+
+  let built = false;
+  const silent = fakeDeps({
+    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined),
+    metro: () => true,
+    attach: () => (built ? hello : undefined),
+    build: () => {
+      built = true;
+      return 0;
+    },
+  });
+  const again = await runSetup(ctxFor(readyApp(), []), {}, silent);
+  assert.equal(again.ok, true, JSON.stringify(again.lines));
+  assert.equal(silent.streamed.length, 1);
 });
 
 test('a log with no line that says why gives its last lines; status in the answer is its gaps and advice', () => {
@@ -450,6 +685,7 @@ test("evidence names an action whose frame equals the step before's, and frames 
             warnings: [
               `${FRAME_NOT_APP} at step 3 (app.press #menu): the app was inactive, so a system view or another app is in front`,
               `${FRAME_MOVING} at step 4 (app.see "Menu"): the host's screen still moved 1.5 s after the step, so the frame is of a moment`,
+              `${FRAME_UNCHANGED} at step 3 (app.press #menu): the app's screen read as before the step 1000 ms after it`,
             ],
           },
         ),
@@ -457,7 +693,8 @@ test("evidence names an action whose frame equals the step before's, and frames 
     },
   ];
   const suspects = suspectFrames(runs, (f) => frames[f]);
-  assert.equal(suspects.length, 3, suspects.join('\n'));
+  assert.equal(suspects.length, 4, suspects.join('\n'));
+  assert.match(suspects[3]!, /^ios drawer: frame unchanged after an action at step 3/);
   assert.match(suspects[0]!, /^ios drawer step 2 \(app\.press 390,450\): same frame as the step before/);
   assert.match(suspects[1]!, /^ios drawer: frame not of the app at step 3/);
   assert.match(suspects[2]!, /^ios drawer: frame of a moving screen at step 4/);
@@ -476,6 +713,21 @@ test('evidence answers a line per case with its result on each target and where 
     ]),
     ['login: ios ✅ · android ❌ — android step 2: not on screen: Welcome'],
   );
+});
+
+test('evidence and the count lines say a case passed on its second attempt, and why the first failed', async () => {
+  const { onRetry } = await import('../cases/onTargets.js');
+  const ok = report('send-money', [{ step: 'app.press #go', status: 'passed', ms: 1 }]);
+  const again = { ...ok, retried: true, firstTry: 'the first try failed at step 1 app.press #go: not on screen: "#go"' };
+  assert.deepEqual(
+    caseResults([
+      { label: 'ios', dir: '', reports: [again] },
+      { label: 'android', dir: '', reports: [ok] },
+    ]),
+    ['send-money: ios ✅ (2nd attempt) · android ✅ — ios: the first try failed at step 1 app.press #go: not on screen: "#go"'],
+  );
+  assert.equal(onRetry([again, ok]), ' (1 on the 2nd attempt)');
+  assert.equal(onRetry([ok]), '');
 });
 
 test('a devDependency with no native code asks setup for no new build', async () => {
@@ -512,8 +764,16 @@ test('setup installs a bare app’s CocoaPods before its iOS build when they are
   write(root, { 'ios/Podfile.lock': lock, 'ios/Pods/Manifest.lock': lock });
   assert.equal(podsStale(root), 'ios/Podfile.lock lacks Lynkeus');
   let built = false;
+  // The repository before: a file the person was already editing; pod install rewrites the lockfile.
   const deps = fakeDeps({
-    answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : a.includes('get_app_container') ? { code: 1, stdout: '' } : undefined),
+    answer: (a) =>
+      a[0] === 'git'
+        ? { code: 0, stdout: ` M src/App.tsx\n${built ? ' M ios/Podfile.lock\n' : ''}` }
+        : a.includes('list')
+          ? { code: 0, stdout: simulators(true) }
+          : a.includes('get_app_container')
+            ? { code: 1, stdout: '' }
+            : undefined,
     metro: () => true,
     attach: () => (built ? hello : undefined),
     build: () => {
@@ -522,6 +782,10 @@ test('setup installs a bare app’s CocoaPods before its iOS build when they are
     },
   });
   const result = await runSetup(ctxFor(root, []), {}, deps);
+  assert.match(
+    result.lines.find((l) => l.step === 'ios build')?.text ?? '',
+    /; changed in the repository: ios\/Podfile\.lock \(git diff shows how; keep or revert it\)$/,
+  );
   assert.deepEqual(deps.streamed, [
     ['bundle', 'install'],
     ['bundle', 'exec', 'pod', 'install'],
@@ -625,4 +889,25 @@ test('an action whose navigation lands after its frame is not called one that ch
     (f) => frames[f],
   );
   assert.equal(nothing.length, 1);
+});
+
+test("the folder a Metro serves is read from its status page; Expo's, which does not say, is not called foreign", async () => {
+  const say = (root?: string) =>
+    http.createServer((_req, res) => {
+      if (root) res.setHeader('X-React-Native-Project-Root', root);
+      res.end('packager-status:running');
+    });
+  for (const root of ['/work/other', undefined]) {
+    const server = say(root);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      assert.equal(await metroRootOn(port), root);
+    } finally {
+      server.close();
+    }
+  }
+  assert.match(foreignMetro('/work/app', '/work/other', 8081) ?? '', /^port 8081 is held by a Metro serving \/work\/other, not this app \(\/work\/app\)/);
+  assert.equal(foreignMetro('/work/repo/apps/shop', '/work/repo', 8081), undefined);
+  assert.equal(foreignMetro('/work/app', undefined, 8081), undefined);
 });

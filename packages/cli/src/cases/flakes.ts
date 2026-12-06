@@ -12,6 +12,8 @@ import type { Case } from './format.js';
 import type { CaseReport } from './runner.js';
 
 const KEPT = 20;
+// Clean passes in a row, latest last, after which a case that was flaky is no longer called so: it was.
+const STEADY_PASSES = 3;
 
 /**
  * `where`: what ran the app (`ios`, `android`, `fastsim:ios`, `host:android`…), and `app`: the app's source when it ran
@@ -31,11 +33,22 @@ export type Outcome = {
   launch?: string;
   /** The run kept frames or a film: slower than a plain one, so no measure of how long the case takes. */
   evidence?: boolean;
+  /** It failed on what the run stands on (the fixtures command, a host), not on the case: never counted as flaky. */
+  infrastructure?: true;
 };
 
+/**
+ * An app on a Simulator, emulator or phone in a build without the agent's native module: it drives the device's own
+ * renderer (`fabric`) but cannot touch. Another build installed over the one setup made looks like this. Without
+ * `backend` (an older agent) it cannot be told from the headless host.
+ */
+export const withoutModule = (hello: { native?: boolean; backend?: string; commands?: string[] } | null | undefined): boolean =>
+  !!hello && hello.native === false && hello.backend === 'fabric' && !hello.commands?.includes('clock');
+
 /** What ran the app, from what it said when it attached: a phone's platform, FastSim's or a host's. */
-export const whereOf = (hello: { platform?: string; native?: boolean; commands?: string[] } | undefined): string | undefined => {
+export const whereOf = (hello: { platform?: string; native?: boolean; backend?: string; commands?: string[] } | undefined): string | undefined => {
   if (!hello?.platform) return undefined;
+  if (withoutModule(hello)) return hello.platform;
   if (!hello.native) return `host:${hello.platform}`;
   return hello.commands?.includes('clock') ? `fastsim:${hello.platform}` : hello.platform;
 };
@@ -48,9 +61,11 @@ export const runTargetOf = (hello: Parameters<typeof whereOf>[0]): string | unde
 
 /**
  * The app's source as a short hash: the commit and what the working tree changed on top of it, leaving out `excluded`
- * (the cases and Lynkeus's own files, which `caseVersion` already follows). Undefined outside git.
+ * (the case files and Lynkeus's own, which `caseVersion` already follows; a `*` makes it a glob), and the content of
+ * `watched` files, tracked or not (the config, the headless entry, the fixtures: what a case is written against while
+ * it is authored, which git's diff misses until they are committed). Undefined outside git.
  */
-export const appStamp = (root: string, excluded: string[] = []): string | undefined => {
+export const appStamp = (root: string, excluded: string[] = [], watched: string[] = []): string | undefined => {
   const git = (...args: string[]) => {
     try {
       return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
@@ -60,8 +75,17 @@ export const appStamp = (root: string, excluded: string[] = []): string | undefi
   };
   const head = git('rev-parse', 'HEAD')?.trim();
   if (!head) return undefined;
-  const diff = git('diff', 'HEAD', '--no-ext-diff', '--', '.', ...excluded.map((p) => `:(exclude)${p}`)) ?? '';
-  return createHash('sha1').update(head).update(diff).digest('hex').slice(0, 12);
+  const diff = git('diff', 'HEAD', '--no-ext-diff', '--', '.', ...excluded.map((p) => `:(exclude${p.includes('*') ? ',glob' : ''})${p}`)) ?? '';
+  const hash = createHash('sha1').update(head).update(diff);
+  for (const file of watched) {
+    hash.update(`\0${file}\0`);
+    try {
+      hash.update(fs.readFileSync(path.resolve(root, file)));
+    } catch {
+      // Not there is a state too.
+    }
+  }
+  return hash.digest('hex').slice(0, 12);
 };
 /** `version`: what the case ran when these runs were kept (`caseVersion`); another version starts the history again. */
 export type Ledger = Record<string, { runs: number; failed: number; retried: number; last: Outcome[]; version?: string }>;
@@ -91,19 +115,49 @@ export const caseVersion = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, macro
 
 // Failures that fail the same way every time until someone changes something: no app to drive, or a case or project
 // that cannot run as written. They say nothing about whether the case passes and fails on its own.
+// Each from the error's start, or from where a macro's step that failed is named (`in app.signIn step 2/3 …: `).
 const STEADY = [
-  /^No app attached/,
-  /^Port \d+ is already taken/,
+  /(?:^|: )No app attached/,
+  /(?:^|: )Port \d+ is already taken/,
   /is not a step/,
   /\bneeds an? /,
-  /^no alias /,
-  /^a recorded draft left this value to fill/,
+  /(?:^|: )no alias /,
+  /(?:^|: )a recorded draft left this value to fill/,
   /declares no fixtures/,
   /declares none/,
-  /^no command \S+ registered/,
+  /(?:^|: )no command \S+ registered/,
 ];
 
-export const countsForFlakiness = (o: Outcome): boolean => !(o.result === 'failed' && o.error && STEADY.some((p) => p.test(o.error!)));
+// Failures of what the run stands on, not of the case or the app: the fixtures command that died or stopped answering,
+// a host that exited, no grant for the next host. Counted apart: they say nothing of whether the case is flaky.
+const INFRASTRUCTURE = [
+  /(?:^|: )the fixtures command (?:ended|did not answer within)/,
+  /(?:^|: )the host on port \d+ /,
+  /(?:^|: )no Lynkeus FastSim grant for the next host/,
+];
+
+/** Whether a failure's error is one of what the run stands on (the fixtures command, a host), not of the case. */
+export const infrastructureFailure = (error: string | undefined): boolean => !!error && INFRASTRUCTURE.some((p) => p.test(error));
+
+export const countsForFlakiness = (o: Outcome): boolean =>
+  !(o.result === 'failed' && o.error && (STEADY.some((p) => p.test(o.error!)) || infrastructureFailure(o.error)));
+
+/**
+ * The cases of a run that failed on what the run stands on, said apart from the app's failures and the flaky warning:
+ * the cause once, with the cases it took down.
+ */
+export const infrastructureNote = (reports: Pick<CaseReport, 'id' | 'result' | 'steps'>[]): string[] => {
+  const down = reports.flatMap((r) => {
+    const error = r.result === 'failed' ? r.steps.find((s) => s.status === 'failed')?.error?.split('\n')[0] : undefined;
+    return error && infrastructureFailure(error) ? [{ id: r.id, error }] : [];
+  });
+  if (down.length === 0) return [];
+  const cause = down[0]!.error.replace(/^.*?(?=the fixtures command|the host on port|no Lynkeus FastSim grant)/, '');
+  const ids = down.map((d) => d.id);
+  return [
+    `⚠ ${down.length} case(s) failed on what the run stands on, not on the app or the case: ${cause.length > 160 ? `${cause.slice(0, 159)}…` : cause}. Not counted as flaky; fix that and run them again: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? `, ${ids.length - 5} more` : ''}`,
+  ];
+};
 
 export class Flakes {
   private readonly ledger: Ledger;
@@ -130,8 +184,9 @@ export class Flakes {
     if (version !== undefined) entry.version = version;
     this.ledger[report.id] = entry;
     const broke = report.steps.find((s) => s.status === 'failed');
+    const infrastructure = report.result === 'failed' && infrastructureFailure(broke?.error?.split('\n')[0]);
     entry.runs += 1;
-    if (report.result === 'failed') entry.failed += 1;
+    if (report.result === 'failed' && !infrastructure) entry.failed += 1;
     if (report.retried) entry.retried += 1;
     entry.last = [
       ...entry.last,
@@ -141,6 +196,7 @@ export class Flakes {
         retried: !!report.retried,
         ms: report.ms,
         ...(broke ? { step: broke.step, error: broke.error?.split('\n')[0] } : {}),
+        ...(infrastructure ? { infrastructure: true as const } : {}),
         ...(ran.where ? { where: ran.where } : {}),
         ...(ran.app ? { app: ran.app } : {}),
         ...(ran.launch ? { launch: ran.launch } : {}),
@@ -159,9 +215,14 @@ export class Flakes {
     return this.lastPass(id)?.ms;
   }
 
-  /** The last plain run of a case that passed: when, and how long it took. */
-  lastPass(id: string): { ms: number; at: string } | undefined {
-    const o = [...(this.ledger[id]?.last ?? [])].reverse().find((r) => r.result === 'passed' && r.ms !== undefined && !r.evidence);
+  /** Whether a kept run of the case passed (with `passed: false`, ran at all) where `on` holds of what ran the app, frames or not. */
+  ranOn(id: string, on: (where: string | undefined) => boolean, passed = true): boolean {
+    return !!this.ledger[id]?.last.some((r) => (!passed || r.result === 'passed') && on(r.where));
+  }
+
+  /** The last plain run of a case that passed (where `on` holds of what ran the app, when given): when, and how long it took. */
+  lastPass(id: string, on?: (where: string | undefined) => boolean): { ms: number; at: string } | undefined {
+    const o = [...(this.ledger[id]?.last ?? [])].reverse().find((r) => r.result === 'passed' && r.ms !== undefined && !r.evidence && (!on || on(r.where)));
     return o ? { ms: o.ms!, at: o.at } : undefined;
   }
 
@@ -173,7 +234,16 @@ export class Flakes {
   flaky(ids: string[]): string[] {
     return ids.flatMap((id) => {
       const groups = new Map<string, Outcome[]>();
-      for (const o of (this.ledger[id]?.last ?? []).filter(countsForFlakiness)) {
+      const counted = (this.ledger[id]?.last ?? []).filter(countsForFlakiness);
+      // The clean passes in a row at the end of a target's runs, whatever app source they ran: the latest say how the
+      // case does now, an older source's mix of results only how it did.
+      const passedSince = (where: string | undefined, launch: string | undefined): number => {
+        const runs = counted.filter((o) => o.where === where && o.launch === launch);
+        let n = 0;
+        for (let i = runs.length - 1; i >= 0 && runs[i]!.result === 'passed' && !runs[i]!.retried; i--) n += 1;
+        return n;
+      };
+      for (const o of counted) {
         const key = `${o.where ?? ''}|${o.app ?? ''}|${o.launch ?? ''}`;
         groups.set(key, [...(groups.get(key) ?? []), o]);
       }
@@ -183,11 +253,19 @@ export class Flakes {
           o.result === 'failed' && (o.retried || kept.some((other) => other !== o && other.result === 'failed' && same(other, o)));
         const last = kept.filter((o) => !reproduced(o));
         const shaky = last.filter((o) => o.result === 'failed' || o.retried).length;
-        return shaky === 0 || shaky === last.length ? [] : [{ shaky, of: last.length, where: kept[0]?.where }];
+        if (shaky === 0 || shaky === last.length) return [];
+        const since = passedSince(kept[0]?.where, kept[0]?.launch);
+        return [{ shaky, of: last.length, where: kept[0]?.where, since: since >= STEADY_PASSES ? since : 0 }];
       });
-      const worst = verdicts.sort((a, b) => b.shaky / b.of - a.shaky / a.of)[0];
+      // One still flaky comes before one that has passed since; the worst of each first.
+      const worst = verdicts.sort((a, b) => Number(a.since > 0) - Number(b.since > 0) || b.shaky / b.of - a.shaky / a.of)[0];
       if (!worst) return [];
-      return [`⚠ ${id} is flaky${worst.where ? ` on ${worst.where}` : ''}: ${worst.shaky} of its last ${worst.of} runs failed or needed a second chance`];
+      const on = worst.where ? ` on ${worst.where}` : '';
+      if (worst.since > 0)
+        return [
+          `ℹ ${id} was flaky${on} (${worst.shaky} of ${worst.of} kept runs failed or needed a second chance) and passed the last ${worst.since} in a row`,
+        ];
+      return [`⚠ ${id} is flaky${on}: ${worst.shaky} of its last ${worst.of} runs failed or needed a second chance`];
     });
   }
 
@@ -201,13 +279,70 @@ export class Flakes {
  * Whether a headless host has rendered this app: the cases kept on it (every ledger under .lynkeus, by `where`),
  * passed and failed. A host that starts is no proof: one may render nothing.
  */
-export const headlessRecord = (root: string): { passed: number; failed: number } =>
-  recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+export const headlessRecord = (root: string): { passed: number; failed: number; rendered?: boolean } => {
+  const record = recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'), ['headless']);
+  return fs.existsSync(renderedFile(root)) ? { ...record, rendered: true } : record;
+};
+
+const renderedFile = (root: string) => path.join(root, '.lynkeus', 'headless-rendered.json');
+
+/**
+ * Notes that a headless host drew this app's screen (`case here --host` read one with elements on it): failed cases
+ * written while authoring no longer make status call headless unable to render it.
+ */
+export const markHeadlessRendered = (root: string, route: string | undefined): void => {
+  try {
+    fs.mkdirSync(path.dirname(renderedFile(root)), { recursive: true });
+    fs.writeFileSync(renderedFile(root), `${JSON.stringify({ at: new Date().toISOString(), route })}\n`);
+  } catch {
+    // A note, not the read's answer.
+  }
+};
 
 /** The same for FastSim: one that is installed and starts may still not start this app. */
-export const fastsimRecord = (root: string): { passed: number; failed: number } => recordOn(root, (where) => !!where?.startsWith('fastsim:'));
+export const fastsimRecord = (root: string): { passed: number; failed: number } =>
+  recordOn(root, (where) => !!where?.startsWith('fastsim:'), ['fastsim-ios', 'fastsim-android']);
 
-const recordOn = (root: string, on: (where: string | undefined, file: string) => boolean): { passed: number; failed: number } => {
+/**
+ * The cases that passed on one of `targets` in any run `case run --out` kept under .lynkeus/runs (a run folder, or a
+ * target's folder of an `--on` run, up to three levels down), by id: a ledger keeps only each case's last outcomes,
+ * and a run made with its own `--flakes` none of them.
+ */
+const passedInRuns = (root: string, targets: string[]): Set<string> => {
+  const passed = new Set<string>();
+  const visit = (dir: string, depth: number) => {
+    let manifest: { target?: string } | undefined;
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as { target?: string };
+    } catch {
+      manifest = undefined;
+    }
+    if (manifest?.target && targets.includes(manifest.target)) {
+      try {
+        for (const line of fs.readFileSync(path.join(dir, 'cases.jsonl'), 'utf8').split('\n')) {
+          if (!line.trim()) continue;
+          const c = JSON.parse(line) as { id?: string; result?: string };
+          if (c.id && c.result === 'passed') passed.add(c.id);
+        }
+      } catch {
+        // A run cut short mid-line still counts what it wrote before.
+      }
+      return;
+    }
+    if (depth === 0) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) if (e.isDirectory()) visit(path.join(dir, e.name), depth - 1);
+  };
+  visit(path.join(root, '.lynkeus', 'runs'), 3);
+  return passed;
+};
+
+const recordOn = (root: string, on: (where: string | undefined, file: string) => boolean, targets: string[]): { passed: number; failed: number } => {
   const dir = path.join(root, '.lynkeus');
   let files: string[] = [];
   try {
@@ -217,6 +352,7 @@ const recordOn = (root: string, on: (where: string | undefined, file: string) =>
   }
   let passed = 0;
   let failed = 0;
+  const passedHere = new Set<string>();
   for (const file of files) {
     let ledger: Ledger = {};
     try {
@@ -224,12 +360,16 @@ const recordOn = (root: string, on: (where: string | undefined, file: string) =>
     } catch {
       continue;
     }
-    for (const entry of Object.values(ledger))
+    for (const [id, entry] of Object.entries(ledger))
       for (const o of entry.last ?? []) {
         if (!on(o.where, file)) continue;
-        if (o.result === 'passed') passed += 1;
-        else if (o.result === 'failed') failed += 1;
+        if (o.result === 'passed') {
+          passed += 1;
+          passedHere.add(id);
+        } else if (o.result === 'failed' && !o.infrastructure && !infrastructureFailure(o.error)) failed += 1;
       }
   }
+  // A pass only a run folder kept counts once per case, past what the ledgers already counted.
+  for (const id of passedInRuns(root, targets)) if (!passedHere.has(id)) passed += 1;
   return { passed, failed };
 };

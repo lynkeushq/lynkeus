@@ -83,6 +83,13 @@ export const saveGraph = (root: string, graph: ScreenGraph): number => {
   return edges.prune(edgesFile(root), routes) + frontier.prune(frontierFile(root), routes);
 };
 
+export type BuildConfig = {
+  ios?: { scheme?: string; configuration?: string; appId?: string; command?: string };
+  /** `reverse`: ports on this machine the Android app reaches at its own localhost (a dev backend on 3000): `adb reverse` on setup and attach. */
+  android?: { variant?: string; appId?: string; command?: string; reverse?: number[] };
+  env?: Record<string, string>;
+};
+
 /**
  * `lynkeus.config.json` in the app's folder: what would otherwise be repeated
  * as flags or environment on every invocation. Flags win over the
@@ -97,8 +104,8 @@ export type LynkeusConfig = {
   /** The environment variable the app reads its API base from (default: the one its source reads an address from, if any). */
   apiEnv?: string;
   /**
-   * The local backend `headless start` hands the app under `apiEnv` when the environment sets none: an agent
-   * starting the host over MCP cannot export a variable.
+   * The local backend `headless start`, and a FastSim bundle Lynkeus makes, hand the app under `apiEnv` when the
+   * environment and `build.env` set none: an agent starting the host over MCP cannot export a variable.
    */
   apiUrl?: string;
   /** The driver port the app dials. */
@@ -109,6 +116,22 @@ export type LynkeusConfig = {
   avd?: string;
   /** Bundle id or application id. */
   app?: string;
+  /**
+   * How `setup` builds the development build when the default (the project's `run:ios`/`run-android` with no scheme
+   * or variant) is not the one: the iOS scheme and configuration, the Android variant (flavor and build type,
+   * `devDebug`), the app id that build installs when it differs, or the project's own command that builds, installs
+   * and opens it (run in a shell in the app's folder, with LYNKEUS_DEVICE_ID set to the device setup picked). `env`
+   * is set for the build and for Metro, as the project's own run script would export it, and for every FastSim bundle
+   * Lynkeus makes and the headless host, so the app inlines one backend address on every target.
+   */
+  build?: BuildConfig;
+  /**
+   * React Native's LogBox in a development build. Unset, a LogBox in front of the app is named, with the error it
+   * shows, in the failure or crawl problem it causes. `dismiss`: the agent closes it each time it comes up while any
+   * command drives the app (case run, smoke, crawl, screen and press), asked again after every relaunch, and every error
+   * it showed still goes into the case's warnings and the crawl's and smoke's problems.
+   */
+  logbox?: 'dismiss';
   /**
    * The reports service: the project runs are filed under (default: the app's folder name), which runs are pushed
    * without `--push`, and what a pushed run's local folder becomes: kept (the default), or deleted once the service
@@ -161,6 +184,11 @@ export type LynkeusConfig = {
      * signed out and the way back is behind the sign-in, and first when it starts on the screen the steps wait for.
      */
     login?: string | unknown[];
+    /**
+     * Press switches, checkboxes and other toggles too, each flipped back right after. Off by default: what a toggle
+     * changes can stay changed on the device.
+     */
+    toggles?: boolean;
   };
 };
 

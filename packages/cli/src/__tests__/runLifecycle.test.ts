@@ -218,6 +218,17 @@ test('status names the app from its latest hello, and an app that left as gone',
     attachedCheck({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Shop' } }, 'x').what,
     'an app is attached (Shop, ios)',
   );
+  // A Simulator's build without the native module: named with its id, and what to do.
+  const bare = attachedCheck(
+    { event: 'hello', protocolVersion: 2, platform: 'ios', native: false, backend: 'fabric', appId: 'com.example.shop', commands: [], app: { name: 'Shop' } },
+    'x',
+  );
+  assert.equal(bare.what, 'an app is attached (Shop, ios, com.example.shop), without the Lynkeus native module');
+  assert.equal(bare.ok, false);
+  assert.match(
+    bare.fix ?? '',
+    /^com\.example\.shop is a build without the Lynkeus native module .*: build and install it again \(`lynkeus setup --platform ios --rebuild`\)$/,
+  );
   assert.deepEqual(attachedCheck(null, 'open the app'), {
     what: 'an app is attached',
     ok: false,
@@ -374,7 +385,7 @@ test('why reads the case of the attached app’s platform, not the other app on 
   scopeWhy(port, { at: now - 500, case: 'checkout', failed: 'app.press #pay: android broke' }, 'android');
   const on = (platform: string) =>
     ({
-      server: { port, hello: { platform } },
+      server: { port, hello: { platform, native: true, commands: [] } },
       screen: async () => ({ route: 'Home', elements: [] }),
       requests: async () => ({ requests: [], inFlight: 0 }),
       trace: async () => ({ events: [] }),
@@ -396,6 +407,14 @@ test('why reads the case of the attached app’s platform, not the other app on 
     picked.text ?? '',
     /^the last case \(login\) there failed at app\.press #go: ios broke\nthe app attached here runs on android, and no ios app is attached/,
   );
+  // The other app is attached too: the answer is about it, and named by its lane, not the attached app's.
+  const both: Base = {
+    ...base('ios'),
+    forApp: (() => ({ base: { device: async () => on('android') }, stop: async () => undefined })) as unknown as Base['forApp'],
+  };
+  const other = await execute(['why', '--on', 'android'], both);
+  assert.match(other.text ?? '', /^the last case \(checkout\) failed at app\.press #pay: android broke/);
+  assert.equal(other.lane, 'Android emulator');
 });
 
 test('why with no target explains the last failed case of the last run on its own lane, a FastSim host gone since', async () => {
@@ -484,7 +503,7 @@ test('a call to a command the app never registered fails and lists what it has; 
   assert.match(why.text ?? '', /• clock: .*this host has no clock/);
 });
 
-test('see does not count what the tab bar or another view covers, and scroll: false takes only what is in the window', async () => {
+test('see does not count what the tab bar or an unlisted view covers, passes on a control under a listed pressable naming it, and scroll: false takes only what is in the window', async () => {
   const { runCase } = await import('../cases/runner.js');
   const { parseCase } = await import('../cases/format.js');
   const el = (i: number, kind: string, text: string, x: number, y: number, w: number, more: object = {}) => ({
@@ -508,9 +527,10 @@ test('see does not count what the tab bar or another view covers, and scroll: fa
       el(0, 'text', 'Shown', 0, 100, 200),
       el(1, 'text', 'Description', 0, 841, 300),
       el(2, 'text', 'Peeking', 0, 860, 300),
-      el(3, 'button', 'Save', 0, 300, 100, { covered: true }),
+      el(3, 'button', 'Save', 0, 300, 100, { covered: true, coveredBy: 6 }),
       el(4, 'button', 'Components', 0, 795, 200),
       el(5, 'button', 'Profile', 200, 795, 200),
+      el(6, 'button', '', 0, 250, 400, { testId: 'card-overlay', frame: { x: 0, y: 250, w: 400, h: 200 } }),
     ],
   };
   const app = {
@@ -529,12 +549,22 @@ test('see does not count what the tab bar or another view covers, and scroll: fa
     command: async () => ({}),
   } as unknown as Device;
   const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
-  const see = async (params: string) =>
-    (await runCase(parseCase(`---\nid: see\n---\nsteps:\n  - app.see: { ${params}, scroll: false, timeoutMs: 20 }\n`, 'see.md'), { base, config: {} }))
-      .steps[0]!;
+  const seeing = (params: string) =>
+    runCase(parseCase(`---\nid: see\n---\nsteps:\n  - app.see: { ${params}, scroll: false, timeoutMs: 20 }\n`, 'see.md'), { base, config: {} });
+  const see = async (params: string) => (await seeing(params)).steps[0]!;
   for (const ok of ['text: Shown', 'text: Profile', 'target: Components']) assert.equal((await see(ok)).status, 'passed', ok);
   assert.match((await see('text: Description')).error ?? '', /not on screen: "Description" \(under the tab bar\)/);
+  // A transparent pressable over a control leaves it in view: see passes, and says what a press would reach.
+  const saveEl = screen.elements[3] as { coveredBy?: number };
+  delete saveEl.coveredBy;
   assert.match((await see('target: Save')).error ?? '', /\(covered: something is over it\)/);
+  saveEl.coveredBy = 6;
+  const save = await seeing('target: Save');
+  assert.equal(save.steps[0]!.status, 'passed');
+  assert.ok(
+    save.warnings?.some((w) => w === '"Save" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead'),
+    JSON.stringify(save.warnings),
+  );
   screen.elements.splice(4);
   assert.equal((await see('text: Description')).status, 'passed');
   assert.match((await see('text: Peeking')).error ?? '', /\(outside the window\)/);
@@ -568,6 +598,14 @@ test('a case its targets leave out of a host run is listed as skipped and counte
   fs.writeFileSync(path.join(p.root, 'cases', 'device.md'), '---\nid: device\ntargets: [ios, android]\n---\nsteps:\n  - app.press: "#x"\n');
   const run = await execute(['case', 'run', '--host', '--dry-run'], p.base);
   assert.match(run.text ?? '', /⏭️ device: skipped on headless: its targets are ios, android\n1 case parsed, nothing run/);
+  // A host command (headless or FastSim) with no --on leaves it out too, with jobs or without.
+  for (const [command, label] of [
+    ['npx lynkeus headless start --port {port}', 'headless'],
+    ['fastsim-run ./bundle {port}', 'fastsim'],
+  ] as const) {
+    const hosted = await execute(['case', 'run', '--host-command', command, '--dry-run'], p.base);
+    assert.match(hosted.text ?? '', new RegExp(`⏭️ device: skipped on ${label}: its targets are ios, android`), hosted.text);
+  }
 });
 
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
@@ -607,6 +645,215 @@ test('a step that shares a device frame follows it when the frame is encoded aga
   assert.equal(frames, 2);
 });
 
+test("a press's frame waits for its effect to reach the app, and one after a press that changed nothing is flagged", async () => {
+  const { runCase, FRAME_UNCHANGED } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  // A keypad: a tap reaches the app's JavaScript a moment after it lands, as on a busy Simulator.
+  // `drawn`: the press draws on the screen (a PIN dot) without changing what the app lists.
+  const keypad = (effect: boolean, drawn = false) => {
+    let amount = '';
+    let dots = 0;
+    let commit = 1;
+    const key = { i: 0, kind: 'button', testId: 'key-1', text: '1', frame: { x: 0, y: 400, w: 100, h: 60 }, enabled: true, depth: 1 };
+    const screen = () => ({
+      ...SCREEN,
+      commit,
+      elements: [key, { i: 1, kind: 'text', testId: 'amount', text: amount || '0', frame: { x: 0, y: 100, w: 300, h: 40 }, enabled: true, depth: 1 }],
+    });
+    return {
+      server: {
+        connected: true,
+        hello: { platform: 'ios', native: true, commands: [] },
+        port: nextPort++,
+        call: async (method: string) => (method === 'find' ? key : null),
+      },
+      info: { type: 'simulator' },
+      screen: async () => screen(),
+      press: async () => {
+        const tapped = commit;
+        if (drawn) dots += 1;
+        if (effect)
+          setTimeout(() => {
+            amount += '1';
+            commit += 1;
+          }, 250);
+        return { x: 50, y: 430, mode: 'native', commit: tapped };
+      },
+      screenshot: async (file: string) => fs.writeFileSync(file, `${amount || '0'}${'•'.repeat(dots)}`),
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: [] }),
+      waitFor: async () => undefined,
+      idle: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { idle: true, commit };
+      },
+      command: async () => ({}),
+    } as unknown as Device;
+  };
+  const run = async (effect: boolean, drawn = false) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-effect-'));
+    const app = keypad(effect, drawn);
+    const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    return runCase(parseCase('---\nid: k\n---\nsteps:\n  - app.press: "#key-1"\n  - app.press: "#key-1"\n', 'k.md'), {
+      base,
+      config: {},
+      evidence: { dir, screenshots: true, frames: 'png' },
+    });
+  };
+  const typed = await run(true);
+  assert.deepEqual(
+    typed.steps.map((x) => fs.readFileSync(x.screenshot!, 'utf8')),
+    ['1', '11'],
+  );
+  assert.ok(!(typed.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)));
+  const dead = await run(false);
+  // The first action has no frame before it to compare with.
+  assert.match((dead.warnings ?? []).join('\n'), /frame unchanged after an action at step 2/);
+  // The tree read as before, but the picture changed: not flagged.
+  const dotted = await run(false, true);
+  assert.ok(!(dotted.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)), (dotted.warnings ?? []).join('\n'));
+});
+
+test('a press lost on a screen whose balance ticks by itself is flagged, in the tree and in the picture; one that worked is not', async () => {
+  const { runCase, FRAME_UNCHANGED } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const { PNG } = await import('pngjs');
+  // `inPicture`: the balance ticks only in the pixels (an animated text the tree does not follow), else in the tree.
+  const home = (effect: boolean, inPicture: boolean) => {
+    let tick = 0;
+    let opened = false;
+    let shots = 0;
+    const key = { i: 0, kind: 'button', testId: 'deposit', text: 'Deposit', frame: { x: 0, y: 400, w: 100, h: 60 }, enabled: true, depth: 1 };
+    const screen = () => ({
+      ...SCREEN,
+      route: opened ? 'Deposit' : 'Home',
+      elements: [
+        key,
+        {
+          i: 1,
+          kind: 'text',
+          testId: 'balance',
+          text: inPicture ? '$75' : `$75.${String(tick++).padStart(4, '0')}`,
+          frame: { x: 0, y: 100, w: 300, h: 40 },
+          enabled: true,
+          depth: 1,
+        },
+      ],
+    });
+    const frame = () => {
+      const png = new PNG({ width: 64, height: 64 });
+      png.data.fill(255);
+      // The ticking digits: a band at the top whose shade changes with every picture; a new screen fills the bottom.
+      const shade = (shots++ * 40) % 256;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) png.data.fill(shade, (y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
+      if (opened) for (let y = 40; y < 64; y++) png.data.fill(0, y * 64 * 4, (y * 64 + 64) * 4);
+      return PNG.sync.write(png);
+    };
+    return {
+      server: {
+        connected: true,
+        hello: { platform: 'ios', native: true, commands: [] },
+        port: nextPort++,
+        call: async (method: string) => (method === 'find' ? key : null),
+      },
+      info: { type: 'simulator' },
+      screen: async () => screen(),
+      press: async () => {
+        if (effect) opened = true;
+        return { x: 50, y: 430, mode: 'native', commit: 1 };
+      },
+      screenshot: async (file: string) => fs.writeFileSync(file, frame()),
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: [] }),
+      waitFor: async () => undefined,
+      idle: async () => ({ idle: true, commit: 1 }),
+      command: async () => ({}),
+    } as unknown as Device;
+  };
+  const run = async (effect: boolean, inPicture: boolean) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-ticker-'));
+    const app = home(effect, inPicture);
+    const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    return runCase(parseCase('---\nid: t\n---\nsteps:\n  - app.see: "#balance"\n  - app.press: "#deposit"\n', 't.md'), {
+      base,
+      config: {},
+      evidence: { dir, screenshots: true, frames: 'png' },
+    });
+  };
+  const flagged = (r: CaseReport) => (r.warnings ?? []).filter((w) => w.startsWith(FRAME_UNCHANGED));
+  assert.match(flagged(await run(false, false)).join('\n'), /at step 2 .*apart from 1 text\(s\) that change by themselves and what moves on screen by itself/);
+  assert.match(flagged(await run(false, true)).join('\n'), /at step 2 .*apart from what moves on screen by itself, so/);
+  assert.deepEqual(flagged(await run(true, false)), []);
+  assert.deepEqual(flagged(await run(true, true)), []);
+});
+
+test('a request wait that fails on Android names a localhost port the app sent to that nobody forwarded, and the key', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const sent = [{ id: 1, method: 'POST', url: 'http://localhost:3000/api/users', status: 0, error: 'connection refused', startedAt: 0 }];
+  const phone = (platform: string) =>
+    ({
+      server: { connected: true, hello: { platform, native: true, commands: [] }, port: nextPort++, call: async () => null },
+      info: { type: 'emulator' },
+      screen: async () => SCREEN,
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: sent }),
+      waitFor: async () => undefined,
+      idle: async () => ({ idle: true }),
+      command: async () => ({}),
+    }) as unknown as Device;
+  const run = async (platform: string, config: Base['config'] = {}) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-reverse-'));
+    const app = phone(platform);
+    const base: Base = { root: dir, config, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    const report = await runCase(parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { request: "POST /api/users", status: 201, timeoutMs: 300 }\n', 'r.md'), {
+      base,
+      config: {},
+    });
+    return report.steps[0]?.error ?? '';
+  };
+  assert.match(await run('android'), /^no 201 POST \/api\/users within 300 ms — the app sent requests to localhost:3000.*add 3000 to build\.android\.reverse/);
+  assert.doesNotMatch(await run('ios'), /build\.android\.reverse/);
+  assert.doesNotMatch(await run('android', { build: { android: { reverse: [3000] } } }), /build\.android\.reverse/);
+});
+
+test('an explicit target that is the route on screen is waited for as that route, though the route map does not name it', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const asked: unknown[] = [];
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => ({ ...SCREEN, route: 'Home.Main', path: ['Home', 'Home.Main'] }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async (params: unknown) => {
+      asked.push(params);
+      return { waitedMs: 0 };
+    },
+    idle: async () => ({ idle: true, commit: 1 }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-route-target-'));
+  const base: Base = {
+    root: dir,
+    config: {},
+    attached: true,
+    err: () => undefined,
+    graph: () => {
+      throw new Error('no graph');
+    },
+    device: async () => app,
+  };
+  const report = await runCase(parseCase('---\nid: r\n---\nsteps:\n  - app.wait: { target: Home.Main, timeoutMs: 300 }\n', 'r.md'), { base, config: {} });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.ok(
+    asked.some((a) => (a as { route?: string }).route === 'Home.Main'),
+    JSON.stringify(asked),
+  );
+  assert.ok(!asked.some((a) => JSON.stringify(a).includes('"text":"Home.Main"')), JSON.stringify(asked));
+});
+
 test('a device run that ran before, or spent much of it on frames, says how to go faster; once per process', async () => {
   const { iterationHints } = await import('../commands/cases.js');
   const slow = { reports: [{ ms: 50_000 }], framesMs: 30_000 };
@@ -642,7 +889,7 @@ test('status lists every app on the port with its device, says which one the ses
 test('an answer about the app says once when the app it drives changed, and when another app on the port is turned away', async () => {
   const { drivenNote } = await import('../runtime.js');
   const ios = { key: 'ios|native||Shop', lane: 'iOS Simulator' };
-  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop' };
+  const android = { key: 'android|native||Shop', lane: 'Android emulator', name: 'Shop', platform: 'android' };
   let told = {};
   const say = (now: Parameters<typeof drivenNote>[0]) => {
     const r = drivenNote(now, told);
@@ -651,8 +898,8 @@ test('an answer about the app says once when the app it drives changed, and when
   };
   assert.equal(say({ ...ios, away: [], port: 8123 }), undefined);
   assert.equal(
-    say({ ...ios, away: [android], port: 8123 }),
-    'Shop on Android emulator also dials port 8123 and is turned away while the iOS Simulator app is attached: case run and why take --on to reach it; close the iOS Simulator app to drive it here (status lists both)',
+    say({ ...ios, name: 'Shop', away: [android], port: 8123 }),
+    'this answer is from Shop on iOS Simulator, the app attached on port 8123; Shop on Android emulator dials the same port and waits while it is attached (expected with two devices up, not an error): case run and why reach it with --on android; screen, press and the other tools stay on the iOS Simulator app until it closes (status lists both)',
   );
   // Said once, until it changes.
   assert.equal(say({ ...ios, away: [android], port: 8123 }), undefined);
@@ -897,6 +1144,26 @@ test('a FastSim app that died on a native module’s constants names the package
     said,
     /DeviceKit is @acme\/device-kit's native module \(spec libraries\/@acme\/device-kit\/src\/NativeDeviceKit\.ts; its constants: sharedFolderId, sharedFolder\): give FastSim their values in cases\.nativeMocks/,
   );
+});
+
+test('a FastSim app that died on a call that answered nothing is told to answer it with a result, not a value', async () => {
+  const { appNeverStarted } = await import('../commands/cases.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-call-'));
+  const log = path.join(root, '8130.err');
+  fs.writeFileSync(
+    log,
+    `[js] TypeError: Cannot read property 'ENV' of undefined [FastSim: RNCConfigModule.getConfig() answered nothing, as no stand-in serves RNCConfigModule: give its values in lynkeus.config.json's cases.nativeMocks, e.g. "RNCConfigModule.<name>": { "value": ... }]\nInvariant Violation: "App" has not been registered.\n`,
+  );
+  const said = appNeverStarted(log, root) ?? '';
+  assert.match(said, /RNCConfigModule\.getConfig\(\) answered nothing, as no stand-in serves RNCConfigModule\]/);
+  assert.match(said, /"RNCConfigModule\.getConfig": \{ "result": …, "sync": true \}/);
+  assert.doesNotMatch(said, /"value": \.\.\./);
+  // A FastSim that already says how adds nothing.
+  fs.writeFileSync(
+    log,
+    `[js] TypeError: Cannot read property 'ENV' of undefined [FastSim: RNCConfigModule.getConfig() answered nothing, as no stand-in serves RNCConfigModule: give what it returns in lynkeus.config.json's cases.nativeMocks, e.g. "RNCConfigModule.getConfig": { "result": ..., "sync": true } (without "sync" when it returns a Promise)]\nInvariant Violation: "App" has not been registered.\n`,
+  );
+  assert.doesNotMatch(appNeverStarted(log, root) ?? '', /is a call: answer it/);
 });
 
 // An iOS host log, cut: React Native's handler logged the fatal error, and nothing said "not registered".
@@ -1187,4 +1454,88 @@ test('cases.nativeViews reaches each FastSim host as LYNKEUS_NATIVE_VIEWS, is re
   const run = await execute(argv, { ...p.base, config: { cases: { nativeViews: { RichTextInput: 'TextInput' } } }, forPort: forPort as never });
   assert.equal(fs.readFileSync(got, 'utf8'), '{"RichTextInput":"TextInput"}');
   assert.match(run.text ?? '', /⚠ RichTextInput is a native view with a TextInput's props that FastSim does not have/);
+});
+
+test('a scroll search gives up after two swipes that move nothing, even on a screen whose text keeps changing', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  let tick = 0;
+  let swipes = 0;
+  const screen = () => ({
+    route: 'Wallet',
+    path: ['Wallet'],
+    commit: 1,
+    busy: false,
+    costMs: 1,
+    window: { w: 400, h: 874 },
+    elements: [
+      { i: 0, kind: 'text', text: 'Balance', frame: { x: 0, y: 100, w: 200, h: 40 }, enabled: true, depth: 1, tag: 1 },
+      // A countdown that changes on every read, and a page that does not scroll.
+      { i: 1, kind: 'text', text: `Offer ends in ${60 - (tick++ % 60)} s`, frame: { x: 0, y: 160, w: 200, h: 40 }, enabled: true, depth: 1, tag: 2 },
+    ],
+  });
+  const app = {
+    server: { connected: true, hello: { platform: 'ios', native: true, commands: [] }, port: nextPort++, call: async () => null },
+    info: { type: 'simulator' },
+    screen: async () => screen(),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => undefined,
+    idle: async () => ({ idle: true }),
+    swipe: async () => {
+      swipes += 1;
+    },
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = await runCase(parseCase('---\nid: offer\n---\nsteps:\n  - app.see: { text: "Redeem", timeoutMs: 30000 }\n', 'offer.md'), { base, config: {} });
+  assert.equal(run.result, 'failed');
+  // It used to go on to 12 swipes down and 30 up: every read differed.
+  assert.ok(swipes > 0 && swipes <= 4, `swiped ${swipes} times`);
+});
+
+test('app.press takes scroll: true to search down for its target as app.see does, and scroll: false to press only what is there', async () => {
+  const { runCase } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  let swipes = 0;
+  const pressed: unknown[] = [];
+  const pay = { i: 1, kind: 'button', testId: 'pay', frame: { x: 0, y: 600, w: 200, h: 40 }, enabled: true, depth: 1, tag: 2 };
+  const elements = () => [
+    { i: 0, kind: 'text', text: `Row ${swipes}`, frame: { x: 0, y: 100 - swipes * 300, w: 200, h: 40 }, enabled: true, depth: 1, tag: 1 },
+    ...(swipes > 0 ? [pay] : []),
+  ];
+  const app = {
+    server: {
+      connected: true,
+      hello: { platform: 'ios', native: true, commands: [] },
+      port: nextPort++,
+      call: async (_: string, t: { testId?: string }) => elements().find((e) => 'testId' in e && e.testId === t.testId) ?? null,
+    },
+    info: { type: 'simulator' },
+    screen: async () => ({ route: 'Cart', path: ['Cart'], commit: 1, busy: false, costMs: 1, window: { w: 400, h: 874 }, elements: elements() }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => {
+      throw new Error('timed out');
+    },
+    idle: async () => ({ idle: true }),
+    swipe: async () => {
+      swipes += 1;
+    },
+    press: async (params: unknown) => {
+      if (swipes === 0) throw new Error('No element matches #pay');
+      pressed.push(params);
+      return { x: 100, y: 620, mode: 'native' };
+    },
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root: os.tmpdir(), config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+  const run = (step: string) => runCase(parseCase(`---\nid: pay\n---\nsteps:\n  - app.press: ${step}\n`, 'pay.md'), { base, config: {} });
+  const still = await run('{ target: "#pay", scroll: false, timeoutMs: 300 }');
+  assert.equal(still.result, 'failed');
+  assert.equal(swipes, 0);
+  const found = await run('{ target: "#pay", scroll: true }');
+  assert.equal(found.result, 'passed', JSON.stringify(found.steps));
+  assert.ok(swipes >= 1);
+  assert.equal(pressed.length, 1);
 });

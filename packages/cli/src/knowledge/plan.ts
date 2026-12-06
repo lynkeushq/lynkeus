@@ -22,7 +22,7 @@ export type PlanStep = {
 
 type Move = { to: string; press?: string; hint?: string; opens?: string; source: 'observed' | 'static' };
 
-const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[]): Move[] => {
+const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[], triggered = false): Move[] => {
   const moves: Move[] = observed.map((e) => ({
     to: edgeTo(e),
     press: e.via.startsWith('text:') ? undefined : e.via,
@@ -36,6 +36,8 @@ const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[]): 
   const vocabulary = vocabularyOf(graph, route, 1);
   for (const edge of vocabulary?.navigatesTo ?? []) {
     if (edge.confidence !== 'static' || !graph.screens[edge.to]) continue;
+    // A navigation the source shows no control for (an effect, a handler elsewhere) is no step a draft can take.
+    if (triggered && edge.via.kind === 'unknown') continue;
     if (moves.some((m) => m.to === edge.to)) continue;
     moves.push({
       to: edge.to,
@@ -53,7 +55,14 @@ const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[]): 
 };
 
 /** Breadth-first over places. A bare route as the destination accepts arriving with something open over it. */
-export const plan = (graph: ScreenGraph, from: string, to: string, observed: ObservedEdge[] = [], maxDepth = 6): PlanStep[] | null => {
+export const plan = (
+  graph: ScreenGraph,
+  from: string,
+  to: string,
+  observed: ObservedEdge[] = [],
+  maxDepth = 6,
+  o: { triggered?: boolean } = {},
+): PlanStep[] | null => {
   const byNode = new Map<string, ObservedEdge[]>();
   for (const e of observed) {
     const list = byNode.get(edgeFrom(e));
@@ -69,7 +78,7 @@ export const plan = (graph: ScreenGraph, from: string, to: string, observed: Obs
     const node = queue.shift()!;
     const d = depth.get(node) ?? 0;
     if (d >= maxDepth) continue;
-    for (const move of movesFrom(graph, node, byNode.get(node) ?? [])) {
+    for (const move of movesFrom(graph, node, byNode.get(node) ?? [], o.triggered)) {
       if (previous.has(move.to) || move.to === from) continue;
       previous.set(move.to, { from: node, to: move.to, press: move.press, hint: move.hint, opens: move.opens, source: move.source });
       depth.set(move.to, d + 1);

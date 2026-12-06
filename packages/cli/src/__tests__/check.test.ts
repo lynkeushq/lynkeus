@@ -160,6 +160,14 @@ test('map ci --cases adds a job that runs the affected cases on the CI targets, 
     /bundle the app\n {8}# .*\n {8}env:\n {10}EXPO_PUBLIC_LYNKEUS_TOKEN: \$\{\{ secrets\.LYNKEUS_TOKEN \}\}\n {10}LYNKEUS_CLOUD_KEY: \$\{\{ secrets\.LYNKEUS_CLOUD_KEY \}\}\n {8}run: \|/,
   );
   assert.match(yml, /run: npx --yes 'lynkeus@\^0\.7\.7' ci --affected --base origin\/\$\{\{ github\.base_ref \}\}/);
+  // build.env reaches the bundle as it reaches the device build: the backend address is inlined at bundling.
+  const withEnv = casesJobPlan({ cases: { targets: ['fastsim:ios'] }, apiEnv: 'API_URL', apiUrl: 'http://127.0.0.1:3006', build: { env: { APP_ENV: 'qa' } } });
+  assert.ok(typeof withEnv !== 'string');
+  assert.deepEqual(withEnv.bundleEnv, { API_URL: 'http://127.0.0.1:3006', APP_ENV: 'qa' });
+  assert.match(
+    mapCheckWorkflow(4, '^0.7.7', { ...withEnv, install: 'npm ci' }),
+    /bundle the app\n {8}# .*\n {8}env:\n {10}API_URL: "http:\/\/127\.0\.0\.1:3006"\n {10}APP_ENV: "qa"\n {10}EXPO_PUBLIC_LYNKEUS_TOKEN: /,
+  );
   assert.doesNotMatch(mapCheckWorkflow(4, '^0.7.7'), /cases:/);
   const headless = casesJobPlan({ cases: { targets: ['headless'] }, ci: { backend: { up: 'up' } } });
   assert.deepEqual(headless, { declared: true, targets: ['headless'], secrets: ['LYNKEUS_TOKEN'], backend: true });

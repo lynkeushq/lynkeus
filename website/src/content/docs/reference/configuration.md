@@ -109,13 +109,47 @@ When no simulator is booted and no device was asked for, the CLI assumes a headl
 
 The token is not a configuration key, because it is a secret and the config file is committed. `lynkeus init` makes one for the project in `.lynkeus/token` and keeps it out of git; `LYNKEUS_TOKEN` in the environment wins over that file. See [Environment variables](/reference/environment-variables/#lynkeus_token).
 
+## Development builds
+
+`build` tells [`lynkeus setup`](/reference/cli/#lynkeus-setup) how to make the app's development build when the default is not the one. The default runs the project's CLI with no scheme or variant (`npx expo run:ios`, `npx react-native run-android`), which fails for an app whose build uses a `Dev` scheme or a `devDebug` variant.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `build.ios.scheme` | string | The Xcode scheme to build, such as `AppDev`. Passed as `--scheme`. |
+| `build.ios.configuration` | string | The build configuration, such as `Debug`. Passed as `--configuration` to Expo and as `--mode` to the React Native CLI. |
+| `build.android.variant` | string | The variant, flavor and build type together, such as `devDebug`. Passed as `--variant` to Expo and as `--mode` to the React Native CLI. |
+| `build.ios.appId`, `build.android.appId` | string | The bundle id or application id that build installs, when it is not the app's own (a flavor with an `applicationIdSuffix`). `setup` looks for it, launches it and, with the React Native CLI, passes it as `--appId`. |
+| `build.android.reverse` | number[] | Ports on this machine the Android app reaches at its own `localhost`, such as `[3000]` for a development backend. `setup` and every attach run `adb reverse tcp:<port> tcp:<port>` for each, as they do for Metro and the driver. The port of `apiUrl` or `ci.backend.ready` is forwarded too when it is on `localhost`. A request wait that fails on Android after the app sent to a `localhost` port nobody forwarded names the port and this key. |
+| `build.ios.command`, `build.android.command` | string | The project's own command that builds, installs and opens the app, in place of the ones above. It runs in a shell in the app's folder, with `LYNKEUS_DEVICE_ID` set to the Simulator's udid or the device's `adb` serial that `setup` picked. |
+| `build.env` | object | Environment variables for the build and for Metro, as the project's own run script exports them. They also go to every FastSim bundle Lynkeus makes and to the headless host, where they win over the shell's environment, so the backend address the app inlines is the same on every target. A FastSim bundle made with other values is bundled again before a run. |
+
+```json
+"build": {
+  "ios": { "scheme": "AppDev", "configuration": "Debug" },
+  "android": { "variant": "devDebug", "appId": "com.example.app.dev" },
+  "env": { "APP_ENV": "development" }
+}
+```
+
+A change to `build` makes `setup` build again. When a build fails and the app has several shared schemes (`ios/*.xcodeproj` or `*.xcworkspace`, under `xcshareddata/xcschemes`) or product flavors (Gradle's candidates, or `productFlavors` in `android/app/build.gradle`), the answer lists them with the key to set, and the project's scripts that run the build as the alternative.
+
+## LogBox
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `logbox` | `"dismiss"` | none | What a run does with React Native's LogBox in a development build. |
+
+Without the key, LogBox in front of the app is named in the failure, the `screen` listing or the crawl problem it causes, together with the error it shows. That error comes from the app, so it is often worth reporting.
+
+With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while Lynkeus drives the app: `case run`, `smoke`, `crawl`, and `screen`, `press` and the other commands of a session. A relaunched app forgets the setting, so Lynkeus asks for it again each time the app connects. Its notification bar and full-screen inspector never block a press. The errors stay in the report: each one is added to the case's warnings, to the problems of the press that raised it in a crawl, or to the problems of the route smoke had open (errors only; warnings are left out there). Release builds have no LogBox, so the key changes nothing on Lynkeus FastSim or the headless host.
+
 ## Headless host
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `entry` | string | an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry: the file that exports your `App` for `lynkeus headless start`. |
 | `apiEnv` | string | detected | The environment variable your app reads its API base from. Lynkeus finds it by reading the app's source; set this only to override that. An app that reads none gets none. |
-| `apiUrl` | string | none | The local backend `headless start` gives the app under `apiEnv` when the environment does not set that variable. Useful when an AI agent starts the host over MCP, since it cannot export a variable. Since 0.4.0. |
+| `apiUrl` | string | none | The local backend `headless start` gives the app under `apiEnv` when neither the environment nor `build.env` sets that variable. A FastSim bundle Lynkeus makes gets it the same way. Useful when an AI agent starts the host over MCP, since it cannot export a variable. Since 0.4.0. |
 | `live` | string[] | none | Regular expressions for the `testID`s of controls whose content changes on its own: a ticking clock, a countdown. Their text stops counting as a commit. Without this, `idle` waits out its whole timeout on every screen that shows one. |
 | `strictMode` | boolean | `false` | Keep `React.StrictMode` in the headless host. It is off by default because its double renders inflate every request, commit and millisecond the host measures. |
 
@@ -170,6 +204,7 @@ The defaults for contrast are the figures of WCAG 2 level AA.
 | `crawl.close` | string[] | none | Controls that close an overlay the app raises. Without them, the crawl closes an overlay by tapping its backdrop, then by swiping down. |
 | `crawl.back` | string[] | none | Controls that go back. Without them, the crawl takes a small control in the top-left corner for one. |
 | `crawl.login` | string or step[] | none | How to sign in: the name of a macro in `cases.macros` (`"app.signIn"`) or a list of steps. The crawl runs it when a press signed out and the way back is behind the sign-in, and first when it starts on the screen the steps wait for (their first `app.wait` or `app.see` of a route). When that first wait is for a control (`#login-button`), the crawl signs in only while the control is on screen, so a crawl that is already signed in never runs it; a route it cannot reach then is reported as a problem like any other. |
+| `crawl.toggles` | boolean | `false` | Press switches, checkboxes and other toggles too, each flipped back right after. Off, the crawl leaves them alone, because what they change can stay changed on the device, and lists them in its summary. |
 
 The three `crawl` lists are regular expressions matched, without regard to case, against a control's `testID` and its label.
 
@@ -225,6 +260,7 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.start` | string | none | The route a case begins on, such as the first screen a signed-in person sees. `lynkeus case new` draws its way to the case's screen from here when `--from` is not given. |
 | `cases.macros` | object | none | Steps of your own: a name, and the list of steps it stands for. |
 | `cases.interruptions` | array | none | What the app may put in the way of any step, and the steps that get past it. |
+| `cases.ignoreErrorHosts` | array of strings | none | Hosts (subdomains included) whose failed requests a run does not list among a passing case's new errors, such as a geo-IP lookup or an analytics endpoint. A failure on any other host besides the app's backend (local, or `apiUrl`'s host) counts as new only once two passes in a row met it. |
 | `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
 | `cases.nativeViews` | object | none | Native views Lynkeus FastSim does not have, drawn as a host component it knows (`"TextInput"`). |
@@ -257,7 +293,8 @@ read as `name` and `props`.
 `refs` maps a parameter name to a field of a fixture's answer. With `"refs": { "user": "user_id" }`:
 
 - A step that says `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered.
-- A step that names no user gets the `user_id` of the latest answer that had one.
+- A step that names no user gets the `user_id` of the latest answer that had one, whatever the fixture is. The request lists it in `implied`, so the fixture server can tell it from one the step named.
+- A step that says `user: false` sends no user at all.
 
 ### `cases.macros`
 
@@ -300,7 +337,7 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 | Key | Type | Meaning |
 |---|---|---|
 | `result` | any | What the call resolves with. |
-| `sync` | boolean | Optional, with `result`. The call returns `result` at once instead of resolving a Promise with it. When it is left out, it comes from the module's TurboModule spec: a method declared to return no Promise (`getWindowDimensions: () => WindowDimensions`) returns at once. On Lynkeus FastSim, `result` entries reach the host as it starts, so a call the app makes while it loads is answered too. |
+| `sync` | boolean | Optional, with `result`. The call returns `result` at once instead of resolving a Promise with it. When it is left out, it comes from the module's TurboModule spec: a method declared to return no Promise (`getWindowDimensions: () => WindowDimensions`) returns at once, and `getConstants` always does. On Lynkeus FastSim and the headless host, `result` entries reach the host as it starts, so a call the app makes while it loads is answered too. |
 | `screen` | object | A placeholder page shown in place of the SDK's own screen. |
 | `screen.title` | string | The page's title. |
 | `screen.subtitle` | string | Optional. A second line. |
@@ -336,6 +373,8 @@ FastSim also answers some constants with a placeholder instead of nothing: expo-
 Constants are read when the app first touches the module, so the host applies them as it starts: the CLI passes them in the host's environment (`LYNKEUS_NATIVE_VALUES`, JSON), and the app's `installDefaultMocks` reads them under headless. A `set` in the middle of a case changes only what the app has not read yet.
 
 The right value is in the library's native code. Look in `node_modules/<library>` for the iOS (`constantsToExport`, `getConstants`) or Android (`getConstants()` in the Java or Kotlin module) source that defines it, or ask an agent to: the MCP `case_run` answer carries the same list, with the path to look at.
+
+A constant also answers the module's `getConstants()`, as on a device: `"RNDeviceInfo.isTablet": { "value": false }` serves both `NativeModules.RNDeviceInfo.isTablet` and `NativeModules.RNDeviceInfo.getConstants().isTablet`. The headless host does it for every module, over what the module's own `getConstants()` answers when it has one; FastSim does it for a module it has no stand-in for. To give the whole object at once, key it as the call: `"RNDeviceInfo.getConstants": { "value": { "isTablet": false } }` (a `result` works too). Each key of that object is also applied as its own constant, so `NativeModules.RNDeviceInfo.isTablet` reads it too, on any FastSim kit; an entry written for one constant (`"RNDeviceInfo.isTablet"`) wins over the same key in the object. A `getConstants` entry whose `value` or `result` is not an object is refused before the run starts, with the two shapes that work.
 
 Only properties read straight off the module are caught. A value the app gets from `getConstants()` is a plain object: a key missing there reads as `undefined` and is not listed.
 

@@ -9,10 +9,10 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { Fixtures } from '../cases/fixtures.js';
-import { caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
+import { askedByFlag, caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
-import { caseArtifactId, readCases } from '../cases/format.js';
+import { caseArtifactId, duplicateIds, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import {
   type CasesConfig,
@@ -33,9 +33,10 @@ import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../co
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
-import { appStamp, caseVersion, Flakes, runTargetOf, whereOf } from '../cases/flakes.js';
+import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
+import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
-import { SEEN_DIR } from '../cases/coverage.js';
+import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
@@ -43,8 +44,8 @@ import { compareWithLastPass, describeEventChanges } from '../knowledge/eventCha
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
-import { androidDevices, bootedSimulators, type DeviceInfo, runsApp } from '../device/devices.js';
-import { noteRunStart, onPhone } from '../runtime.js';
+import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
+import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
 import { runtimeAt } from '../runtimes/index.js';
 import type { FlagValues } from '../args.js';
 import {
@@ -52,6 +53,7 @@ import {
   DEVICE_TARGETS,
   declaredTargets,
   skippedOn,
+  onRetry,
   parseTargets,
   retryNote,
   runOnTargets,
@@ -122,7 +124,7 @@ const phoneProbe = async (ctx: Ctx, platform?: 'ios' | 'android'): Promise<strin
   if (!ios || !android) return undefined;
   if (ios.length + android.length > 0) return undefined;
   return platform === 'ios'
-    ? 'no iOS Simulator is booted'
+    ? noSimulatorBooted(simulatorsLastSeen())
     : platform === 'android'
       ? 'no Android emulator or phone is up (adb devices lists none)'
       : 'no Simulator or emulator is running';
@@ -227,7 +229,7 @@ export const hostLost = async (
  * dialed in. That is a bundle with the agent off or left out, which the client's own hint (a dev build) does not name.
  */
 export const agentSilent = (report: Pick<CaseReport, 'result' | 'steps'>, host: ChildProcess | undefined, headless = false): string | undefined => {
-  if (!(report.result === 'failed' && host && !exited(host) && report.steps.some((s) => s.error?.startsWith('No app attached')))) return undefined;
+  if (!(report.result === 'failed' && host && !exited(host) && report.steps.some((s) => /(?:^|: )No app attached/.test(s.error ?? '')))) return undefined;
   // A headless host runs the agent whatever the bundle says: an app that never attached dialed elsewhere or was still starting.
   if (headless)
     return "is running, but its app never attached on this case's port: a headless host always runs the agent, so it dials another port (its LYNKEUS_PORT) or had not finished starting";
@@ -399,6 +401,29 @@ const casesIn = (dir: string): string[] =>
     });
 
 /** The case files named (a directory stands for every case under it), or every case under the cases directory; a sentence when there are none. */
+/**
+ * The files besides the app's source a run depends on, whether git tracks them or not: the config, the headless entry
+ * and the cases folder's own files (fixtures, helpers), the case files left out (each case's version follows its own).
+ */
+const stampWatched = (ctx: Ctx): string[] => {
+  const config = ctx.config.cases ?? {};
+  const dir = path.resolve(config.base ?? ctx.root, config.dir ?? 'cases');
+  let own: string[] = [];
+  try {
+    own = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((f) => f.isFile() && !f.name.endsWith('.md'))
+      .map((f) => path.join(dir, f.name))
+      .sort();
+  } catch {}
+  return [
+    configFile(ctx.root),
+    ...(process.env.LYNKEUS_CONFIG ? [path.resolve(process.env.LYNKEUS_CONFIG)] : []),
+    path.resolve(ctx.root, headlessEntryOf(ctx.root, ctx.config)),
+    ...own,
+  ];
+};
+
 export const caseFiles = (args: string[], home: string, casesDir: string | undefined): string[] | string => {
   const dir = path.resolve(home, casesDir ?? 'cases');
   const named = args.map((f) => path.resolve(f));
@@ -690,12 +715,14 @@ const staleOnDevice = async (device: Device, root: string, skip: string[]) => {
 
 /**
  * A device run on code older than the source proves nothing, so the app is relaunched to load it before the first
- * case. `refused` when even then it runs the old code; `note` when a
+ * case. `refused` when even then it runs the old code, or when the build has no native module; `note` when a
  * relaunch fixed it.
  */
 const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<{ note?: string; refused?: string }> => {
   const device = await base.device().catch(() => undefined);
   if (!device) return {};
+  // Not a stale bundle but a build that cannot press: every case would fail at its first step.
+  if (withoutModule(device.server.hello)) return { refused: `${moduleFix(device.server.hello?.platform, device.server.hello?.appId)}. No case was run` };
   const stale = await staleOnDevice(device, root, skip).catch(() => undefined);
   if (!stale) return {};
   const failed = await device.relaunch().then(
@@ -722,16 +749,42 @@ const ATTACH_PROBE_MS = 250;
 // How long `--on` gives a FastSim host to bring its app, unless --host-timeout says otherwise.
 const FASTSIM_ATTACH_MS = 30_000;
 
-/** One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on` runs it beside others. */
-const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<SuiteResult> => {
+/** The app backend's host, from `apiUrl`: its failed requests are the app's own errors, not a third party's. */
+const backendHosts = (apiUrl: string | undefined): string[] => {
+  try {
+    return apiUrl ? [new URL(apiUrl).hostname] : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on`
+ * runs it beside others, and `as.turns` is the turns those runs share, so an exclusive case runs alone on every target.
+ */
+const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {}): Promise<SuiteResult> => {
   const config = ctx.config.cases ?? {};
   const home = config.base ?? ctx.root;
   const files = caseFiles(ctx.args, home, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
-  const target = as.target ? undefined : ctx.flags.host && typeof ctx.flags['host-command'] !== 'string' ? 'headless' : undefined;
+  // The host the flags start is a target too: a case whose own targets leave it out is not run there (with or
+  // without --jobs), as `--on` would leave it out.
+  const hostCommand = typeof ctx.flags['host-command'] === 'string' ? ctx.flags['host-command'] : undefined;
+  const target: TargetName | undefined = as.target
+    ? undefined
+    : ctx.flags.host && hostCommand === undefined
+      ? 'headless'
+      : startsHeadless(hostCommand)
+        ? 'headless'
+        : startsFastsim(hostCommand)
+          ? 'fastsim'
+          : undefined;
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
-  const cases = files.flatMap(readCases).filter((c) => {
+  const read = files.flatMap(readCases);
+  const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
+  if (shared) return { text: shared, code: 2 };
+  const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
     if (skip) left.push(`⏭️ ${c.id}: ${skip}`);
     return !skip;
@@ -758,7 +811,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   const startsHost = !!ctx.flags.host || typeof ctx.flags['host-command'] === 'string';
   const hostCommandFlag = typeof ctx.flags['host-command'] === 'string' ? ctx.flags['host-command'] : undefined;
   const hostIgnores = ignoredByHost(startsFastsim(hostCommandFlag), kitCapabilities(hostCommandFlag, ctx.root));
-  const notApplied = recordLaunch(launch, startsHost, hostIgnores)?.unsupported;
+  // launch in lynkeus.config.json (and LYNKEUS_*) is what hosts launch with: an attached simulator or emulator is told
+  // only about the facts this run's own flags asked for. run.json lists every fact either way.
+  const notApplied = recordLaunch(launch, startsHost, hostIgnores)?.unsupported?.filter((fact) => startsHost || askedByFlag(ctx.flags, fact));
   if (notApplied?.length && startsHost && !ctx.flags['dry-run'])
     ctx.err(
       `launch: locale not applied: this Lynkeus FastSim does not set the app's language (expo-localization, Intl), so the app runs in the host's own language whatever ${launch.locale} says; run.json lists it under launch.unsupported. A newer FastSim may apply it; headless does today`,
@@ -768,6 +823,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       `launch: ${notApplied.join(', ')} not applied: the app is attached, not started by this run (start the host with them, or use --host or --host-command)${notApplied.includes('seed') ? "; the seed still makes the cases' {{random.*}} repeatable, not the app's Math.random" : ''}${notApplied.includes('locale') ? `; for the app's language on a Simulator or emulator run \`os language ${launch.locale}\` once, which every relaunch Lynkeus makes keeps` : ''}`,
     );
   const seenDir = dry ? undefined : typeof ctx.flags.seen === 'string' ? path.resolve(ctx.flags.seen) : path.join(ctx.root, SEEN_DIR);
+  // A run of every case knows them all: what a deleted or renamed case left there would still count as covered.
+  if (seenDir && ctx.args.length === 0) pruneSeen(seenDir, new Set(read.map((c) => c.id)));
   const out =
     typeof ctx.flags.out === 'string' && !dry
       ? new RunFile(path.resolve(ctx.flags.out), ctx.root, new Date(), recordLaunch(launch, startsHost, hostIgnores))
@@ -805,7 +862,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   let ranOn: string | undefined;
   const ledger = dry ? undefined : new Flakes(path.resolve(ctx.root, typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : '.lynkeus/flakes.json'));
   const casesAt = path.relative(ctx.root, path.resolve(config.base ?? ctx.root, config.dir ?? 'cases'));
-  const stamp = ledger ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [casesAt] : [])]) : undefined;
+  // Runs are compared for flakiness only against the same app and the same files the case is written against: a
+  // failure while the case, its config or its mocks were still being written is not the case failing on its own.
+  const stamp = ledger
+    ? appStamp(ctx.root, ['.lynkeus', ...(casesAt && !casesAt.startsWith('..') ? [`${casesAt}/**/*.md`] : [])], stampWatched(ctx))
+    : undefined;
   // A run file files each event under its step, so it needs them collected.
   const events = typeof ctx.flags.events === 'string' || (out !== undefined && !ctx.flags['no-app-events']);
   const jobsAsked = Math.max(1, Number(ctx.flags.jobs ?? 1));
@@ -997,6 +1058,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         log: ctx.err,
         signal: halt.signal,
         token: readToken(ctx.root),
+        ...appBuildEnv(ctx.config, ctx.root),
       });
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       rebundled = fresh.note;
@@ -1207,7 +1269,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           )
         : undefined;
     let next = 0;
-    const turns = new Turns();
+    const turns = as.turns ?? new Turns();
     // The shared hosts that have served a case: the next case on one starts with a reset.
     const served = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
@@ -1219,7 +1281,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           const lines: string[] = [];
           // With several jobs a case's lines are held and printed together, not interleaved.
           const log = jobs > 1 ? (line: string) => lines.push(line) : ctx.err;
-          if (c.exclusive && turns.busy(true)) ctx.err(`… ${c.id} runs alone: waiting for the cases in flight to end`);
+          if (c.exclusive && turns.busy(true)) ctx.err(`… ${c.id} runs alone: waiting for the cases in flight${as.turns ? ' on every target' : ''} to end`);
           const release = await turns.take(!!c.exclusive);
           try {
             log(`▶ ${c.id}${c.title ? ` — ${c.title}` : ''}`);
@@ -1351,7 +1413,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                       }
                     : {}),
                   // A host the run started is started again for a relaunch, as the next case would find it.
-                  ...(fastsimHosts && !kitCapabilities(hostCommand, ctx.root).includes('keep-storage') ? { forgetsStorage: true } : {}),
+                  // A headless host started again is a new process with in-memory stores: a kept one is remounted instead.
+                  ...(fastsimHosts && !kitCapabilities(hostCommand, ctx.root).includes('keep-storage')
+                    ? { forgetsStorage: 'a newer FastSim keeps it' }
+                    : headlessHosts && !keepHosts
+                      ? { forgetsStorage: 'with --keep-hosts (or --host) each job keeps its headless host, which a relaunch remounts with its storage' }
+                      : {}),
                   ...(hostCommand && port !== undefined
                     ? {
                         relaunch: async () => {
@@ -1496,7 +1563,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       const target = runTargetOf(seen);
       // Without the app's events kept, every event of the last pass would read as gone.
       if (target && events && !halt.signal.aborted)
-        eventChanges = compareWithLastPass(ctx.root, target, [...lastLines.values()], { at: out.current.startedAt, commit: out.current.git?.commit });
+        eventChanges = compareWithLastPass(
+          ctx.root,
+          target,
+          [...lastLines.values()],
+          { at: out.current.startedAt, commit: out.current.git?.commit },
+          { own: backendHosts(ctx.config.apiUrl), ignore: ctx.config.cases?.ignoreErrorHosts },
+        );
       out.finish({
         platform: seen?.platform,
         native: seen?.native,
@@ -1598,6 +1671,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
+    ...infrastructureNote(reports),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
     ...iterationHints({
       reports,
@@ -1632,7 +1706,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
-      : `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+      : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     ...notes,
     ...uploadedUnder,
   ].join('\n');
@@ -1690,8 +1764,10 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
   } catch {
     return undefined;
   }
+  const call = unansweredCall(said);
   const fatal = fatalJsError(said);
-  if (fatal && !/has not been registered/.test(said)) return `${fatal} (a fatal error in the app's JavaScript as it loaded; the host's log: ${log})`;
+  if (fatal && !/has not been registered/.test(said))
+    return `${call.line(fatal)} (a fatal error in the app's JavaScript as it loaded${call.hint}; the host's log: ${log})`;
   if (!/has not been registered/.test(said)) return undefined;
   const lines = said.split('\n').map((l) => l.trim());
   const thrown = lines.find((l) => /\b(Error|ReferenceError|TypeError|SyntaxError|Invariant Violation)\b/.test(l) && !/has not been registered/.test(l));
@@ -1702,7 +1778,23 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
   const owned = owner
     ? `; ${unanswered} is ${owner.pkg}'s native module (spec ${owner.spec}${owner.constants.length ? `; its constants: ${owner.constants.join(', ')}` : ''}): give FastSim their values in cases.nativeMocks, as "${unanswered}.${owner.constants[0] ?? 'name'}": { "value": … }`
     : '';
-  return `${(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}; the host's log: ${log})`;
+  return `${call.line(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}${call.hint}; the host's log: ${log})`;
+};
+
+/**
+ * A native call FastSim named as answering nothing (a config library's getConfig() at import), and how to answer it.
+ * FastSim up to 2026.12.06 suggests `{ "value": … }` for it, which makes the method a value the app cannot call: that
+ * suggestion is taken out of the line.
+ */
+const unansweredCall = (said: string): { line: (text: string) => string; hint: string } => {
+  const found = /\[FastSim: ([\w$]+)\.([\w$]+)\(\) answered nothing/.exec(said);
+  const key = found ? `${found[1]}.${found[2]}` : '';
+  // A FastSim that suggests the result form itself needs nothing added.
+  if (!found || found[2] === 'getConstants' || said.includes(`"${key}": { "result"`)) return { line: (text) => text, hint: '' };
+  return {
+    line: (text) => text.replace(/: give its values in lynkeus\.config\.json's cases\.nativeMocks, e\.g\. "[\w$.<>]+": \{ "value": \.\.\. \}/, ''),
+    hint: `; ${key}() is a call: answer it in cases.nativeMocks with "${key}": { "result": …, "sync": true } (without "sync" when it returns a Promise), not "value", which leaves nothing to call; a FastSim from 2026.12.06 on has that answer before the bundle's first module runs`,
+  };
 };
 
 /**
@@ -1729,9 +1821,12 @@ export const fastsimNeverStarted = (root: string): string | undefined => {
   return newest ? appNeverStarted(newest.file, root) : undefined;
 };
 
+// Folders under .lynkeus that hold a run's output, never a bundle: not looked into.
+const NOT_BUNDLES = new Set(['runs', 'seen', 'prepared']);
+
 /**
  * The folders fastsim-bundle made under the project's .lynkeus (each holds host.args), the last bundled first: its own
- * (`fastsim-ios`) and those one level into a `fastsim*` folder (`fastsim/ios`).
+ * (`fastsim-ios`) and those one level into another folder (`fastsim/ios`, `bundles/android`).
  */
 export const fastsimBundles = (root: string): string[] => {
   const folders = (dir: string): string[] => {
@@ -1747,7 +1842,7 @@ export const fastsimBundles = (root: string): string[] => {
   const isBundle = (dir: string) => fs.existsSync(path.join(dir, 'host.args'));
   const built = (bundle: string) => fs.statSync(path.join(bundle, 'app.hbc'), { throwIfNoEntry: false })?.mtimeMs ?? 0;
   return folders(path.join(root, '.lynkeus'))
-    .flatMap((dir) => (isBundle(dir) ? [dir] : path.basename(dir).startsWith('fastsim') ? folders(dir).filter(isBundle) : []))
+    .flatMap((dir) => (isBundle(dir) ? [dir] : NOT_BUNDLES.has(path.basename(dir)) ? [] : folders(dir).filter(isBundle)))
     .sort((a, b) => built(b) - built(a));
 };
 
@@ -1802,15 +1897,23 @@ export const lastLogLine = (file: string | undefined): string | undefined => {
   }
 };
 
+/** The platform a bundle folder fastsim-bundle has not made yet is for, from its name (`fastsim-ios`, `bundles/android`). */
+export const platformInName = (dir: string): 'ios' | 'android' | undefined => {
+  const named = /(?:^|[^a-z])(ios|android)(?:[^a-z]|$)/i.exec(path.relative(path.dirname(path.dirname(dir)), dir))?.[1]?.toLowerCase();
+  return named === 'ios' || named === 'android' ? named : undefined;
+};
+
 /**
  * The host command of a FastSim target: the one `ci.hosts.command` gives when it starts fastsim-run (on a bundle of
  * `platform`, when one is asked for), else the installed kit's fastsim-run on `bundle` or the last bundle under
- * .lynkeus (of `platform`). Why there is none, when there is none.
+ * .lynkeus (of `platform`). With no bundle there yet, the command names the folder to make it in (`bundle`, else
+ * `.lynkeus/fastsim-<platform>`) and `missing` says so: the run makes it before its first host (see `freshBundle`).
+ * Why there is none, when there is none.
  */
 export const fastsimHostCommand = (
   root: string,
   o: { bundle?: string; configured?: string; kits?: string; platform?: 'ios' | 'android' } = {},
-): { command: string } | { unavailable: string } => {
+): { command: string; missing?: true } | { unavailable: string } => {
   const configuredBundle = o.configured ? fastsimBundleDir(o.configured, root) : undefined;
   if (!o.bundle && o.configured && configuredBundle && (!o.platform || bundlePlatform(configuredBundle) === o.platform)) return { command: o.configured };
   const anyKit = o.platform ? installedKit(o.platform, o.kits) : (installedKit('ios', o.kits) ?? installedKit('android', o.kits));
@@ -1818,15 +1921,25 @@ export const fastsimHostCommand = (
     return {
       unavailable: `not installed in ${fastsimCacheNote(o.kits)}: \`lynkeus fastsim install --platform ${o.platform ?? 'ios|android'}\` (when your organization has Lynkeus FastSim enabled)`,
     };
-  // A bundle given for the other platform is that target's: this one takes its own platform's last bundle.
+  const run = (kit: string, bundle: string) => `${JSON.stringify(path.join(kit, 'bin', 'fastsim-run'))} ${JSON.stringify(bundle)} {port}`;
   const given = o.bundle ? path.resolve(root, o.bundle) : undefined;
+  // A folder given that holds no bundle yet is made for the platform its name says, else the one asked for.
+  if (given && !bundlePlatform(given)) {
+    const p = platformInName(given) ?? o.platform ?? (installedKit('ios', o.kits) ? 'ios' : 'android');
+    const kit = installedKit(p, o.kits);
+    if (o.platform && p !== o.platform) return fastsimHostCommand(root, { ...o, bundle: undefined });
+    if (!kit)
+      return {
+        unavailable: `${given} is to hold a ${p} bundle, and no Lynkeus FastSim for ${p} is installed in ${fastsimCacheNote(o.kits)}: \`lynkeus fastsim install --platform ${p}\``,
+      };
+    return { command: run(kit, given), missing: true };
+  }
+  // A bundle given for the other platform is that target's: this one takes its own platform's last bundle.
   const bundle =
     given && (!o.platform || bundlePlatform(given) === o.platform) ? given : fastsimBundles(root).find((b) => !o.platform || bundlePlatform(b) === o.platform);
   if (!bundle) {
-    const p = o.platform ?? 'ios';
-    return {
-      unavailable: `no ${o.platform ? `${o.platform} ` : ''}bundle under .lynkeus: make one with ${path.join(anyKit, 'bin', 'fastsim-bundle')} ${root} ${path.join(root, '.lynkeus', `fastsim-${p}`)} ${p}${o.platform ? '' : ' (or android)'}, or pass --bundle`,
-    };
+    const p = o.platform ?? (installedKit('ios', o.kits) ? 'ios' : 'android');
+    return { command: run(installedKit(p, o.kits) ?? anyKit, path.join(root, '.lynkeus', `fastsim-${p}`)), missing: true };
   }
   const platform = bundlePlatform(bundle);
   if (!platform) return { unavailable: `${bundle} has no host.args: is it a folder fastsim-bundle made?` };
@@ -1835,20 +1948,20 @@ export const fastsimHostCommand = (
     return {
       unavailable: `the bundle draws ${platform}, and no Lynkeus FastSim for it is installed in ${fastsimCacheNote(o.kits)}: \`lynkeus fastsim install --platform ${platform}\``,
     };
-  return { command: `${JSON.stringify(path.join(kit, 'bin', 'fastsim-run'))} ${JSON.stringify(bundle)} {port}` };
+  return { command: run(kit, bundle) };
 };
 
 /**
- * `fastsimHostCommand`, with the grant asked before a bundle is: an organization that cannot start a host is told so
- * before it makes one.
+ * `fastsimHostCommand`, with the grant asked before a bundle is made: an organization that cannot start a host is told
+ * so before it waits for one.
  */
 export const fastsimTarget = async (
   root: string,
   o: Parameters<typeof fastsimHostCommand>[1] = {},
   refusal: (kits: string[]) => Promise<string | undefined> = fastsimRefusal,
-): Promise<{ command: string } | { unavailable: string }> => {
+): Promise<{ command: string; missing?: true } | { unavailable: string }> => {
   const found = fastsimHostCommand(root, o);
-  if (!('unavailable' in found) || !found.unavailable.startsWith('no ')) return found;
+  if (!('missing' in found)) return found;
   const kits = (['ios', 'android'] as const).flatMap((p) => installedKit(p, o.kits) ?? []);
   const refused = await refusal(kits);
   return refused ? { unavailable: `installed, but it cannot start: ${refused}` } : found;
@@ -1885,9 +1998,18 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
   const cases = files.flatMap(readCases);
+  const shared = duplicateIds(cases.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
+  if (shared) return { text: shared, code: 2 };
   const declared = on === 'declared' ? casesDeclared(cases, config.targets) : undefined;
   if (typeof declared === 'string') return { text: declared, code: 2 };
   const targets = declared ? TARGETS.filter((t) => declared.some((c) => c.targets.includes(t))) : (on as TargetName[]);
+  const given = typeof ctx.flags.bundle === 'string' ? path.resolve(ctx.root, ctx.flags.bundle) : undefined;
+  // Made side by side, two platforms' bundles in one folder would overwrite each other.
+  if (given && !bundlePlatform(given) && !platformInName(given) && targets.includes('fastsim:ios') && targets.includes('fastsim:android'))
+    return {
+      text: `--bundle ${ctx.flags.bundle} holds no bundle yet, and both FastSim targets would make theirs there: leave --bundle out (each target's is made under .lynkeus/fastsim-<platform>), or name a folder per platform (fastsim-ios)`,
+      code: 2,
+    };
   const port = portFromEnv(ctx.config) ?? DEFAULT_PORT;
   const jobs = Math.max(1, Number(ctx.flags.jobs ?? 1));
   const hostTargets: TargetName[] = targets.filter((t) => !DEVICE_TARGETS.includes(t));
@@ -1896,6 +2018,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const portsOf = (t: TargetName) => hostPorts.slice(hostTargets.indexOf(t) * jobs, (hostTargets.indexOf(t) + 1) * jobs);
   const out = typeof ctx.flags.out === 'string' ? ctx.flags.out : undefined;
   const ledger = typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : path.join('.lynkeus', 'flakes.json');
+  const turns = new Turns();
   const own = (t: TargetName): FlagValues => ({
     ...Object.fromEntries(ONE_PLACE.map((f) => [f, undefined])),
     ...(out ? { out: path.join(out, targetSlug(t)) } : {}),
@@ -1920,7 +2043,8 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     const probe = await phoneProbe(ctx, platform);
     if (probe) return { unavailable: probe };
     const where = platform === 'ios' ? 'the iOS Simulator' : platform === 'android' ? 'the Android emulator or phone' : 'a booted Simulator or emulator';
-    const scoped = platform ? ctx.forApp?.((hello) => hello.platform === platform && onPhone({ hello }), platform) : undefined;
+    // A build without the native module is taken too, to be refused with what to do rather than waited for.
+    const scoped = platform ? ctx.forApp?.((hello) => hello.platform === platform && (onPhone({ hello }) || withoutModule(hello)), platform) : undefined;
     if (platform && !scoped)
       return { unavailable: `cannot attach the ${platform} app on a connection of its own here: run --on ${platform} from the CLI or the MCP server` };
     const base = scoped?.base ?? ctx;
@@ -1948,6 +2072,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     if (typeof device === 'string') return unavailable(`no app attached from ${where} on port ${port} (${device}): open the development build there`);
     const hello = device.server.connected ? device.server.hello : await device.server.waitForApp(3000).catch(() => null);
     if (!hello) return unavailable(`the app on port ${port} is gone: open the development build on ${where} again`);
+    if (withoutModule(hello)) return unavailable(`on port ${port}, ${moduleFix(hello.platform, hello.appId)}`);
     if (!onPhone({ hello }))
       return unavailable(
         `the app on port ${port} runs on ${hello.app?.runtime === 'headless' ? 'the headless host' : 'a host (FastSim)'}, not on a Simulator or emulator`,
@@ -1988,7 +2113,8 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
     ...(declared ? { declared: true } : {}),
     plan,
-    run: (sub, target) => runSuite(sub, { target }),
+    // The targets share one backend: a case that changes what every case sees runs with no other case on any of them.
+    run: (sub, target) => runSuite(sub, { target, turns }),
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
@@ -2004,7 +2130,7 @@ export const caseCommands = [
     group: 'runs',
     summary: 'Run cases: setup through fixtures, steps against the app, the evidence when one fails',
     details:
-      "A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, so both run side by side without a rebuild; `simulator` is whichever device's app is attached.",
+      "A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached.",
     positionals: [{ name: 'files', help: 'case files (default: every .md under cases.dir)', rest: true }],
     flags: {
       on: {
@@ -2014,7 +2140,7 @@ export const caseCommands = [
       },
       bundle: {
         type: 'string',
-        help: "with --on and a FastSim target: the folder fastsim-bundle made (default: the last one under .lynkeus of the target's platform)",
+        help: "with --on and a FastSim target: the folder fastsim-bundle made, or the one to make it in (default: the last one under .lynkeus of the target's platform, else .lynkeus/fastsim-<platform>, made first)",
         value: 'dir',
       },
       host: { type: 'boolean', help: 'start `headless start` for the run (one per job with --jobs), each on a free driver port of its own, and stop it after' },
@@ -2124,7 +2250,7 @@ export const caseCommands = [
       'dry-run': { type: 'boolean', help: 'parse and list the steps without running them' },
       brief: {
         type: 'boolean',
-        help: "with --on: only the cases that did not pass, each target's count and notes cut to a line (a suite on several targets)",
+        help: "with --on: only the cases that did not pass, each target's count and notes cut to a line, a long one to its first clause, and a failure's first screen line (a suite on several targets)",
       },
       verbose: {
         type: 'boolean',
@@ -2162,7 +2288,7 @@ export const caseCommands = [
       'project',
     ],
     mcpDetails:
-      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. With report.push.caseRun it uploads without `push` (`no_push` skips); a failed upload is said and changes no result. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `host_command` without `keep_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
+      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus of the target's platform; with none, the run makes one in .lynkeus/fastsim-<platform> first, about 1-2 min, and says so). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. With report.push.caseRun it uploads without `push` (`no_push` skips); a failed upload is said and changes no result. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `host_command` without `keep_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json and warned about only when this run's own flags asked for them (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
     run: async (ctx) => {
       // What `why` explains next is this run's last failed case, on whichever lane.
       if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };

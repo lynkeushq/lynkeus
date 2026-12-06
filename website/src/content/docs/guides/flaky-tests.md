@@ -31,8 +31,10 @@ The summary then marks it:
 
 ```text
 ✅ checkout-card  ⚠ passed on retry
-1/1 passed
+1/1 passed (1 on the 2nd attempt)
 ```
+
+The count line says how many passes needed the second attempt, in `case run`, in each target's count of `case run --on` (`brief` included), and `evidence` marks the case `✅ (2nd attempt)` on its target, with how the first try failed.
 
 Read the three outcomes this way:
 
@@ -64,9 +66,11 @@ When a case's recent runs disagree with each other, the summary says so:
 ⚠ checkout-card is flaky: 3 of its last 12 runs failed or needed a second chance
 ```
 
-The rule is simple. A case is called flaky when some, but not all, of its recorded runs failed or needed the retry. A case with no bad runs is healthy. A case whose every recorded run was bad is not called flaky either: it is failing consistently, which is a different problem.
+The rule is simple. A case is called flaky when some, but not all, of its recorded runs failed or needed the retry. A case with no bad runs is healthy. A case whose every recorded run was bad is not called flaky either: it is failing consistently, which is a different problem. A flaky case that then passed its last three runs in a row on that target, without a retry and whatever app source they ran, is said to have been flaky rather than to be: `ℹ checkout-card was flaky on ios (1 of 6 kept runs failed or needed a second chance) and passed the last 3 in a row`.
 
-Two things keep the warning about flakes and not about breaks. The history starts again when the case changes what it runs: its steps, or a macro they call in `lynkeus.config.json` (a reworded description keeps it). And a failure that reproduced counts on neither side: one that failed again on its retry, or one that failed at the same step with the same error in another kept run. A test that broke and was fixed is not flaky. Runs are also only compared with runs on the same target and of the same app source: the ledger notes what ran the app (`ios`, `android`, `fastsim:ios`, `host:android`, from what the app said when it attached) and a hash of the commit plus the working tree's changes (leaving out the cases and `.lynkeus/`). So a case that passes headless and fails on Android, or that fails from the moment the app changed, is not called flaky, and the warning names the target (`is flaky on ios`). A run given launch facts other than the project's (`--locale es-ES` to check one locale, or another `--seed`, `--time-zone` or `--epoch`) is only compared with runs given the same ones, so a case that reads English text does not become flaky because it was tried once in Spanish. A case whose app never attached (the driver's port was taken, no app was running) did not run, and the ledger does not record it.
+Two things keep the warning about flakes and not about breaks. The history starts again when the case changes what it runs: its steps, or a macro they call in `lynkeus.config.json` (a reworded description keeps it). And a failure that reproduced counts on neither side: one that failed again on its retry, or one that failed at the same step with the same error in another kept run. A test that broke and was fixed is not flaky. Runs are also only compared with runs on the same target and of the same app source: the ledger notes what ran the app (`ios`, `android`, `fastsim:ios`, `host:android`, from what the app said when it attached) and a hash of the commit plus the working tree's changes (leaving out the case files and `.lynkeus/`) and of the files a case is written against, committed or not: `lynkeus.config.json`, the headless entry and the other files in the cases folder, such as the fixtures. Failures while a case's config, mocks or fixtures were still being written are then not held against the finished case. So a case that passes headless and fails on Android, or that fails from the moment the app changed, is not called flaky, and the warning names the target (`is flaky on ios`). A run given launch facts other than the project's (`--locale es-ES` to check one locale, or another `--seed`, `--time-zone` or `--epoch`) is only compared with runs given the same ones, so a case that reads English text does not become flaky because it was tried once in Spanish. A case whose app never attached (the driver's port was taken, no app was running) did not run, and the ledger does not record it.
+
+A failure of what the run stands on is not held against the case either: the fixtures command ending or not answering, a host that stopped answering on its port, or no FastSim grant for the next host. Such a run is kept, marked as an infrastructure failure, and counts as neither a pass nor a failure. The summary lists those cases on their own line (`⚠ 2 cases failed on what the run stands on, not on the app or the case: …`) with the cause, so you fix that and run them again instead of chasing a flaky case.
 
 `--flakes <file>` puts the ledger somewhere else. The ledger is local to the machine that ran the cases, so on CI it only accumulates if you keep the file between jobs.
 

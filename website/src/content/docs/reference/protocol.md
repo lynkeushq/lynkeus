@@ -66,6 +66,7 @@ Neither side ever sends the token. Each proves that it holds it, with an HMAC-SH
 | `agentVersion` | string | The release of `lynkeus-agent` in the app. Absent from older agents. |
 | `appId` | string | The app's own bundle identifier (iOS) or application id (Android). The CLI uses it to bring the app back or relaunch it when neither `app` in `lynkeus.config.json` nor `--app` gives one. Absent from older agents and from hosts with none. |
 | `js` | object | How old the JavaScript the app runs is, in ms before this message: `loadedMs` since the bundle loaded, `refreshedMs` since a Fast Refresh last applied an edit (absent when none has). Ages, not instants, so a device clock that differs from the computer's does not matter. `ping` answers it too. `case run` compares it with the app's newest source file and warns when the app on a device runs older code. Absent from older agents. |
+| `heartbeatMs` | number | How often the app sends `heartbeat` while it runs a command. Absent from agents that send none. |
 | `platform` | string | `ios`, `android`, or whatever the host reports. |
 | `native` | boolean | Whether touch synthesis is compiled in, so that presses are real touches. Debug builds only. |
 | `commands` | string[] | The commands the app answers beyond the core methods: the ones it registered with `qa.register`, and the built-in ones. The driver calls them like any method. |
@@ -103,6 +104,16 @@ Whenever the focused route may have changed, the app sends:
 ```json
 { "event": "navigation", "route": "Auth.Login" }
 ```
+
+### 5. The app beats while it runs a command
+
+While at least one request is in progress, the app sends this every `heartbeatMs` (1000 ms), where `running` is how many requests it is working on:
+
+```json
+{ "event": "heartbeat", "running": 1 }
+```
+
+A heartbeat proves the app's JavaScript thread is free. When a call times out, the driver uses it to say why: heartbeats came, so the command itself was still waiting; or nothing came, so that thread was blocked. In both cases the driver waits up to half the call's timeout more (10 s at most) before giving up, since the answer may still come. A driver that does not know the event ignores it.
 
 ## Requests and responses
 
@@ -184,7 +195,7 @@ Elements that are hidden are never matched, with one exception: an `inert` eleme
 | [`idle`](#idle) | `{ quietMs?, timeoutMs?, after? }` | `{ commit, idle }` |
 | [`deepLink`](#deeplink) | `{ url }` | `{ opened }` |
 | [`requests`](#requests) | `{ since? }` | `{ inFlight, held, requests }` |
-| [`trace`](#trace) | `{ since? }` | `{ last, events }` |
+| [`trace`](#trace) | `{ since? }` | `{ last, events, now? }` |
 | [`dismissKeyboard`](#dismisskeyboard) | none | `true` |
 | [`batch`](#batch) | `{ calls }` | `{ results }` |
 | [`debug`](#debug) | any | what the tree walker can see |
@@ -313,7 +324,7 @@ It also looks inside values: a URL's query, JSON kept as text and `name=value` p
 
 ### `trace`
 
-Answers `{ last, events }`: the sequence number of the newest entry, and the recent entries as [`TraceEvent`](#traceevent)s. With `since`, only entries whose `seq` is greater. The app keeps the last 500.
+Answers `{ last, events, now }`: the sequence number of the newest entry, the recent entries as [`TraceEvent`](#traceevent)s, and the app's clock as it answered, which the entries' `t` are on (`now` from agent 0.7.7). With `since`, only entries whose `seq` is greater. The app keeps the last 500.
 
 Pass the `last` you got as the next `since` to read only what is new.
 
@@ -488,8 +499,8 @@ Every entry has `seq` (a sequence number) and `t` (a timestamp in milliseconds),
 | `request` | `method`, `url`, `status?`, `ms?`, `error?`, `mocked?` | A request finished. |
 | `store` | `store`, `changed` | A store observed with `qa.observe` changed. `changed` maps each top-level key that changed to `{ from, to }`. The two values are kept short: an object as its number of keys (`{3}`), an array as its length (`[12]`), a string over 80 characters cut, and the value of a key named like a secret (`token`, `password`, `session`, …) as `…`. The `stores` command returns the state in full. |
 | `event` | `name`, `props?`, `route?` | The app reported an analytics event through `qa.event`. |
-| `command` | `method`, `ms`, `error?` | The driver ran a method that acts. Reads such as `screen`, `find` and `waitFor` are left out, unless they fail. |
-| `touch` | `x`, `y`, `testId?`, `text?`, `route?` | A person touched the screen, on a device build mounted with `auto()`. |
+| `command` | `method`, `ms`, `error?`, `target?`, `direction?` | The driver ran a method that acts. Reads such as `screen`, `find` and `waitFor` are left out, unless they fail. A `swipe` of a target carries the `target` and `direction` it was given, so a recording can draft it as a step (agent 0.7.7 and later). |
+| `touch` | `x`, `y`, `testId?`, `text?`, `route?`, `moved?` | A person touched the screen, on a device build mounted with `auto()`. The control is the one the native hit test says the touch reached, so a sheet or modal comes before what it covers. `moved` is how far, in points, the finger went from where it came down (agent 0.7.7 and later). |
 | `stall` | `renders`, `windowMs`, `component?` | The headless host broke a runaway render loop. |
 | `crash` | `message`, `stack?`, `route?` | Something threw where nothing caught it, and the screen may be gone. |
 
@@ -541,7 +552,7 @@ await server.close();
 | `goneMs` | `10000` | How long calls wait for an app that left to dial back in, from when it left, before they fail with code `gone`. |
 | `stillRunning` | none | An async function that says whether the app's process still runs, asked once `goneMs` has passed. When it does, the app is loading or reloading its JavaScript, and calls wait up to `reloadMs` from when it left, then fail with code `loading`. The CLI asks the Simulator (`launchctl list`) or the device (`pidof`). |
 | `reloadMs` | `60000` | How long calls wait for an app whose process still runs, from when it left. |
-| `accepts` | any app | A function of the app's `hello` that says whether this server drives it, such as `(hello) => hello.platform === 'android'`. Servers in one process may then share a port: each app goes to the server that accepts it, else to the one without `accepts`, and an app no server takes is let go. All of them must hold the same token. This is how `case run --on ios,android` drives the iOS Simulator's app and the emulator's at once. |
+| `accepts` | any app | A function of the app's `hello` that says whether this server drives it, such as `(hello) => hello.platform === 'android'`. Servers in one process may then share a port: each app goes to the server that accepts it, else to the one without `accepts`, and an app no server takes is let go. All of them must hold the same token. This is how `case run --on ios,android` keeps the iOS Simulator's app and the emulator's attached at once (it runs their cases in turn). |
 
 | Member | Meaning |
 |---|---|

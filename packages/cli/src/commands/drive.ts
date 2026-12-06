@@ -6,16 +6,17 @@ import type { Element, Screen, Target } from 'lynkeus-protocol';
 import { PNG } from 'pngjs';
 
 import { lynkeusDir } from '../config.js';
-import { type Device, describeScreen, describeTrace, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, describeTrace, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { lintContrast } from '../knowledge/contrast.js';
 import { describeFindings, lintScreen } from '../knowledge/lint.js';
 import { leafOf, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { describePerf, summarize, visitsFrom } from '../knowledge/perf.js';
+import { coverName } from '../knowledge/why.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptFailure, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
+import { awayNote, describeKept, keptFailure, laneLabel, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -25,7 +26,11 @@ const SCOPE_FLAGS = {
   nth: { type: 'number' as const, help: 'the nth match, from 0', value: 'n' },
 };
 
-const coverOf = (device: Device): Promise<string | undefined> => device.screen().then(nativeCover, () => undefined);
+const coverOf = (device: Device): Promise<string | undefined> =>
+  device.screen().then(
+    (s) => logboxNote(s) ?? nativeCover(s),
+    () => undefined,
+  );
 
 /** Whether a press failed on a button of a prompt the OS draws in front of the app, which the agent cannot reach. */
 const underOsPrompt = (device: Device, error: unknown): boolean =>
@@ -73,8 +78,12 @@ const withCover = async (device: Device, error: unknown): Promise<unknown> => {
     error.message = `${error.message}: the app is inactive, under a prompt the OS draws (a permission request), whose buttons the agent can press neither by text nor by point. Answer it beforehand: \`os permissions grant <service>\` (notifications on Android, camera, photos, location… on both; on the iOS Simulator the notifications prompt is answered once and kept), or answer it on the device${axe}`;
     return error;
   }
-  const cover = error instanceof Error && !error.message.includes(NOT_DRAWN) ? await coverOf(device) : undefined;
-  if (cover && error instanceof Error) error.message = `${error.message} (${cover})`;
+  if (!(error instanceof Error)) return error;
+  // A message that already says a view the app did not draw is in front still gains LogBox's name: it is that view.
+  const said = error.message.includes(NOT_DRAWN);
+  const screen = await device.screen().catch(() => undefined);
+  const cover = logboxNote(screen) ?? (said || !screen ? undefined : nativeCover(screen));
+  if (cover) error.message = `${error.message} (${cover})`;
   return error;
 };
 
@@ -85,9 +94,9 @@ const look = (device: Device, ms: number) => device.idle({ quietMs: ms, timeoutM
  * A control still under what covers it (a screen sliding in, the app coming back from a reset) takes no tap: a press
  * is lost and typing finds no focused input. Waited for as a case's steps wait: there, then not covered.
  */
-export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000): Promise<void> => {
+export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000): Promise<Element | null | undefined> => {
   // A point is pressed where it is, whatever covers it: the agent never lists one, so a wait would only run out.
-  if ('x' in target) return;
+  if ('x' in target) return undefined;
   const deadline = Date.now() + timeoutMs;
   const find = async () => (await device.server.call('find', target).catch(() => null)) as Element | null;
   // The keyboard of a focused field covers a control only until the press itself closes it (the agent does); a view
@@ -105,6 +114,21 @@ export const untilUncovered = async (device: Device, target: Target, timeoutMs =
     await look(device, 50);
     found = await find();
   }
+  return found?.covered && (await stuck(found)) ? undefined : found;
+};
+
+/**
+ * Why a press must not tap its target: still covered once the wait for it to clear ran out, so the finger would land
+ * on what covers it and the press would pass with nothing pressed. Undefined for a target that is clear, or covered
+ * only by the keyboard (the press closes it first) or by a view the app did not draw (the press says that itself).
+ */
+export const coveredRefusal = async (device: Device, target: Target, waitMs: number): Promise<string | undefined> => {
+  const found = await untilUncovered(device, target, waitMs);
+  if (!found?.covered) return undefined;
+  const screen = await device.screen().catch(() => undefined);
+  const cover = coverName(screen?.elements ?? [], found);
+  const named = found.testId ? `#${found.testId}` : JSON.stringify((found.text ?? found.accessibilityLabel ?? '').slice(0, 40));
+  return `${named} is ${cover}, still after ${waitMs / 1000} s: a tap there reaches that instead, and nothing would be pressed. Close or wait out what covers it (press it, \`back\`), or pass --covered to tap the point anyway`;
 };
 
 const coveredShape = (screen: Screen) =>
@@ -263,19 +287,26 @@ export const driveCommands = [
     mcpOmit: ['hold', 'js', 'nth'],
     group: 'drive',
     summary: 'A finger on an element',
+    details:
+      'Waits for the target to hold still first, and for what covers it to go (3 s); one still covered then is refused, naming what covers it, since the tap would reach that instead (`--covered` taps it anyway; `--js` calls its onPress and ignores covering). On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.',
     positionals: [{ name: 'target', help: TARGET_HELP, required: true }],
     flags: {
       ...SCOPE_FLAGS,
       hold: { type: 'number', help: 'hold for this long', value: 'ms' },
       js: { type: 'boolean', help: 'call onPress directly instead of a synthesized touch' },
       settle: { type: 'boolean', help: 'wait for the app to stop committing and nothing to move, then print the screen' },
+      covered: { type: 'boolean', help: 'tap the target where it is even though something covers it: the tap reaches what covers it' },
     },
     needs: 'app',
     run: async (ctx) => {
       const device = await ctx.device();
-      // A control a screen is still sliding over takes no tap: waited for as a case's press waits.
-      if (!ctx.waited) await untilUncovered(device, scopedTarget(ctx.args[0]!, ctx.flags));
       const target = scopedTarget(ctx.args[0]!, ctx.flags);
+      // A control a screen is still sliding over takes no tap: waited for as a case's press waits (a case's step
+      // waited, and refuses a covered target, itself). One still covered then is refused, naming what covers it.
+      if (!ctx.waited && !ctx.flags.js && !ctx.flags.covered) {
+        const refused = await coveredRefusal(device, target, 3000);
+        if (refused) throw new Error(refused);
+      } else if (!ctx.waited) await untilUncovered(device, target);
       let prompt: Awaited<ReturnType<typeof pressOsPrompt>>;
       const result = await device
         .press({
@@ -296,7 +327,10 @@ export const driveCommands = [
       if (away) return { text: `! ${away}`, json: { ...result, away } };
       const part = partMatchNote(scopedTarget(ctx.args[0]!, ctx.flags), result.element);
       const pressed = part ? { ...result, part } : result;
-      const note = part ? `! pressed ${part}: if that is not the one, write its whole label or its testID` : undefined;
+      const note =
+        [part ? `! pressed ${part}: if that is not the one, write its whole label or its testID` : '', result.moved ? `! ${movedNote(result.moved)}` : '']
+          .filter(Boolean)
+          .join('\n') || undefined;
       if (!ctx.flags.settle) return note ? { text: note, json: pressed } : { json: pressed };
       const screen = await settledScreen(device);
       const late = awayNote(device.server);
@@ -418,7 +452,7 @@ export const driveCommands = [
       ...SCOPE_FLAGS,
       anyOf: { type: 'list', help: 'accept any of these targets (repeatable)', value: 'target' },
       gone: { type: 'boolean', help: 'until it leaves the screen' },
-      scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header)' },
+      scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped' },
       enabled: {
         type: 'boolean',
         help: 'until it is present, enabled and taking touches (a form button that waits on its fields, a pager whose last page has not landed)',
@@ -621,6 +655,8 @@ export const driveCommands = [
       const on = ctx.flags.on as string | undefined;
       if (on !== undefined && !WHY_LANES.includes(on)) return { text: `--on takes ${WHY_LANES.join(', ')}, not ${on}`, code: 2 };
       const asked = ctx.args[0] !== undefined || ctx.flags.route !== undefined;
+      // An answer about the last run on a lane is that lane's, not the attached app's.
+      const withLane = (text: string) => (on ? { text, lane: HOST_LANE_NAMES[on] ?? on } : text);
       // A FastSim or headless host a run started is gone: what the run read at its last failure is the answer.
       const kept = asked ? undefined : keptFailure(on);
       if (kept && 'case' in kept) return { text: describeKept(kept), ...(kept.lane ? { lane: kept.lane } : {}) };
@@ -629,12 +665,16 @@ export const driveCommands = [
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;
         const at = on ? ` on ${on}` : '';
         if (unrun.length)
-          return [
-            `no case of the last run failed${at} (${ran}), but ${unrun.length} could not run there (unsupported), so they checked nothing:`,
-            ...unrun.slice(0, 5).map((u) => `  • ${u.case}: ${u.stopped}`),
-            ...(unrun.length > 5 ? [`  • and ${unrun.length - 5} more`] : []),
-          ].join('\n');
-        return `the last run failed nothing${on ? ` on ${on}` : ''} (${ran}): there is no failure to explain. Give what you looked for to read the app now.`;
+          return withLane(
+            [
+              `no case of the last run failed${at} (${ran}), but ${unrun.length} could not run there (unsupported), so they checked nothing:`,
+              ...unrun.slice(0, 5).map((u) => `  • ${u.case}: ${u.stopped}`),
+              ...(unrun.length > 5 ? [`  • and ${unrun.length - 5} more`] : []),
+            ].join('\n'),
+          );
+        return withLane(
+          `the last run failed nothing${on ? ` on ${on}` : ''} (${ran}): there is no failure to explain. Give what you looked for to read the app now.`,
+        );
       }
       if (on && !DEVICE_LANES.includes(on)) {
         // A host's screen is gone with it: what it was asked to look for is answered from what the run kept.
@@ -674,7 +714,10 @@ export const driveCommands = [
         const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
         const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
         const word = ctx.args[0] ? await bareWordOnScreen(base, device, ctx.args[0]) : undefined;
-        return [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+        const text = [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+        // Named by the app it read: with --on that may not be the app the session drives, whose lane heads answers.
+        const lane = on ? laneLabel(device.server.hello, device.info?.type) : undefined;
+        return lane ? { text, lane } : text;
       } finally {
         await other?.stop().catch(() => undefined);
       }

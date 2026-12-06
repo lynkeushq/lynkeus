@@ -8,6 +8,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "app": {
         "name": "golden",
       },
+      "backend": "headless",
       "commands": [
         "events",
         "exit",
@@ -23,6 +24,7 @@ exports[`answers the scripted sequence as it did 1`] = `
         "traceContext",
       ],
       "event": "hello",
+      "heartbeatMs": "<time>",
       "js": {
         "loadedMs": "<time>",
       },
@@ -690,6 +692,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "id": 4,
       "method": "press",
       "result": {
+        "commit": 1,
         "element": {
           "depth": 1,
           "enabled": true,
@@ -721,6 +724,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "id": 5,
       "method": "press",
       "result": {
+        "commit": 2,
         "element": {
           "depth": 1,
           "enabled": true,
@@ -800,6 +804,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "id": 8,
       "method": "press",
       "result": {
+        "commit": 4,
         "element": {
           "depth": 1,
           "enabled": true,
@@ -871,6 +876,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "id": 12,
       "method": "press",
       "result": {
+        "commit": 5,
         "element": {
           "depth": 1,
           "enabled": false,
@@ -922,6 +928,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "id": 14,
       "method": "press",
       "result": {
+        "commit": 5,
         "element": {
           "depth": 1,
           "enabled": true,
@@ -1654,6 +1661,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "id": 16,
       "method": "press",
       "result": {
+        "commit": 6,
         "element": {
           "depth": 2,
           "enabled": true,

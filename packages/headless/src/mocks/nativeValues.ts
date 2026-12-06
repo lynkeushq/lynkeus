@@ -170,12 +170,37 @@ export const applyNativeValues = (entries: Record<string, unknown>, rn: RN = req
     rn.NativeModules[module] = target;
     // Written through the object, not the proxy around it, so that the read is not counted as an unknown one.
     if (answer.absent) delete target[property];
-    else target[property] = answer.value;
+    else if (property === 'getConstants' && typeof answer.value === 'object' && answer.value !== null) {
+      // `"RNFoo.getConstants": { "value": { … } }` is what a call returns, not a constant named getConstants.
+      constants.set(module, { ...constants.get(module), ...(answer.value as Record<string, unknown>) });
+      answerConstants(module, target);
+    } else {
+      target[property] = answer.value;
+      if (property !== 'getConstants') {
+        constants.set(module, { ...constants.get(module), [property]: answer.value });
+        answerConstants(module, target);
+      }
+    }
     configured.add(key);
     reads.delete(key);
     applied.push(key);
   }
   return applied;
+};
+
+// The constants `nativeMocks` set, per module: what its getConstants() answers too, as a device's module answers
+// both `RNFoo.isTablet` and `RNFoo.getConstants().isTablet` with one value.
+const constants = new Map<string, Record<string, unknown>>();
+
+/**
+ * Gives the module a getConstants() that answers what `nativeMocks` set, over what its own (a library's jest mock)
+ * answers; a module nothing provided gets one that answers only those.
+ */
+const answerConstants = (module: string, target: Record<string, unknown>) => {
+  const own = Object.hasOwn(target, 'getConstants') ? target.getConstants : undefined;
+  if (typeof own === 'function' && (own as { nativeValues?: boolean }).nativeValues) return;
+  const base = typeof own === 'function' ? (own as () => Record<string, unknown>) : undefined;
+  target.getConstants = Object.assign(() => ({ ...base?.call(target), ...constants.get(module) }), { nativeValues: true });
 };
 
 const fromEnv = (): Record<string, unknown> => {
@@ -190,6 +215,17 @@ const fromEnv = (): Record<string, unknown> => {
     log('LYNKEUS_NATIVE_VALUES is not JSON; ignored');
     return {};
   }
+};
+
+/** The values the cases config's `nativeMocks` (LYNKEUS_NATIVE_VALUES) sets on `module`'s properties on `platform`. */
+export const configuredNativeValues = (module: string, platform: Platform): Map<string, unknown> => {
+  const values = new Map<string, unknown>();
+  for (const [key, entry] of Object.entries(fromEnv())) {
+    if (!key.startsWith(`${module}.`)) continue;
+    const answer = resolveNativeValue(entry, platform);
+    if (answer && !answer.absent) values.set(key.slice(module.length + 1), answer.value);
+  }
+  return values;
 };
 
 export const installNativeValues = (): void => {

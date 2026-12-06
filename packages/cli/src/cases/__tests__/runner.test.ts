@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import type { RequestRecord } from 'lynkeus-protocol';
+import type { Element, RequestRecord, Screen } from 'lynkeus-protocol';
 
 import { driveCommands } from '../../commands/drive.js';
 import { osCommands } from '../../commands/os.js';
@@ -123,6 +123,37 @@ steps:
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('cases.refs: a step naming no user gets the latest one, marked implied; user: false sends none; the step names it otherwise', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-refs-'));
+  const sent: Record<string, unknown>[] = [];
+  const echo = path.join(dir, 'echo.mjs');
+  fs.writeFileSync(
+    echo,
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: true, user_id: r.command === 'create_user' ? 'u_1' : undefined, got: r })); }\n",
+  );
+  const echoing = new Fixtures({ command: `node ${echo}` }, dir);
+  const call = echoing.call.bind(echoing);
+  echoing.call = async (...args: Parameters<Fixtures['call']>) => {
+    const answer = await call(...args);
+    sent.push(answer.got as Record<string, unknown>);
+    return answer;
+  };
+  const c = parseCase(
+    '---\nid: refs\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { points: 5 }\n  - otp: { action: read, phone: "+5215550000", user: false }\n  - give_points: { user: u, points: 1 }\n',
+    'refs.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: echoing });
+  echoing.close();
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  const of = (command: string) => sent.filter((r) => r.command === command).map((r) => ({ params: r.params, implied: r.implied }));
+  assert.deepEqual(of('give_points'), [
+    { params: { points: 5, user_id: 'u_1' }, implied: ['user_id'] },
+    { params: { points: 1, user_id: 'u_1' }, implied: undefined },
+  ]);
+  assert.deepEqual(of('otp'), [{ params: { action: 'read', phone: '+5215550000' }, implied: undefined }]);
+});
+
 test('a wait accepts any of several targets', async () => {
   const c = parseCase('---\nid: alternatives\n---\nsteps:\n  - app.wait: { anyOf: ["Goodbye", "Hello"] }\n', 'alternatives.md');
   const { base, calls } = fakeApp();
@@ -207,6 +238,25 @@ test('the first step that fails stops the case and leaves the evidence', async (
   assert.match(report.steps[0]!.error!, /not on screen: "Goodbye"/);
   assert.match(report.evidence!.screen!, /button #refresh/);
   assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+});
+
+test('app.see and app.event refuse a key they do not read, run or dry run, instead of passing whatever the app shows', async () => {
+  const c = parseCase(
+    '---\nid: state\n---\nsteps:\n  - app.see: { testId: refresh, disabled: true }\n  - app.event: { name: points_viewed, propz: { points: 25 } }\n',
+    'state.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error!, /^app\.see has no disabled \(it takes target, testId, text,/);
+  assert.match(report.steps[0]!.error!, /app\.wait: \{ target, enabled: true \}/);
+  const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
+  assert.deepEqual(
+    dry.steps.map((s) => s.status),
+    ['failed', 'failed'],
+  );
+  assert.match(dry.steps[1]!.error!, /^app\.event has no propz/);
+  assert.match(expandSteps(c, {}).join('\n'), /✗ app\.see has no disabled/);
 });
 
 test('with continue, the steps after a failed one still run; a failed setup still stops the case', async () => {
@@ -337,6 +387,107 @@ test('an optional press of something that is not there is skipped, not failed', 
   );
 });
 
+test('a press by text: names text even when it is a number, with contains too; a bare number is still an index', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const cell = { i: 2, kind: 'button', text: 'Day 33', enabled: true, depth: 0, frame: { x: 0, y: 100, w: 100, h: 40 } };
+  const plain = { i: 3, kind: 'button', text: '33', enabled: true, depth: 0, frame: { x: 0, y: 150, w: 100, h: 40 } };
+  const screenOf = device.screen;
+  device.screen = async () => {
+    const s = await screenOf();
+    return { ...s, elements: [...s.elements, cell, plain] } as Screen;
+  };
+  const c = parseCase(
+    '---\nid: num\n---\nsteps:\n  - app.press: { text: "33", contains: true }\n  - app.press: { target: "33", contains: true }\n  - app.press: { text: "33" }\n  - app.press: 2\n  - app.see: { text: "33" }\n',
+    'num.md',
+  );
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    calls
+      .filter((x) => x.method === 'press')
+      .map((x) => {
+        const p = x.params as { text?: string; i?: number };
+        return p.text ?? p.i;
+      }),
+    ['Day 33', 'Day 33', '33', 2],
+  );
+});
+
+test('an optional press waits for a target that is there but moving, and says so when it never held still', async () => {
+  const c = parseCase('---\nid: opt-moving\n---\nsteps:\n  - app.press: { target: "#refresh", optional: true, timeoutMs: 800 }\n', 'opt-moving.md');
+  // An auto-advancing carousel: the app never goes quiet, and the control slides through without ever holding still.
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const waits: number[] = [];
+  (device as unknown as { idle: () => Promise<unknown> }).idle = async () => ({ commit: 9, idle: false });
+  (device as unknown as { waitFor: (p: { timeoutMs: number }) => Promise<never> }).waitFor = async (p) => {
+    waits.push(p.timeoutMs);
+    throw new Error('Timed out');
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped'],
+  );
+  assert.deepEqual(waits, [300, 800]);
+  assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(optional\) was skipped because it kept moving, not because it was absent: .*800 ms/);
+  // Once it holds still in the longer wait, it is pressed.
+  let tries = 0;
+  (device as unknown as { waitFor: () => Promise<unknown> }).waitFor = async () => {
+    if (++tries === 1) throw new Error('Timed out');
+    return { waitedMs: 400 };
+  };
+  const pressed = await runCase(c, { base, config, fixtures });
+  assert.equal(pressed.result, 'passed', JSON.stringify(pressed.steps));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 1);
+});
+
+test('an optional press whose target is not in the tree is called absent within a second, even on a screen that keeps changing', async () => {
+  const c = parseCase('---\nid: opt-absent\n---\nsteps:\n  - app.press: { target: "#nowhere", optional: true, timeoutMs: 27000 }\n', 'opt-absent.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const waits: number[] = [];
+  (device as unknown as { idle: () => Promise<unknown> }).idle = async () => ({ commit: 9, idle: false });
+  (device as unknown as { waitFor: (p: { timeoutMs: number }) => Promise<never> }).waitFor = async (p) => {
+    waits.push(p.timeoutMs);
+    throw new Error('Timed out');
+  };
+  const t0 = Date.now();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped'],
+  );
+  assert.deepEqual(waits, [300]);
+  assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #nowhere \(optional\) was skipped as absent: not in the app's tree within 1 s/);
+});
+
+test('a press on a target still covered once its wait ran out fails, naming the cover, unless the step says covered: true', async () => {
+  const c = (extra: string) => parseCase(`---\nid: covered\n---\nsteps:\n  - app.press: { target: "#refresh", timeoutMs: 300${extra} }\n`, 'covered.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const sheet: Element = { i: 7, kind: 'view', testId: 'promo-sheet', enabled: true, depth: 1, frame: { x: 0, y: 400, w: 390, h: 444 } };
+  const screenOf = device.screen;
+  device.screen = async () => {
+    const s = await screenOf();
+    return { ...s, elements: [{ ...s.elements[0]!, covered: true, coveredBy: 7 }, s.elements[1]!, sheet] };
+  };
+  const call = device.server.call;
+  device.server.call = (async (method: string, params: { testId?: string }) =>
+    method === 'find' && params.testId === 'refresh' ? (await device.screen()).elements[0] : call(method, params)) as typeof call;
+  const report = await runCase(c(''), { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error ?? '', /^#refresh is covered by #promo-sheet at 0,400 390×444: a tap there reaches that instead/);
+  assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+  const anyway = await runCase(c(', covered: true'), { base, config, fixtures });
+  assert.equal(anyway.result, 'passed', JSON.stringify(anyway.steps));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 1);
+});
+
 test('an optional press is skipped when its one-time control disappears before the native tap', async () => {
   const c = parseCase('---\nid: opt-race\n---\nsteps:\n  - app.press: { target: "#refresh", optional: true }\n', 'opt-race.md');
   const { base } = fakeApp();
@@ -363,6 +514,21 @@ test('a macro is the steps a project gave a name to, with what the case passed',
   const report = await runCase(c, { base, config: { ...config, macros }, fixtures });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
+});
+
+test('a step that fails inside a macro is named in the failure, through a macro the macro calls', async () => {
+  const c = parseCase('---\nid: m\n---\nsteps:\n  - app.enter: null\n', 'm.md');
+  const { base } = fakeApp();
+  const macros = {
+    'app.enter': [{ 'app.press': '#refresh' }, { 'app.check': null }],
+    'app.check': [{ 'app.see': { text: 'Goodbye', timeoutMs: 100 } }],
+  };
+  const report = await runCase(c, { base, config: { ...config, macros }, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(
+    report.steps[0]!.error!,
+    /^in app\.enter step 2\/2 app\.check, in app\.check step 1\/1 app\.see text: Goodbye, timeoutMs: 100: .*not on screen: "Goodbye"/,
+  );
 });
 
 test('each step says where its time went, a macro summing its steps, and a slow one says it in the log', async () => {
@@ -405,6 +571,11 @@ test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('type')!, { text: 'ana', target: '#search', submit: true }), ['type', 'ana', '#search', '--submit']);
   assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'Issue 902' } }), /within takes a target string .*within: "Issue 902"/);
   assert.deepEqual(argvFor(find('wait')!, { target: '#row-25', scroll: true, timeoutMs: 9000 }), ['wait', '#row-25', '--scroll', '--timeout', '9000']);
+  // A `text:` is text: not milliseconds, an index or a point. A route-like word stays a route for React Native, as on main.
+  assert.deepEqual(argvFor(find('wait')!, { text: '33' }), ['wait', '"33"']);
+  assert.deepEqual(argvFor(find('wait')!, { text: '120,40' }), ['wait', '"120,40"']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Count: 0' }), ['wait', 'Count: 0']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', 'Home']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
   assert.deepEqual(argvFor(find('swipe')!, { from: '10,20', to: '10,300', durationMs: 300 }), [
@@ -496,6 +667,28 @@ test('what the app puts in the way of a step is dealt with before it, unless the
   assert.equal(calls.filter((call) => call.method === 'press').length > 0, true);
 });
 
+test('what shows up during or right after any wait is dealt with before the next step, unless the wait named it', async () => {
+  const interruptions = [{ see: '#refresh', do: [{ 'app.press': '#refresh' }] }];
+  // A wait of a fixed time never looked for interruptions before.
+  for (const wait of ['app.wait: 20']) {
+    const { base, calls } = fakeApp();
+    const c = parseCase(`---\nid: t\n---\nsteps:\n  - ${wait}\n`, 't.md');
+    const report = await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+    assert.equal(calls.filter((call) => call.method === 'press').length, 1, wait);
+  }
+  // A wait for the interruption itself: cleared by the wait's own looks as before, not again after it.
+  const { base, calls } = fakeApp();
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { target: "#refresh", timeoutMs: 500 }\n', 't.md');
+  const report = await runCase(c, {
+    base,
+    config: { ...config, interruptions: [{ see: '#refresh', unless: 'nothing', do: [{ 'app.press': '#refresh' }] }] },
+    fixtures,
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
 test('a dry run names the step nobody answers and the argument a command does not take', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: t\n---\nsteps:\n  - app.teleport: somewhere\n  - app.clock: { sideways: 1 }\n  - app.clock: { advanceMs: 1000 }\n', 't.md');
@@ -521,6 +714,57 @@ test('a step kept to a device is skipped on a host, and one kept to the host run
     ['skipped', 'passed', 'passed'],
   );
   assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
+test('on: ios is a Simulator or phone, never a host that reports ios; platform:ios is either; nested blocks need both', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  // The headless host reports the platform it lays out for.
+  (device as unknown as { server: { hello: unknown } }).server.hello = { platform: 'ios', native: false, commands: [] };
+  const c = parseCase(
+    `---
+id: t
+---
+steps:
+  - on: ios
+    do: { app.press: "#nowhere" }
+  - on: platform:ios
+    do:
+      - on: headless
+        do: { app.press: "#refresh" }
+      - on: device
+        do: { app.press: "#nowhere" }
+  - app.see: { text: "25 points" }
+`,
+    't.md',
+  );
+  assert.deepEqual(
+    c.steps.map((s) => s.on),
+    ['ios', 'platform:ios&headless', 'platform:ios&device', undefined],
+  );
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped', 'passed', 'skipped', 'passed'],
+  );
+  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
+test('a dry run refuses an unknown on condition and a broken block inside a macro, and takes a nested one', async () => {
+  const { base } = fakeApp();
+  const macros = {
+    'app.scan': [{ on: 'device', do: [{ on: 'ios', do: [{ exec: 'xcrun simctl help' }] }] }],
+    'app.broken': [{ on: 'device', do: [{ on: 'ios', 'app.press': '#x' }] }],
+  };
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.scan\n  - app.broken\n  - on: simulator\n    do: { app.back: null }\n', 't.md');
+  const report = await runCase(c, { base, config: { ...config, macros }, fixtures, dry: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'failed', 'failed'],
+  );
+  assert.match(report.steps[1]!.error ?? '', /app\.broken\[0\]\.do\[0\] has `do` without|must be one step/);
+  assert.match(report.steps[2]!.error ?? '', /^on: simulator is no condition/);
 });
 
 test('a step the host cannot do stops the case without failing it', async () => {
@@ -1122,6 +1366,56 @@ test('a failed see says when the scrolls moved nothing and its target was never 
   assert.deepEqual(step.looked?.target, { found: false, seen: [{ atMs: step.looked!.target!.seen[0]!.atMs, scrolls: 0, state: 'not in the tree' }] });
 });
 
+// A sheet over the page whose content does not scroll: a swipe pulling down (finger moving down) closes it.
+const sheetOver = async (closesOn: 'pull' | 'any') => {
+  const { base } = await longPage(undefined, 'stuck');
+  const device = (await base.device()) as unknown as {
+    server: { call: (method: string, params: never) => Promise<unknown> };
+    screen: () => Promise<{ route?: string; presenting?: unknown; elements: unknown[] }>;
+  };
+  const listed = device.screen;
+  const call = device.server.call;
+  const swipes: string[] = [];
+  let open = true;
+  device.server.call = async (method, params) => {
+    if (method === 'swipe') {
+      const { from, to } = params as { from: { y: number }; to: { y: number } };
+      swipes.push(to.y > from.y ? 'pull' : 'push');
+      if (closesOn === 'any' || to.y > from.y) open = false;
+    }
+    return call(method, params);
+  };
+  device.screen = async () => {
+    const screen = await listed();
+    return open ? { ...screen, presenting: { i: 0, modal: false, testId: 'filters-sheet' } } : { ...screen, route: 'Home' };
+  };
+  return { base, swipes };
+};
+
+test('a scroll search in a sheet that does not scroll never pulls it down, which would close it', async () => {
+  const c = parseCase('---\nid: in-sheet\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'in-sheet.md');
+  const { base, swipes } = await sheetOver('pull');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.deepEqual(swipes, ['push']);
+  assert.match(report.evidence?.screen ?? '', /filters-sheet/);
+});
+
+test('a scroll search that closed the sheet it searched says so and shows the screen as it was before', async () => {
+  const c = parseCase('---\nid: closed-sheet\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'closed-sheet.md');
+  const { base, swipes } = await sheetOver('any');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  // It stopped at the first swipe that closed the sheet.
+  assert.deepEqual(swipes, ['push']);
+  assert.match(
+    report.evidence?.why ?? '',
+    /scrolling to look for the target closed the sheet it searched \(now on Home\); the screen below is as it was before the search/,
+  );
+  assert.match(report.evidence?.screen ?? '', /filters-sheet/);
+  assert.match(report.evidence?.screen ?? '', /Profile\.Main/);
+});
+
 test('a failed see whose target is hidden says so, as why does, not that it was never in the tree', async () => {
   // The agent's find passes over what the platform hides (a closed drawer's row); the screen still lists it.
   const c = parseCase('---\nid: hidden-row\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'hidden-row.md');
@@ -1232,7 +1526,39 @@ test('a mock rule nothing matched is a warning naming what went to the network i
   };
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'passed');
-  assert.deepEqual(report.warnings, ['mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network']);
+  assert.deepEqual(report.warnings, [
+    "mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network, and none has a path that contains the rule's (a trailing slash on either does not matter)",
+  ]);
+});
+
+test('a rule set after the app asked for its path says so, not that the request it names went to the network instead', async () => {
+  // A sign-in macro mocks the app's config after an earlier mock of the case; the app fetched its config before.
+  const c = parseCase(
+    '---\nid: late\n---\nsteps:\n  - app.mock: { route: "GET /cards/eligibility", body: {} }\n  - app.press: "#refresh"\n  - app.mock: { route: "GET /api/v1/apps/abc", body: {} }\n',
+    'late.md',
+  );
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  let rules: { method: string; path: string; hits: number }[] = [];
+  (device as unknown as { command: unknown }).command = async (name: string, params: { action?: string; method?: string; path?: string }) => {
+    if (name === 'netmock' && params.action === 'add') rules.push({ method: params.method ?? '*', path: params.path!, hits: 0 });
+    if (name === 'netmock' && params.action === 'clear') rules = [];
+    return name === 'netmock' && params.action === 'list' ? { rules, holds: [] } : {};
+  };
+  const press = device.press;
+  device.press = async (params) => {
+    requests.push({ id: requests.length + 1, method: 'GET', url: 'https://auth.example.com/api/v1/apps/abc', status: 0, startedAt: 0 });
+    return press(params);
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  const said = (report.warnings ?? []).filter((w) => /never matched/.test(w));
+  assert.ok(
+    said.includes(
+      'mock rule GET /api/v1/apps/abc never matched: the app asked for GET /api/v1/apps/abc before the rule was set, so it went to the network then, and did not ask again; set the mock before the step that makes the request',
+    ),
+    said.join('\n'),
+  );
 });
 
 test('an on block inside a macro runs on the hosts it names, in steps and in teardown, and a teardown that fails is said', async () => {
@@ -2072,8 +2398,11 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
-  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined, forgetsStorage: true });
-  assert.match((report.warnings ?? []).join('\n'), /starts the relaunched app with empty storage/);
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined, forgetsStorage: 'with --keep-hosts it keeps it' });
+  assert.match(
+    (report.warnings ?? []).join('\n'),
+    /starts the relaunched app with empty storage, unlike a device: .*\(a session, a setting\) proves nothing; with --keep-hosts it keeps it/,
+  );
 });
 
 test('the time app.relaunch takes is one of the step’s phases', async () => {

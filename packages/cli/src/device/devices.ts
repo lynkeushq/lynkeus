@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import type { LynkeusConfig } from '../config.js';
+
 const run = promisify(execFile);
 
 export type Platform = 'ios' | 'android';
@@ -13,6 +15,14 @@ export type DeviceInfo = {
   connected: boolean;
 };
 
+/** The Simulators this process last found booted, and when: a later answer of none is told against it. */
+let lastBooted: { at: number; devices: DeviceInfo[] } | undefined;
+
+/**
+ * The booted iOS Simulators, as `xcrun simctl` lists them now: the one source `status`, `case run --on` and setup ask.
+ * Each asks at its own moment, so a Simulator shut down between two calls is booted for the first and not the second;
+ * `simulatorsLastSeen` keeps what an earlier call found, for the later one to say so.
+ */
 export const bootedSimulators = async (): Promise<DeviceInfo[]> => {
   // No Xcode (Linux, CI) means no simulators, not a crash: the app may be hosted headless.
   let stdout: string;
@@ -23,10 +33,22 @@ export const bootedSimulators = async (): Promise<DeviceInfo[]> => {
     throw error;
   }
   const parsed = JSON.parse(stdout) as { devices: Record<string, { udid: string; name: string; state: string }[]> };
-  return Object.values(parsed.devices)
+  const booted = Object.values(parsed.devices)
     .flat()
     .filter((d) => d.state === 'Booted')
-    .map((d) => ({ id: d.udid, name: d.name, platform: 'ios', type: 'simulator', connected: true }));
+    .map((d): DeviceInfo => ({ id: d.udid, name: d.name, platform: 'ios', type: 'simulator', connected: true }));
+  if (booted.length) lastBooted = { at: Date.now(), devices: booted };
+  return booted;
+};
+
+export const simulatorsLastSeen = (): { at: number; devices: DeviceInfo[] } | undefined => lastBooted;
+
+/** Why no iOS Simulator is there, with the one an earlier call of this process found booted when there was one. */
+export const noSimulatorBooted = (seen: { at: number; devices: DeviceInfo[] } | undefined): string => {
+  if (!seen) return 'no iOS Simulator is booted (xcrun simctl lists none)';
+  const time = new Date(seen.at).toTimeString().slice(0, 8);
+  const names = seen.devices.map((d) => `${d.name} (${d.id})`).join(', ');
+  return `no iOS Simulator is booted now (xcrun simctl lists none): ${names} was booted when Lynkeus asked at ${time}, and has been shut down since`;
 };
 
 /** The serials `adb devices` lists as ready, in its order; none when there is no adb to ask. */
@@ -53,7 +75,7 @@ export const androidDevices = async (): Promise<DeviceInfo[]> => {
  * security config does) reaches nothing either; `localhost` after `adb reverse` works on both, and the agent tries it
  * next. The serials it reversed; none, quietly, without adb or a device.
  */
-export const reverseAndroid = async (port: number, devices?: DeviceInfo[]): Promise<string[]> => {
+export const reverseAndroid = async (port: number, devices?: DeviceInfo[], extra: number[] = []): Promise<string[]> => {
   const list = devices ?? (await androidDevices().catch(() => []));
   const done: string[] = [];
   // One after the other: a few milliseconds each, and adb's own server takes them in turn anyway.
@@ -62,10 +84,37 @@ export const reverseAndroid = async (port: number, devices?: DeviceInfo[]): Prom
       () => true,
       () => false,
     );
+    for (const other of extra.filter((p) => p !== port)) await run('adb', ['-s', d.id, 'reverse', `tcp:${other}`, `tcp:${other}`]).catch(() => undefined);
     if (reversed) done.push(d.id);
   }
   return done;
 };
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The port of a URL on this machine (`http://localhost:3000`), if it is one. */
+export const localPort = (url: string | undefined): number | undefined => {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    if (!LOCAL_HOSTS.has(u.hostname)) return undefined;
+    return Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The ports an Android app reaches at its own localhost besides the driver's and Metro's: `build.android.reverse`, and
+ * the port of a backend on this machine the config already names (`apiUrl`, `ci.backend.ready`).
+ */
+export const androidReversePorts = (config: Pick<LynkeusConfig, 'build' | 'apiUrl' | 'ci'>): number[] => [
+  ...new Set(
+    [...(config.build?.android?.reverse ?? []), localPort(config.apiUrl), localPort(config.ci?.backend?.ready)].filter(
+      (p): p is number => typeof p === 'number' && Number.isInteger(p) && p > 0 && p < 65536,
+    ),
+  ),
+];
 
 /** The Android device an app that said it runs on Android is on: the one asked for, or the first that is up. */
 export const pickAndroidDevice = async (wanted?: string): Promise<DeviceInfo> => {
@@ -168,3 +217,34 @@ export const pickAgentDevice = async (wanted?: string): Promise<DeviceInfo> => {
   }
   return device;
 };
+
+/**
+ * The Android permission prompt in front of the app, from the window that has the focus: the package that draws it
+ * (the permission controller is its own activity, so the app reads as gone to the background). Undefined for any
+ * other window, or when adb cannot say.
+ */
+export const permissionPromptOf = (dumpsys: string): string | undefined => {
+  const pkg = focusedWindowOf(dumpsys)?.split('/')[0];
+  return pkg && /permissioncontroller/i.test(pkg) ? pkg : undefined;
+};
+
+/**
+ * The window that has the focus, as `package/Activity` (or the window's name when it has no activity), from
+ * `dumpsys window`: what is in front of the app. The focused app's activity stands in when no window has the focus.
+ */
+export const focusedWindowOf = (dumpsys: string): string | undefined =>
+  /mCurrentFocus=Window\{[^}]*?\su\d+\s([^\s}]+)\}/.exec(dumpsys)?.[1] ?? /mFocusedApp=ActivityRecord\{[^}]*?\su\d+\s([^\s}]+)/.exec(dumpsys)?.[1];
+
+/** What is in front on an Android device: a permission prompt by its package, else the focused window; empty when adb cannot say. */
+export const androidInFront = async (serial: string): Promise<{ prompt?: string; window?: string }> => {
+  try {
+    const { stdout } = await run('adb', ['-s', serial, 'shell', 'dumpsys', 'window'], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
+    const prompt = permissionPromptOf(stdout);
+    const window = focusedWindowOf(stdout);
+    return { ...(prompt ? { prompt } : {}), ...(window ? { window } : {}) };
+  } catch {
+    return {};
+  }
+};
+
+export const androidPermissionPrompt = async (serial: string): Promise<string | undefined> => (await androidInFront(serial)).prompt;

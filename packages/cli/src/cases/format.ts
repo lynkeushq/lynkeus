@@ -39,18 +39,45 @@ export const stepOf = (item: unknown, where = 'a step'): Step => {
   return { verb: keys[0]!, value: (item as Record<string, StepValue>)[keys[0]!]! };
 };
 
+/**
+ * One entry of a step list: a step, or an `on` block of them, blocks inside blocks included. A step inside nested
+ * blocks runs where every condition around it holds: their `on` joined with `&`.
+ */
+const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
+  const entry = item as Record<string, unknown> | null;
+  if (entry && typeof entry === 'object' && !Array.isArray(entry) && 'do' in entry) {
+    if (typeof entry.on !== 'string') throw new Error(`${where} has \`do\` without \`on\``);
+    const on = outer ? `${outer}&${entry.on}` : entry.on;
+    const inner = Array.isArray(entry.do) ? entry.do : [entry.do];
+    return inner.flatMap((s, j) => blockSteps(s, `${where}.do[${j}]`, on));
+  }
+  const step = stepOf(item, where);
+  const url =
+    step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : (step.value as { route?: unknown } | null)?.route) : undefined;
+  if (url) throw new Error(`${where}: ${url}`);
+  return [{ ...step, ...(outer ? { on: outer } : {}) }];
+};
+
+/**
+ * Why a mock route that is a full URL (`GET https://api.example.com/v1/me`) is refused, with the route to write: a rule
+ * matches a request by its path and query, on every host Lynkeus drives (the agent, headless, FastSim), so a URL there
+ * never matches anything. Undefined for any other route.
+ */
+export const fullUrlRoute = (route: unknown): string | undefined => {
+  if (typeof route !== 'string') return undefined;
+  const parts = route.trim().split(/\s+/);
+  const method = parts.length > 1 && /^[A-Za-z]+$/.test(parts[0]!) ? parts[0] : undefined;
+  const address = method ? parts.slice(1).join(' ') : route.trim();
+  const url = /^[a-z][a-z\d+.-]*:\/\/[^/?#\s]*(\S*)$/i.exec(address);
+  if (!url) return undefined;
+  const path = url[1]!.startsWith('/') ? url[1]! : `/${url[1]}`;
+  return `the mock route ${JSON.stringify(route)} is a full URL, and a rule matches a request by its path and query, never its address, so it would match nothing: write ${JSON.stringify(`${method ? `${method} ` : ''}${path}`)} (it matches that path on any host)`;
+};
+
 const stepsOf = (list: unknown, file: string, section: string): Step[] => {
   if (list === undefined || list === null) return [];
   if (!Array.isArray(list)) throw new Error(`${file}: ${section} is not a list`);
-  return list.flatMap((item, i) => {
-    const entry = item as Record<string, unknown> | null;
-    if (entry && typeof entry === 'object' && 'do' in entry) {
-      if (typeof entry.on !== 'string') throw new Error(`${file}: ${section}[${i}] has \`do\` without \`on\``);
-      const inner = Array.isArray(entry.do) ? entry.do : [entry.do];
-      return inner.map((s, j) => ({ ...stepOf(s, `${file}: ${section}[${i}].do[${j}]`), on: entry.on as string }));
-    }
-    return [stepOf(item, `${file}: ${section}[${i}]`)];
-  });
+  return list.flatMap((item, i) => blockSteps(item, `${file}: ${section}[${i}]`));
 };
 
 // `# 3 A wrong PIN`, or `# 3b …`: a comment line that opens a numbered section of the steps.
@@ -149,6 +176,19 @@ export const readCases = (file: string): Case[] => {
   });
 };
 
+/**
+ * Cases of different files under one id, said with the files; undefined when every id is one file's. A run, its
+ * retry, the flake ledger and the frames are all keyed by id: two files under one could not be told apart.
+ */
+export const duplicateIds = (cases: Pick<Case, 'id' | 'file'>[]): string | undefined => {
+  const files = new Map<string, Set<string>>();
+  for (const c of cases) files.set(c.id, (files.get(c.id) ?? new Set()).add(c.file));
+  const twice = [...files].filter(([, f]) => f.size > 1);
+  if (twice.length === 0) return undefined;
+  const listed = twice.map(([id, f]) => `${id} (${[...f].join(', ')})`).join('; ');
+  return `case files share an id, so their results could not be told apart: ${listed}. Give each its own id (the frontmatter's id, else the file name)`;
+};
+
 /** `a.b.0.c` into a value; `a.*.b` collects b from every element of the list a. */
 export const dig = (json: unknown, dotted: string): unknown => {
   const star = dotted.indexOf('.*.');
@@ -186,10 +226,12 @@ export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = 
     const body = macros[step.verb];
     if (!body || within.includes(step.verb)) return [step];
     const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
-    const inner = body.flatMap((raw) => {
+    const open = (raw: unknown): unknown[] => {
       const entry = raw as Record<string, unknown> | null;
-      const items = entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]) : [raw];
-      return items.flatMap((item) => {
+      return entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap(open) : [raw];
+    };
+    const inner = body.flatMap((raw) => {
+      return open(raw).flatMap((item) => {
         try {
           const sub = stepOf(item);
           return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(step.on ? { on: step.on } : {}) }];

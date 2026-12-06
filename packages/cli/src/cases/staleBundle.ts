@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -87,34 +88,31 @@ export type StaleBundle = {
   newest: string;
 };
 
-/**
- * The FastSim bundle a host command runs, when it is older than the app's code: a run on it would test the app as it
- * was. Undefined when it is current, or when the command runs no bundle that can be checked.
- */
-/** The app and platform a bundle was made for, as fastsim-bundle recorded them (bundle.json, else host.args). */
-const bundleFacts = (bundle: string, appDir: string): Omit<StaleBundle, 'newest'> => {
+/** The app and platform a bundle was made for, as fastsim-bundle recorded them (bundle.json, else host.args), else `platform`. */
+const bundleFacts = (bundle: string, appDir: string, platform?: string): Omit<StaleBundle, 'newest'> => {
   let app = appDir;
-  let platform: string | undefined;
+  let recorded: string | undefined;
   try {
-    const recorded = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { app?: unknown; platform?: unknown };
-    if (typeof recorded.app === 'string' && fs.existsSync(recorded.app)) app = recorded.app;
-    if (recorded.platform === 'ios' || recorded.platform === 'android') platform = recorded.platform;
+    const kept = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { app?: unknown; platform?: unknown };
+    if (typeof kept.app === 'string' && fs.existsSync(kept.app)) app = kept.app;
+    if (kept.platform === 'ios' || kept.platform === 'android') recorded = kept.platform;
   } catch {
-    // made before fastsim-bundle recorded its app
+    // A bundle made before fastsim-bundle recorded its app (the project's folder is the app), or none made yet.
   }
-  if (!platform)
-    platform = /--platform (\w+)/.exec(
-      (() => {
-        try {
-          return fs.readFileSync(path.join(bundle, 'host.args'), 'utf8');
-        } catch {
-          return '';
-        }
-      })(),
-    )?.[1];
-  return { bundle, app, platform: platform ?? 'ios' };
+  if (!recorded) {
+    try {
+      recorded = /--platform (\w+)/.exec(fs.readFileSync(path.join(bundle, 'host.args'), 'utf8'))?.[1];
+    } catch {
+      // no host.args either: fastsim-bundle's own default
+    }
+  }
+  return { bundle, app, platform: recorded ?? platform ?? 'ios' };
 };
 
+/**
+ * The FastSim bundle a host command runs, when it is older than the app's code: a run on it would test the app as it
+ * was. Undefined when it is current, or when the command runs no bundle that can be checked (or none is made yet).
+ */
 export const staleBundle = (command: string, appDir: string, skip: string[] = []): StaleBundle | undefined => {
   const bundle = fastsimBundleDir(command, appDir);
   if (!bundle) return undefined;
@@ -124,39 +122,51 @@ export const staleBundle = (command: string, appDir: string, skip: string[] = []
   } catch {
     return undefined;
   }
-  let app = appDir;
-  let platform: string | undefined;
-  try {
-    const recorded = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { app?: unknown; platform?: unknown };
-    if (typeof recorded.app === 'string' && fs.existsSync(recorded.app)) app = recorded.app;
-    if (recorded.platform === 'ios' || recorded.platform === 'android') platform = recorded.platform;
-  } catch {
-    // A bundle made before fastsim-bundle recorded its app: the project's folder is the app.
-  }
-  if (!platform) {
-    try {
-      platform = /--platform (\w+)/.exec(fs.readFileSync(path.join(bundle, 'host.args'), 'utf8'))?.[1];
-    } catch {
-      // no host.args either: fastsim-bundle's own default
-    }
-  }
-  const found = { bundle, app, platform: platform ?? 'ios' };
+  const found = bundleFacts(bundle, appDir);
   // What the bundle was made from decides, by content; dates only when that cannot be told.
-  const changed = changedInput(bundle, app, built);
+  const changed = changedInput(bundle, found.app, built);
   if (changed !== undefined) return changed === null ? undefined : { ...found, newest: changed };
-  const newest = newestSource(app, skip, (file) => path.basename(file) === 'lynkeus.config.json');
+  const newest = newestSource(found.app, skip, (file) => notBundled(found.app, file));
   if (!newest || newest.mtimeMs <= built) return undefined;
-  return { ...found, newest: path.relative(app, newest.file) };
+  return { ...found, newest: path.relative(found.app, newest.file) };
 };
+
+// Files at the app's root that configure tools around it and that no bundle reads (a test runner, a linter, a danger
+// file, React Native's CLI): when the inputs cannot be told and dates decide, a change to one makes no bundle old. The
+// bundler's own (babel, metro, app.config, package.json) still count.
+const TOOL_ONLY =
+  /^(?:lynkeus\.config\.json|(?:jest|vitest|playwright|detox|eslint|prettier|stylelint|commitlint|lint-staged|husky|lefthook|knip|react-native)\.config\.[cm]?[jt]s|(?:jest\.setup|dangerfile)\.[cm]?[jt]s)$/;
+
+const notBundled = (app: string, file: string): boolean => path.dirname(file) === path.resolve(app) && TOOL_ONLY.test(path.basename(file));
 
 const shellWord = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`);
 
-/** The command that bundles the app again, as a person would type it. */
-export const rebundleCommand = (stale: StaleBundle, bundler: string | undefined): string =>
-  [bundler ? shellWord(bundler) : '<FastSim folder>/bin/fastsim-bundle', shellWord(stale.app), shellWord(stale.bundle), stale.platform].join(' ');
+/** The command that bundles the app again, as a person would type it, with what lynkeus.config.json adds to the environment in front. */
+export const rebundleCommand = (stale: Omit<StaleBundle, 'newest'>, bundler: string | undefined, env: Record<string, string> = {}): string =>
+  [
+    ...Object.entries(env).map(([name, value]) => `${name}=${shellWord(value)}`),
+    bundler ? shellWord(bundler) : '<FastSim folder>/bin/fastsim-bundle',
+    shellWord(stale.app),
+    shellWord(stale.bundle),
+    stale.platform,
+  ].join(' ');
 
 export type Bundling = { code: number | null; output: string };
 export type Bundle = (bundler: string, args: string[], o: { cwd: string; signal?: AbortSignal; env?: NodeJS.ProcessEnv }) => Promise<Bundling>;
+
+const bundleCarries = (bundle: string, value: string): boolean | undefined => {
+  const needle = Buffer.from(value);
+  let found: boolean | undefined;
+  for (const name of ['app.hbc', 'app.js']) {
+    try {
+      if (fs.readFileSync(path.join(bundle, name)).includes(needle)) return true;
+      found = false;
+    } catch {
+      // not in this bundle
+    }
+  }
+  return found;
+};
 
 /**
  * Whether a FastSim bundle carries the project's token, read from its bytes (Hermes keeps string literals as they
@@ -165,46 +175,89 @@ export type Bundle = (bundler: string, args: string[], o: { cwd: string; signal?
  */
 export const bundleToken = (bundle: string, token: string | undefined): 'present' | 'missing' | undefined => {
   if (!token) return undefined;
-  const needle = Buffer.from(token);
-  let found: boolean | undefined;
-  for (const name of ['app.hbc', 'app.js']) {
-    try {
-      const bytes = fs.readFileSync(path.join(bundle, name));
-      if (bytes.includes(needle)) return 'present';
-      found = false;
-    } catch {
-      // not in this bundle
-    }
+  const carries = bundleCarries(bundle, token);
+  return carries === undefined ? undefined : carries ? 'present' : 'missing';
+};
+
+/** A file in the share folder of the FastSim whose fastsim-run a host command starts; undefined when it has none. */
+const kitShare = (command: string | undefined, cwd: string, name: string): string | undefined => {
+  const run = command ? RUN.exec(command)?.[1] : undefined;
+  if (!run) return undefined;
+  try {
+    return fs.readFileSync(path.join(path.dirname(path.dirname(path.resolve(cwd, unquote(run)))), 'share', name), 'utf8');
+  } catch {
+    return undefined;
   }
-  return found === false ? 'missing' : undefined;
+};
+
+/** What the FastSim a host command runs says it supports (one word each); none for an older one. */
+export const kitCapabilities = (command: string | undefined, cwd: string): string[] =>
+  (kitShare(command, cwd, 'capabilities') ?? '').split(/\s+/).filter(Boolean);
+
+/** The platform the FastSim a host command runs draws, as its share/platform says. */
+export const kitPlatform = (command: string | undefined, cwd: string): 'ios' | 'android' | undefined => {
+  const said = kitShare(command, cwd, 'platform')?.trim();
+  return said === 'ios' || said === 'android' ? said : undefined;
 };
 
 /**
  * Whether the FastSim a host command runs hands the app's agent the token it is started with (LYNKEUS_TOKEN), so a
  * bundle need not carry it.
  */
-/** What the FastSim a host command runs says it supports (one word each); none for an older one. */
-export const kitCapabilities = (command: string | undefined, cwd: string): string[] => {
-  const run = command ? RUN.exec(command)?.[1] : undefined;
-  if (!run) return [];
+export const kitGivesToken = (command: string, cwd: string): boolean => kitCapabilities(command, cwd).includes('host-token');
+
+/**
+ * The environment a bundle is made in: this process's, then what lynkeus.config.json adds (`build.env`, `apiUrl`),
+ * then the project's token where the app's bundler inlines it (Expo, and the babel plugin).
+ */
+export const bundleEnv = (token: string | undefined, project: Record<string, string> = {}): NodeJS.ProcessEnv => {
+  const env = { ...process.env, ...project };
+  return token ? { ...env, EXPO_PUBLIC_LYNKEUS_TOKEN: env.EXPO_PUBLIC_LYNKEUS_TOKEN || token, LYNKEUS_TOKEN: env.LYNKEUS_TOKEN || token } : env;
+};
+
+// Written beside a bundle Lynkeus made: which of the config's environment it was made with.
+const ENV_RECORD = 'build-env.json';
+
+const envDigest = (project: Record<string, string>): string =>
+  createHash('sha256')
+    .update(
+      Object.keys(project)
+        .sort()
+        .map((name) => `${name}=${project[name]}`)
+        .join('\n'),
+    )
+    .digest('hex');
+
+const recordedEnv = (bundle: string): string | undefined => {
   try {
-    const kit = path.dirname(path.dirname(path.resolve(cwd, unquote(run))));
-    return fs
-      .readFileSync(path.join(kit, 'share', 'capabilities'), 'utf8')
-      .split(/\s+/)
-      .filter(Boolean);
+    const kept = JSON.parse(fs.readFileSync(path.join(bundle, ENV_RECORD), 'utf8')) as { digest?: unknown };
+    return typeof kept.digest === 'string' ? kept.digest : undefined;
   } catch {
-    return [];
+    return undefined;
   }
 };
 
-export const kitGivesToken = (command: string, cwd: string): boolean => kitCapabilities(command, cwd).includes('host-token');
+const recordEnv = (bundle: string, project: Record<string, string>): void => {
+  try {
+    fs.writeFileSync(path.join(bundle, ENV_RECORD), `${JSON.stringify({ names: Object.keys(project).sort(), digest: envDigest(project) })}\n`);
+  } catch {
+    // A bundle folder that cannot be written is checked by its bytes next time.
+  }
+};
 
-/** The environment a bundle is made in: the project's token where the app's bundler inlines it (Expo, and the babel plugin). */
-export const bundleEnv = (token: string | undefined): NodeJS.ProcessEnv =>
-  token
-    ? { ...process.env, EXPO_PUBLIC_LYNKEUS_TOKEN: process.env.EXPO_PUBLIC_LYNKEUS_TOKEN || token, LYNKEUS_TOKEN: process.env.LYNKEUS_TOKEN || token }
-    : process.env;
+/**
+ * Why a bundle was made with another environment than lynkeus.config.json gives, so its app calls another backend
+ * than the cases' fixtures: the config's environment changed since Lynkeus bundled it, or, for a bundle Lynkeus did
+ * not record, its bytes lack the API address the config gives (Hermes keeps string literals as they are).
+ */
+export const bundleEnvMismatch = (bundle: string, project: Record<string, string>, apiEnv?: string): string | undefined => {
+  const recorded = recordedEnv(bundle);
+  if (recorded !== undefined)
+    return recorded === envDigest(project) ? undefined : `was made with another environment than lynkeus.config.json gives now (build.env, apiUrl)`;
+  const address = apiEnv ? project[apiEnv] : undefined;
+  if (!apiEnv || !address || bundleCarries(bundle, address) !== false) return undefined;
+  return `does not carry ${apiEnv}=${address}, the address lynkeus.config.json gives, so its app calls another backend than the cases' fixtures`;
+};
 
 /** Why a bundle that still carries no token after bundling: the app's entry does not read it where the bundler sets it. */
 export const NO_TOKEN_FIX =
@@ -229,62 +282,114 @@ const spawnBundle: Bundle = (bundler, args, o) =>
 export type FreshBundle = { ok: true; note?: string } | { ok: false; text: string };
 
 /**
- * Makes sure a FastSim host command runs the app's current code: a stale bundle is bundled again with the
- * fastsim-bundle beside the command's fastsim-run, and when that is not there or fails, the run is refused with the
- * command to run. A run never goes on to report on code older than the app's.
+ * Makes sure a FastSim host command runs the app's current code: a bundle folder with no bundle in it yet is made, and
+ * a stale bundle is bundled again, both with the fastsim-bundle beside the command's fastsim-run; when that is not
+ * there or fails, the run is refused with the command to run. A run never goes on to report on code older than the
+ * app's. `platform` is what a bundle not made yet draws (default: the platform of the command's FastSim).
  */
 export const freshBundle = async (
   command: string,
   appDir: string,
-  o: { skip?: string[]; log?: (line: string) => void; signal?: AbortSignal; bundle?: Bundle; envPath?: string; token?: string } = {},
+  o: {
+    skip?: string[];
+    log?: (line: string) => void;
+    signal?: AbortSignal;
+    bundle?: Bundle;
+    envPath?: string;
+    token?: string;
+    /** What lynkeus.config.json adds to the bundler's environment (`projectBuildEnv`). */
+    env?: Record<string, string>;
+    /** The variable the app reads its API address from. */
+    apiEnv?: string;
+    /** The platform to make a bundle for when there is none yet. */
+    platform?: string;
+  } = {},
 ): Promise<FreshBundle> => {
+  const project = o.env ?? {};
   // A bundle with no token keeps its agent off, unless the host hands it the token: as stale as one on old code.
   const tokenless = (b: string) => !kitGivesToken(command, appDir) && bundleToken(b, o.token) === 'missing';
   const dir = fastsimBundleDir(command, appDir);
-  const stale = staleBundle(command, appDir, o.skip) ?? (dir && tokenless(dir) ? { ...bundleFacts(dir, appDir), newest: '' } : undefined);
-  if (!stale) return { ok: true };
   const bundler = fastsimBundler(command, appDir, o.envPath ?? process.env.PATH);
-  const again = `${o.token ? 'EXPO_PUBLIC_LYNKEUS_TOKEN="$(cat .lynkeus/token)" ' : ''}${rebundleCommand(stale, bundler)}`;
-  const older = stale.newest
-    ? `the FastSim bundle at ${stale.bundle} is older than ${stale.newest}`
-    : `the FastSim bundle at ${stale.bundle} carries no Lynkeus token, so its app's agent stays off and never attaches (it was bundled without EXPO_PUBLIC_LYNKEUS_TOKEN)`;
+  // With no fastsim-bundle at hand the command is not a FastSim kit's own (a wrapper of the project's): its host says
+  // what it lacks.
+  const missing = !!dir && !!bundler && !fs.existsSync(path.join(dir, 'app.hbc'));
+  const old = missing ? undefined : staleBundle(command, appDir, o.skip);
+  const facts = missing ? bundleFacts(dir, appDir, o.platform ?? kitPlatform(command, appDir)) : (old ?? (dir ? bundleFacts(dir, appDir) : undefined));
+  const noToken = !missing && !old && facts !== undefined && tokenless(facts.bundle);
+  const mismatch = !missing && !old && facts && !noToken ? bundleEnvMismatch(facts.bundle, project, o.apiEnv) : undefined;
+  // What is wrong with it now, and what was once it is bundled again.
+  const [why, was] = missing
+    ? ['is not there yet', 'there was none']
+    : old
+      ? [`is older than ${old.newest}`, `it was older than ${old.newest}`]
+      : noToken
+        ? [
+            "carries no Lynkeus token, so its app's agent stays off and never attaches (it was bundled without EXPO_PUBLIC_LYNKEUS_TOKEN)",
+            'it carried no Lynkeus token',
+          ]
+        : mismatch
+          ? [mismatch, "its environment was not lynkeus.config.json's"]
+          : [undefined, undefined];
+  if (!facts || !why) return { ok: true };
+  const again = `${o.token ? 'EXPO_PUBLIC_LYNKEUS_TOKEN="$(cat .lynkeus/token)" ' : ''}${rebundleCommand(facts, bundler, project)}`;
+  const older = missing ? `there is no FastSim bundle at ${facts.bundle} yet` : `the FastSim bundle at ${facts.bundle} ${why}`;
+  const doing = missing ? `making it for ${facts.platform}` : 'bundling it again';
   if (!bundler)
-    return { ok: false, text: `${older}, and no fastsim-bundle is beside the host command's fastsim-run; bundle it again, then run again:\n  ${again}` };
-  o.log?.(`${older}; bundling it again: ${again}`);
+    return {
+      ok: false,
+      text: `${older}, and no fastsim-bundle is beside the host command's fastsim-run; bundle it again, then run again:\n  ${again}`,
+    };
+  o.log?.(`${older}; ${doing}: ${again}`);
   const t0 = Date.now();
   // Read before the bundler starts: a file edited while it runs is then still a change next time.
-  const inputs = bundleInputs(stale.bundle, stale.app);
-  const before = inputs && snapshotInputs(stale.app, inputs);
-  const hbc = path.join(stale.bundle, 'app.hbc');
+  const inputs = bundleInputs(facts.bundle, facts.app);
+  const before = inputs && snapshotInputs(facts.app, inputs);
+  const hbc = path.join(facts.bundle, 'app.hbc');
   const builtBefore = fs.statSync(hbc, { throwIfNoEntry: false })?.mtimeMs;
-  const done = await (o.bundle ?? spawnBundle)(bundler, [stale.app, stale.bundle, stale.platform], {
-    cwd: stale.app,
+  // fastsim-bundle keeps Metro's cache in the bundle folder, and Metro keys it without the environment: a module
+  // transformed with the old environment would keep the old address inlined.
+  const recorded = recordedEnv(facts.bundle);
+  if (recorded !== envDigest(project) && (recorded !== undefined || Object.keys(project).length > 0))
+    fs.rmSync(path.join(facts.bundle, '.metro-tmp'), { recursive: true, force: true });
+  const done = await (o.bundle ?? spawnBundle)(bundler, [facts.app, facts.bundle, facts.platform], {
+    cwd: facts.app,
     signal: o.signal,
-    env: bundleEnv(o.token),
+    env: bundleEnv(o.token, project),
   });
   const builtNow = fs.statSync(hbc, { throwIfNoEntry: false })?.mtimeMs;
-  if (done.code === 0 && before && builtNow !== undefined && builtNow !== builtBefore) keepInputs(stale.bundle, builtNow, before);
+  if (done.code === 0 && before && builtNow !== undefined && builtNow !== builtBefore) keepInputs(facts.bundle, builtNow, before);
   if (done.code !== 0) {
     const tail = done.output.trim().split('\n').slice(-15).join('\n');
     return {
       ok: false,
-      text: `${older}, and bundling it again failed (${done.code === null ? 'it did not finish' : `exit ${done.code}`}); fix that and run:\n  ${again}${tail ? `\n${tail}` : ''}`,
+      text: `${older}, and ${doing} failed (${done.code === null ? 'it did not finish' : `exit ${done.code}`}); fix that and run:\n  ${again}${tail ? `\n${tail}` : ''}`,
     };
   }
+  if (builtNow === undefined)
+    return { ok: false, text: `${older}, and fastsim-bundle ended without an error yet left no app.hbc there; run it yourself to see why:\n  ${again}` };
+  recordEnv(facts.bundle, project);
   const still = staleBundle(command, appDir, o.skip);
-  if (!still && tokenless(stale.bundle))
+  if (!still && tokenless(facts.bundle))
     return {
       ok: false,
-      text: `the FastSim bundle at ${stale.bundle} still carries no Lynkeus token after bundling it again with EXPO_PUBLIC_LYNKEUS_TOKEN and LYNKEUS_TOKEN set: ${NO_TOKEN_FIX}`,
+      text: `the FastSim bundle at ${facts.bundle} still carries no Lynkeus token after bundling it again with EXPO_PUBLIC_LYNKEUS_TOKEN and LYNKEUS_TOKEN set: ${NO_TOKEN_FIX}`,
     };
   if (still)
     return {
       ok: false,
       text: `the FastSim bundle at ${still.bundle} is still older than ${still.newest} after bundling it again (did it change while bundling, or is it dated in the future?); run again: this run would test old code`,
     };
+  const address = o.apiEnv ? project[o.apiEnv] : undefined;
+  const unread =
+    o.apiEnv && address && bundleCarries(facts.bundle, address) === false
+      ? `; ⚠ it still does not carry ${o.apiEnv}=${address}: the app does not inline process.env.${o.apiEnv} when it is bundled, so FastSim calls the address the app falls back to`
+      : '';
+  const took = ((Date.now() - t0) / 1000).toFixed(1);
   return {
     ok: true,
-    note: `bundled ${stale.bundle} again in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${stale.newest ? `it was older than ${stale.newest}` : 'it carried no Lynkeus token'}`,
+    note: missing
+      ? `made the ${facts.platform} FastSim bundle at ${facts.bundle} in ${took} s: there was none${unread}`
+      : `bundled ${facts.bundle} again in ${took} s: ${was}${unread}`,
   };
 };
 

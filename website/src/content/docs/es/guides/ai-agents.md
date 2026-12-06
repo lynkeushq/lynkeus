@@ -108,7 +108,7 @@ Las herramientas básicas son:
 | `case_status` | En qué va una corrida: casos terminados, qué corre cada trabajo y en qué sección, cuánto falta. |
 | `case_here` | Arma un caso con la pantalla que la app muestra ahora, con verificaciones que ya pasan. |
 | `case_new` | Arma el borrador de un caso para una pantalla: cómo llegar (el camino de un caso que ya llega, si lo hay), qué preparar, qué falta verificar. |
-| `case_coverage` | A qué pantallas llegan los casos, a cuáles ninguno, cuáles nombra un caso aunque la app ya no las tenga, y qué pasos repiten varios casos y convendría reunir en una macro. |
+| `case_coverage` | A qué pantallas llegan los casos, a cuáles ninguno, cuáles nombra un caso aunque la app ya no las tenga, y qué pasos repiten varios casos y convendría reunir en una macro. Si la cobertura es baja, termina con las pantallas que conviene cubrir después, de la más barata a la más cara. Cuando le piden cubrir una app, el agente la alterna con escribir casos hasta que solo quedan pantallas que necesitan datos que no puede generar. |
 | `ci_setup` | Propone cómo correr los casos en CI en cada pull request y, cuando aceptas, escribe el flujo de GitHub que deja un comentario con los resultados. Mira [Ejecutar en CI](/es/guides/ci/#deja-que-ci-setup-escriba-el-flujo). |
 | `guide` con `capabilities` | Qué hace Lynkeus, con qué herramienta y qué necesita, para cuando preguntas «¿puede…?». |
 | `smoke` | Abre cada pantalla que no pide parámetros y dice cuáles tienen problemas. |

@@ -50,3 +50,22 @@ test('asking for a route accepts arriving with something open over it', () => {
     ['Checkout.Main#send-button'],
   );
 });
+
+test('a draft can ask for only the ways with a control to press, leaving out navigations the source shows no trigger for', () => {
+  const g = graph(['Home.Main', 'Promo.Main', 'Wallet.Main']);
+  for (const route of ['Home.Main', 'Promo.Main']) g.screens[route]!.file = `${route}.tsx`;
+  g.files = {
+    // Home sends the app to Promo from an effect, and Promo has a button to Wallet.
+    'Home.Main.tsx': { imports: [], selectors: [], navigates: [{ to: 'Promo.Main', line: 9, confidence: 'static', via: { kind: 'unknown' } }] },
+    'Promo.Main.tsx': {
+      imports: [],
+      selectors: [],
+      navigates: [{ to: 'Wallet.Main', line: 4, confidence: 'static', via: { kind: 'testId', testId: 'wallet-button' } }],
+    },
+  } as unknown as ScreenGraph['files'];
+  assert.deepEqual(
+    plan(g, 'Home.Main', 'Wallet.Main')?.map((s) => s.hint ?? s.press),
+    ['navigated from Home.Main.tsx:9 without a visible trigger', 'wallet-button'],
+  );
+  assert.equal(plan(g, 'Home.Main', 'Wallet.Main', [], 6, { triggered: true }), null);
+});

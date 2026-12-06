@@ -1,0 +1,90 @@
+/**
+ * Whether an action changed nothing, on a screen where something changes by itself (a balance that ticks, a counter
+ * that animates): what moves on its own between two reads after the action is left out of the comparison with
+ * before, in the app's tree and in the picture. Without this, a press lost on such a screen read as one that worked.
+ */
+import { PNG } from 'pngjs';
+
+import type { Screen } from 'lynkeus-protocol';
+
+/** The app's screen as the effect check compares it: where each element is and its state, apart from what it says. */
+export type Content = { head: string; keys: string[]; said: string[] };
+
+export const contentParts = (screen: Screen): Content => ({
+  head: `${screen.route ?? ''}|${screen.presenting?.testId ?? (screen.presenting ? 'layer' : '')}`,
+  keys: screen.elements.map(
+    (e) => `${e.testId ?? ''}:${e.enabled ? 1 : 0}${e.focused ? 'f' : ''}${e.hidden ?? ''}:${Math.round(e.frame.x)},${Math.round(e.frame.y)}`,
+  ),
+  said: screen.elements.map((e) => `${e.text ?? ''}:${e.value ?? ''}`),
+});
+
+/** Elements stand where they stood, in the same state, on the same route and layer: only what they say may differ. */
+export const samePlaces = (a: Content, b: Content): boolean => a.head === b.head && a.keys.length === b.keys.length && a.keys.every((k, i) => k === b.keys[i]);
+
+/** The elements whose words differ from `before`'s; undefined when anything else differs (a route, a place, a state). */
+export const saidDiffers = (before: Content, now: Content): number[] | undefined =>
+  samePlaces(before, now) ? now.said.flatMap((s, i) => (s === before.said[i] ? [] : [i])) : undefined;
+
+/** The elements whose words changed between reads taken after the action, with nothing done in between: they move by themselves. */
+export const ticking = (reads: Content[]): Set<number> => {
+  const moving = new Set<number>();
+  for (let r = 1; r < reads.length; r++) {
+    if (!samePlaces(reads[r - 1]!, reads[r]!)) continue;
+    for (const [i, s] of reads[r]!.said.entries()) if (s !== reads[r - 1]!.said[i]) moving.add(i);
+  }
+  return moving;
+};
+
+// Pixels are compared in cells this many pixels wide: a digit that ticks moves its neighbors' pixels as well.
+const CELL = 16;
+// What moves by itself is widened by this many cells on each side: the digits before the last tick less often.
+const REACH = 3;
+// More of the picture than this moving by itself is a screen in motion (a transition, a video): no judgement.
+const MOST = 0.25;
+// A channel that differs by no more than this is the same pixel (a PNG from a device is lossless; a host may dither).
+const NOISE = 2;
+
+const decode = (bytes: Buffer): PNG | undefined => {
+  try {
+    return PNG.sync.read(bytes);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The cells of the grid where two pictures of one size differ. */
+const differing = (a: PNG, b: PNG): Set<number> => {
+  const columns = Math.ceil(a.width / CELL);
+  const out = new Set<number>();
+  for (let y = 0; y < a.height; y++)
+    for (let x = 0; x < a.width; x++) {
+      const i = (y * a.width + x) * 4;
+      if (Math.abs(a.data[i]! - b.data[i]!) > NOISE || Math.abs(a.data[i + 1]! - b.data[i + 1]!) > NOISE || Math.abs(a.data[i + 2]! - b.data[i + 2]!) > NOISE) {
+        out.add(Math.floor(y / CELL) * columns + Math.floor(x / CELL));
+        x = (Math.floor(x / CELL) + 1) * CELL - 1;
+      }
+    }
+  return out;
+};
+
+/**
+ * Whether `before` and `after` differ only where the screen moves by itself, which `again` (taken a moment after
+ * `after`, with nothing done in between) shows. False when they differ elsewhere, when nothing moves by itself, when
+ * most of the picture moves, or when the pictures cannot be read as PNGs of one size.
+ */
+export const movedOnlyByItself = (before: Buffer, after: Buffer, again: Buffer): boolean => {
+  const [a, b, c] = [decode(before), decode(after), decode(again)];
+  if (!a || !b || !c || a.width !== b.width || a.width !== c.width || a.height !== b.height || a.height !== c.height) return false;
+  const columns = Math.ceil(a.width / CELL);
+  const rows = Math.ceil(a.height / CELL);
+  const moving = differing(b, c);
+  if (moving.size === 0 || moving.size > columns * rows * MOST) return false;
+  const near = new Set<number>();
+  for (const cell of moving) {
+    const [row, column] = [Math.floor(cell / columns), cell % columns];
+    for (let r = Math.max(0, row - REACH); r <= Math.min(rows - 1, row + REACH); r++)
+      for (let k = Math.max(0, column - REACH); k <= Math.min(columns - 1, column + REACH); k++) near.add(r * columns + k);
+  }
+  for (const cell of differing(a, b)) if (!near.has(cell)) return false;
+  return true;
+};

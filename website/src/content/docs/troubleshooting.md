@@ -112,7 +112,7 @@ A server left by another project cannot drive your app. Each project has its own
 
 ### An app dialed in with another project's token
 
-**What you see.** `status` says `✗ an app is attached (port 8123): one dialed in with another project's token and was refused`. Other commands end with `An app dialed in once with another token and was refused…`.
+**What you see.** `status` says `✗ an app is attached (port 8123): one dialed in with another project's token and was refused`. Other commands end with `An app (Other App on ios) dialed in 3 times with another token and was refused…`, naming the app as it names itself. It does not keep this project's app out: once this project's build dials in, it attaches.
 
 **Why.** An app reached this driver and proved a token that is not this project's. Either it is another project's development build, or its bundle was made before this project's token changed.
 
@@ -200,7 +200,7 @@ lynkeus screen
 - When its words are listed, press its button by its text, as a person would: `lynkeus press "Not Now"`. To get past it in any step of any case, add it to [`cases.interruptions`](/reference/configuration/#casesinterruptions): `see` its text, `do` the press.
 - When the line says another process draws it (iOS draws "Save Password?" that way), nothing from inside the app can read or tap it. Relaunch the app, or answer it on the device. To keep a suite from meeting it, sign in through an app command (`qa.register`) rather than through the form.
 - iOS raises that sheet a moment after the form goes away, so it can appear inside the next case, after its own `reset` or sign-out. When a case has not yet pressed, typed or swiped and a step lands under a view another process draws, Lynkeus relaunches the app, runs the steps before it again (app commands, mocks, waits), runs the step again, and warns that it did. A save-password prompt whose words are listed is answered "Not Now". Each happens at most once per case, on a Simulator or device; after the case has touched the app, the step fails as before, since a relaunch would lose where it was.
-- A permission prompt the OS shows at launch, such as iOS's or Android's notifications request, leaves the app inactive, and its buttons are in no tree Lynkeus reads: `press "Don't Allow"` answers `No element matches`, now with this explanation. Answer it before the case: `lynkeus os permissions grant notifications` on Android, `grant camera`, `photos`, `location` and the like on both. The iOS Simulator cannot answer the notifications prompt beforehand; answer it once, and it is kept until the app is erased. With [AXe](https://github.com/cameroncooke/AXe) installed (`brew install cameroncooke/axe/axe`), `press "Allow"` answers it on the Simulator: Lynkeus runs your `axe` for a press by text that failed on an OS prompt, and for nothing else. Without it, answer the prompt in the Simulator by hand. When the app asks at launch and a fresh install meets it every time, have the app skip asking in a QA build: a command it registers (`qa.register`) or a debug flag it reads, so cases never meet the prompt.
+- A permission prompt the OS shows at launch, such as iOS's or Android's notifications request, leaves the app inactive, and its buttons are in no tree Lynkeus reads: `press "Don't Allow"` answers `No element matches`, now with this explanation. On Android the prompt is an activity of its own, so the app reads as gone to the background instead; a case that fails under it says an Android permission prompt was in front. When something else is in front on Android, the failure names the focused window (`in front: com.android.settings/…`), and when the step kept no screenshot it attaches a picture of the device, saved under `.lynkeus/runs/away/`. Answer it before the case: `lynkeus os permissions grant notifications` on Android (the grant lasts until the app is reinstalled or its data cleared), `grant camera`, `photos`, `location` and the like on both. The iOS Simulator cannot answer the notifications prompt beforehand; answer it once, and it is kept until the app is erased. With [AXe](https://github.com/cameroncooke/AXe) installed (`brew install cameroncooke/axe/axe`), `press "Allow"` answers it on the Simulator: Lynkeus runs your `axe` for a press by text that failed on an OS prompt, and for nothing else. Without it, answer the prompt in the Simulator by hand. When the app asks at launch and a fresh install meets it every time, have the app skip asking in a QA build: a command it registers (`qa.register`) or a debug flag it reads, so cases never meet the prompt.
 - On a development build with expo-dev-client, the same line on the first launch is usually Expo's dev-menu onboarding sheet ("This is the developer menu… Continue"), drawn natively outside React. `lynkeus setup` marks it seen after a fresh build and launches the app once more without it; otherwise `lynkeus status` marks it seen on every booted Simulator and emulator, and the next launch of the app does not show it.
 
 React Native's own development banner ("Refreshing...", "Loading from Metro..."), which a development build or the Expo dev client shows at the top while Metro sends new code, is not a system view: Lynkeus knows its window by the class that handles its touches and leaves it out, and `idle`, and so each frame of a run, waits until it has gone. An app built with an older `lynkeus-agent` still lists it as `+system` until it is rebuilt.
@@ -214,6 +214,30 @@ React Native's own development banner ("Refreshing...", "Loading from Metro...")
 **Fix.** If the case meant it, bring the app back with `lynkeus os appstate active` and go on. If it did not, the control is not the one the case wanted.
 
 In a run, the case that leaves the app in the background is the one whose failure says so: `this case left the app in the background: a press opened https://…`. The next case does not inherit it. Before a case starts on a simulator, emulator or phone, Lynkeus brings the app back to the front the way it launches it (`simctl launch`, the launcher intent), so the app keeps its state, and relaunches it only if it does not come back. That needs the app's id: `app` in `lynkeus.config.json` or `--app`. A `crawl` does the same after each such press, and lists the press as one that left the app.
+
+### A press lands but opens nothing on a screen that just appeared
+
+**What you see.** Right after a screen appears, a press answers as if it worked, but nothing opens, and the next step fails. The step's error ends with `the control moved while it was pressed (from x,y to x,y): content above it was still loading`.
+
+**Why.** Content above the control was still arriving (a banner, an image, a list that loads after the screen) and pushed it down while the finger came down. The tap landed where the control used to be. On a device, a press already waits up to a second for a screen that is still committing to stop moving. A layout that shifts later than that, or one that never goes quiet, can still move a control under the finger.
+
+**Fix.** Put `app.idle` before the press in the case (`- app.idle: { quiet: 500 }` for content that arrives in stages), or wait for what pushes the control (`app.wait` for the banner). Avoid a fixed sleep.
+
+### An in-app browser is in front of the app
+
+**What you see.** After a press that opens a link inside the app (a "How it works" page, the terms), every press fails with `is under a view the app did not draw`, and `screen` starts with `! a view the app did not draw is in front of it`.
+
+**Why.** An in-app browser (`SFSafariViewController` on iOS, a Custom Tab on Android) or a native SDK's screen sits over the app, and the app is still in the foreground. Lynkeus can neither read that view nor press its close button.
+
+**Fix.** In a case, don't press the control that opens it, or relaunch the app after it (`app.relaunch`). A `crawl` handles it on its own: it lists the press as one that left the app, relaunches the app to close the view, and goes on from where it was.
+
+### React Native's LogBox covers the app
+
+**What you see.** In a development build, a step or `press` fails and its error ends with `React Native's LogBox is up (its full-screen inspector covers the app) with an error: "…"`, or `screen` starts with that line. With the notification bar, the line says it covers the bottom of the app instead.
+
+**Why.** The app logged an error (`console.error`), threw one during render, or hit an uncaught exception, and LogBox put it on screen. The bar sits over tab bars and bottom buttons; the inspector takes the whole screen in a window of its own. The quoted text is the app's own error, and often a real bug worth reporting.
+
+**Fix.** Fix the error if you can. To keep LogBox out of runs anyway, set `"logbox": "dismiss"` in `lynkeus.config.json`: the agent closes LogBox each time it comes up, and every error it showed is still listed in the case's warnings and in the crawl's problems. There is no need for `LogBox.ignoreAllLogs` in an app command. Release builds have no LogBox.
 
 ### On Android, every control reads `~covered`
 
@@ -302,6 +326,17 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 - **The backend.** If a test waits seconds after login, the time is your backend answering, not the agent.
 
 **Fix.** For the first, keep one connection open with `lynkeus session`, or run cases with `lynkeus case run`. For the second, `lynkeus requests` shows how long each request took.
+
+### `press timed out after 20000ms and 10000ms more: …`
+
+**Why.** The app did not answer within the call's timeout, nor in the grace after it. Lynkeus waits that extra half of the timeout, up to 10 s, when the app may still be working on the call. The end of the message tells the two cases apart:
+
+- **`nothing came from the app meanwhile, not even its heartbeat`**: its JavaScript thread was blocked the whole time. Usually a long render on a loaded machine: many hosts at once, or a slow backend whose data all arrives together.
+- **`the app's JavaScript was free the whole time (its heartbeats came)`**: the command itself was still waiting for the screen to settle, a request or the host.
+
+Either way the command may have done its work: a press may have landed and changed the screen.
+
+**Fix.** Look at the screen the next step finds before blaming the press. When it happens under `--jobs`, run fewer hosts at once: a development backend often keeps up with about two apps. When the command was waiting, `lynkeus requests` shows which request was slow.
 
 ### In an Expo app, the tabs are not listed and cannot be pressed
 

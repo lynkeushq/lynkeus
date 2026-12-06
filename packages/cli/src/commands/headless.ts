@@ -14,13 +14,13 @@ import { configFile, DEFAULT_PORT, type LynkeusConfig, lynkeusDir, portFromEnv, 
 import { readJson, writeJson } from '../files.js';
 import { prepareDevMenu } from '../device/devMenu.js';
 import { describeHolder, portHolder } from '../device/portHolder.js';
-import { type DeviceInfo, reverseAndroid } from '../device/devices.js';
+import { androidReversePorts, type DeviceInfo, reverseAndroid } from '../device/devices.js';
 import { describeExplanations, explainError } from '../knowledge/errors.js';
 import { type Ctx, define } from '../registry.js';
-import { laneLabel } from '../runtime.js';
+import { laneLabel, moduleFix, withoutModule } from '../runtime.js';
 import { doctor } from './doctor.js';
 import { runtimeAt } from '../runtimes/index.js';
-import { fastsimCacheNote, installedFastsim, installedKit, fastsimRefusal } from './fastsim.js';
+import { fastsimCacheNote, fastsimEntitlement, fastsimRefusal, installedFastsim, installedKit } from './fastsim.js';
 import { runHost } from './hostProcess.js';
 import { ciCheck } from './ciSetup.js';
 import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } from './init.js';
@@ -30,7 +30,7 @@ import { declaredTargets, TARGETS } from '../cases/onTargets.js';
 import { bundlePlatform, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
-import { detectApiEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
+import { detectApiEnv, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
 
 const ENTRY_FLAG = { entry: { type: 'string' as const, help: 'the headless entry (or `entry` in lynkeus.config.json)', value: 'file' } };
 const entryOf = (ctx: Ctx): string => headlessEntryOf(ctx.root, ctx.config, ctx.flags.entry as string | undefined);
@@ -64,20 +64,14 @@ hostApp(() => <entry.App />, { ${options.join(', ')} });
 
 const JEST_CONFIGS = ['jest.config.js', 'jest.config.cjs', 'jest.config.mjs', 'jest.config.ts', 'jest.config.json'];
 
-const apiFromConfig = (config: LynkeusConfig, apiEnv: string | undefined): Record<string, string> => {
-  if (!config.apiUrl) return {};
-  if (!apiEnv)
-    process.stderr.write('lynkeus: apiUrl is set but the app reads no address from the environment that lynkeus found; set apiEnv in lynkeus.config.json\n');
-  return apiEnv ? { [apiEnv]: config.apiUrl } : {};
-};
-
 /**
- * A jest cache of its own for each API base. Babel inlines `process.env` into the code it transforms and jest
- * keeps that output, so a host started with another API address kept calling the first one it was started with.
+ * A jest cache of its own for each API base and `build.env`. Babel inlines `process.env` into the code it transforms
+ * and jest keeps that output, so a host started with another API address kept calling the first one it was started with.
  */
-export const cacheFor = (root: string, env: Record<string, string | undefined>, apiEnv?: string): string => {
+export const cacheFor = (root: string, env: Record<string, string | undefined>, apiEnv?: string, more: string[] = []): string => {
+  const names = [...new Set([...(apiEnv ? [apiEnv] : []), ...more])].sort();
   const key = createHash('sha256')
-    .update(apiEnv ? `${apiEnv}=${env[apiEnv] ?? ''}` : '')
+    .update(names.map((name) => `${name}=${env[name] ?? ''}`).join('\n'))
     .digest('hex')
     .slice(0, 12);
   return path.join(lynkeusDir(root), 'jest-cache', key);
@@ -182,11 +176,45 @@ const jestDefaults = (root: string): string[] => {
   return flags;
 };
 
+/**
+ * The folder the Metro on `port` serves, from the header the React Native CLI's status page sends; undefined when
+ * none answers or it does not say (Expo's own server).
+ */
+export const metroRootOn = async (port: number): Promise<string | undefined> => {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(1500) });
+    return (await r.text()).includes('packager-status:running') ? (r.headers.get('X-React-Native-Project-Root') ?? undefined) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Why the Metro serving `served` is not this app's at `root`, or undefined when it is: the same folder, or one inside
+ * the other (a monorepo runs Metro at its top). Another worktree's Metro on the port hands this app the other's code.
+ */
+export const foreignMetro = (root: string, served: string | undefined, port: number): string | undefined => {
+  if (!served) return undefined;
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const [ours, theirs] = [real(root), real(served)];
+  const inside = (a: string, b: string) => a === b || a.startsWith(`${b}${path.sep}`);
+  if (inside(ours, theirs) || inside(theirs, ours)) return undefined;
+  return `port ${port} is held by a Metro serving ${theirs}, not this app (${ours}): an app opened now loads that project's JavaScript. Stop that Metro, or give this app a port of its own (RCT_METRO_PORT=8082 for setup and the build)`;
+};
+
 /** The status line for the app on the driver's port, from its latest hello; none is an app that was attached and left. */
 export const attachedCheck = (hello: HelloEvent | null, attachFix: string): { what: string; ok: boolean; fix?: string } => {
   if (!hello) return { what: 'an app is attached', ok: false, fix: `the app that was attached is gone (crashed or closed): start it again; ${attachFix}` };
   const name = hello.app?.runtime === 'headless' ? 'headless host' : String(hello.app?.name ?? hello.platform);
-  return { what: `an app is attached (${name === hello.platform ? name : `${name}, ${hello.platform}`})`, ok: true };
+  const what = `an app is attached (${name === hello.platform ? name : `${name}, ${hello.platform}`}${hello.appId ? `, ${hello.appId}` : ''})`;
+  if (withoutModule(hello)) return { what: `${what}, without the Lynkeus native module`, ok: false, fix: moduleFix(hello.platform, hello.appId) };
+  return { what, ok: true };
 };
 
 /**
@@ -305,7 +333,11 @@ export const proposeCasesTargets = (root: string, config: LynkeusConfig, kits: P
   const tried = headlessRecord(root);
   const fastsimTried = fastsimRecord(root);
   const fastsimFails = fastsimTried.passed === 0 && (fastsimTried.failed > 0 || !!fastsimNeverStarted(root));
-  const proposed = proposeTargets({ fastsim: fastsimFails ? [] : kits, platforms: appPlatforms(root), headlessFails: tried.passed === 0 && tried.failed > 0 });
+  const proposed = proposeTargets({
+    fastsim: fastsimFails ? [] : kits,
+    platforms: appPlatforms(root),
+    headlessFails: tried.passed === 0 && tried.failed > 0 && !tried.rendered,
+  });
   const from = `${kits.length ? 'the FastSim installed here' : 'this machine (no FastSim installed)'} and the app's platforms`;
   if (write === undefined)
     return `cases.targets: none declared; proposed ${JSON.stringify(proposed)} (from ${from}). Where a case must pass is the person's call: ask them, then write it (\`lynkeus init --targets proposed\`, or --targets headless,ios)`;
@@ -356,7 +388,7 @@ export const headlessCommands = [
     group: 'drive',
     summary: 'What this project has of Lynkeus and what is missing: the agent, the token, a running app, cases, reports',
     details:
-      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended. `--offline` skips waiting for the app and those calls.',
+      'The first thing to call in a project you do not know: each line that fails says what fixes it. With a reports key, one call checks it works and that the organization’s plan takes this project; the key is never printed. With FastSim installed, one call asks whether it may start, and an unusable one is not recommended; without it, whether the signed-in organization has it (asked once a day and kept). `--offline` skips waiting for the app and those calls.',
     flags: { offline: { type: 'boolean', help: 'check the files only; do not wait for a running app' } },
     needs: 'nothing',
     mcp: 'core',
@@ -398,6 +430,11 @@ export const headlessCommands = [
           checks.push(attachFailureCheck(error, port, runtime.attachFix, taken ? describeHolder(port, await portHolder(port), ctx.root) : undefined));
         }
       }
+      if (!offline) {
+        const metroPort = Number(process.env.RCT_METRO_PORT ?? 8081);
+        const foreign = foreignMetro(ctx.root, await metroRootOn(metroPort), metroPort);
+        if (foreign) checks.push({ what: `Metro on port ${metroPort} serves this app`, ok: false, fix: foreign });
+      }
       const dir = path.resolve(ctx.config.cases?.base ?? ctx.root, ctx.config.cases?.dir ?? 'cases');
       const cases = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !/^(README|FORMAT|CATALOG)\.md$/i.test(f)).length : 0;
       checks.push({
@@ -408,16 +445,20 @@ export const headlessCommands = [
       checks.push(await reportsCheck(ctx.root, ctx.config, { offline }));
       checks.push(ciCheck(ctx.root, { offline, config: ctx.config }));
       const found = machine ? await machine : undefined;
-      const reversed = found ? await reverseAndroid(port, found.android) : [];
+      const reversed = found ? await reverseAndroid(port, found.android, androidReversePorts(ctx.config)) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
       const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
+      // Without FastSim installed, whether the organization has it: what decides if installing it is worth suggesting.
+      const entitled = offline || installedFastsim().length ? undefined : (await fastsimEntitlement())?.enabled;
       const fastsimDied = isAppFolder(ctx.root) ? fastsimNeverStarted(ctx.root) : undefined;
       const where = runTargets({
         ...(refused ? { fastsimRefused: refused } : {}),
         ...(offline ? { fastsimUnchecked: true } : {}),
+        ...(entitled !== undefined ? { fastsimEntitled: entitled } : {}),
         attached,
         port,
         simulators: found?.simulators,
+        ...(found?.simulatorsError ? { simulatorsError: found.simulatorsError } : {}),
         android: found?.android.map((d) => ({ ...d, reversed: reversed.includes(d.id) })),
         headless: runtime.headlessCheck(ctx.root, entryOf(ctx)),
         headlessRecord: headlessRecord(ctx.root),
@@ -458,7 +499,7 @@ export const headlessCommands = [
     group: 'headless',
     summary: 'Host the app in Node (jest + RNTL) and wait for a driver; same protocol, no simulator',
     details:
-      "Needs the project's token: the one `lynkeus init` wrote to .lynkeus/token, or LYNKEUS_TOKEN in the environment. The app's API base comes from the environment variable `apiEnv` names, or else from `apiUrl` in lynkeus.config.json. LYNKEUS_PORT moves the host and its driver together; LYNKEUS_HOST says where the driver is listening, for a host that is not in the same place as its driver (a container dialling out, say). Arguments after `--` go to jest. When the host crashes, the last lines say what the error usually means.",
+      "Needs the project's token: the one `lynkeus init` wrote to .lynkeus/token, or LYNKEUS_TOKEN in the environment. The app's API base comes from the environment variable `apiEnv` names, or else from `apiUrl` in lynkeus.config.json; `build.env` there is set over the environment, as for the device build and FastSim bundles, so every target calls the same backend. LYNKEUS_PORT moves the host and its driver together; LYNKEUS_HOST says where the driver is listening, for a host that is not in the same place as its driver (a container dialling out, say). Arguments after `--` go to jest. When the host crashes, the last lines say what the error usually means.",
     flags: ENTRY_FLAG,
     aliases: ['headless'],
     needs: 'nothing',
@@ -502,10 +543,15 @@ export const headlessCommands = [
       // The config's native constants reach the host's environment, where the app's jest setup (installDefaultMocks) reads them before the app does.
       const nativeValues = nativeValuesEnv(ctx.config.cases?.nativeMocks, ctx.root);
       const apiEnv = apiEnvOf(ctx);
+      if (ctx.config.apiUrl && !apiEnv)
+        process.stderr.write(
+          'lynkeus: apiUrl is set but the app reads no address from the environment that lynkeus found; set apiEnv in lynkeus.config.json\n',
+        );
       const expoConfig = expoConfigJson(ctx.root);
+      // The same environment the device build and FastSim bundle get: `build.env` wins over the shell's, as there.
       const env = {
-        ...apiFromConfig(ctx.config, apiEnv),
         ...process.env,
+        ...projectBuildEnv(ctx.config, apiEnv),
         LYNKEUS_TOKEN: token,
         LYNKEUS_HEADLESS: '1',
         CI: '1',
@@ -515,7 +561,7 @@ export const headlessCommands = [
         // Date reads the time zone from the process; the mocks read LYNKEUS_TIME_ZONE. One setting moves both.
         ...(process.env.LYNKEUS_TIME_ZONE ? { TZ: process.env.LYNKEUS_TIME_ZONE } : {}),
       };
-      const cache = `--cacheDirectory=${cacheFor(ctx.root, env, apiEnv)}`;
+      const cache = `--cacheDirectory=${cacheFor(ctx.root, env, apiEnv, Object.keys(ctx.config.build?.env ?? {}))}`;
       const jest = jestCommand(ctx.root);
       return {
         code: await runHost(
@@ -573,7 +619,10 @@ export const headlessCommands = [
     summary: 'What Lynkeus mocks, and which native modules still need one',
     flags: {
       ...ENTRY_FLAG,
-      fix: { type: 'boolean', help: 'write stubs for the uncovered modules into the entry' },
+      fix: {
+        type: 'boolean',
+        help: "write stubs for the uncovered modules into the entry, and add lynkeus to the jest config's transformIgnorePatterns allow-list",
+      },
       explain: { type: 'string', help: 'turn a jest error into its usual cause and fix', value: 'text' },
     },
     needs: 'nothing',

@@ -66,6 +66,19 @@ export const candidates = (s: Screen, neverPress?: RegExp, backs?: RegExp, close
   });
 };
 
+/**
+ * A control that flips a setting rather than going somewhere: one the agent marks (role switch, checkbox, radio or
+ * togglebutton, a checked state), or a row that holds a native switch. What it changes can stay changed on the device.
+ */
+export const isToggle = (s: Screen, e: Element): boolean => {
+  if (e.toggle) return true;
+  return s.elements.some((inner) => {
+    if (inner.kind !== 'switch' && !inner.toggle) return false;
+    for (let p = inner.parent; p !== undefined; p = s.elements[p]?.parent) if (p === e.i) return true;
+    return false;
+  });
+};
+
 export const label = (e: Element) => ({ testId: e.testId, text: e.text?.slice(0, 40) });
 
 export const isCloser = (e: Element, closers: RegExp) => e.kind === 'button' && e.enabled && !e.covered && closers.test(words(e));

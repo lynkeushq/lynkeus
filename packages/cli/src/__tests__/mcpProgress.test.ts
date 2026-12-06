@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { caseCommands } from '../commands/cases.js';
 import type { TargetPlan } from '../cases/onTargets.js';
-import { growing, jobNotifier, progressNotifier, schemaFor } from '../mcp/server.js';
+import { growing, INSTRUCTIONS, jobNotifier, progressNotifier, schemaFor } from '../mcp/server.js';
 import type { Ctx } from '../registry.js';
 
 test('an MCP caller hears every event of a run, each case start, step and end, with a value that only grows', () => {
@@ -191,4 +191,11 @@ test('a 3-step case on two lanes reaches the MCP client as one notification per 
   assert.equal(sent[0], '▶ 2 case(s) on fastsim:ios, fastsim:android, 2 at a time');
   assert.match(sent.at(-1)!, /^■ 2 passed, 0 failed in /);
   assert.equal(sent.length, 1 + 2 * (1 + 3 * 2 + 1) + 1);
+});
+
+test('the MCP instructions stay within their budget and send a model asked to cover an app round the coverage loop', () => {
+  // Read by every client on connect and kept in its context for the whole session.
+  assert.ok(Buffer.byteLength(INSTRUCTIONS) <= 5000, `the instructions are ${Buffer.byteLength(INSTRUCTIONS)} bytes`);
+  assert.match(INSTRUCTIONS, /cover an app, repeat case_coverage and write cases until only screens needing data or backend state you cannot produce remain/);
+  assert.match(INSTRUCTIONS, /smoke checks every screen opens in one run; record start\/stop turns a flow you drive into a case/);
 });

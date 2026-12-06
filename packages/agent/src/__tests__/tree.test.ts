@@ -4,7 +4,7 @@ import { Dimensions, Platform } from 'react-native';
 
 import { touch } from '../native';
 import type { Element } from '../protocol';
-import { moveToViews, snapshotElements } from '../tree';
+import { controlAt, moveToViews, snapshotElements } from '../tree';
 
 type FakeFiber = {
   tag: number;
@@ -104,6 +104,27 @@ describe('snapshotElements', () => {
     expect(button?.frame).toEqual({ x: 10, y: 10, w: 100, h: 40 });
     expect(typeof button?.tag).toBe('number');
     expect(input?.value).toBe('••••');
+  });
+
+  it('marks a control that flips a state (a switch row, a checkbox) as a toggle, and a plain button not', () => {
+    install(
+      composite([
+        host(
+          'RCTView',
+          { testID: 'hide-balance', onClick: () => null, accessibilityRole: 'switch', accessibilityState: { checked: false } },
+          [10, 10, 300, 40],
+        ),
+        host('RCTView', { testID: 'terms', onClick: () => null, role: 'checkbox' }, [10, 60, 300, 40]),
+        host('RCTView', { testID: 'dark', onClick: () => null, 'aria-checked': true }, [10, 110, 300, 40]),
+        host('RCTView', { testID: 'next', onClick: () => null, accessibilityRole: 'button' }, [10, 160, 300, 40]),
+      ]),
+    );
+    expect(snapshotElements().elements.map((e) => [e.testId, e.toggle ?? false])).toEqual([
+      ['hide-balance', true],
+      ['terms', true],
+      ['dark', true],
+      ['next', false],
+    ]);
   });
 
   it('gives a button holding several texts their frames, without listing them as elements', () => {
@@ -488,6 +509,53 @@ describe('snapshotElements', () => {
     const username = snapshotElements().elements.find((e) => e.testId === 'username')!;
     expect(username.covered).toBe(true);
     expect(username.touchAt).toBeUndefined();
+  });
+
+  it('names the listed element a touch reaches instead, a transparent pressable over it', () => {
+    install(
+      composite([
+        host('RCTView', { testID: 'pay', onClick: () => null, accessibilityRole: 'button' }, [20, 300, 300, 50]),
+        host('RCTView', { testID: 'card-overlay', onClick: () => null, accessibilityRole: 'button' }, [0, 200, 390, 300]),
+      ]),
+    );
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(() => [2]));
+    const { elements } = snapshotElements();
+    const pay = elements.find((e) => e.testId === 'pay')!;
+    const overlay = elements.find((e) => e.testId === 'card-overlay')!;
+    expect(pay.covered).toBe(true);
+    expect(pay.coveredBy).toBe(overlay.i);
+  });
+});
+
+describe('controlAt', () => {
+  const el = (i: number, testId: string, frame: Element['frame'], extra: Partial<Element> = {}): Element => ({
+    i,
+    kind: 'button',
+    testId,
+    frame,
+    enabled: true,
+    depth: 1,
+    tag: 100 + i,
+    ...extra,
+  });
+  // A card under an open sheet, and the sheet's own close area over it: the card is smaller, and covered.
+  const card = el(0, 'card-button', { x: 20, y: 500, w: 100, h: 60 }, { covered: true });
+  const closable = el(1, 'bottom-sheet-closable-area', { x: 0, y: 0, w: 390, h: 600 });
+  const behind = el(2, 'header-close-button', { x: 340, y: 520, w: 40, h: 40 }, { hidden: 'behind-modal' });
+
+  it('takes the first control on the native hit test chain', () => {
+    expect(controlAt([card, closable, behind], { x: 60, y: 530 }, [999, 101, 1])?.testId).toBe('bottom-sheet-closable-area');
+  });
+
+  it('without a chain, never takes what the sheet covers or hides, however small', () => {
+    expect(controlAt([card, closable], { x: 60, y: 530 })?.testId).toBe('bottom-sheet-closable-area');
+    expect(controlAt([closable, behind], { x: 350, y: 530 })?.testId).toBe('bottom-sheet-closable-area');
+  });
+
+  it('takes the smallest of nested controls that are not covered', () => {
+    const row = el(3, 'row', { x: 0, y: 100, w: 390, h: 60 });
+    const send = el(4, 'send-button', { x: 300, y: 110, w: 60, h: 40 });
+    expect(controlAt([row, send], { x: 320, y: 120 })?.testId).toBe('send-button');
   });
 });
 

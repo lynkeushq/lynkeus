@@ -68,6 +68,7 @@ La app espera este mensaje para presentarse: no envía `hello` por su cuenta al 
 | `agentVersion` | La versión de `lynkeus-agent` en la app. Los agentes anteriores a este campo no lo envían. |
 | `appId` | El identificador propio de la app: el bundle id en iOS, el application id en Android. La CLI lo usa para traer la app al frente o relanzarla cuando no hay `app` en `lynkeus.config.json` ni `--app`. No lo envían los agentes anteriores ni los hosts que no tienen uno. |
 | `js` | Qué edad tiene el JavaScript que corre la app, en milisegundos antes de este mensaje: `loadedMs` desde que cargó el bundle y `refreshedMs` desde el último Fast Refresh que aplicó un cambio (no está si no hubo ninguno). Son edades y no instantes, para que no importe que el reloj del dispositivo difiera del de la computadora. `ping` también lo devuelve. `case run` lo compara con el archivo fuente más reciente de la app y avisa cuando la app de un dispositivo corre código viejo. Los agentes anteriores no lo envían. |
+| `heartbeatMs` | Cada cuántos milisegundos manda la app un `heartbeat` mientras ejecuta un comando. Los agentes que no lo mandan no envían este campo. |
 | `platform` | `ios`, `android` u otro texto. |
 | `native` | `true` si los toques son toques reales sintetizados. Solo ocurre en builds de depuración, sobre un simulador o un emulador. |
 | `commands` | Los comandos de la app: los que registró con `qa.register` y los que el agente trae. El driver puede llamarlos como cualquier método. Un host que puede filmar nombra aquí su comando `record`; es lo que mira `case run --video`. |
@@ -106,7 +107,17 @@ Después del saludo, la app avisa cada vez que la ruta con foco pudo haber cambi
 { "event": "navigation", "route": "Auth.Login" }
 ```
 
-Es el único mensaje que la app envía sin que se lo pidan.
+**App → driver: `heartbeat`**
+
+Mientras atiende al menos una petición, la app manda un latido cada `heartbeatMs` (1000 ms); `running` dice cuántas peticiones tiene en curso:
+
+```json
+{ "event": "heartbeat", "running": 1 }
+```
+
+El latido demuestra que el hilo de JavaScript de la app está libre. Si una llamada vence, el driver lo usa para explicar qué pasó: si llegaron latidos, el comando seguía esperando algo; si no llegó nada, ese hilo estuvo bloqueado. En ambos casos el driver espera hasta la mitad del timeout más (10 s como máximo), porque la respuesta todavía puede llegar. Un driver que no conoce este evento lo ignora.
+
+Además de estos dos, la app avisa con `appstate` cuando pasa a segundo plano o vuelve.
 
 ## Peticiones y respuestas
 
@@ -181,7 +192,7 @@ type Target =
 | `idle` | `{ quietMs?, timeoutMs?, after? }` | `{ commit, idle }` |
 | `deepLink` | `{ url }` | `{ opened }` |
 | `requests` | `{ since? }` | `{ inFlight, held, requests }` |
-| `trace` | `{ since? }` | `{ last, events }` |
+| `trace` | `{ since? }` | `{ last, events, now? }` |
 | `dismissKeyboard` | ninguno | `true` |
 | `batch` | `{ calls: [{ method, params? }] }` | `{ results }` |
 | `debug` | libre | Lo que ve el recorredor del árbol. Para diagnóstico. |
@@ -273,6 +284,8 @@ Estos son los valores por defecto del protocolo. El CLI envía los suyos: `lynke
 ### `requests` y `trace`
 
 `requests` devuelve las peticiones HTTP que hizo la app, y `trace`, la línea de tiempo completa. Los dos aceptan `since` para pedir solo lo nuevo: en `requests` es el `id` de la última petición que ya viste, y en `trace`, el número de secuencia que vino en `last`.
+
+Desde el agente 0.7.7, `trace` responde también `now`: la hora del reloj de la app al contestar, la misma que usan los `t` de cada entrada.
 
 `requests` responde también `inFlight` (peticiones aún abiertas) y `held` (las retenidas por un `hold` de `netmock`, que no cuentan en `inFlight` ni las espera `idle`).
 
@@ -420,8 +433,8 @@ Cada entrada de la traza tiene un número de secuencia `seq`, un instante `t` y 
 | `request` | `method`, `url`, `status?`, `ms?`, `error?`, `mocked?` | Una petición que terminó. `mocked` es `true` si la contestó una regla del driver y no el servidor. |
 | `store` | `store`, `changed` | Un cambio en un store observado con `qa.observe`: por cada clave de primer nivel que cambió, `{ from, to }`. Los valores van en forma corta: un objeto como su tamaño (`{3}`), una lista como su largo (`[12]`), un texto de más de 80 caracteres cortado, y el valor de una clave con nombre de secreto (`token`, `password`, `session`…) como `…`. |
 | `event` | `name`, `props?`, `route?` | Un evento de analítica informado con `qa.event`. |
-| `command` | `method`, `ms`, `error?` | Un método que ejecutó el driver. Las lecturas (`screen`, `find`, `trace`, `requests`, `ping`, `idle`, `waitFor`) no se anotan, salvo cuando fallan. |
-| `touch` | `x`, `y`, `testId?`, `text?`, `route?` | El dedo de una persona, resuelto al control que había debajo. Solo en builds de dispositivo montados con `auto()`. |
+| `command` | `method`, `ms`, `error?`, `target?`, `direction?` | Un método que ejecutó el driver. Las lecturas (`screen`, `find`, `trace`, `requests`, `ping`, `idle`, `waitFor`) no se anotan, salvo cuando fallan. Desde el agente 0.7.7, un `swipe` sobre un objetivo guarda también el `target` y la `direction` que recibió, para que una grabación lo convierta en paso. |
+| `touch` | `x`, `y`, `testId?`, `text?`, `route?`, `moved?` | El dedo de una persona, resuelto al control que alcanzó según la prueba de toque nativa: si hay una hoja o un modal abierto, gana sobre lo que tapa. Solo en builds de dispositivo montados con `auto()`. Desde el agente 0.7.7, `moved` dice cuántos puntos se alejó el dedo de donde apoyó. |
 | `stall` | `renders`, `windowMs`, `component?` | El host cortó un ciclo de renders sin fin. |
 | `crash` | `message`, `stack?`, `route?` | Algo lanzó un error que nadie atrapó. |
 
@@ -503,7 +516,7 @@ const screen = await server.call('screen');
 | `goneMs` | `10000` | Cuánto esperan las llamadas a que una app que se fue vuelva a conectarse, contando desde que se fue, antes de fallar con el código `gone`. |
 | `stillRunning` | ninguna | Una función asíncrona que dice si el proceso de la app sigue vivo; se le pregunta cuando ya pasó `goneMs`. Si sigue vivo, la app está cargando su JavaScript y las llamadas esperan hasta `reloadMs` desde que se fue; después fallan con el código `loading`. La CLI se lo pregunta al simulador (`launchctl list`) o al dispositivo (`pidof`). |
 | `reloadMs` | `60000` | Cuánto esperan las llamadas a una app cuyo proceso sigue vivo, contando desde que se fue. |
-| `accepts` | cualquier app | Una función que recibe el `hello` de la app y decide si este servidor la maneja, por ejemplo `(hello) => hello.platform === 'android'`. Con ella, varios servidores de un mismo proceso pueden compartir un puerto: cada app va al servidor que la acepta o, si ninguno la acepta, al que no tiene `accepts`; si no queda ninguno, se la desconecta. Todos deben tener el mismo token. Así es como `case run --on ios,android` maneja a la vez la app del simulador de iOS y la del emulador. |
+| `accepts` | cualquier app | Una función que recibe el `hello` de la app y decide si este servidor la maneja, por ejemplo `(hello) => hello.platform === 'android'`. Con ella, varios servidores de un mismo proceso pueden compartir un puerto: cada app va al servidor que la acepta o, si ninguno la acepta, al que no tiene `accepts`; si no queda ninguno, se la desconecta. Todos deben tener el mismo token. Así es como `case run --on ios,android` tiene conectadas a la vez la app del simulador de iOS y la del emulador, aunque corre sus casos por turnos. |
 
 | Método | Qué hace |
 |---|---|

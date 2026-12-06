@@ -106,7 +106,10 @@ test('a refused grant fails the run with exit code 1, the plans hint and without
   const result = await hostGrantEnv(ctxFor(home).ctx, kit(home, 'darwin-arm64-ios'), { fetchImpl });
   assert.ok('failed' in result);
   assert.equal(result.failed.code, 1);
-  assert.match(String(result.failed.text), /no Lynkeus FastSim entitlement\nYour organization does not have Lynkeus FastSim enabled/);
+  assert.match(
+    String(result.failed.text),
+    /no Lynkeus FastSim entitlement\nUsed LYNKEUS_CLOUD_KEY, an API key\.\nYour organization does not have Lynkeus FastSim enabled/,
+  );
   assert.doesNotMatch(String(result.failed.text), /lk_abc|v1\./);
 });
 

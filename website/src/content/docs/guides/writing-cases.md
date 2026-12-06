@@ -158,6 +158,8 @@ steps:
   - app.mock: { route: "POST /api/checkout", lost: true }    # sent; only the answer is lost
 ```
 
+A route is a method and a path, with a query if it matters: `"GET /api/orders?page=2"`. It matches that path on any host, so it never holds the server's address. A full URL such as `"GET https://api.example.com/api/orders"` would match nothing, and the case is refused before it runs with the route to write instead.
+
 With `lost: true` the request reaches the server, which acts on it, and only the answer is lost: the app sees a failed request, as after a dropped connection. That is the case to test when the app cannot know whether a payment went through. A request that a mock answered or lost reads `(mocked)` in the evidence of a failed case, in `lynkeus requests` and in `lynkeus trace`, and a failure is never blamed on the backend for an answer your own step made.
 
 ```yaml
@@ -196,6 +198,8 @@ A value that is one reference keeps its type, so `{{u.points}}` stays a number. 
 :::tip
 Since 0.3.0, set `LYNKEUS_SEED` to any value and each case draws the same random values on every run, and different ones from the case beside it. Use it when you compare the screenshots of two runs.
 :::
+
+For a value the backend must never have seen before, such as a sign-up email or a username, build it from one of these: `email: "qa-{{random.letters}}@example.com"`. With a seed those values repeat from run to run. A backend that keeps them then needs the case's `teardown` to delete what the case made, or runs without a seed.
 
 ## Run a case over several inputs
 
@@ -373,7 +377,7 @@ npx lynkeus case run cases/settings-dark-mode.md --on all
 ios 1/1 passed · android 1/1 passed · headless 1/1 passed · fastsim:ios not available · fastsim:android not available
 ```
 
-`--on` also takes target names separated by commas: `ios`, `android`, `fastsim:ios`, `fastsim:android` and `headless`; `all` means those five. `fastsim` alone is FastSim on the bundle you made last, whatever its platform. `ios` is your app on the iOS Simulator and `android` your app on the Android emulator (or a phone on USB). With a Simulator and an emulator both running, both apps attach to the same Lynkeus port and each is driven on its own connection, so the iOS and Android runs go on side by side. You do not need to rebuild either app or give it another port. `simulator` is still there: it means whichever device app is attached, and with two apps open that is the one that connected last. The targets run side by side, so checking several costs about as long as the slowest one.
+`--on` also takes target names separated by commas: `ios`, `android`, `fastsim:ios`, `fastsim:android` and `headless`; `all` means those five. `fastsim` alone is FastSim on the bundle you made last, whatever its platform. `ios` is your app on the iOS Simulator and `android` your app on the Android emulator (or a phone on USB). With a Simulator and an emulator both running, both apps attach to the same Lynkeus port and each is driven on its own connection, so you do not need to rebuild either app or give it another port. The two device targets take turns, though: `ios` runs its cases, then `android` runs its own. Both apps dial that one port, and when one relaunched while the other ran, it could come back on the wrong connection and the cases landed on the other device's flow. The run says so in one line when it starts. Host targets (`headless`, FastSim) each have ports of their own and run beside the device targets. `simulator` is still there: it means whichever device app is attached, and with two apps open that is the one that connected last. `screen`, `press` and the other interactive commands drive one app at a time, the one attached on the port; the first answer after the other app dials in names the app it came from and says the other waits its turn, which is expected and not an error, and that `--on` reaches it. The host targets run side by side with each other and with the devices, so checking several costs about as long as the slowest one plus the second device target, if you named both.
 
 With `all` or a list of names, a target the machine does not have is listed with the reason and does not fail the run: no Simulator or emulator of that platform is running, or its app did not attach within 3 seconds, headless is not set up yet (`npx lynkeus headless init`), or FastSim is not installed, has no bundle, or is not enabled for your organization. Each FastSim target uses the bundle of its platform you made last under `.lynkeus`, or the one `--bundle` names. A case that fails on any target that ran fails the run, and its line names the step and the error. `--verbose` adds the screen and the requests, as a run on one target would.
 
@@ -397,7 +401,9 @@ exclusive: true
 ---
 ```
 
-It waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases asked for after it.
+It waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases asked for after it. With `--on`, the targets share that turn: while the case runs on FastSim iOS, no case runs on FastSim Android either.
+
+More jobs are not always faster, because every job's app talks to the same backend. A local development server, one process that reloads code as it changes, often keeps up with about two apps at once. Past that, its requests take many seconds or answer 503 or 429, sign-ins time out and presses wait for data, so the run takes longer and fails more. Time the suite with `--jobs 1` and `--jobs 2` before going higher, and count each target of an `--on` run as that many more apps. A backend started the way it runs in production (code loaded once, several workers) takes more.
 
 ### Watch a long run
 
@@ -437,6 +443,8 @@ The runner also absorbs what only a device does. After a swipe on a device it wa
 **`app.wait: Next` times out on a screen where the Next button is plainly there.** A capitalized word is a route to `app.wait`. Quote the text, `app.wait: '"Next"'`, or use the element's `testId`.
 
 **A request assertion passes for the wrong request.** A `request` counts only what the app asked for after the step before it began. To look further back, put `app.requests: mark` where the counting should start.
+
+**A case that switches users ends up with the first user's data on screen.** Signing in as someone else through a dev-login link, or a second sign-in inside one case, can leave the first user's state in the app: cached screens, stored settings, a flow left halfway. Start the case with `app.relaunch` (storage stays) or the app's own reset command (`app.call: { command: reset }`) before the link, and check the new user's name on screen before going on.
 
 **The cases live in another repository.** Set `LYNKEUS_CONFIG` to a second configuration file. It is read over the app's, and the paths under its `cases` are relative to it.
 

@@ -5,6 +5,7 @@ import {
   coverageOf,
   impactOf,
   readSeenRuns,
+  pruneSeen,
   SEEN_DIR,
   unrecordedNote,
   withChangedCases,
@@ -17,9 +18,10 @@ import { type DraftInput, draftCase, hereCase, wayLines } from '../cases/draft.j
 import { Fixtures } from '../cases/fixtures.js';
 import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
-import { macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
-import { DEFAULT_PORT, edgesFile, lynkeusDir, portFromEnv } from '../config.js';
+import { DEFAULT_PORT, edgesFile, type LynkeusConfig, lynkeusDir, portFromEnv } from '../config.js';
+import { markHeadlessRendered } from '../cases/flakes.js';
 import { freePorts } from '../cases/portClaim.js';
 import * as edges from '../knowledge/edges.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
@@ -32,7 +34,7 @@ import { changedCases } from '../cases/changedCases.js';
 import { changedAppEntry, entryReason, headlessEntryOf } from './appEntry.js';
 import { caseFiles, startHost, stopHost } from './cases.js';
 import { runtimeAt } from '../runtimes/index.js';
-import { changedSources, reachOfChanges } from './map.js';
+import { changedSources, reachOfChanges, setupOnlyNote } from './map.js';
 
 // The project's cases and what they cover, read the way `case run` reads them.
 const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown) => {
@@ -42,7 +44,9 @@ const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown
   if (typeof files === 'string') return files;
   const cases = files.flatMap(readCases);
   const graph = ctx.graph();
-  const seen = readSeenRuns(path.resolve(ctx.root, typeof seenFlag === 'string' ? seenFlag : SEEN_DIR));
+  const seenDir = path.resolve(ctx.root, typeof seenFlag === 'string' ? seenFlag : SEEN_DIR);
+  pruneSeen(seenDir, new Set(cases.map((c) => c.id)));
+  const seen = readSeenRuns(seenDir);
   const routes = Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, s.routes]));
   return {
     cases,
@@ -102,8 +106,79 @@ const startOf = async (ctx: Base, routes: string[]): Promise<{ route: string; wh
   return routes[0] ? { route: routes[0], why: 'the first screen the navigator declares' } : undefined;
 };
 
-// A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone.
-const draftableEdges = <E extends { typed?: boolean }>(observed: E[]): E[] => observed.filter((e) => !e.typed);
+// Under this share of screens touched, case coverage ends with the cheapest screens to cover next.
+const LOW_COVERAGE = 0.8;
+// How far a screen still counts as near a covered one: further than this, crawl finds the way better than a plan.
+const NEAR_PRESSES = 3;
+const GROUPS_SHOWN = 10;
+const NAMES_SHOWN = 6;
+
+export type NextGroup = { from: string; presses: number; macro?: string; screens: string[] };
+
+/**
+ * The screens no case touches, by how cheaply a case gets there: grouped under the covered screen (or, with no case
+ * yet, the start) the fewest presses away, as the route map and crawl's edges know the way, with the macro that
+ * lands there. What no known way reaches is left apart.
+ */
+export const nextScreens = (
+  graph: ScreenGraph,
+  from: string[],
+  uncovered: string[],
+  observed: edges.ObservedEdge[] = [],
+  macros: Record<string, unknown[]> = {},
+): { groups: NextGroup[]; unreached: string[] } => {
+  const byFrom = new Map<string, NextGroup>();
+  const unreached: string[] = [];
+  for (const route of uncovered) {
+    let best: { from: string; presses: number } | undefined;
+    for (const origin of from) {
+      const way = plan(graph, origin, route, observed, NEAR_PRESSES);
+      if (way && way.length > 0 && (!best || way.length < best.presses)) best = { from: origin, presses: way.length };
+    }
+    if (!best) {
+      unreached.push(route);
+      continue;
+    }
+    const key = `${best.presses} ${best.from}`;
+    const group = byFrom.get(key) ?? { from: best.from, presses: best.presses, screens: [] };
+    group.screens.push(route);
+    byFrom.set(key, group);
+  }
+  const landings = Object.keys(macros).map((m) => [m, macroLanding(m, macros).lands] as const);
+  const groups = [...byFrom.values()]
+    .map((g) => {
+      const macro = landings.find(([, lands]) => lands === g.from)?.[0];
+      return macro ? { ...g, macro } : g;
+    })
+    .sort((a, b) => a.presses - b.presses || b.screens.length - a.screens.length || a.from.localeCompare(b.from));
+  return { groups, unreached };
+};
+
+const names = (routes: string[]) => `${routes.slice(0, NAMES_SHOWN).join(', ')}${routes.length > NAMES_SHOWN ? ` +${routes.length - NAMES_SHOWN}` : ''}`;
+
+/** The next step of a low coverage: where cases are cheapest to add, and what opens every screen at once. */
+export const describeNext = ({ groups, unreached }: ReturnType<typeof nextScreens>): string[] => [
+  'next, cheapest first (case_new --to <screen> drafts the way; one case can check several screens of a group):',
+  ...groups
+    .slice(0, GROUPS_SHOWN)
+    .map((g) => `  ${g.presses} press${g.presses === 1 ? '' : 'es'} from ${g.from}${g.macro ? ` (macro ${g.macro})` : ''}: ${names(g.screens)}`),
+  ...(groups.length > GROUPS_SHOWN ? [`  … ${groups.length - GROUPS_SHOWN} more groups (--json)`] : []),
+  ...(unreached.length
+    ? [
+        `  no known way (${unreached.length}): ${names(unreached)}; crawl from a covered screen finds the presses. Leave only screens that need data or a backend state you cannot produce, and say which`,
+      ]
+    : []),
+  'smoke opens every route it can reach in one run: use it when the question is only whether each screen opens',
+];
+
+// A press that went somewhere only after typing (a sign-in form) is not a way a draft can take by pressing alone, nor
+// one made while handling a lock screen or a sign-in (a passcode keypad): cases.interruptions and crawl.login do that.
+const draftableEdges = <E extends { typed?: boolean; via?: string }>(observed: E[], config: LynkeusConfig): E[] => {
+  const login = config.crawl?.login;
+  const loginSteps = typeof login === 'string' ? (config.cases?.macros?.[login] ?? []) : (login ?? []);
+  const handling = new Set(stepIds([...(config.cases?.interruptions ?? []).flatMap((i) => i.do), ...loginSteps].map((value) => ({ value }))));
+  return observed.filter((e) => !e.typed && !(e.via !== undefined && handling.has(e.via)));
+};
 
 export const coverageCommands = [
   define({
@@ -111,7 +186,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'Which of the app’s screens the cases touch, which none does, and which a case names that the app no longer has',
     details:
-      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once.',
+      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. Under 80 % it ends with what to cover next, cheapest first: the uncovered screens grouped under the covered screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; then those no known way reaches; and that `smoke` opens every screen in one run.',
     flags: {
       route: { type: 'string', help: 'only this screen: the cases that touch it', value: 'Route' },
       seen: { type: 'string', help: 'where `case run` kept the screens of passing cases (default .lynkeus/seen)', value: 'dir' },
@@ -134,15 +209,28 @@ export const coverageCommands = [
         .filter(([r]) => coverage.covered.includes(r))
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 8);
+      const low = coverage.uncovered.length > 0 && coverage.covered.length < LOW_COVERAGE * coverage.routes;
+      const graph = ctx.graph();
+      const start = ctx.config.cases?.start ?? Object.keys(graph.screens)[0];
+      const next = low
+        ? nextScreens(
+            graph,
+            coverage.covered.length ? coverage.covered : start ? [start] : [],
+            coverage.uncovered,
+            draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config),
+            macros as Record<string, unknown[]>,
+          )
+        : undefined;
       const lines = [
         `${coverage.covered.length} of ${coverage.routes} screens touched by a case (${pct}%), from ${cases.length} case${cases.length === 1 ? '' : 's'}`,
         ...(top.length ? ['most covered:', ...top.map(([r, ids]) => `  ${r.padEnd(34)} ${ids.length}`)] : []),
         ...(coverage.unknown.length
           ? ['named by a case, unknown to the app (renamed? a typo?):', ...coverage.unknown.map((r) => `  ${r} ← ${coverage.byRoute[r]!.join(', ')}`)]
           : []),
-        `${coverage.uncovered.length} screen${coverage.uncovered.length === 1 ? '' : 's'} no case touches${coverage.uncovered.length ? ':' : ''}`,
-        ...coverage.uncovered.slice(0, 30).map((r) => `  ${r}`),
-        ...(coverage.uncovered.length > 30 ? [`  … ${coverage.uncovered.length - 30} more (--json)`] : []),
+        // The ranked list below names them, by where they are reached from: not listed twice.
+        `${coverage.uncovered.length} screen${coverage.uncovered.length === 1 ? '' : 's'} no case touches${coverage.uncovered.length && !next ? ':' : ''}`,
+        ...(next ? [] : coverage.uncovered.slice(0, 30).map((r) => `  ${r}`)),
+        ...(!next && coverage.uncovered.length > 30 ? [`  … ${coverage.uncovered.length - 30} more (--json)`] : []),
         ...(coverage.navigators.length ? [`not counted, navigators whose screens are counted instead: ${coverage.navigators.join(', ')}`] : []),
       ];
       const repeated = repeatedOpening(cases, macros);
@@ -152,7 +240,8 @@ export const coverageCommands = [
             ? `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the ${repeated.steps.length} steps of the macro ${repeated.declared}: call it instead`
             : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`- ${repeated.macro}\` instead:\n  ${macroSnippet(repeated)}`,
         );
-      return { text: lines.join('\n'), json: { ...coverage, ...(repeated ? { repeated } : {}) } };
+      if (next) lines.push(...describeNext(next));
+      return { text: lines.join('\n'), json: { ...coverage, ...(repeated ? { repeated } : {}), ...(next ? { next } : {}) } };
     },
   }),
   define({
@@ -160,7 +249,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'The cases a branch’s changes reach, to run only those, and the reached screens no case covers',
     details:
-      'The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t(\'a.b\')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.',
+      "The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx=\"a:b\"`, `strings.a.b`, or `t('b')` under `useTranslation('a')` or a `keyPrefix`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.",
     flags: {
       base: { type: 'string', help: 'git ref to diff against', default: 'main', value: 'ref' },
       depth: { type: 'number', help: 'how many imports away a change still reaches a screen', default: IMPACT_DEPTH, value: 'n' },
@@ -186,7 +275,8 @@ export const coverageCommands = [
       if (typeof read === 'string') return { text: read, code: 1 };
       const base = ctx.flags.base as string;
       const runtime = await runtimeAt(ctx.root);
-      const changed = changedSources(ctx.root, base, runtime.sources);
+      const setupOnly: string[] = [];
+      const changed = changedSources(ctx.root, base, runtime.sources, setupOnly);
       const { affected, code, texts, ids, notes } = await reachOfChanges(ctx.root, graph, changed, {
         base,
         depth: ctx.flags.depth as number,
@@ -208,9 +298,10 @@ export const coverageCommands = [
       const own = changedCases(ctx.root, base, ctx.config, read.cases, headlessEntryOf(ctx.root, ctx.config));
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
       const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
-      if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes } };
+      if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes, setupOnly } };
       const lines = [
         `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
+        ...(setupOnly.length ? [setupOnlyNote(setupOnly)] : []),
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
         ...(blind
           ? [
@@ -232,7 +323,7 @@ export const coverageCommands = [
             ]
           : []),
       ];
-      return { text: lines.join('\n'), json: { base, changed, ...told, notes } };
+      return { text: lines.join('\n'), json: { base, changed, setupOnly, ...told, notes } };
     },
   }),
   define({
@@ -267,7 +358,7 @@ export const coverageCommands = [
       const first = begin ? { route: begin } : await startOf(ctx, Object.keys(graph.screens));
       if (!first) return { text: 'case new needs --from <Route>, or cases.start in lynkeus.config.json: the route graph has no screens to begin on', code: 2 };
       // Only testIDs still in the source: an edge kept from before a rename would press a control that is gone.
-      const observedEdges = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
+      const observedEdges = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config);
       const current = currentIds(ctx.root, graph);
       const read = coverageFor(ctx, undefined);
       // A project with no cases yet has no way to offer; the route map's plan still is one.
@@ -348,16 +439,19 @@ export const coverageCommands = [
       const scoped = port !== undefined ? ctx.forPort!(port) : undefined;
       const host = port !== undefined ? await startHost(ctx.root, ctx.err, port) : undefined;
       let locale: string | undefined;
+      let headless = !!host;
       const screen = await (async () => {
         try {
           const device = await (scoped?.base ?? ctx).device();
           locale = device.server.hello?.locale;
+          headless ||= device.server.hello?.app?.runtime === 'headless';
           return await device.screen();
         } finally {
           if (host) await stopHost(host);
           await scoped?.stop();
         }
       })();
+      if (headless && screen.elements.length) markHeadlessRendered(ctx.root, screen.route);
       const text = hereCase(id, screen, ctx.flags.title as string | undefined, { locale, language: ctx.config.language }, wayHere(ctx, screen.route));
       return ctx.flags.write ? writeCase(ctx, id, text) : { text, json: { id, text } };
     },
@@ -384,9 +478,12 @@ export const wayHere = (ctx: Base, route: string | undefined): string[] | undefi
   const way = typeof read === 'string' ? undefined : wayTo(usable, read.seen, route, { macros: Object.keys(config.macros ?? {}) });
   const from = config.start ?? Object.keys(graph.screens)[0];
   if (way) return wayLines({ from: from ?? route, to: route, way, path: undefined }, { setupToo: true });
-  const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))));
-  const path = from && from !== route ? (plan(graph, from, route, observed) ?? undefined) : undefined;
-  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed), path, from);
+  const observed = draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config);
+  // A drafted setup only takes steps with a control to press: a navigation with no visible trigger, through a screen
+  // that has nothing to do with this one, is not a way a case can follow.
+  const triggered = { triggered: true };
+  const path = from && from !== route ? (plan(graph, from, route, observed, 6, triggered) ?? undefined) : undefined;
+  const macro = macroWay((config.macros ?? {}) as Record<string, unknown[]>, route, (r) => plan(graph, r, route, observed, 6, triggered), path, from);
   if (macro) return wayLines({ from: macro.lands, to: route, path: macro.path, macroStart: macro });
   if (!from || from === route) return undefined;
   return wayLines({ from, to: route, path });

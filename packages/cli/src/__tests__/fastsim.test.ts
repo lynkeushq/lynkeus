@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import {
+  accessRefusal,
   ensureHostLine,
   type FastsimRelease,
   fastsimVariant,
@@ -164,6 +165,109 @@ test('a refusal because FastSim is not enabled says whom to write to; a refused 
   await assert.rejects(
     refusedWith('this key may not download Lynkeus FastSim: an owner makes a key that may'),
     (e: Error) => !/admin@lynkeus\.io/.test(e.message),
+  );
+});
+
+test('a refusal from a newer service names the organization signed in for and the others that have FastSim', () => {
+  const what = 'cannot get a Lynkeus FastSim grant';
+  const hint = 'You also belong to Company, which has Lynkeus FastSim: run `lynkeus login` and choose that organization.';
+  const withOther = accessRefusal(
+    what,
+    { error: `Personal has no Lynkeus FastSim entitlement. ${hint}`, org: { id: 'p', name: 'Personal' }, other_orgs_with_fastsim: ['Company'], hint },
+    { login: true },
+  );
+  assert.equal(
+    withOther,
+    [
+      'cannot get a Lynkeus FastSim grant: Personal has no Lynkeus FastSim entitlement',
+      'Signed in for Personal, which does not have Lynkeus FastSim.',
+      'You also belong to Company, which has it: run `lynkeus login` and choose it.',
+    ].join('\n'),
+  );
+  const alone = accessRefusal(
+    what,
+    { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' }, other_orgs_with_fastsim: [] },
+    { login: true },
+  );
+  assert.equal(
+    alone,
+    [
+      'cannot get a Lynkeus FastSim grant: Personal has no Lynkeus FastSim entitlement',
+      'Signed in for Personal, which does not have Lynkeus FastSim.',
+      'Lynkeus enables FastSim for specific organizations: to ask for it, write to admin@lynkeus.io.',
+    ].join('\n'),
+  );
+  const two = accessRefusal(
+    what,
+    { error: 'the Lynkeus FastSim entitlement of P has expired', org: { id: 'p', name: 'P' }, other_orgs_with_fastsim: ['A', 'B'] },
+    { login: true },
+  );
+  assert.match(two, /\nYou also belong to A and B, which have it: run `lynkeus login` and choose one of them\.$/);
+  assert.doesNotMatch(two, /admin@lynkeus\.io/);
+});
+
+test('a refusal from an older service falls back to the saved sign-in organization and the old advice', () => {
+  const what = 'cannot list Lynkeus FastSim releases';
+  assert.equal(
+    accessRefusal(what, { error: 'this organization has no Lynkeus FastSim entitlement' }, { login: true }, { organization: { id: 'p', name: 'Personal' } }),
+    [
+      'cannot list Lynkeus FastSim releases: this organization has no Lynkeus FastSim entitlement',
+      'Signed in for Personal, which does not have Lynkeus FastSim.',
+      'Your organization does not have Lynkeus FastSim enabled. Lynkeus enables it for specific organizations: to ask for it, write to admin@lynkeus.io.',
+    ].join('\n'),
+  );
+  assert.equal(
+    accessRefusal(what, { error: 'this organization has no Lynkeus FastSim entitlement' }, { login: true }),
+    'cannot list Lynkeus FastSim releases: this organization has no Lynkeus FastSim entitlement\nYour organization does not have Lynkeus FastSim enabled. Lynkeus enables it for specific organizations: to ask for it, write to admin@lynkeus.io.',
+  );
+  assert.equal(accessRefusal(what, { error: 'something else' }, { login: true }), 'cannot list Lynkeus FastSim releases: something else');
+});
+
+test('a refusal says which key from the environment was used, and when it won over a sign-in for another organization', () => {
+  const what = 'cannot get a Lynkeus FastSim grant';
+  const keyed = accessRefusal(
+    what,
+    { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' } },
+    { login: false, variable: 'LYNKEUS_REPORTS_KEY' },
+    { organization: { id: 'c', name: 'Company' } },
+  );
+  assert.equal(
+    keyed,
+    [
+      'cannot get a Lynkeus FastSim grant: Personal has no Lynkeus FastSim entitlement',
+      'Used LYNKEUS_REPORTS_KEY, a key of Personal.',
+      'LYNKEUS_REPORTS_KEY wins over your lynkeus login, signed in for Company. To use the login, run this command with LYNKEUS_REPORTS_KEY unset (env -u LYNKEUS_REPORTS_KEY lynkeus …), or set LYNKEUS_CLOUD_KEY to a key of Company made with "May download Lynkeus FastSim".',
+      'Lynkeus enables FastSim for specific organizations: to ask for it, write to admin@lynkeus.io.',
+    ].join('\n'),
+  );
+  const sameOrg = accessRefusal(
+    what,
+    { error: 'this key may not download Lynkeus FastSim: an owner of Company makes a key that may', org: { id: 'c', name: 'Company' } },
+    { login: false, variable: 'LYNKEUS_CLOUD_KEY' },
+    { organization: { id: 'c', name: 'Company' } },
+  );
+  assert.equal(
+    sameOrg,
+    'cannot get a Lynkeus FastSim grant: this key may not download Lynkeus FastSim: an owner of Company makes a key that may\nUsed LYNKEUS_CLOUD_KEY, a key of Company.',
+  );
+  const noLogin = accessRefusal(
+    what,
+    { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' } },
+    { login: false, variable: 'LYNKEUS_CLOUD_KEY' },
+  );
+  assert.doesNotMatch(noLogin, /wins over/);
+});
+
+test('install prints the organization a newer service names', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-'));
+  const body = { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' }, other_orgs_with_fastsim: ['Company'] };
+  const refused = installFastsim({
+    ...options((async () => new Response(JSON.stringify(body), { status: 403 })) as typeof fetch, dir),
+    signedIn: true,
+  });
+  await assert.rejects(
+    refused,
+    /: Personal has no Lynkeus FastSim entitlement\nSigned in for Personal, which does not have Lynkeus FastSim\.\nYou also belong to Company, which has it/,
   );
 });
 
