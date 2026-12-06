@@ -24,6 +24,7 @@ const CONFIG =
 // Loose on purpose: a clause with comments in it still reads, and a string that only looks like an import adds a file.
 const IMPORT = /(?:\bimport\s*(?:[^'";]*?\sfrom\s*)?|\bexport\s[^'";]*?\sfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*)['"]([^'"\n]+)['"]/g;
 const CONTEXT = /\brequire\.context\s*\(\s*['"]([^'"\n]+)['"]/g;
+const URL_SPEC = /^[a-z][a-z\d+.-]*:\/\//i;
 
 export type Inputs = { files: string[]; dirs: string[] };
 type Manifest = { built: number; files: Record<string, string>; dirs: Record<string, string[]> };
@@ -212,6 +213,8 @@ export const walkInputs = (app: string): Inputs | undefined => {
       found.forEach(add);
     }
     for (const [, spec] of text.matchAll(IMPORT)) {
+      // A URL is fetched when the code runs, never bundled: an `import 'https://…'` inside a WebView's HTML string.
+      if (URL_SPEC.test(spec!)) continue;
       if (spec!.startsWith('.') || spec!.startsWith('/')) {
         resolveFile(path.resolve(path.dirname(file), spec!)).forEach(add);
         continue;

@@ -24,23 +24,23 @@ At a terminal with no key and no saved sign-in, the install opens your browser t
 
 ## Bundle the app and run cases
 
-The app needs its dependencies installed and the Lynkeus agent mounted, as for a simulator. Bundle it once per platform with the `fastsim-bundle` command in the installed folder:
-
-```bash
-<FastSim folder>/bin/fastsim-bundle . .lynkeus/fastsim-ios ios
-```
-
-Run it in a shell that has the environment your development build uses, such as `EXPO_PUBLIC_` variables, the backend's address and the project's Lynkeus token. They are written into the bundle. If you run `lynkeus case run --on targets` first, it prints the exact command for your project, with the variables from `build.env` in `lynkeus.config.json` in front.
-
-Then run cases on it:
+The app needs its dependencies installed and the Lynkeus agent mounted, as for a simulator. Then run cases:
 
 ```bash
 npx lynkeus case run <cases> --on fastsim:ios
 ```
 
+FastSim runs a bundle of the app, one per platform. The first run makes it in `.lynkeus/fastsim-ios` (or `fastsim-android`) with the `fastsim-bundle` command in the installed folder, which takes a minute or two, and says so. A bundle you made yourself anywhere one level under `.lynkeus` is found too, or pass its folder with `--bundle`. To make one by hand:
+
+```bash
+<FastSim folder>/bin/fastsim-bundle . .lynkeus/fastsim-ios ios
+```
+
+Start Lynkeus (or the MCP server) in a shell that has the environment your development build uses, such as `EXPO_PUBLIC_` variables, the backend's address and the project's Lynkeus token. They are written into the bundle. A bundle you make by hand needs the variables from `build.env` in `lynkeus.config.json` too; Lynkeus adds them to the bundles it makes.
+
 Lynkeus starts one FastSim host per case, waits for the app to attach and stops the host when the case ends. `--jobs <n>` runs `n` cases side by side. The run's [launch facts](/reference/cli/#launch-facts) (`--seed`, `--locale`, `--time-zone`, `--epoch`) apply on FastSim too. No case inherits anything from the one before it: not its storage, its navigation or its module state. A host's log goes to `<bundle folder>/hosts/<port>.err`.
 
-A run never tests old code: when the app's code changed after the bundle was made, `case run` bundles it again first and says so. Start Lynkeus (or the MCP server) with the environment the bundle needs.
+A run never tests old code: when a file the bundle is made from changed after it was made, `case run` bundles it again first and says so. A change to a file no bundle reads, such as `jest.config.js` or a case, does not.
 
 The backend address is fixed when the app is bundled, so put it in `lynkeus.config.json` rather than in your shell. Every bundle Lynkeus makes gets `build.env`, the same variables `setup` gives the device build and Metro, and they win over the shell's. `apiUrl` is added under `apiEnv` when neither sets that variable. The headless host gets the same variables. A signed-in case then reaches the backend its fixtures write to, on every target:
 
@@ -54,7 +54,7 @@ The bundle is a release bundle, so `__DEV__` is false in it. The agent turns its
 
 ## From an AI agent over MCP
 
-The [MCP server](/guides/ai-agents/) has the same steps as tools. `fastsim_install` installs it, and `case_run` with `on` set to `fastsim:ios` or `fastsim:android` runs cases. To look around the app first, the agent calls `fastsim_start` with the bundle folder; `screen`, `press` and `type` then drive the app on FastSim, and `fastsim_stop` ends it. Every answer about the app starts with the lane it came from, such as `[FastSim iOS]` or `[iOS Simulator]`.
+The [MCP server](/guides/ai-agents/) has the same steps as tools. `fastsim_install` installs it, and `case_run` with `on` set to `fastsim:ios` or `fastsim:android` runs cases. To look around the app first, the agent calls `fastsim_start` (with `platform`, or a bundle folder, which it makes first when it holds no bundle yet); `screen`, `press` and `type` then drive the app on FastSim, and `fastsim_stop` ends it. Every answer about the app starts with the lane it came from, such as `[FastSim iOS]` or `[iOS Simulator]`.
 
 ## Limits
 
