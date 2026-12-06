@@ -84,20 +84,20 @@
     "now": "d8ad44037b000d1a"
   },
   "wire/screenshots-each-step": {
-    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture",
-    "now": "1ed2f1b65548acf7"
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed",
+    "now": "e33c23e14a6fe987"
   },
   "report/answer": {
-    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
-    "now": "26fa979d46221e3c"
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed",
+    "now": "8da86328a3962099"
   },
   "report/file/cases.jsonl": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
-    "now": "9c85b079fd11a948"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed",
+    "now": "a336c2275aa4c307"
   },
   "report/file/progress.ndjson": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step",
-    "now": "913acbd1fc128236"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed",
+    "now": "8d7baae6e221a264"
   },
   "surface/help/case coverage": {
     "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",

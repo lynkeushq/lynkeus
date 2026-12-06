@@ -19,6 +19,8 @@
 - `app.press` (and `press`) on a target still covered once its wait runs out fails, naming what covers it (`#logout is covered by #promo-sheet at 0,400 390×444`), instead of passing with nothing pressed. Add `covered: true` (`--covered`) to tap it anyway; `js: true` ignores covering.
 - `case run --on ios,android` runs the two device targets one after the other (it says so); both apps dial one driver port, and run at once a relaunch could land on the other's connection. Host targets still run beside them.
 - `smoke --json` and its `summary.json` are an object, `{ results, skipped, stopped? }`, not the array of results: `skipped` lists the routes not opened for want of params and why, `stopped` why the run ended early and the routes it did not try. A run that stopped early exits 1.
+- `app.see` and `app.event` fail on a key they do not read, in a run and in `--dry-run` (`app.see has no disabled`). Such a step used to pass whatever the app showed. Remove the key; for a control's state use `app.wait: { target, enabled: true }`.
+- `case run` refuses two case files with the same `id` before anything runs, and names both files. Give each case its own id.
 
 ### Added
 
@@ -76,6 +78,8 @@
 
 ### Fixed
 
+- `evidence` marks a case that passed only on its second attempt (`ios ✅ (2nd attempt)`) and says how the first try failed; the count lines of `case run` and `case run --on` (`brief` included) say how many passes needed the second attempt.
+- `evidence` names a press that changed nothing on a screen where something changes by itself (a ticking balance): a text that keeps changing after the action, and the parts of the picture that move between two frames after it, are left out of the comparison. On a Simulator or emulator the check now compares the frame with the one before as it was taken; it compared a file the AVIF encoding had already removed, and never named such a frame.
 - A Lynkeus FastSim refusal names the organization and the credential used: your `lynkeus login` (bound to the organization you picked) or `LYNKEUS_CLOUD_KEY`/`LYNKEUS_REPORTS_KEY`, and when that key won over a sign-in for another organization, how to use the sign-in instead. With a service that lists them, it names your other organizations that have FastSim and says to run `lynkeus login` and pick one; admin@lynkeus.io is suggested only when none does.
 - `on:` blocks may nest: a step inside runs where every condition around it holds (it failed with "a step must be one step"). `--dry-run` refuses an unknown `on:` condition and a broken block, in a case and in the macros it calls.
 - `case impact` finds a translation key named under a namespace or key prefix the file binds: `useTranslation('screens.profile')`, `withTranslation('ns')` or `{ keyPrefix }` with `t('changePin')`, as well as `t('ns:key')`.

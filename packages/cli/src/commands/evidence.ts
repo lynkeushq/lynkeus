@@ -13,7 +13,7 @@ import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
 import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
-import { targetSlug, type TargetName } from '../cases/onTargets.js';
+import { type SuiteReport, targetSlug, type TargetName } from '../cases/onTargets.js';
 import { define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
 
@@ -22,7 +22,7 @@ const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 const ACTS = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
 const MAX_SUSPECTS = 8;
 
-export type TargetRun = { label: string; reports: CaseReport[]; unavailable?: string; dir: string };
+export type TargetRun = { label: string; reports: SuiteReport[]; unavailable?: string; dir: string };
 
 const digest = (file: string): string | undefined => {
   try {
@@ -168,10 +168,17 @@ export const caseResults = (runs: TargetRun[]): string[] => {
       const c = r.reports.find((x) => x.id === id);
       return c ? [{ label: r.label, c }] : [];
     });
-    const marks = on.map(({ label, c }) => `${label} ${MARK[c.result]}`).join(' · ');
+    // A pass on the second attempt is not a clean pass: the first try failed, and said so.
+    const marks = on.map(({ label, c }) => `${label} ${MARK[c.result]}${c.result === 'passed' && c.retried ? ' (2nd attempt)' : ''}`).join(' · ');
+    const retried = on.find(({ c }) => c.result === 'passed' && c.firstTry);
     const failed = on.find(({ c }) => c.result === 'failed');
     const at = failed ? failed.c.steps.findIndex((s) => s.status === 'failed') : -1;
-    const where = failed && at >= 0 ? ` — ${failed.label} step ${at + 1}: ${(failed.c.steps[at]!.error ?? '').split('\n')[0]!.slice(0, 120)}` : '';
+    const where =
+      failed && at >= 0
+        ? ` — ${failed.label} step ${at + 1}: ${(failed.c.steps[at]!.error ?? '').split('\n')[0]!.slice(0, 120)}`
+        : retried
+          ? ` — ${retried.label}: ${retried.c.firstTry!.slice(0, 160)}`
+          : '';
     return `${id}: ${marks}${where}`;
   });
 };

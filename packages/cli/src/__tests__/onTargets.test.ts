@@ -694,7 +694,7 @@ test('brief leaves out the cases that passed and cuts notes to a line; the count
   assert.match(text, /✅ ios\s+tabs {2}⚠ passed on retry/);
   assert.match(text, /headless: native values the headless host did not answer:$/m);
   assert.doesNotMatch(text, /Foo\.bar/);
-  assert.match(text, /ios 2\/3 passed · headless 3\/3 passed/);
+  assert.match(text, /ios 2\/3 passed \(1 on the 2nd attempt\) · headless 3\/3 passed/);
 });
 
 test('the native values notice two targets give word for word is said once for both', async () => {

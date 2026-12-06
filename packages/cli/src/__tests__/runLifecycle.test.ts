@@ -695,6 +695,79 @@ test("a press's frame waits for its effect to reach the app, and one after a pre
   assert.ok(!(dotted.warnings ?? []).some((w) => w.startsWith(FRAME_UNCHANGED)), (dotted.warnings ?? []).join('\n'));
 });
 
+test('a press lost on a screen whose balance ticks by itself is flagged, in the tree and in the picture; one that worked is not', async () => {
+  const { runCase, FRAME_UNCHANGED } = await import('../cases/runner.js');
+  const { parseCase } = await import('../cases/format.js');
+  const { PNG } = await import('pngjs');
+  // `inPicture`: the balance ticks only in the pixels (an animated text the tree does not follow), else in the tree.
+  const home = (effect: boolean, inPicture: boolean) => {
+    let tick = 0;
+    let opened = false;
+    let shots = 0;
+    const key = { i: 0, kind: 'button', testId: 'deposit', text: 'Deposit', frame: { x: 0, y: 400, w: 100, h: 60 }, enabled: true, depth: 1 };
+    const screen = () => ({
+      ...SCREEN,
+      route: opened ? 'Deposit' : 'Home',
+      elements: [
+        key,
+        {
+          i: 1,
+          kind: 'text',
+          testId: 'balance',
+          text: inPicture ? '$75' : `$75.${String(tick++).padStart(4, '0')}`,
+          frame: { x: 0, y: 100, w: 300, h: 40 },
+          enabled: true,
+          depth: 1,
+        },
+      ],
+    });
+    const frame = () => {
+      const png = new PNG({ width: 64, height: 64 });
+      png.data.fill(255);
+      // The ticking digits: a band at the top whose shade changes with every picture; a new screen fills the bottom.
+      const shade = (shots++ * 40) % 256;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) png.data.fill(shade, (y * 64 + x) * 4, (y * 64 + x) * 4 + 3);
+      if (opened) for (let y = 40; y < 64; y++) png.data.fill(0, y * 64 * 4, (y * 64 + 64) * 4);
+      return PNG.sync.write(png);
+    };
+    return {
+      server: {
+        connected: true,
+        hello: { platform: 'ios', native: true, commands: [] },
+        port: nextPort++,
+        call: async (method: string) => (method === 'find' ? key : null),
+      },
+      info: { type: 'simulator' },
+      screen: async () => screen(),
+      press: async () => {
+        if (effect) opened = true;
+        return { x: 50, y: 430, mode: 'native', commit: 1 };
+      },
+      screenshot: async (file: string) => fs.writeFileSync(file, frame()),
+      trace: async () => ({ last: 0, events: [] }),
+      requests: async () => ({ inFlight: 0, requests: [] }),
+      waitFor: async () => undefined,
+      idle: async () => ({ idle: true, commit: 1 }),
+      command: async () => ({}),
+    } as unknown as Device;
+  };
+  const run = async (effect: boolean, inPicture: boolean) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-ticker-'));
+    const app = home(effect, inPicture);
+    const base: Base = { root: dir, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => app };
+    return runCase(parseCase('---\nid: t\n---\nsteps:\n  - app.see: "#balance"\n  - app.press: "#deposit"\n', 't.md'), {
+      base,
+      config: {},
+      evidence: { dir, screenshots: true, frames: 'png' },
+    });
+  };
+  const flagged = (r: CaseReport) => (r.warnings ?? []).filter((w) => w.startsWith(FRAME_UNCHANGED));
+  assert.match(flagged(await run(false, false)).join('\n'), /at step 2 .*apart from 1 text\(s\) that change by themselves and what moves on screen by itself/);
+  assert.match(flagged(await run(false, true)).join('\n'), /at step 2 .*apart from what moves on screen by itself, so/);
+  assert.deepEqual(flagged(await run(true, false)), []);
+  assert.deepEqual(flagged(await run(true, true)), []);
+});
+
 test('a request wait that fails on Android names a localhost port the app sent to that nobody forwarded, and the key', async () => {
   const { runCase } = await import('../cases/runner.js');
   const { parseCase } = await import('../cases/format.js');

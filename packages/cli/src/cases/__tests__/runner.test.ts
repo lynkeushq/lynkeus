@@ -240,6 +240,25 @@ test('the first step that fails stops the case and leaves the evidence', async (
   assert.equal(calls.filter((x) => x.method === 'press').length, 0);
 });
 
+test('app.see and app.event refuse a key they do not read, run or dry run, instead of passing whatever the app shows', async () => {
+  const c = parseCase(
+    '---\nid: state\n---\nsteps:\n  - app.see: { testId: refresh, disabled: true }\n  - app.event: { name: points_viewed, propz: { points: 25 } }\n',
+    'state.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error!, /^app\.see has no disabled \(it takes target, testId, text,/);
+  assert.match(report.steps[0]!.error!, /app\.wait: \{ target, enabled: true \}/);
+  const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
+  assert.deepEqual(
+    dry.steps.map((s) => s.status),
+    ['failed', 'failed'],
+  );
+  assert.match(dry.steps[1]!.error!, /^app\.event has no propz/);
+  assert.match(expandSteps(c, {}).join('\n'), /✗ app\.see has no disabled/);
+});
+
 test('with continue, the steps after a failed one still run; a failed setup still stops the case', async () => {
   const red = parseCase('---\nid: red\n---\nsteps:\n  - app.see: { text: "Goodbye", timeoutMs: 200 }\n  - app.press: "#refresh"\n', 'red.md');
   const { base, calls } = fakeApp();

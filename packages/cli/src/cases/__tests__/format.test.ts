@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { caseArtifactId, dig, interpolate, matcherOf, matches, parseCase, readCases } from '../format.js';
+import { caseArtifactId, dig, duplicateIds, interpolate, matcherOf, matches, parseCase, readCases } from '../format.js';
 
 const CASE = `---
 id: gift
@@ -140,4 +140,23 @@ test('a teardown is read like steps and is empty when a case has none', () => {
   const withIt = parseCase(CASE.replace('expected:', 'teardown:\n  - exec: "echo put back"\nexpected:'), 'cases/gift.md');
   assert.equal(withIt.teardown.length, 1);
   assert.equal(withIt.teardown[0]?.verb, 'exec');
+});
+
+test('two case files under one id are named with both files; variants of one file are not duplicates', () => {
+  assert.equal(
+    duplicateIds([
+      { id: 'a[x=1]', file: 'cases/a.md' },
+      { id: 'a[x=2]', file: 'cases/a.md' },
+      { id: 'b', file: 'cases/b.md' },
+    ]),
+    undefined,
+  );
+  assert.equal(
+    duplicateIds([
+      { id: 'money-link', file: 'cases/money-link.md' },
+      { id: 'money-link', file: 'cases/debug/money-link-inverted.md' },
+      { id: 'b', file: 'cases/b.md' },
+    ]),
+    "case files share an id, so their results could not be told apart: money-link (cases/money-link.md, cases/debug/money-link-inverted.md). Give each its own id (the frontmatter's id, else the file name)",
+  );
 });

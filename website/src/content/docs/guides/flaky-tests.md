@@ -31,8 +31,10 @@ The summary then marks it:
 
 ```text
 ✅ checkout-card  ⚠ passed on retry
-1/1 passed
+1/1 passed (1 on the 2nd attempt)
 ```
+
+The count line says how many passes needed the second attempt, in `case run`, in each target's count of `case run --on` (`brief` included), and `evidence` marks the case `✅ (2nd attempt)` on its target, with how the first try failed.
 
 Read the three outcomes this way:
 

@@ -19,8 +19,10 @@ Un caso que falla se ejecuta una vez más antes de contarse como fallido. Si pas
 ```text
 ✅ checkout-gift  ⚠ passed on retry
 ✅ settings-dark-mode
-2/2 passed
+2/2 passed (1 on the 2nd attempt)
 ```
+
+La línea final cuenta cuántos casos pasaron recién en el segundo intento. Lo mismo hace el conteo de cada destino en `case run --on`, también con `brief`. En `evidence`, el caso aparece como `✅ (2nd attempt)` en ese destino, seguido de cómo falló la primera vez.
 
 La ejecución termina bien, pero esa marca es información: algo en ese caso no es estable. No la dejes pasar.
 

@@ -156,6 +156,19 @@ export const readCases = (file: string): Case[] => {
   });
 };
 
+/**
+ * Cases of different files under one id, said with the files; undefined when every id is one file's. A run, its
+ * retry, the flake ledger and the frames are all keyed by id: two files under one could not be told apart.
+ */
+export const duplicateIds = (cases: Pick<Case, 'id' | 'file'>[]): string | undefined => {
+  const files = new Map<string, Set<string>>();
+  for (const c of cases) files.set(c.id, (files.get(c.id) ?? new Set()).add(c.file));
+  const twice = [...files].filter(([, f]) => f.size > 1);
+  if (twice.length === 0) return undefined;
+  const listed = twice.map(([id, f]) => `${id} (${[...f].join(', ')})`).join('; ');
+  return `case files share an id, so their results could not be told apart: ${listed}. Give each its own id (the frontmatter's id, else the file name)`;
+};
+
 /** `a.b.0.c` into a value; `a.*.b` collects b from every element of the list a. */
 export const dig = (json: unknown, dotted: string): unknown => {
   const star = dotted.indexOf('.*.');

@@ -174,6 +174,12 @@ export const retryNote = (first: CaseReport, again: CaseReport): string | undefi
   return `${said}; it was on ${then} there and the retry on ${now}${at === 0 ? ': it began in another state, so something carried over into it (app storage, backend data, a host another run shared)' : ''}`;
 };
 
+/** How many of the passes came on the second attempt, as the count line says it: ` (2 on the 2nd attempt)`, or nothing. */
+export const onRetry = (reports: SuiteReport[]): string => {
+  const n = reports.filter((r) => r.result === 'passed' && r.retried).length;
+  return n ? ` (${n} on the 2nd attempt)` : '';
+};
+
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
   const head = `${MARK[report.result]} ${label}  ${report.id}`;
@@ -409,7 +415,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),
