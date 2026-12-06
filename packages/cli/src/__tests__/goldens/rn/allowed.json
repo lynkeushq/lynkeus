@@ -28,8 +28,8 @@
     "now": "a01d2b54dd777127"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform",
-    "now": "4170cd16638975a5"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to.",
+    "now": "0e5da158dc75e57e"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -88,24 +88,24 @@
     "now": "e33c23e14a6fe987"
   },
   "report/answer": {
-    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed",
-    "now": "8da86328a3962099"
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms.",
+    "now": "ed30dc839d75ebc6"
   },
   "report/file/cases.jsonl": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed",
-    "now": "a336c2275aa4c307"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms.",
+    "now": "86dd72873e60c7ff"
   },
   "report/file/progress.ndjson": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed",
-    "now": "8d7baae6e221a264"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms.",
+    "now": "796d8ce8600838b4"
   },
   "surface/help/case coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",
-    "now": "7448f7b7f6697a65"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each.",
+    "now": "912abd2520bbbe6f"
   },
   "surface/mcp/tool/case_coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke",
-    "now": "b04b8379647a60ed"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each.",
+    "now": "2da1052d93404cbb"
   },
   "surface/mcp/tool/record": {
     "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",
@@ -116,8 +116,8 @@
     "now": "8f53918d44230012"
   },
   "surface/help/smoke": {
-    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator; on FastSim and the headless host it restarts the app through the agent, with no app id; a route that threw or crashed without params stays out of later runs until named.",
-    "now": "48554736309ce11d"
+    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator; on FastSim and the headless host it restarts the app through the agent, with no app id; a route that threw or crashed without params stays out of later runs until named. A FastSim host fastsim start started is started again when a crash took the agent with it, and the route names the JavaScript error from the host log.",
+    "now": "4b45e73fe1247a52"
   },
   "wire/native-window-scrolls": {
     "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down.",
@@ -168,8 +168,8 @@
     "now": "f4c1e8c699c4a901"
   },
   "wire/macros-blocks-and-commands": {
-    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets:",
-    "now": "33c19b96afbe8435"
+    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen.",
+    "now": "0ef55c213bc799e5"
   },
   "surface/help/fastsim install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
@@ -206,5 +206,17 @@
   "surface/mcp/tool/mock": {
     "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
     "now": "9139181c7a406bdc"
+  },
+  "wire/every-wait": {
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on",
+    "now": "add7101de8b9cf9e"
+  },
+  "wire/failure-stops-and-tears-down": {
+    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached)",
+    "now": "d467250f1b01dc15"
+  },
+  "devices/reverse/phones only": {
+    "why": "adb reverse runs only on the device named (--device, LYNKEUS_DEVICE, device in the config), else on the emulators: Lynkeus leaves alone a phone nobody asked it to use",
+    "now": "6bac0c1929618558"
   }
 }

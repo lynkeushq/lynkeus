@@ -2648,3 +2648,79 @@ test('a mock that matched a native HTTP client with no answer shape fails the st
   // The case began by telling the app the shapes it was given.
   assert.deepEqual(asked[0], { shapes });
 });
+
+// The trace a fake app's press moves on: the screens the press leads to, from seq 2.
+const tracing = (device: Device, after: string[]) => {
+  let pressed = false;
+  const events = () => (pressed ? after.map((route, i) => ({ seq: i + 2, t: i, kind: 'route' as const, route, path: [route] })) : []);
+  const press = device.press.bind(device);
+  device.press = async (params) => {
+    pressed = true;
+    return press(params);
+  };
+  device.trace = async (since?: number) => {
+    const all = events();
+    return { last: all.at(-1)?.seq ?? 1, events: all.filter((e) => since === undefined || e.seq > since) };
+  };
+  return device;
+};
+
+test('a route wait that passed on a screen the app then left says so, once', async () => {
+  // Card.Main opened and bounced back to Home.Main: the wait passed on the visit, the next check passed on Home.
+  const c = parseCase(
+    '---\nid: bounce\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Main\n  - app.see: { text: "25 points" }\n  - app.see: { text: "25 points" }\n',
+    'bounce.md',
+  );
+  const { base } = fakeApp();
+  tracing(await base.device(), ['Card.Main', 'Home.Main']);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  const said = (report.warnings ?? []).filter((w) => w.startsWith('app.wait Card.Main passed on a visit'));
+  assert.equal(said.length, 1, JSON.stringify(report.warnings));
+  assert.match(said[0]!, /the app was on Home\.Main, where the steps after the wait ran; `app\.see "route: Card\.Main"`/);
+});
+
+test('a route wait on a screen that stays, or followed by a wait for the next screen, says nothing', async () => {
+  const stays = parseCase('---\nid: stays\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Main\n  - app.see: { text: "25 points" }\n', 'stays.md');
+  const first = fakeApp();
+  tracing(await first.base.device(), ['Card.Main']);
+  assert.equal((await runCase(stays, { base: first.base, config, fixtures })).warnings, undefined);
+  const splash = parseCase('---\nid: splash\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Splash\n  - app.wait: Home.Main\n', 'splash.md');
+  const second = fakeApp();
+  tracing(await second.base.device(), ['Splash', 'Home.Main']);
+  assert.equal((await runCase(splash, { base: second.base, config, fixtures })).warnings, undefined);
+});
+
+test('a press whose target left because the app already reached where it leads passes, said; otherwise it says where the app went', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-press-left-'));
+  fs.mkdirSync(path.join(dir, '.lynkeus'));
+  fs.writeFileSync(
+    path.join(dir, '.lynkeus', 'edges.jsonl'),
+    `${JSON.stringify({ from: 'Profile.Main', to: 'TV.Main', via: 'refresh', seen: 2, last: '2026-12-06' })}\n`,
+  );
+  const c = parseCase('---\nid: tv\n---\nsteps:\n  - app.press: "#refresh"\n', 'tv.md');
+  const run = async (to: string) => {
+    const { base } = fakeApp();
+    const device = await base.device();
+    let moved = false;
+    device.trace = async (since?: number) => {
+      const all = moved ? [{ seq: 2, t: 0, kind: 'route' as const, route: to, path: [to] }] : [];
+      return { last: all.at(-1)?.seq ?? 1, events: all.filter((e) => since === undefined || e.seq > since) };
+    };
+    // The scroll toward it landed as a tap: the app is on the next screen before the press finds its target.
+    device.press = async () => {
+      moved = true;
+      throw new Error('No element matches {"testId":"refresh"}');
+    };
+    return runCase(c, { base: { ...base, root: dir }, config, fixtures });
+  };
+  const landed = await run('TV.Main');
+  assert.equal(landed.result, 'passed', JSON.stringify(landed.steps));
+  assert.match((landed.warnings ?? []).join('\n'), /app\.press #refresh: the app reached TV\.Main, where #refresh leads, before the press touched it/);
+  const elsewhere = await run('Home.Main');
+  assert.equal(elsewhere.result, 'failed');
+  assert.match(
+    elsewhere.steps[0]!.error ?? '',
+    /No element matches \{"testId":"refresh"\}: the app went to Home\.Main during this step, before the press touched it/,
+  );
+});

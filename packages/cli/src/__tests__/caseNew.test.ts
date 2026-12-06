@@ -314,7 +314,9 @@ test('a low coverage ends with the uncovered screens nearest a covered one, grou
   assert.deepEqual(next.unreached, ['DemoShowroom']);
   const text = describeNext(next).join('\n');
   assert.match(text, /^ {2}1 press from Settings \(macro openSettings\): Profile, Language$/m);
-  assert.match(text, /^ {2}no known way \(1\): DemoShowroom; crawl from a covered screen/m);
+  assert.match(text, /^ {2}no path known \(1\): DemoShowroom; crawl it first/m);
+  assert.match(text, /^ {2}Licenses: from Settings press #language → Language, press #licenses → Licenses$/m);
+  assert.match(text, /map_plan/);
   assert.match(text, /^smoke opens every route it can reach in one run/m);
 });
 
@@ -331,8 +333,25 @@ test('case coverage lists the next screens in place of the plain list only when 
   const low = ((await coverage.run(ctx([]))) as Result).text ?? '';
   assert.match(low, /^2 screens no case touches$/m);
   assert.match(low, /^ {2}1 press from Welcome: About$/m);
-  assert.match(low, /no known way \(1\): DemoShowroom/);
+  assert.match(low, /no path known \(1\): DemoShowroom/);
   const full = ((await coverage.run(ctx(['about', 'showroom']))) as Result).text ?? '';
   assert.doesNotMatch(full, /^next/m);
   assert.doesNotMatch(full, /smoke/);
+});
+
+test('case coverage counts screens walked to, and lists those only jumped to with the presses that walk there', async () => {
+  const coverage = coverageCommands.find((c) => c.name === 'case coverage')!;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-coverage-jumped-'));
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'welcome.md'), '---\nid: welcome\n---\nsteps:\n  - app.wait: Welcome\n');
+  fs.writeFileSync(path.join(root, 'cases', 'about.md'), '---\nid: about\n---\nsteps:\n  - app.nav: About\n  - app.see: { route: About }\n');
+  const ctx = { root, config: { cases: { dir: 'cases' } }, graph: () => graph, err: () => undefined, args: [], flags: {}, passthrough: [] } as unknown as Ctx;
+  const answer = (await coverage.run(ctx)) as Result;
+  const text = answer.text ?? '';
+  assert.match(text, /^1 of \d+ screens walked to by a case/m);
+  assert.match(text, /^1 more only jumped to \(the target of an app\.nav/m);
+  assert.match(text, /^ {2}About \(now only jumped to\): from Welcome press #about-button → About$/m);
+  const json = answer.json as { walked: string[]; jumped: string[] };
+  assert.deepEqual(json.walked, ['Welcome']);
+  assert.deepEqual(json.jumped, ['About']);
 });

@@ -158,7 +158,7 @@ Asking for one that is not available fails with:
 
 ## A phone on USB
 
-An Android phone that `adb devices` lists works as an emulator does. The address `10.0.2.2` exists only inside an emulator, so when the CLI starts listening (and when you run `lynkeus status`) it runs `adb reverse tcp:<port> tcp:<port>` for every device and emulator `adb devices` lists. That gives each one the driver's port at its own `localhost`, which the agent dials after `10.0.2.2`; an emulator whose `10.0.2.2` is blocked attaches through it too. The app's log (logcat) is kept for a phone as for an emulator. Nothing to configure, as long as `adb` is on your `PATH` and USB debugging is on. With several devices attached, name the serial with `--device`.
+An Android phone that `adb devices` lists works as an emulator does once you name it. Lynkeus never touches a device it was not asked to use, so a phone is used only when its serial is in `device` in `lynkeus.config.json`, in `LYNKEUS_DEVICE`, or in `--device`. The address `10.0.2.2` exists only inside an emulator, so when the CLI starts listening (and when you run `lynkeus status`) it runs `adb reverse tcp:<port> tcp:<port>` on the device you named, or on every emulator when you named none. That gives the device the driver's port at its own `localhost`, which the agent dials after `10.0.2.2`; an emulator whose `10.0.2.2` is blocked attaches through it too. The app's log (logcat) is kept for a phone as for an emulator. Beyond naming the phone there is nothing to configure, as long as `adb` is on your `PATH` and USB debugging is on.
 
 An `adb reverse` that fails is ignored, so if the app never attaches, run `adb -s <serial> reverse tcp:8123 tcp:8123` yourself.
 

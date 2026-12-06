@@ -1162,7 +1162,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let actedFrom: number | undefined;
   // A route wait passes on a screen reached since the last action, even one the app has already left (a screen that
   // opens and bounces back). Until the next action, each step checks it is still there, and says once when it is not.
-  let waitedRoute: { route: string; at: number } | undefined;
+  // Read off the trace since the action before the wait, so a check costs no look at the screen: once at the next step,
+  // and once more before the next action (or at the case's end).
+  let waitedRoute: { route: string; at: number; since?: number; checked: boolean } | undefined;
   // With routes asked for, where the trace stood as each step first acted, by its place among the steps run: the
   // screens reached before the next one acted are where that step left the app. Read off marks the steps take anyway.
   const actedAt: (number | undefined)[] = [];
@@ -2037,7 +2039,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const routeStayed = async (d: Device): Promise<void> => {
     const visit = waitedRoute;
     if (!visit) return;
-    const shown = await d.screen().catch(() => undefined);
+    visit.checked = true;
+    const shown =
+      visit.since === undefined
+        ? await d.screen().catch(() => undefined)
+        : await d.trace(visit.since).then(
+            (t) => {
+              const last = [...t.events].reverse().find((e) => e.kind === 'route');
+              return last?.kind === 'route' ? last : undefined;
+            },
+            () => undefined,
+          );
     if (!shown?.route || [shown.route, ...(shown.path ?? [])].includes(visit.route)) return;
     waitedRoute = undefined;
     warn(
@@ -2069,10 +2081,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     });
     if (waitedRoute && !away) {
       const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
+      const acting = !LOOKING.has(name);
       // A wait for the next screen expects the app to move on: a splash waited for, then the screen after it.
       if (name === 'wait' && isRoute(what)) waitedRoute = undefined;
-      else await routeStayed(d);
-      if (!LOOKING.has(name)) waitedRoute = undefined;
+      else if (acting || !waitedRoute.checked) await routeStayed(d);
+      if (acting) waitedRoute = undefined;
     }
     switch (name) {
       case 'press': {
@@ -2158,7 +2171,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             );
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
-          if (isRoute(what) && params?.gone !== true) waitedRoute = { route: routeOf(what), at: Date.now() };
+          if (isRoute(what) && params?.gone !== true) waitedRoute = { route: routeOf(what), at: Date.now(), since: actedFrom, checked: false };
         }
         // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
         // look. It is handled before the next step reads, whatever kind of wait this was (a route, a request, time).

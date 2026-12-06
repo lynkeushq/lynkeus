@@ -318,7 +318,16 @@ steps or in a macro it calls (through macros that call macros, with the `{{param
 passing run went through. Without `.lynkeus/seen` (a fresh CI checkout) the steps and macros are all there is. A
 route bound to a navigator (its component declares other routes, as a tab navigator nested under `Demo` does) is not
 counted as a screen: coverage leaves it out of both counts and names it on a line of its own, and `case impact` never
-lists it as reached and touched by no case. Its screens are counted instead. `case run` keeps those in `.lynkeus/seen/<case id>.json` (or in `--seen <dir>`):
+lists it as reached and touched by no case. Its screens are counted instead.
+
+Coverage's figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back,
+the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run.
+A screen every case reaches only as the target of `app.nav`, with only looks after it, is jumped to: it is listed
+apart (`jumped` in `--json`, beside `walked`), since it proves the screen renders, not that a person can get there.
+An `app.nav` to the screen a flow begins on is fine: the screens the presses after it reach are walked. Under 80 %
+walked, the answer gives for each jumped or uncovered screen the presses that walk there from a walked screen, as
+`map plan --to <Route>` gives them, or says that no path is known yet and `crawl` finds one. Write coverage cases as
+flows that walk; the hint never writes a case. `case run` keeps those in `.lynkeus/seen/<case id>.json` (or in `--seen <dir>`):
 the screens of the case, and the screen the app was on after each step, read off trace marks the steps take anyway.
 The screens come from the route graph (`lynkeus map build`); `case impact` finds what a diff reaches as `map check`
 does. A change to the file that registers the app or to the root

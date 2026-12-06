@@ -93,9 +93,63 @@ export const pruneSeen = (dir: string | undefined, known: Set<string>): string[]
 export const readSeen = (dir: string | undefined): Record<string, string[]> =>
   Object.fromEntries(Object.entries(readSeenRuns(dir)).map(([id, s]) => [id, s.routes]));
 
+// Steps that only look: the screen after them is reached the way the screen before them was.
+const LOOKS = new Set(['app.see', 'app.wait', 'app.requests', 'app.events', 'app.event', 'app.idle', 'app.mock']);
+
+/** Whether the screen the app is on after `steps` was jumped to (`app.nav`, and only looks since), starting from `jumped`. */
+const jumpedAfter = (steps: Step[], jumped: boolean): boolean => {
+  let now = jumped;
+  for (const step of steps) {
+    if (step.verb === 'app.nav') now = true;
+    else if (step.verb.startsWith('app.') && !LOOKS.has(step.verb)) now = false;
+  }
+  return now;
+};
+
+/**
+ * The screens a case reaches through something a person does (a press, a swipe, typing, back, the app starting or a
+ * deep link), and those it reaches only as the target of `app.nav` (with only looks since). Read from its steps, and
+ * from the screen after each step of its last passing run when that record lines up with them. An `app.nav` to where
+ * a flow begins is fine: the screens the presses after it reach are walked; the nav's own target is jumped.
+ */
+export const walkedAndJumped = (
+  c: Case,
+  macros: Record<string, unknown[]> = {},
+  known?: ReadonlySet<string>,
+  seen?: Seen,
+): { walked: Set<string>; jumped: Set<string> } => {
+  const walked = new Set<string>();
+  const jumped = new Set<string>();
+  const top = [...c.setup, ...c.steps];
+  const all = expandMacros(top, macros);
+  let state = false;
+  for (const step of all) {
+    const route = routeOf(step, known);
+    state = jumpedAfter([step], state);
+    if (route) (state ? jumped : walked).add(route);
+  }
+  if (seen) {
+    if (seen.steps && seen.steps.length === top.length) {
+      let after = false;
+      seen.steps.forEach((w, i) => {
+        after = jumpedAfter(expandMacros([top[i]!], macros), after);
+        if (w.route) (after ? jumped : walked).add(w.route);
+      });
+    }
+    // A screen the run passed between two steps: walked when the case jumps nowhere, else nothing says how.
+    if (!seen.steps || !all.some((step) => step.verb === 'app.nav')) for (const r of seen.routes) walked.add(r);
+  }
+  for (const r of walked) jumped.delete(r);
+  return { walked, jumped };
+};
+
 export type Coverage = {
   routes: number;
   covered: string[];
+  /** Covered screens some case reaches through what a person does (`walkedAndJumped`): the figure that counts. */
+  walked: string[];
+  /** Covered screens every case that touches them reaches only as the target of `app.nav`. */
+  jumped: string[];
   uncovered: string[];
   /** Routes a case names that the graph does not know: renamed, or a typo. */
   unknown: string[];
@@ -110,7 +164,7 @@ export const coverageOf = (
   cases: Case[],
   graphRoutes: string[],
   seen: Record<string, string[]> = {},
-  o: { macros?: Record<string, unknown[]>; navigators?: string[] } = {},
+  o: { macros?: Record<string, unknown[]>; navigators?: string[]; runs?: Record<string, Seen> } = {},
 ): Coverage => {
   const navigators = graphRoutes.filter((r) => o.navigators?.includes(r));
   const screens = graphRoutes.filter((r) => !navigators.includes(r));
@@ -124,8 +178,11 @@ export const coverageOf = (
   const walked = new Set(Object.values(seen).flat());
   const routes = new Set([...graphRoutes, ...walked]);
   const named = new Set<string>();
+  const walkedTo = new Set<string>();
   for (const c of cases) {
     files[c.id] = c.file;
+    const run = o.runs?.[c.id] ?? (seen[c.id] ? { routes: seen[c.id]! } : undefined);
+    for (const r of walkedAndJumped(c, o.macros, routes, run).walked) walkedTo.add(r);
     for (const r of routesNamed(c, o.macros, routes)) {
       add(r, c.id);
       named.add(r);
@@ -135,9 +192,12 @@ export const coverageOf = (
   // Unknown is what a step names that neither the source nor a run has: a route a passing run went through exists,
   // whatever the source says (Expo Router's `__root`, which no case names, must not be listed for every case).
   const known = new Set([...graphRoutes, ...walked]);
+  const covered = screens.filter((r) => byRoute[r]?.length);
   return {
     routes: screens.length,
-    covered: screens.filter((r) => byRoute[r]?.length),
+    covered,
+    walked: covered.filter((r) => walkedTo.has(r)),
+    jumped: covered.filter((r) => !walkedTo.has(r)),
     uncovered: screens.filter((r) => !byRoute[r]?.length),
     unknown: [...named].filter((r) => !known.has(r)).sort(),
     navigators,

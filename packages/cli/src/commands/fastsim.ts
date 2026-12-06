@@ -732,9 +732,7 @@ export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'varian
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
 // input from this process, so it stops when this process does.
 // `spawn` starts it again on the same bundle and port; `mark` is how far its log reached when its app last attached.
-let exploring:
-  | { child: ChildProcess; bundle: string; port: number; release: () => Promise<void>; spawn: () => ChildProcess; mark: number }
-  | undefined;
+let exploring: { child: ChildProcess; bundle: string; port: number; release: () => Promise<void>; spawn: () => ChildProcess; mark: number } | undefined;
 
 const exploringLog = (host: { bundle: string; port: number }) => path.join(host.bundle, 'hosts', `${host.port}.err`);
 

@@ -317,9 +317,11 @@ and a histogram of where it died and with what.
   transform. `headless init` looks for the app's root component (`App.tsx`
   and the like, or `--component <path>`); an Expo Router app has none, so it
   runs on a simulator or an emulator and not on the headless host.
-- **Physical devices**: an Android phone on USB works as an emulator does. The
-  CLI runs `adb reverse` for each device and emulator it finds when it starts
-  listening (and on `lynkeus status`), and
+- **Physical devices**: an Android phone on USB works as an emulator does once
+  it is named (`device` in lynkeus.config.json, `LYNKEUS_DEVICE` or `--device`):
+  Lynkeus never touches a device it was not asked to use. The CLI runs
+  `adb reverse` on the named device, or on each emulator when none is named,
+  when it starts listening (and on `lynkeus status`), and
   an agent with no `host` set tries 10.0.2.2 and then localhost until one
   answers, so nothing needs setting up; the phone's logcat is kept as an
   emulator's is. An iPhone is not supported: simctl drives only simulators, so

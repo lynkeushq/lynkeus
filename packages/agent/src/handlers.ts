@@ -405,7 +405,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
   // has no focused field, so it is never told it missed.
   const otherFocused = (target: Target): Element | undefined => {
     const field = find(target);
-    if (!field || field.kind !== 'input' || field.focused) return undefined;
+    if (field?.kind !== 'input' || field.focused) return undefined;
     return elements().find((e) => e.focused && e.i !== field.i);
   };
 

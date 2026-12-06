@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { coverageOf, impactOf, pruneSeen, readSeen, routesNamed, UNRECORDED, withTextScreens, withUnrecorded } from '../coverage.js';
+import { coverageOf, impactOf, pruneSeen, readSeen, routesNamed, UNRECORDED, walkedAndJumped, withTextScreens, withUnrecorded } from '../coverage.js';
 import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
@@ -165,4 +165,60 @@ test('what case run kept for a case that no longer exists is removed, so its scr
   assert.deepEqual(pruneSeen(dir, new Set(['sign-in'])), ['old-checkout']);
   assert.deepEqual(readSeen(dir), { 'sign-in': ['Login'] });
   assert.deepEqual(pruneSeen(path.join(dir, 'missing'), new Set()), []);
+});
+
+test('a screen reached through a press is walked; one only opened as the target of app.nav is jumped', () => {
+  // 145 of 169 screens counted covered when about 104 were only ever opened by app.nav: coverage rewarded the jump.
+  const flow = c('flow', [
+    { verb: 'app.nav', value: 'Home.Main' },
+    { verb: 'app.press', value: '#pay' },
+    { verb: 'app.wait', value: 'Pay.Main' },
+    { verb: 'app.see', value: { route: 'Pay.Main' } },
+  ]);
+  const screens = c('screens', [
+    { verb: 'app.nav', value: 'Card.Main' },
+    { verb: 'app.see', value: { route: 'Card.Main' } },
+    { verb: 'app.nav', value: 'Profile.Main' },
+    { verb: 'app.wait', value: 'Profile.Main' },
+  ]);
+  assert.deepEqual([...walkedAndJumped(flow).walked], ['Pay.Main']);
+  assert.deepEqual([...walkedAndJumped(flow).jumped], ['Home.Main']);
+  const cov = coverageOf([flow, screens], ['Home.Main', 'Pay.Main', 'Card.Main', 'Profile.Main', 'Settings.Main']);
+  assert.deepEqual(cov.covered, ['Home.Main', 'Pay.Main', 'Card.Main', 'Profile.Main']);
+  assert.deepEqual(cov.walked, ['Pay.Main']);
+  assert.deepEqual(cov.jumped, ['Home.Main', 'Card.Main', 'Profile.Main']);
+  // Another case walking to a screen one only jumps to makes it walked.
+  const back = c('back', [
+    { verb: 'app.wait', value: 'Pay.Main' },
+    { verb: 'app.back', value: null },
+    { verb: 'app.wait', value: 'Home.Main' },
+  ]);
+  assert.deepEqual(coverageOf([flow, back], ['Home.Main', 'Pay.Main']).jumped, []);
+});
+
+test('a sign-in macro or the app starting is walking; the screens of the last run are classed by the step that left them', () => {
+  const macros = { 'app.login': [{ 'app.call': { command: 'devLogin' } }, { 'app.wait': 'Home.Main' }], 'app.goCard': [{ 'app.nav': 'Card.Main' }] };
+  const k = c('tour', [
+    { verb: 'app.login', value: null },
+    { verb: 'app.press', value: '#tab-apps' },
+    { verb: 'app.goCard', value: null },
+  ]);
+  // Its record: Apps after the press, Card.Main after the macro that jumps there, and a screen passed mid-step.
+  const seen = {
+    routes: ['Home.Main', 'Intro.DeepLink', 'Services.Apps', 'Card.Main'],
+    steps: [
+      { step: 'app.login', route: 'Home.Main' },
+      { step: 'app.press #tab-apps', route: 'Services.Apps' },
+      { step: 'app.goCard', route: 'Card.Main' },
+    ],
+  };
+  const { walked, jumped } = walkedAndJumped(k, macros, undefined, seen);
+  assert.deepEqual([...walked].sort(), ['Home.Main', 'Services.Apps']);
+  assert.deepEqual([...jumped], ['Card.Main']);
+  // A case that jumps nowhere walked every screen its run passed, between steps too.
+  const plain = c('plain', [{ verb: 'app.press', value: '#a' }]);
+  assert.deepEqual(
+    [...walkedAndJumped(plain, {}, undefined, { routes: ['Home', 'Detail'], steps: [{ step: 'app.press #a', route: 'Detail' }] }).walked].sort(),
+    ['Detail', 'Home'],
+  );
 });
