@@ -27,7 +27,10 @@ const sameToken = (given: unknown, expected: string): boolean => {
 
 // What a proven app may tell the driver; anything else (an `error` event above all, which EventEmitter throws on
 // when nobody listens) is not emitted.
-const APP_EVENTS = new Set(['navigation', 'appstate']);
+const APP_EVENTS = new Set(['navigation', 'appstate', 'heartbeat']);
+// How much longer a call that timed out waits when the app's JavaScript was blocked or still working on it (its heartbeats
+// came): on a busy machine a press lands and its answer comes late. Half the call's own timeout, at most this.
+const BUSY_GRACE_MS = 10_000;
 // Connections still proving the token: a few at once, each for a few seconds, so a local flood holds no memory.
 const MAX_CANDIDATES = 8;
 // What any local process may send before it has proved the token: a hello is well under a kilobyte. The proven app's
@@ -193,6 +196,8 @@ export class AgentServer extends EventEmitter {
   #appState: string | undefined;
   /** Frames heard from the attached app, counted: a call that heard none while it waited heard nothing at all. */
   #heard = 0;
+  /** Heartbeats heard: the app's JavaScript was free while a command of its ran. */
+  #beats = 0;
 
   constructor(options: AgentServerOptions = {}) {
     super();
@@ -424,13 +429,27 @@ export class AgentServer extends EventEmitter {
     const request = JSON.stringify({ id, method, params });
     const result = new Promise<unknown>((resolve, reject) => {
       const heardBefore = this.#heard;
-      const timer = setTimeout(
-        () => {
-          this.#pending.delete(id);
-          reject(new AgentError(`${method} timed out after ${timeoutMs}ms${this.#silenceNote(heardBefore)}`, 'timeout'));
-        },
-        Math.max(1, deadline - Date.now()),
-      );
+      const beatsBefore = this.#beats;
+      let graced = 0;
+      const expire = () => {
+        const pending = this.#pending.get(id);
+        if (!pending) return;
+        // Silent (the JavaScript thread blocked) or still beating (the command still waiting): the answer may be on its way.
+        const busy = this.#heard === heardBefore || this.#beats > beatsBefore;
+        if (!graced && busy && this.#appState !== 'background') {
+          graced = Math.min(BUSY_GRACE_MS, Math.ceil(timeoutMs / 2));
+          pending.timer = setTimeout(expire, graced);
+          return;
+        }
+        this.#pending.delete(id);
+        reject(
+          new AgentError(
+            `${method} timed out after ${timeoutMs}ms${graced ? ` and ${graced}ms more` : ''}${this.#silenceNote(heardBefore, beatsBefore, method)}`,
+            'timeout',
+          ),
+        );
+      };
+      const timer = setTimeout(expire, Math.max(1, deadline - Date.now()));
       this.#pending.set(id, { resolve, reject, timer, method, request });
     });
     socket.send(request);
@@ -454,11 +473,17 @@ export class AgentServer extends EventEmitter {
     );
   }
 
-  // Why a call got no answer, when the app says or its silence does.
-  #silenceNote(heardBefore: number): string {
+  // Why a call got no answer, when the app says or its silence does. An agent that beats while it works tells a thread
+  // blocked (no beat) from a command still waiting (beats); one that does not leaves the two alike.
+  #silenceNote(heardBefore: number, beatsBefore: number, method: string): string {
     if (this.#appState === 'background') return `: ${BACKGROUND}`;
-    if (this.#heard === heardBefore) return ': nothing at all came from the app meanwhile (another app in front, or its JS thread stuck)';
-    return '';
+    const landed = method === 'press' ? ' (a press may have landed)' : '';
+    if (this.#beats > beatsBefore)
+      return `: the app's JavaScript was free the whole time (its heartbeats came), so ${method} itself was still waiting: for the screen to settle, a request or the host; it may still have done its work${landed}`;
+    if (this.#heard !== heardBefore) return '';
+    if (this.#hello?.heartbeatMs)
+      return `: nothing came from the app meanwhile, not even its heartbeat, so its JavaScript thread was blocked the whole time: a long render on a busy machine (many hosts, or a slow backend's data arriving at once), or another app in front; ${method} may still have done its work${landed}`;
+    return `: nothing at all came from the app meanwhile: its JavaScript thread was busy or stuck (a long render on a busy machine), or another app was in front; ${method} may still have done its work${landed}`;
   }
 
   #cancelGrace(): void {
@@ -618,6 +643,7 @@ export class AgentServer extends EventEmitter {
         }
         if (owner.#socket === socket && owner.#hello && APP_EVENTS.has(message.event)) {
           owner.#heard++;
+          if (message.event === 'heartbeat') owner.#beats++;
           if (message.event === 'appstate') owner.#appState = message.state;
           owner.emit(message.event, message);
         }

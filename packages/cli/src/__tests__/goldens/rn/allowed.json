@@ -182,5 +182,13 @@
   "surface/mcp/tool/fastsim_install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
     "now": "86d2d8daac373e1f"
+  },
+  "surface/help/mock": {
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
+    "now": "9ff0f2cdcb8eba9c"
+  },
+  "surface/mcp/tool/mock": {
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
+    "now": "9139181c7a406bdc"
   }
 }

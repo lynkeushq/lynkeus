@@ -59,6 +59,7 @@ export type Element = {
     parent?: number;
     tag?: number;
     covered?: boolean;
+    coveredBy?: number;
     touchAt?: {
         x: number;
         y: number;
@@ -185,6 +186,8 @@ export type TraceEvent = {
     method: string;
     ms: number;
     error?: string;
+    target?: Target;
+    direction?: 'up' | 'down' | 'left' | 'right';
 } | {
     kind: 'stall';
     renders: number;
@@ -197,6 +200,7 @@ export type TraceEvent = {
     testId?: string;
     text?: string;
     route?: string;
+    moved?: number;
 } | {
     kind: 'crash';
     message: string;
@@ -341,6 +345,7 @@ export type CoreMethods = {
         result: {
             last: number;
             events: TraceEvent[];
+            now?: number;
         };
     };
     dismissKeyboard: {
@@ -390,6 +395,7 @@ export type HelloEvent = {
     proof?: string;
     appState?: string;
     js?: JsAge;
+    heartbeatMs?: number;
 };
 export type JsAge = {
     loadedMs: number;
@@ -403,6 +409,10 @@ export type AppStateEvent = {
     event: 'appstate';
     state: string;
 };
+export type HeartbeatEvent = {
+    event: 'heartbeat';
+    running: number;
+};
 export type AuthEvent = {
     event: 'auth';
     session: string;
@@ -412,7 +422,7 @@ export type VerifiedEvent = {
     event: 'verified';
     proof?: string;
 };
-export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent;
+export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent | HeartbeatEvent;
 export * from './run.js';
 export * from './fixtures.js';
 

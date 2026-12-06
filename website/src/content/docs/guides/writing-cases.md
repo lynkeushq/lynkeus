@@ -158,6 +158,8 @@ steps:
   - app.mock: { route: "POST /api/checkout", lost: true }    # sent; only the answer is lost
 ```
 
+A route is a method and a path, with a query if it matters: `"GET /api/orders?page=2"`. It matches that path on any host, so it never holds the server's address. A full URL such as `"GET https://api.example.com/api/orders"` would match nothing, and the case is refused before it runs with the route to write instead.
+
 With `lost: true` the request reaches the server, which acts on it, and only the answer is lost: the app sees a failed request, as after a dropped connection. That is the case to test when the app cannot know whether a payment went through. A request that a mock answered or lost reads `(mocked)` in the evidence of a failed case, in `lynkeus requests` and in `lynkeus trace`, and a failure is never blamed on the backend for an answer your own step made.
 
 ```yaml
@@ -399,7 +401,9 @@ exclusive: true
 ---
 ```
 
-It waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases asked for after it.
+It waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases asked for after it. With `--on`, the targets share that turn: while the case runs on FastSim iOS, no case runs on FastSim Android either.
+
+More jobs are not always faster, because every job's app talks to the same backend. A local development server, one process that reloads code as it changes, often keeps up with about two apps at once. Past that, its requests take many seconds or answer 503 or 429, sign-ins time out and presses wait for data, so the run takes longer and fails more. Time the suite with `--jobs 1` and `--jobs 2` before going higher, and count each target of an `--on` run as that many more apps. A backend started the way it runs in production (code loaded once, several workers) takes more.
 
 ### Watch a long run
 

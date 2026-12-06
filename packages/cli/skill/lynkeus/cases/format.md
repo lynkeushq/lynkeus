@@ -26,6 +26,6 @@ expected: |
 
 - A comment starting with a number (`# 2 Sign out`) opens a section; reports group steps by it. Number them like `expected`.
 - `teardown` runs whether the steps passed or failed; a failing teardown step is a warning. Use it to put back what the case changed outside the app.
-- `exclusive: true` runs the case alone under `--jobs` (it changes something every case sees).
+- `exclusive: true` runs the case alone under `--jobs` and across `--on` targets (it changes something every case sees).
 - `matrix: { locale: [en, fr] }` runs it once per value; `{{matrix.locale}}` reads it.
 - `case run --dry-run` lists each case's steps with macros opened and marks a step that is not one.

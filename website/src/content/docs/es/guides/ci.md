@@ -168,6 +168,8 @@ Con trabajos en paralelo, asegúrate de que cada caso cree sus propios datos. Do
 
 Los casos que corren a la vez comparten el backend. Un caso que cambia lo que ven todos (un flag global, un ajuste para todos los usuarios) rompería a los que corren a su lado, así que márcalo con `exclusive: true` en su encabezado: `case run --jobs` lo ejecuta solo, esperando a que terminen los que están en curso y sin dejar empezar a ningún otro hasta que termina. Su `setup` nunca se prepara por adelantado.
 
+El backend también decide cuántos hosts conviene arrancar. Un servidor de desarrollo que recarga el código suele aguantar unas dos apps a la vez; con más, las peticiones tardan segundos o responden 503 y la corrida se alarga en vez de acortarse. Elige `hosts.count` según el backend que levanta el job, después de medir la suite con `--jobs 1` y `--jobs 2`. El tiempo que estima `ci setup` divide lo que tardaron los casos entre los hosts, y aclara que supone un backend que da abasto. Mientras corre una suite, `case status` avisa si los casos están tardando más que antes y ajusta el tiempo restante.
+
 ## `lynkeus ci`: todo en un comando
 
 El flujo de las secciones anteriores (levantar el backend, arrancar N hosts, repartir los casos, subir el reporte y bajarlo todo) se puede declarar una vez en `lynkeus.config.json` y ejecutar con un solo comando:

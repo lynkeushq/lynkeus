@@ -265,6 +265,8 @@ export type HelloEvent = {
   appState?: string;
   /** How old the JavaScript the app runs is, so a driver can tell it from source changed since; absent from older agents. */
   js?: JsAge;
+  /** How often the agent sends a `heartbeat` while it runs a command; absent from agents that send none. */
+  heartbeatMs?: number;
 };
 /**
  * The age of the JavaScript an app runs, in ms before the message that carries it (ages, not instants, so a device
@@ -279,6 +281,11 @@ export type NavigationEvent = { event: 'navigation'; route?: string };
  */
 export type AppStateEvent = { event: 'appstate'; state: string };
 /**
+ * Sent every `heartbeatMs` while the agent runs a command (`running` of them): its JavaScript thread is free and the
+ * command is still waiting on something. A call with no heartbeat for its whole timeout found that thread blocked.
+ */
+export type HeartbeatEvent = { event: 'heartbeat'; running: number };
+/**
  * The driver's first message. `session` is random per driver process, so the app can tell a reconnect (whose resent
  * requests it may have answered) from a new driver reusing request ids; `nonce` is fresh per connection.
  * The handshake proves the token both ways without either side sending it: the driver sends `auth`, the app answers
@@ -288,7 +295,7 @@ export type AppStateEvent = { event: 'appstate'; state: string };
  */
 export type AuthEvent = { event: 'auth'; session: string; nonce?: string };
 export type VerifiedEvent = { event: 'verified'; proof?: string };
-export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent;
+export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent | HeartbeatEvent;
 
 export * from './run.js';
 export * from './fixtures.js';

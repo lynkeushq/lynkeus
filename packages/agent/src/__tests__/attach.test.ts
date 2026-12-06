@@ -238,6 +238,39 @@ describe('replayed requests', () => {
   });
 });
 
+describe('heartbeats', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('beat every second while a command runs, and stop once none does', async () => {
+    const d = dialer();
+    let release!: (value: { done: boolean }) => void;
+    const unregister = qa.register('slowSave', () => new Promise<{ done: boolean }>((resolve) => (release = resolve)));
+    const stop = start({ navigation: noNavigation, backend, createSocket: d.createSocket, token: 'secret' });
+    const link = opened(d);
+    const hello = handshake(link.socket, link.sent) as unknown as { heartbeatMs?: number };
+    expect(hello.heartbeatMs).toBe(1000);
+    link.sent.length = 0;
+    const beats = () => link.sent.filter((line) => JSON.parse(line).event === 'heartbeat').length;
+    jest.advanceTimersByTime(3000);
+    expect(beats()).toBe(0);
+    d.sockets[0]!.onmessage?.({ data: JSON.stringify({ id: 1, method: 'slowSave' }) });
+    jest.advanceTimersByTime(2500);
+    expect(beats()).toBe(2);
+    expect(JSON.parse(link.sent.find((line) => JSON.parse(line).event === 'heartbeat')!)).toEqual({ event: 'heartbeat', running: 1 });
+    release({ done: true });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    jest.advanceTimersByTime(3000);
+    expect(beats()).toBe(2);
+    unregister();
+    stop();
+  });
+});
+
 describe('hello', () => {
   it('names the agent release, which package.json and the driver agree on', () => {
     const d = dialer();

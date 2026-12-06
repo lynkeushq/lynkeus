@@ -470,6 +470,8 @@ test('the time estimate leaves out runs that kept frames or film, and says which
     said,
     /all 1 cases about 2 s on 2 hosts \(from the last passing run of 1 of them on this machine, 2026-11-28, leaving out runs that kept frames or film;/,
   );
+  // Hosts side by side share the backend: the estimate says it divides by hosts only if the backend keeps up.
+  assert.match(said, /it assumes the backend keeps up with 2 apps at once: a development server often serves about 2 .* time `--jobs 1` and `--jobs 2`/);
 });
 
 test('the time estimate counts only the cases whose targets include the CI target', async () => {

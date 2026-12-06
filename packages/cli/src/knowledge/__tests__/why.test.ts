@@ -141,6 +141,29 @@ test('a sought text that is not on screen names the closest one there, by edits,
   assert.equal(near(['Book'], 'ok'), undefined);
 });
 
+test('texts as close as each other are told apart by the testId holding the sought words, then by being a control, not a header', () => {
+  const profile = screen(
+    [
+      el({ kind: 'text', text: 'Settings', testId: 'header-title' }, 0),
+      el({ kind: 'button', text: 'Security', testId: 'preference-security-settings-item' }, 1),
+      el({ kind: 'button', text: 'Notifications', testId: 'preference-notifications-item' }, 2),
+    ],
+    'Profile.Main',
+  );
+  const message = (s: Screen, text: string) =>
+    explain({ screen: s, requests: [], inFlight: 0, target: { text } }).find((f) => f.rule === 'near-match')?.message;
+  assert.equal(
+    message(profile, 'Security settings'),
+    '"Security settings" is not on screen; "Security" (#preference-security-settings-item) is (the text may have changed)',
+  );
+  // With no testId to go by, the control wins over the label.
+  const bare = screen([el({ kind: 'text', text: 'Settings' }, 0), el({ kind: 'button', text: 'Security' }, 1)], 'Profile.Main');
+  assert.equal(message(bare, 'Security settings'), '"Security settings" is not on screen; "Security" is (the text may have changed)');
+  // A text that is closer still wins, whatever its kind.
+  const closer = screen([el({ kind: 'text', text: 'Security setting' }, 0), el({ kind: 'button', text: 'Security', testId: 'security-settings' }, 1)], 'X');
+  assert.match(message(closer, 'Security settings') ?? '', /; "Security setting" is/);
+});
+
 const DIFF = `diff --git a/app/i18n/en.ts b/app/i18n/en.ts
 index 1..2 100644
 --- a/app/i18n/en.ts

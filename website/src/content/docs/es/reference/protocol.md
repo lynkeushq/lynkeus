@@ -68,6 +68,7 @@ La app espera este mensaje para presentarse: no envía `hello` por su cuenta al 
 | `agentVersion` | La versión de `lynkeus-agent` en la app. Los agentes anteriores a este campo no lo envían. |
 | `appId` | El identificador propio de la app: el bundle id en iOS, el application id en Android. La CLI lo usa para traer la app al frente o relanzarla cuando no hay `app` en `lynkeus.config.json` ni `--app`. No lo envían los agentes anteriores ni los hosts que no tienen uno. |
 | `js` | Qué edad tiene el JavaScript que corre la app, en milisegundos antes de este mensaje: `loadedMs` desde que cargó el bundle y `refreshedMs` desde el último Fast Refresh que aplicó un cambio (no está si no hubo ninguno). Son edades y no instantes, para que no importe que el reloj del dispositivo difiera del de la computadora. `ping` también lo devuelve. `case run` lo compara con el archivo fuente más reciente de la app y avisa cuando la app de un dispositivo corre código viejo. Los agentes anteriores no lo envían. |
+| `heartbeatMs` | Cada cuántos milisegundos manda la app un `heartbeat` mientras ejecuta un comando. Los agentes que no lo mandan no envían este campo. |
 | `platform` | `ios`, `android` u otro texto. |
 | `native` | `true` si los toques son toques reales sintetizados. Solo ocurre en builds de depuración, sobre un simulador o un emulador. |
 | `commands` | Los comandos de la app: los que registró con `qa.register` y los que el agente trae. El driver puede llamarlos como cualquier método. Un host que puede filmar nombra aquí su comando `record`; es lo que mira `case run --video`. |
@@ -106,7 +107,17 @@ Después del saludo, la app avisa cada vez que la ruta con foco pudo haber cambi
 { "event": "navigation", "route": "Auth.Login" }
 ```
 
-Es el único mensaje que la app envía sin que se lo pidan.
+**App → driver: `heartbeat`**
+
+Mientras atiende al menos una petición, la app manda un latido cada `heartbeatMs` (1000 ms); `running` dice cuántas peticiones tiene en curso:
+
+```json
+{ "event": "heartbeat", "running": 1 }
+```
+
+El latido demuestra que el hilo de JavaScript de la app está libre. Si una llamada vence, el driver lo usa para explicar qué pasó: si llegaron latidos, el comando seguía esperando algo; si no llegó nada, ese hilo estuvo bloqueado. En ambos casos el driver espera hasta la mitad del timeout más (10 s como máximo), porque la respuesta todavía puede llegar. Un driver que no conoce este evento lo ignora.
+
+Además de estos dos, la app avisa con `appstate` cuando pasa a segundo plano o vuelve.
 
 ## Peticiones y respuestas
 

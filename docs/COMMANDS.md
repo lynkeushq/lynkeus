@@ -390,7 +390,7 @@ With a route and no other flag, the matching requests are answered by a rule (`-
 
 | Argument | |
 |---|---|
-| `route` | 'GET /path' (a bare path matches any method) (optional) |
+| `route` | 'GET /path' (a bare path matches any method; a path and query, never a full URL, which is refused) (optional) |
 
 | Flag | |
 |---|---|

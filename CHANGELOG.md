@@ -73,8 +73,15 @@
 - Report media is smaller: frames at most 804 px wide, films re-encoded when smaller, and `report html --embed` embeds each picture once.
 - `lynkeus-agent`'s Android module compiles on React Native 0.76 to 0.88.
 - `login` and `fastsim install` use lynkeus.io or the service you signed in to, not `LYNKEUS_REPORTS_URL`; `--cloud` names another.
+- A call that times out while the app is busy waits half its timeout more (10 s at most) for the answer, and its message says what happened: the app's JavaScript thread was blocked (no heartbeat came) or the command was still waiting (heartbeats came), and that a press may have landed. The agent sends a `heartbeat` every second while it runs a command and names the interval in `hello` (`heartbeatMs`).
+- `ci setup`'s time estimate says it assumes the backend keeps up with every host and suggests timing `--jobs 1` against `--jobs N`; `case status` stretches the time left when this run's cases take longer than their past runs, and says by how much. The guides say how many hosts a development backend usually takes.
 
 ### Fixed
+
+- `exclusive: true` runs a case alone across every `--on` target, not only among one target's jobs: a case that flips a global flag on FastSim iOS no longer races the same case on FastSim Android.
+- The flaky ledger keeps failures of what a run stands on (the fixtures command ending or not answering, a host that stopped answering, no FastSim grant) out of a case's flakiness, and the summary lists those cases apart with the cause.
+- `app.mock` and `lynkeus mock` refuse a route written as a full URL before anything runs, naming the path to write (a rule matches the path and query on any host, so the URL matched nothing).
+- `why`'s near match ranks texts equally close by the testId holding the sought words, then controls over headers: "Security settings" points at the `Security` item, not the `Settings` header, and names its testId.
 
 - A Lynkeus FastSim refusal names the organization and the credential used: your `lynkeus login` (bound to the organization you picked) or `LYNKEUS_CLOUD_KEY`/`LYNKEUS_REPORTS_KEY`, and when that key won over a sign-in for another organization, how to use the sign-in instead. With a service that lists them, it names your other organizations that have FastSim and says to run `lynkeus login` and pick one; admin@lynkeus.io is suggested only when none does.
 - `on:` blocks may nest: a step inside runs where every condition around it holds (it failed with "a step must be one step"). `--dry-run` refuses an unknown `on:` condition and a broken block, in a case and in the macros it calls.

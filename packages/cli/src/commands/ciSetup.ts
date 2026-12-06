@@ -321,7 +321,7 @@ export const setupCi = (
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
     `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, and one comment that says what broke and which change caused it`,
     `runner: ${plan.runner}${plan.runner.startsWith('macos') ? ' (FastSim iOS needs Apple Silicon)' : ''}`,
-    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}${time.elsewhere ? `; ${time.elsewhere} more are not run in CI (their targets: name no CI target)` : ''}`,
+    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer${jobs > 1 ? `; it assumes the backend keeps up with ${jobs} apps at once: a development server often serves about 2 before its requests slow to seconds or answer 503 or 429, and past that more hosts make the run longer, so time \`--jobs 1\` and \`--jobs ${jobs}\` against the backend the job uses` : ''})` : `${time.cases} case(s), not timed here yet`}${time.elsewhere ? `; ${time.elsewhere} more are not run in CI (their targets: name no CI target)` : ''}`,
     config.ci?.backend
       ? `backend: \`${config.ci.backend.up}\` (ci.backend)`
       : api

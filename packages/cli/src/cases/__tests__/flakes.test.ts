@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { appStamp, caseVersion, Flakes, whereOf } from '../flakes.js';
+import { appStamp, caseVersion, Flakes, infrastructureNote, whereOf } from '../flakes.js';
 import type { CaseReport } from '../runner.js';
 
 const report = (result: CaseReport['result'], retried = false, error = 'not on screen: Sent\nmore'): CaseReport & { retried?: boolean } => ({
@@ -65,6 +65,31 @@ test('a run with no app attached, or a case that cannot run as written, is not c
   assert.deepEqual(ledger.flaky(['pay']), []);
   ledger.note(report('failed'));
   assert.deepEqual(ledger.flaky(['pay']), ['⚠ pay is flaky: 1 of its last 3 runs failed or needed a second chance']);
+});
+
+test('a failure of what the run stands on (the fixtures command, a host) is kept apart: not flaky, not a failure of the case, and said once', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flakes-')), 'flakes.json');
+  const ledger = new Flakes(file);
+  ledger.note(report('passed'));
+  ledger.note(report('passed'));
+  const died = 'create_user: the fixtures command ended (it ended twice without answering, so it is not started again in this run)';
+  ledger.note(report('failed', false, died));
+  ledger.note(report('failed', false, 'in app.signIn step 1/2 app.press "#go": the host on port 49064 exited (3)'));
+  assert.deepEqual(ledger.flaky(['pay']), []);
+  ledger.save();
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(kept.pay.failed, 0);
+  assert.equal(kept.pay.last.at(-1).infrastructure, true);
+  const reports = [
+    { ...report('failed', false, died), id: 'withdraw' },
+    { ...report('failed', false, died), id: 'profile' },
+    { ...report('failed'), id: 'send' },
+    { ...report('passed'), id: 'login' },
+  ];
+  assert.deepEqual(infrastructureNote(reports), [
+    `⚠ 2 case(s) failed on what the run stands on, not on the app or the case: ${died.slice('create_user: '.length)}. Not counted as flaky; fix that and run them again: withdraw, profile`,
+  ]);
+  assert.deepEqual(infrastructureNote([{ ...report('failed'), id: 'send' }]), []);
 });
 
 test('a macro the case calls is part of what it runs: changing it in the config starts the history again', () => {
