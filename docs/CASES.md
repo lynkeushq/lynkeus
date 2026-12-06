@@ -20,6 +20,13 @@ list puts back what the case changed outside the app; it runs after the steps,
 passed or failed, and a teardown step that fails leaves the result as it was
 and is named in it.
 
+A host the run starts for each case (FastSim, or the headless host without
+`--keep-hosts`) starts its app after the setup's first steps that need no app
+(fixtures, `exec`, `assert`, up to the first `app.` step, macro or `on:`), so an
+app that reads the backend as it starts sees what the setup changed. A
+Simulator, emulator or phone runs the app before the case: there, start with
+`app.relaunch` when the app must read the setup's changes at launch.
+
 ## Steps that drive the app
 
 | Step | Value | |

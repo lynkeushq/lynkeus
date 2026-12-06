@@ -43,6 +43,12 @@ report carries the screen, the requests and the reason. An optional
 enrolled on a shared Simulator); it runs after the steps, passed or failed. A
 teardown step that fails does not change the result, and the result names it.
 
+On FastSim the app starts after the setup's first steps that need no app
+(fixtures, \`exec\`, \`assert\`, up to the first \`app.\` step or macro), so it
+reads the backend as the setup left it. On a Simulator, emulator or phone the
+app is already running: start with \`app.relaunch\` when it must read the
+setup's changes as it starts.
+
 ## Frontmatter
 
 | Key | | |

@@ -239,10 +239,13 @@ export type RunOptions = {
   /** The run keeps a run folder (`--out`): each step's requests with bodies and the app's console go into it, frames or not. */
   keep?: boolean;
   log?: (line: string) => void;
-  /** The case's setup, already run by `case prepare`: the case starts from here. */
+  /** The case's setup, or its first `covered` steps, already run (`case prepare`, before the app started): the case starts from here. */
   prepared?: Prepared;
-  /** Run only the setup and hand what it left to `keep`, for a case that will run later. */
-  setupOnly?: { keep: (prepared: Prepared) => void };
+  /**
+   * Run only the setup and hand what it left to `keep`, for a case that will run later. `failed` hands it over after a
+   * failed step too: the case then reports that failure and skips its steps, as it would have run it itself.
+   */
+  setupOnly?: { keep: (prepared: Prepared) => void; failed?: boolean };
   /** Keep running a case's steps after one fails, to see everything that is wrong in one pass. */
   continue?: boolean;
   /** The run's seed, from `--seed` or the config; `LYNKEUS_SEED` when absent. */
@@ -297,13 +300,27 @@ export type StepProgress = {
   ms?: number;
 };
 
-/** What a case's setup leaves for its steps: the aliases and what they answered, and what ran. */
-export type Prepared = { scope: Scope; latest: Record<string, unknown>; ran: string[]; steps: StepReport[] };
+/**
+ * What a case's setup leaves for its steps: the aliases and what they answered, and what ran. `covered` is how many of
+ * the setup's first steps it ran, all of them when absent.
+ */
+export type Prepared = { scope: Scope; latest: Record<string, unknown>; ran: string[]; steps: StepReport[]; covered?: number };
+
+// A macro may drive the app, and a condition is read from the app's hello.
+const needsApp = (step: Step, config: CasesConfig): boolean => !!step.on || step.verb.startsWith('app.') || !!config.macros?.[step.verb];
 
 /** A setup made only of the project's fixtures can run before the case, with no app attached. */
 export const preparable = (c: Case, config: CasesConfig): boolean =>
-  c.setup.length > 0 &&
-  c.setup.every((step) => !step.on && !step.verb.startsWith('app.') && !config.macros?.[step.verb] && step.verb !== 'exec' && step.verb !== 'assert');
+  c.setup.length > 0 && c.setup.every((step) => !needsApp(step, config) && step.verb !== 'exec' && step.verb !== 'assert');
+
+/**
+ * How many of a case's first setup steps need no app (fixtures, `exec`, `assert`): a host started for the case starts
+ * after them, so the app never reads the backend before its setup changed it.
+ */
+export const setupBeforeApp = (c: Pick<Case, 'setup'>, config: CasesConfig): number => {
+  const first = c.setup.findIndex((step) => needsApp(step, config));
+  return first === -1 ? c.setup.length : first;
+};
 
 /** What a buffer holds that it did not before, whichever end it grows from. */
 export const newSince = (before: AppEvent[], now: AppEvent[]): AppEvent[] => {
@@ -3081,7 +3098,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let routesStale: string | undefined;
   if (options.prepared) {
     steps.push(...options.prepared.steps);
-    log(`  ⚡ setup made ahead (${options.prepared.steps.length} steps)`);
+    if (options.prepared.covered === undefined) log(`  ⚡ setup made ahead (${options.prepared.steps.length} steps)`);
+    // A setup step that failed before the app started leaves the case nothing to stand on, as one that failed here.
+    if (options.prepared.steps.some((s) => s.status === 'failed')) failed = setupFailed = true;
   }
   // What the case mocked that the app never asked for, and what it asked the network for instead: a rule with a path
   // the app does not use passes quietly and leaves the case testing the real server.
@@ -3170,8 +3189,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return what && !isRoute(what) && !/^\d+$/.test(what) ? targetIn({ target: what, within: params.within, nth: params.nth }) : undefined;
   };
 
-  const todo = options.setupOnly ? c.setup : options.prepared ? c.steps : [...c.setup, ...c.steps];
-  const setupLength = todo === c.steps ? 0 : c.setup.length;
+  const setupLeft = options.prepared ? c.setup.slice(options.prepared.covered ?? c.setup.length) : c.setup;
+  const todo = options.setupOnly ? c.setup : [...setupLeft, ...c.steps];
+  const setupLength = options.setupOnly ? c.setup.length : setupLeft.length;
   const looksFirst = !!evidence?.onChange && !!evidence.stillMs;
   let held: { report: StepReport; n: number; at: number | undefined; t0: number; looks: StepReport[]; before?: Before } | undefined;
   const flush = async () => {
@@ -3372,7 +3392,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     fileRequestsByTrace(steps, tracing.steps);
   }
-  if (options.setupOnly && !failed) options.setupOnly.keep({ scope, latest, ran: [...ran], steps });
+  if (options.setupOnly && (!failed || options.setupOnly.failed)) options.setupOnly.keep({ scope, latest, ran: [...ran], steps });
   if (options.dry) failed = steps.some((s) => s.status === 'failed');
   const report: CaseReport = {
     id: c.id,

@@ -22,6 +22,7 @@ import {
   slowTargetNote,
   type Prepared,
   preparable,
+  setupBeforeApp,
   runCase,
   type StepReport,
   stepRoutes,
@@ -1007,6 +1008,80 @@ steps:
   assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
   assert.deepEqual(asked, ['inspect', 'inspect']);
   assert.equal(report.steps.length, 4);
+});
+
+test('the setup steps before the first that needs the app run before it, and the rest after it starts', async () => {
+  const c = parseCase(
+    `---
+id: before-launch
+---
+setup:
+  - create_user: { as: u, name: "Ana" }
+  - exec: { run: "true" }
+  - app.see: { text: "Hello" }
+  - give_points: { user: u, points: 25 }
+steps:
+  - assert: { user: u, path: points, equals: 25 }
+`,
+    'before-launch.md',
+  );
+  assert.equal(setupBeforeApp(c, config), 2);
+  assert.equal(setupBeforeApp({ setup: [...c.setup.slice(0, 1), { verb: 'create_user', value: {}, on: 'fastsim' }] }, config), 1);
+  assert.equal(setupBeforeApp({ setup: [{ verb: 'app.login', value: {} }] }, { macros: { 'app.login': [] } }), 0);
+  let before: Prepared | undefined;
+  const noApp = { ...fakeApp().base, device: () => Promise.reject(new Error('no app yet')) };
+  await runCase(
+    { ...c, setup: c.setup.slice(0, 2), steps: [], teardown: [] },
+    { base: noApp, config, fixtures, setupOnly: { keep: (p) => (before = { ...p, covered: 2 }) } },
+  );
+  assert.ok(before);
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, prepared: before });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  assert.deepEqual(
+    report.steps.map((s) => s.step.trim().split(' ')[0]),
+    ['create_user', 'exec', 'app.see', 'give_points', 'assert'],
+  );
+});
+
+test('a setup step that failed before the app started fails the case, skips its steps and still runs its teardown', async () => {
+  const c = parseCase(
+    `---
+id: before-launch-fails
+---
+setup:
+  - exec: { run: "exit 3" }
+  - app.see: { text: "Hello" }
+steps:
+  - app.press: "#refresh"
+teardown:
+  - create_user: { as: v, name: "Back" }
+`,
+    'before-launch-fails.md',
+  );
+  let before: Prepared | undefined;
+  const noApp = { ...fakeApp().base, device: () => Promise.reject(new Error('no app yet')) };
+  await runCase(
+    { ...c, setup: c.setup.slice(0, 1), steps: [], teardown: [] },
+    { base: noApp, config, fixtures, setupOnly: { keep: (p) => (before = { ...p, covered: 1 }), failed: true } },
+  );
+  assert.equal(before?.steps[0]?.status, 'failed');
+  const asked: string[] = [];
+  const counting = {
+    call: async (name: string, params: Record<string, unknown>) => {
+      asked.push(name);
+      return fixtures.call(name, params);
+    },
+  } as Fixtures;
+  const { base, calls } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: counting, prepared: before });
+  assert.equal(report.result, 'failed');
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['failed', 'skipped', 'skipped'],
+  );
+  assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+  assert.deepEqual(asked, ['create_user']);
 });
 
 test('a setup that drives the app is not made ahead', () => {
