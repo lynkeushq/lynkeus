@@ -37,8 +37,34 @@ test('the host gets the constants and call results of nativeMocks, and none of t
     'RNFoo.measure': { result: 3, sync: true },
     // getConstants returns its object directly on every module.
     'RNFoo.getConstants': { result: { region: 'eu' }, sync: true },
+    'RNFoo.region': { value: 'eu' },
   });
   assert.equal(nativeValuesEnv(undefined), undefined);
+});
+
+test('a getConstants entry gives each of its constants by name too, under the entries a constant has of its own', () => {
+  const env = JSON.parse(
+    nativeValuesEnv({
+      'AppUpdater.getConstants': { result: { BUNDLE_VERSION: 211, CHANNEL: 'beta' }, sync: true },
+      'AppUpdater.CHANNEL': { value: 'stable' },
+      'AppFlags.getConstants': { value: { DARK: true } },
+    }) ?? '',
+  );
+  assert.deepEqual(env, {
+    'AppUpdater.getConstants': { result: { BUNDLE_VERSION: 211, CHANNEL: 'beta' }, sync: true },
+    'AppUpdater.BUNDLE_VERSION': { value: 211 },
+    'AppUpdater.CHANNEL': { value: 'stable' },
+    // A value for getConstants goes as its answer: as a value, the method would no longer be a function.
+    'AppFlags.getConstants': { result: { DARK: true }, sync: true },
+    'AppFlags.DARK': { value: true },
+  });
+});
+
+test('a getConstants entry that gives no object of constants is refused, with what to write instead', () => {
+  assert.throws(
+    () => nativeValuesEnv({ 'AppUpdater.getConstants': { result: 211, sync: true } }),
+    /nativeMocks AppUpdater\.getConstants: getConstants\(\) answers an object of the module's constants, and this entry gives 211; write \{ "result": \{ "NAME": value, … \} \}, or one entry per constant \("AppUpdater\.NAME": \{ "value": … \}\)/,
+  );
 });
 
 test('a call result is answered at once where the module’s spec declares no Promise, unless the entry says otherwise', () => {
