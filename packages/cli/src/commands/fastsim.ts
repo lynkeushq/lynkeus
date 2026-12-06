@@ -11,7 +11,7 @@ import { define, type Ctx, type Result } from '../registry.js';
 import { nativeValuesEnv } from '../cases/nativeValues.js';
 import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
-import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, signedInToken, type Credential, type LoginOptions } from './login.js';
+import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, savedLogin, signedInToken, type Credential, type LoginOptions } from './login.js';
 import { stopHost } from './cases.js';
 import { serviceBase } from './report.js';
 
@@ -78,23 +78,84 @@ class Refused extends Error {}
 
 export const FASTSIM_NOT_ENABLED =
   'Your organization does not have Lynkeus FastSim enabled. Lynkeus enables it for specific organizations: to ask for it, write to admin@lynkeus.io.';
+const ASK_FOR_FASTSIM = 'Lynkeus enables FastSim for specific organizations: to ask for it, write to admin@lynkeus.io.';
 
 // The service sends no error code, only 403 and a sentence of its own; these match its wording when FastSim is not enabled.
-const accessHint = (reason: string): string =>
-  /no Lynkeus FastSim entitlement|entitlement has expired|entitlement does not include|no Lynkeus FastSim seat/.test(reason) ? `\n${FASTSIM_NOT_ENABLED}` : '';
+const NOT_ENABLED = /no Lynkeus FastSim entitlement|entitlement( of .+)? has expired|entitlement( of .+)? does not include/;
+const NO_SEAT = /no Lynkeus FastSim seat/;
+const KEY_WITHOUT_FASTSIM = /this key may not download Lynkeus FastSim/;
+const accessHint = (reason: string): string => (NOT_ENABLED.test(reason) || NO_SEAT.test(reason) ? `\n${FASTSIM_NOT_ENABLED}` : '');
 
-const failure = async (response: Response, what: string, signedIn = false): Promise<string> => {
-  const body = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
+/** A 403 body: newer services name the organization and, for a sign-in, the person's other organizations with FastSim. */
+export type RefusalBody = { error?: unknown; org?: unknown; other_orgs_with_fastsim?: unknown; hint?: unknown };
+
+/** Which credential was sent: the saved `lynkeus login`, or a key from the environment variable named. */
+export type CredentialUsed = { login: true } | { login: false; variable?: string };
+
+const names = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+
+const credentialUsed = (signedIn: boolean, cloud: string | undefined): CredentialUsed => {
+  if (signedIn) return { login: true };
+  if (process.env.LYNKEUS_CLOUD_KEY) return { login: false, variable: 'LYNKEUS_CLOUD_KEY' };
+  if (cloud && serviceBase(cloud) === cloudUrl(undefined) && process.env.LYNKEUS_REPORTS_KEY) return { login: false, variable: 'LYNKEUS_REPORTS_KEY' };
+  return { login: false };
+};
+
+/**
+ * What a person reads when FastSim is refused: the service's reason, then which credential was used and for which
+ * organization, since a sign-in is bound to one organization and a key in the environment wins over it.
+ */
+export const accessRefusal = (
+  what: string,
+  body: RefusalBody | undefined,
+  used: CredentialUsed,
+  login?: { organization?: { id: string; name: string } },
+): string => {
+  const raw = typeof body?.error === 'string' ? body.error : 'HTTP 403';
+  const hint = typeof body?.hint === 'string' ? body.hint : '';
+  const reason = hint && raw.endsWith(` ${hint}`) ? raw.slice(0, -hint.length - 1).replace(/\.$/, '') : raw;
+  const notEnabled = NOT_ENABLED.test(reason);
+  const access = notEnabled || NO_SEAT.test(reason) || KEY_WITHOUT_FASTSIM.test(reason);
+  if (!access) return `${what}: ${raw}`;
+  const named = body?.org as { id?: unknown; name?: unknown } | undefined;
+  const org = typeof named?.name === 'string' ? { id: typeof named.id === 'string' ? named.id : undefined, name: named.name } : undefined;
+  const others = Array.isArray(body?.other_orgs_with_fastsim) ? body.other_orgs_with_fastsim.filter((n): n is string => typeof n === 'string') : [];
+  const lines = [`${what}: ${reason}`];
+  if (used.login) {
+    const name = org?.name ?? login?.organization?.name;
+    if (name) lines.push(notEnabled ? `Signed in for ${name}, which does not have Lynkeus FastSim.` : `Used your lynkeus login, signed in for ${name}.`);
+  } else {
+    if (used.variable) lines.push(org ? `Used ${used.variable}, a key of ${org.name}.` : `Used ${used.variable}, an API key.`);
+    else if (org) lines.push(`Used an API key of ${org.name}.`);
+    const theirs = login?.organization;
+    // A key in the environment wins over the saved sign-in: say so when the sign-in is for another organization.
+    if (used.variable && theirs && !(org && (org.id ? org.id === theirs.id : org.name === theirs.name)))
+      lines.push(
+        `${used.variable} wins over your lynkeus login, signed in for ${theirs.name}. To use the login, run this command with ${used.variable} unset (env -u ${used.variable} lynkeus …), or set LYNKEUS_CLOUD_KEY to a key of ${theirs.name} made with "May download Lynkeus FastSim".`,
+      );
+  }
+  if (used.login && others.length)
+    lines.push(
+      others.length === 1
+        ? `You also belong to ${others[0]}, which has it: run \`lynkeus login\` and choose it.`
+        : `You also belong to ${names(others)}, which have it: run \`lynkeus login\` and choose one of them.`,
+    );
+  else if (notEnabled || (!org && NO_SEAT.test(reason))) lines.push(org ? ASK_FOR_FASTSIM : FASTSIM_NOT_ENABLED);
+  return lines.join('\n');
+};
+
+const failure = async (response: Response, what: string, signedIn = false, cloud?: string): Promise<string> => {
+  const body = (await response.json().catch(() => undefined)) as RefusalBody | undefined;
   const reason = typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`;
   if (response.status === 401 && signedIn) return `${what}: the sign-in was refused (${reason}); sign in again with lynkeus login`;
   if (response.status === 401)
     return `${what}: the key was refused (${reason}); LYNKEUS_CLOUD_KEY is an API key an owner of your organization made with "May download Lynkeus FastSim" on lynkeus.io`;
-  const hint = response.status === 403 ? accessHint(reason) : '';
-  return `${what}: ${reason}${hint}`;
+  if (response.status === 403) return accessRefusal(what, body, credentialUsed(signedIn, cloud), cloud ? savedLogin(cloud) : undefined);
+  return `${what}: ${reason}`;
 };
 
-const refusal = async (response: Response, what: string, signedIn: boolean | undefined): Promise<Error> => {
-  const message = await failure(response, what, signedIn);
+const refusal = async (response: Response, what: string, signedIn: boolean | undefined, cloud?: string): Promise<Error> => {
+  const message = await failure(response, what, signedIn, cloud);
   return response.status === 401 ? new Refused(message) : new Error(message);
 };
 
@@ -159,7 +220,7 @@ const downloadVerified = async (o: Omit<InstallOptions, 'version' | 'variant' | 
   const fetchImpl = o.fetchImpl ?? fetch;
   const auth = { authorization: `Bearer ${o.key}`, [MACHINE_HEADER]: machineId() };
   const download = await fetchImpl(`${serviceBase(o.cloud)}/v1/fastsim/releases/${release.version}/${release.variant}`, { headers: auth, redirect: 'manual' });
-  if (!download.ok) throw new Error(await failure(download, `cannot download ${what}`, o.signedIn));
+  if (!download.ok) throw new Error(await failure(download, `cannot download ${what}`, o.signedIn, o.cloud));
   const archive = Buffer.from(await download.arrayBuffer());
   const digest = crypto.createHash('sha256').update(archive).digest('hex');
   if (digest !== release.sha256) throw new Error(`${what} arrived damaged: its digest is ${digest}, the release says ${release.sha256}`);
@@ -173,7 +234,7 @@ export const installFastsim = async (o: InstallOptions): Promise<InstallResult> 
   const auth = { authorization: `Bearer ${o.key}`, [MACHINE_HEADER]: machineId() };
   // A redirect could carry the key to another host.
   const listed = await fetchImpl(`${base}/v1/fastsim/releases`, { headers: auth, redirect: 'manual' });
-  if (!listed.ok) throw await refusal(listed, 'cannot list Lynkeus FastSim releases', o.signedIn);
+  if (!listed.ok) throw await refusal(listed, 'cannot list Lynkeus FastSim releases', o.signedIn, o.cloud);
   const { releases } = (await listed.json()) as { releases: FastsimRelease[] };
   const release = pickRelease(newestFirst(releases ?? []), o.version, o.variant);
   if (!release) {
@@ -267,7 +328,7 @@ export const installHostLine = async (o: LineOptions): Promise<{ release: Fastsi
   const fetchImpl = o.fetchImpl ?? fetch;
   const auth = { authorization: `Bearer ${o.key}`, [MACHINE_HEADER]: machineId() };
   const listed = await fetchImpl(`${serviceBase(o.cloud)}/v1/fastsim/releases`, { headers: auth, redirect: 'manual' });
-  if (!listed.ok) throw await refusal(listed, 'cannot list Lynkeus FastSim releases', o.signedIn);
+  if (!listed.ok) throw await refusal(listed, 'cannot list Lynkeus FastSim releases', o.signedIn, o.cloud);
   const { releases } = (await listed.json()) as { releases: FastsimRelease[] };
   const release = pickRelease(releases ?? [], kit.version, `${kit.variant}-${o.line}`);
   if (!release)
@@ -386,7 +447,7 @@ export const fetchGrant = async (o: GrantOptions): Promise<Grant & { cached: boo
     headers: { authorization: `Bearer ${o.key}`, 'content-type': 'application/json', accept: 'application/json', [MACHINE_HEADER]: machineId() },
     body: JSON.stringify({ variant: o.variant }),
   });
-  if (!response.ok) throw await refusal(response, 'cannot get a Lynkeus FastSim grant', o.signedIn);
+  if (!response.ok) throw await refusal(response, 'cannot get a Lynkeus FastSim grant', o.signedIn, o.cloud);
   const body = (await response.json().catch(() => undefined)) as (Partial<Grant> & { warning?: unknown }) | undefined;
   if (typeof body?.grant !== 'string' || !body.grant.startsWith('v1.') || typeof body.expiresAt !== 'string' || Number.isNaN(Date.parse(body.expiresAt)))
     throw new Error('cannot get a Lynkeus FastSim grant: the service answered a grant that is not well formed');
@@ -688,9 +749,9 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     group: 'runs',
     summary: 'Download Lynkeus FastSim for this machine and a platform from lynkeus.io, when your organization has it enabled',
     details:
-      "Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, faster. Lynkeus enables it for specific organizations on request (write to admin@lynkeus.io); without it, use headless or a Simulator or emulator. Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization does not have FastSim enabled, the machine has no build, or the download fails.",
+      "Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, faster. Lynkeus enables it for specific organizations on request (write to admin@lynkeus.io); without it, use headless or a Simulator or emulator. Asks lynkeus.io which Lynkeus FastSim releases the organization may install (with LYNKEUS_CLOUD_KEY, an API key an owner of the organization made with “May download Lynkeus FastSim”, or else the sign-in `lynkeus login` saved; other keys are refused), downloads the build for this machine and --platform (ios unless told: darwin-arm64-ios on an Apple Silicon Mac, linux-x64-android on Linux, and so on; on Windows run it inside WSL2), checks its SHA-256 and its signature (packages are signed by Lynkeus; a release with no signature or a wrong one is refused, nothing is unpacked) and unpacks it into ~/.cache/lynkeus/fastsim/<version>/<variant> (LYNKEUS_FASTSIM_DIR moves it). Install each platform you test on its own. An installed release with the same digest is kept. The package's README says how to bundle the app (bin/fastsim-bundle) and run cases on it (bin/fastsim-run with case run --host-command). With no key and no saved sign-in, a person at a terminal (stdin and stderr are TTYs, CI unset) is signed in first, as lynkeus login does, and the install goes on; so is a saved sign-in the service refuses, once. Scripts, CI and MCP never open a browser: they exit 2, the first line saying that signing in is a step only the person can do (`lynkeus login`), or need LYNKEUS_CLOUD_KEY; so does a saved sign-in that expired and could not be renewed. A refusal names the credential used (the sign-in, or LYNKEUS_CLOUD_KEY or LYNKEUS_REPORTS_KEY, which win over it) and its organization, and the other organizations you belong to that have FastSim: `lynkeus login` again and pick one there. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the organization does not have FastSim enabled, the machine has no build, or the download fails.",
     mcpDetails:
-      "Downloads Lynkeus FastSim (runs the app without the Simulator or an emulator, faster; Lynkeus enables it for specific organizations) for this machine and the platform asked for, and answers where it went. Needs the sign-in the person saved by running lynkeus login in a terminal (a browser step an agent cannot do: when there is none, tell the person to run it), or else, for CI, LYNKEUS_CLOUD_KEY in this server's environment (an API key an owner of the organization made with “May download Lynkeus FastSim”; other keys are refused with that message). Then read the README.md in that folder: it says how to bundle the app and run case_run with host_command on it. Call it only when the person asks for Lynkeus FastSim or their organization already has it; otherwise the headless host and the Simulator or emulator cover the same cases. When the service refuses (FastSim not enabled for the organization, a key without that permission), tell the person what it says (to ask for FastSim, they write to admin@lynkeus.io), then carry on with headless or the Simulator; never retry with other credentials or look for a way around it.",
+      "Downloads Lynkeus FastSim (runs the app without the Simulator or an emulator, faster; Lynkeus enables it for specific organizations) for this machine and the platform asked for, and answers where it went. Needs the sign-in the person saved by running lynkeus login in a terminal (a browser step an agent cannot do: when there is none, tell the person to run it), or else, for CI, LYNKEUS_CLOUD_KEY in this server's environment (an API key an owner of the organization made with “May download Lynkeus FastSim”; other keys are refused with that message). Then read the README.md in that folder: it says how to bundle the app and run case_run with host_command on it. Call it only when the person asks for Lynkeus FastSim or their organization already has it; otherwise the headless host and the Simulator or emulator cover the same cases. When the service refuses (FastSim not enabled for the organization, a key without that permission), tell the person what it says: it names the organization and credential used and, when another organization of theirs has FastSim, that they run lynkeus login and pick it there (otherwise, to ask for FastSim, they write to admin@lynkeus.io); then carry on with headless or the Simulator; never retry with other credentials or look for a way around it.",
     flags: {
       version: { type: 'string', help: 'release to install', default: 'latest', value: 'version' },
       platform: { type: 'string', help: 'the platform it draws: ios or android', default: 'ios', value: 'ios|android' },

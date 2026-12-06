@@ -170,5 +170,17 @@
   "wire/macros-blocks-and-commands": {
     "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets:",
     "now": "33c19b96afbe8435"
+  },
+  "surface/help/fastsim install": {
+    "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
+    "now": "80b76f41f1981b38"
+  },
+  "surface/help/login": {
+    "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
+    "now": "c8817d09e9de78d0"
+  },
+  "surface/mcp/tool/fastsim_install": {
+    "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
+    "now": "86d2d8daac373e1f"
   }
 }

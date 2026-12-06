@@ -74,4 +74,9 @@ Test each platform on its own: an iOS run tells you nothing about Android.
 
 **`A step only the person can do: run lynkeus login in a terminal ...`** (exit code 2). There is no key and no valid sign-in, and nobody at a terminal to sign in. Run `lynkeus login` yourself, or set `LYNKEUS_CLOUD_KEY`.
 
-**The service refuses the key, the sign-in or the organization.** Your organization does not have FastSim enabled, or the key was not made for it. Write to [admin@lynkeus.io](mailto:admin@lynkeus.io).
+**The service refuses the key, the sign-in or the organization.** The organization you reached does not have FastSim enabled, or the key was not made for it. The refusal names that organization and the credential that reached it, so check both before anything else:
+
+- A `lynkeus login` sign-in is tied to the one organization you picked in the browser. If you belong to several, the message lists the others that have FastSim: run `lynkeus login` again and pick one of those.
+- `LYNKEUS_CLOUD_KEY`, and on lynkeus.io also `LYNKEUS_REPORTS_KEY`, win over your sign-in. A reports key of another organization, set in `mise.local.toml` or your shell, is a common way to end up in the wrong one. The message says so; run the command with that variable unset (`env -u LYNKEUS_REPORTS_KEY lynkeus fastsim install …`), or set `LYNKEUS_CLOUD_KEY` to a key of the right organization made with "May download Lynkeus FastSim".
+
+If none of your organizations has FastSim, write to [admin@lynkeus.io](mailto:admin@lynkeus.io).

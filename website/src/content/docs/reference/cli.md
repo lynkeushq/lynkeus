@@ -1640,7 +1640,7 @@ Exits with `2` when there is no key, and with `1` when the session cannot be cre
 lynkeus login [--cloud <url>] [--no-browser]
 ```
 
-Signs you in to lynkeus.io from a browser, so commands that need the service, such as [`lynkeus fastsim install`](#lynkeus-fastsim-install), work without an API key. It opens the service's sign-in page, where you sign in and pick the organization. With `--no-browser`, or when no browser opens, it prints the address to open instead.
+Signs you in to lynkeus.io from a browser, so commands that need the service, such as [`lynkeus fastsim install`](#lynkeus-fastsim-install), work without an API key. It opens the service's sign-in page, where you sign in and pick the organization. The sign-in works for that organization only; to use another, run `lynkeus login` again and pick it. With `--no-browser`, or when no browser opens, it prints the address to open instead.
 
 It saves the sign-in in `~/.config/lynkeus/credentials.json` (`XDG_CONFIG_HOME` moves the folder), readable only by you, and renews it as it expires. It prints which account and organization you signed in to, never the tokens. Commands use it when `LYNKEUS_CLOUD_KEY` is not set. Exits with `1` when the sign-in fails or is refused. It is not an MCP tool: a browser sign-in is a person's step.
 

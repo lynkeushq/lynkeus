@@ -58,7 +58,12 @@ El servidor nunca abre un navegador. Si no hay una sesión guardada ni una key, 
 
 **`A step only the person can do: run lynkeus login in a terminal …`** (código de salida 2). No hay sesión guardada ni key, o la sesión venció. En una terminal, ejecuta `lynkeus login`. En el CI, define `LYNKEUS_CLOUD_KEY`.
 
-**El servicio rechaza la key, la sesión o la organización.** Tu organización todavía no tiene FastSim habilitado, o la key no tiene permiso para usarlo. Escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io).
+**El servicio rechaza la key, la sesión o la organización.** La organización a la que llegaste no tiene FastSim habilitado, o la key no tiene permiso para usarlo. El mensaje dice qué organización fue y con qué credencial entraste; revisa eso primero:
+
+- Una sesión de `lynkeus login` vale para una sola organización: la que elegiste en el navegador. Si perteneces a varias, el mensaje nombra las que sí tienen FastSim. Vuelve a ejecutar `lynkeus login` y elige una de ellas.
+- `LYNKEUS_CLOUD_KEY` tiene prioridad sobre la sesión, y en lynkeus.io también `LYNKEUS_REPORTS_KEY`. Pasa seguido que una key de reportes de otra organización, definida en `mise.local.toml` o en la shell, te deje en la organización equivocada; el mensaje lo avisa. Ejecuta el comando sin esa variable (`env -u LYNKEUS_REPORTS_KEY lynkeus fastsim install …`) o define `LYNKEUS_CLOUD_KEY` con una key de la organización correcta, creada con "May download Lynkeus FastSim".
+
+Si ninguna de tus organizaciones tiene FastSim, escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io).
 
 **`Lynkeus FastSim for android not installed in <carpeta>`, aunque lo instalaste.** La terminal y el servidor MCP arrancaron con valores distintos de `XDG_CACHE_HOME` o `LYNKEUS_FASTSIM_DIR` y miran carpetas distintas. El mensaje dice qué carpeta leyó: arranca los dos con los mismos valores.
 
