@@ -30,7 +30,7 @@ import { declaredTargets, TARGETS } from '../cases/onTargets.js';
 import { bundlePlatform, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
-import { detectApiEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
+import { detectApiEnv, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
 
 const ENTRY_FLAG = { entry: { type: 'string' as const, help: 'the headless entry (or `entry` in lynkeus.config.json)', value: 'file' } };
 const entryOf = (ctx: Ctx): string => headlessEntryOf(ctx.root, ctx.config, ctx.flags.entry as string | undefined);
@@ -64,20 +64,14 @@ hostApp(() => <entry.App />, { ${options.join(', ')} });
 
 const JEST_CONFIGS = ['jest.config.js', 'jest.config.cjs', 'jest.config.mjs', 'jest.config.ts', 'jest.config.json'];
 
-const apiFromConfig = (config: LynkeusConfig, apiEnv: string | undefined): Record<string, string> => {
-  if (!config.apiUrl) return {};
-  if (!apiEnv)
-    process.stderr.write('lynkeus: apiUrl is set but the app reads no address from the environment that lynkeus found; set apiEnv in lynkeus.config.json\n');
-  return apiEnv ? { [apiEnv]: config.apiUrl } : {};
-};
-
 /**
- * A jest cache of its own for each API base. Babel inlines `process.env` into the code it transforms and jest
- * keeps that output, so a host started with another API address kept calling the first one it was started with.
+ * A jest cache of its own for each API base and `build.env`. Babel inlines `process.env` into the code it transforms
+ * and jest keeps that output, so a host started with another API address kept calling the first one it was started with.
  */
-export const cacheFor = (root: string, env: Record<string, string | undefined>, apiEnv?: string): string => {
+export const cacheFor = (root: string, env: Record<string, string | undefined>, apiEnv?: string, more: string[] = []): string => {
+  const names = [...new Set([...(apiEnv ? [apiEnv] : []), ...more])].sort();
   const key = createHash('sha256')
-    .update(apiEnv ? `${apiEnv}=${env[apiEnv] ?? ''}` : '')
+    .update(names.map((name) => `${name}=${env[name] ?? ''}`).join('\n'))
     .digest('hex')
     .slice(0, 12);
   return path.join(lynkeusDir(root), 'jest-cache', key);
@@ -465,7 +459,7 @@ export const headlessCommands = [
     group: 'headless',
     summary: 'Host the app in Node (jest + RNTL) and wait for a driver; same protocol, no simulator',
     details:
-      "Needs the project's token: the one `lynkeus init` wrote to .lynkeus/token, or LYNKEUS_TOKEN in the environment. The app's API base comes from the environment variable `apiEnv` names, or else from `apiUrl` in lynkeus.config.json. LYNKEUS_PORT moves the host and its driver together; LYNKEUS_HOST says where the driver is listening, for a host that is not in the same place as its driver (a container dialling out, say). Arguments after `--` go to jest. When the host crashes, the last lines say what the error usually means.",
+      "Needs the project's token: the one `lynkeus init` wrote to .lynkeus/token, or LYNKEUS_TOKEN in the environment. The app's API base comes from the environment variable `apiEnv` names, or else from `apiUrl` in lynkeus.config.json; `build.env` there is set over the environment, as for the device build and FastSim bundles, so every target calls the same backend. LYNKEUS_PORT moves the host and its driver together; LYNKEUS_HOST says where the driver is listening, for a host that is not in the same place as its driver (a container dialling out, say). Arguments after `--` go to jest. When the host crashes, the last lines say what the error usually means.",
     flags: ENTRY_FLAG,
     aliases: ['headless'],
     needs: 'nothing',
@@ -509,10 +503,15 @@ export const headlessCommands = [
       // The config's native constants reach the host's environment, where the app's jest setup (installDefaultMocks) reads them before the app does.
       const nativeValues = nativeValuesEnv(ctx.config.cases?.nativeMocks, ctx.root);
       const apiEnv = apiEnvOf(ctx);
+      if (ctx.config.apiUrl && !apiEnv)
+        process.stderr.write(
+          'lynkeus: apiUrl is set but the app reads no address from the environment that lynkeus found; set apiEnv in lynkeus.config.json\n',
+        );
       const expoConfig = expoConfigJson(ctx.root);
+      // The same environment the device build and FastSim bundle get: `build.env` wins over the shell's, as there.
       const env = {
-        ...apiFromConfig(ctx.config, apiEnv),
         ...process.env,
+        ...projectBuildEnv(ctx.config, apiEnv),
         LYNKEUS_TOKEN: token,
         LYNKEUS_HEADLESS: '1',
         CI: '1',
@@ -522,7 +521,7 @@ export const headlessCommands = [
         // Date reads the time zone from the process; the mocks read LYNKEUS_TIME_ZONE. One setting moves both.
         ...(process.env.LYNKEUS_TIME_ZONE ? { TZ: process.env.LYNKEUS_TIME_ZONE } : {}),
       };
-      const cache = `--cacheDirectory=${cacheFor(ctx.root, env, apiEnv)}`;
+      const cache = `--cacheDirectory=${cacheFor(ctx.root, env, apiEnv, Object.keys(ctx.config.build?.env ?? {}))}`;
       const jest = jestCommand(ctx.root);
       return {
         code: await runHost(

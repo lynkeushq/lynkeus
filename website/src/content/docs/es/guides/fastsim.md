@@ -29,7 +29,7 @@ Funciona en un Mac con Apple Silicon y en Linux. En Windows, ejecuta Lynkeus den
 
 ## Correr los casos
 
-La primera vez hay que empaquetar la app. `lynkeus case run --on targets` te muestra el comando exacto, y el `README.md` de la carpeta que instaló FastSim lo explica. Ejecútalo con el mismo entorno que usa tu build de desarrollo (las variables `EXPO_PUBLIC_`, la dirección del backend y el token de Lynkeus), porque esos valores quedan dentro del paquete.
+La primera vez hay que empaquetar la app. `lynkeus case run --on targets` te muestra el comando exacto, y el `README.md` de la carpeta que instaló FastSim lo explica. Ejecútalo con el mismo entorno que usa tu build de desarrollo (las variables `EXPO_PUBLIC_`, la dirección del backend y el token de Lynkeus), porque esos valores quedan dentro del paquete. El comando que muestra `case run` ya trae delante las variables de `build.env`.
 
 Después, corre los casos como siempre:
 
@@ -39,6 +39,14 @@ npx lynkeus case run --on fastsim:android --jobs 4 <casos>
 ```
 
 Con `--jobs <n>` corren `n` casos a la vez. Cada caso empieza de cero, sin el almacenamiento ni la navegación del anterior. Si cambiaste el código de la app desde el último empaquetado, `case run` vuelve a empaquetarla antes de empezar, así que nunca se prueba código viejo. `--seed`, `--locale`, `--time-zone` y `--epoch` también llegan a FastSim (mira los [datos de arranque](/es/reference/cli/#datos-de-arranque)).
+
+La app guarda la dirección de su backend en el momento de empaquetarse, así que conviene ponerla en `lynkeus.config.json` y no depender de lo que tenga exportado la terminal. Cuando Lynkeus empaqueta la app para FastSim le pasa `build.env`, las mismas variables que `setup` usa para compilar en el dispositivo y para Metro, y esas pisan las de la terminal. Si ninguna de las dos define la variable de `apiEnv`, usa `apiUrl`. El host headless recibe lo mismo. Así un caso con sesión iniciada habla con la base de datos donde escriben sus fixtures, sea cual sea el target:
+
+```json
+"build": { "env": { "API_URL": "http://localhost:3006/api/mobile" } }
+```
+
+Si el paquete se hizo con otros valores, `case run` y `fastsim start` lo rehacen antes de arrancar. Para saberlo, Lynkeus mira el `build-env.json` que deja junto a cada paquete que arma. Si el paquete lo armaste tú, busca dentro la dirección que dan `build.env` o `apiUrl`.
 
 El paquete es de release, así que `__DEV__` vale `false`. Si registras comandos de la app (`reset`, un atajo para iniciar sesión) dentro de `if (__DEV__)`, en FastSim no existen: llama a `qa.register` fuera de esa condición. En producción no tiene efecto (mira la [API del agente](/es/reference/agent-api/#qa)).
 
@@ -68,6 +76,8 @@ Si ninguna de tus organizaciones tiene FastSim, escribe a [admin@lynkeus.io](mai
 **`Lynkeus FastSim for android not installed in <carpeta>`, aunque lo instalaste.** La terminal y el servidor MCP arrancaron con valores distintos de `XDG_CACHE_HOME` o `LYNKEUS_FASTSIM_DIR` y miran carpetas distintas. El mensaje dice qué carpeta leyó: arranca los dos con los mismos valores.
 
 **`… its app's agent stayed off, as the bundle carries no Lynkeus token`.** La app se empaquetó sin el token del proyecto. Vuelve a empaquetarla con `EXPO_PUBLIC_LYNKEUS_TOKEN` definido, o deja que lo haga `case run`.
+
+**`the FastSim bundle at … does not carry API_URL=…` o `… was made with another environment than lynkeus.config.json gives now`.** El paquete apunta a otro backend que el de la configuración: la app consultaría una base de datos en la que los fixtures nunca escribieron. Lynkeus lo vuelve a empaquetar con `build.env`. Si después aparece `⚠ it still does not carry …`, la app no lee esa variable al empaquetarse (la toma del código nativo, por ejemplo) y en FastSim usa la dirección que tenga por defecto.
 
 **`the FastSim bundle at … is older than …`.** El código cambió y Lynkeus no pudo volver a empaquetar la app. Ejecuta el comando que muestra el mensaje, corrige lo que diga y corre los casos de nuevo.
 

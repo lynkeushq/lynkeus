@@ -19,6 +19,7 @@ import { define } from '../registry.js';
 import type { RuntimeAdapter } from '../runtimes/index.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { changedAppEntry } from './appEntry.js';
+import { projectBuildEnv } from './appEnv.js';
 import { pushes } from '../reportsConfig.js';
 import { describeGraphDiff, diffGraphs } from './check.js';
 import { ciInstall } from './init.js';
@@ -605,6 +606,8 @@ export type CasesJobPlan = {
   secrets: string[];
   /** Whether ci.backend brings a backend up. */
   backend: boolean;
+  /** What lynkeus.config.json adds to the environment the app is bundled in (`build.env`, `apiUrl`). */
+  bundleEnv?: Record<string, string>;
 };
 
 /** What a cases job of the workflow would run and need, from the configuration; a sentence when cases.targets is wrong. */
@@ -613,12 +616,14 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
   if (typeof declared === 'string') return declared;
   const targets = (declared ?? []).filter((t) => CI_TARGETS.includes(t));
   const fastsim = targets.some((t) => t.startsWith('fastsim')) || (!declared && /fastsim-run/.test(config.ci?.hosts?.command ?? ''));
+  const bundleEnv = fastsim ? projectBuildEnv(config, config.apiEnv, {}) : {};
   return {
     declared: declared !== undefined,
     targets,
     // The token is per machine and kept out of git: the job's hosts and driver need the same one.
     secrets: ['LYNKEUS_TOKEN', ...(fastsim ? ['LYNKEUS_CLOUD_KEY'] : []), ...(pushes(config, 'ci') ? ['LYNKEUS_REPORTS_KEY'] : [])],
     backend: config.ci?.backend !== undefined,
+    ...(Object.keys(bundleEnv).length ? { bundleEnv } : {}),
   };
 };
 
@@ -626,14 +631,19 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
  * The steps that put FastSim and the app's bundle in place, per declared FastSim platform: the bundles live in the
  * git-ignored .lynkeus, so a job makes them before `lynkeus ci` looks for them.
  */
-export const bundleSteps = (npx: string, targets: TargetName[]): string => {
+export const bundleSteps = (npx: string, targets: TargetName[], env: Record<string, string> = {}): string => {
+  // build.env as the device build gets it: the bundle inlines the backend's address it is made with.
+  const project = Object.entries(env)
+    .filter(([name]) => name !== 'EXPO_PUBLIC_LYNKEUS_TOKEN' && name !== 'LYNKEUS_CLOUD_KEY')
+    .map(([name, value]) => `          ${name}: ${JSON.stringify(value)}\n`)
+    .join('');
   return (['ios', 'android'] as const)
     .filter((p) => targets.includes(`fastsim:${p}`))
     .map(
       (p) => `      - name: Install Lynkeus FastSim for ${p} and bundle the app
         # The bundle carries the token its agent proves to the run: .env.local is not in the checkout.
         env:
-          EXPO_PUBLIC_LYNKEUS_TOKEN: \${{ secrets.LYNKEUS_TOKEN }}
+${project}          EXPO_PUBLIC_LYNKEUS_TOKEN: \${{ secrets.LYNKEUS_TOKEN }}
           LYNKEUS_CLOUD_KEY: \${{ secrets.LYNKEUS_CLOUD_KEY }}
         run: |
           kit=$(${npx} fastsim install --platform ${p} --json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0, 'utf8')).dir)")
@@ -661,7 +671,7 @@ export const seenCache = (
 /** The job that runs the cases a pull request reaches. */
 const casesJob = (version: string, o: CasesJobPlan & { install: string }): string => {
   const npx = `npx --yes 'lynkeus@${version}'`;
-  const bundles = bundleSteps(npx, o.targets);
+  const bundles = bundleSteps(npx, o.targets, o.bundleEnv);
   // FastSim iOS runs on a Mac runner (Apple Silicon); Android and headless run anywhere.
   const runner = o.targets.includes('fastsim:ios') ? 'macos-latest' : 'ubuntu-latest';
   return `

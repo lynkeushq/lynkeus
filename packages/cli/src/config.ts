@@ -104,8 +104,8 @@ export type LynkeusConfig = {
   /** The environment variable the app reads its API base from (default: the one its source reads an address from, if any). */
   apiEnv?: string;
   /**
-   * The local backend `headless start` hands the app under `apiEnv` when the environment sets none: an agent
-   * starting the host over MCP cannot export a variable.
+   * The local backend `headless start`, and a FastSim bundle Lynkeus makes, hand the app under `apiEnv` when the
+   * environment and `build.env` set none: an agent starting the host over MCP cannot export a variable.
    */
   apiUrl?: string;
   /** The driver port the app dials. */
@@ -121,7 +121,8 @@ export type LynkeusConfig = {
    * or variant) is not the one: the iOS scheme and configuration, the Android variant (flavor and build type,
    * `devDebug`), the app id that build installs when it differs, or the project's own command that builds, installs
    * and opens it (run in a shell in the app's folder, with LYNKEUS_DEVICE_ID set to the device setup picked). `env`
-   * is set for the build and for Metro, as the project's own run script would export it.
+   * is set for the build and for Metro, as the project's own run script would export it, and for every FastSim bundle
+   * Lynkeus makes and the headless host, so the app inlines one backend address on every target.
    */
   build?: BuildConfig;
   /**

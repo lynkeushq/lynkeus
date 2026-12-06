@@ -129,7 +129,7 @@ Si no nombras ningún dispositivo y no hay ningún simulador encendido, Lynkeus 
 | `build.ios.appId`, `build.android.appId` | texto | El bundle id o application id que instala esa compilación, si no es el de la app (un flavor con `applicationIdSuffix`). `setup` lo usa para buscarla y abrirla, y con el CLI de React Native lo pasa como `--appId`. |
 | `build.android.reverse` | lista de números | Puertos de esta máquina que la app de Android usa como su propio `localhost`, por ejemplo `[3000]` para un backend de desarrollo. `setup` y cada conexión con la app corren `adb reverse tcp:<puerto> tcp:<puerto>` para cada uno, igual que hacen con Metro y el driver. También se reenvía el puerto de `apiUrl` o de `ci.backend.ready` si apuntan a `localhost`. Si en Android falla una espera de petición y la app había mandado algo a un puerto de `localhost` que nadie reenvió, el error nombra el puerto y esta clave. |
 | `build.ios.command`, `build.android.command` | texto | El comando del proyecto que compila, instala y abre la app, en lugar de los de arriba. Corre en una shell, en la carpeta de la app, con `LYNKEUS_DEVICE_ID` apuntando al dispositivo que eligió `setup` (el UDID del simulador o el serial de `adb`). |
-| `build.env` | objeto | Variables de entorno para la compilación y para Metro, las mismas que exporta el script del proyecto. |
+| `build.env` | objeto | Variables de entorno para la compilación y para Metro, las mismas que exporta el script del proyecto. Lynkeus también se las pasa a cada paquete de FastSim que arma y al host headless, por encima de las de la terminal, para que la app use la misma dirección de backend en todos los targets. Si un paquete de FastSim se armó con otros valores, se rehace antes de correr. |
 
 ```json
 "build": {
@@ -157,7 +157,7 @@ Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece mient
 |---|---|---|---|
 | `entry` | texto | un `qa/headless.tsx` que ya exista; si no, `<cases.dir>/headless.tsx` | El archivo de entrada del host sin pantalla. Lo reemplaza `--entry`. |
 | `apiEnv` | texto | se detecta | La variable de entorno de la que la app lee la dirección de su API. Lynkeus la encuentra leyendo el código; fíjala solo para cambiar lo que encontró. Si la app no lee ninguna, no se supone ninguna. Lo reemplaza `--api-env`. |
-| `apiUrl` | texto | ninguno | El backend local que `headless start` le pasa a la app en la variable de `apiEnv` cuando el entorno no la define. Sirve cuando un agente de IA arranca el host por MCP, porque no puede exportar variables. Desde 0.4.0. |
+| `apiUrl` | texto | ninguno | El backend local que `headless start` le pasa a la app en la variable de `apiEnv` cuando ni el entorno ni `build.env` la definen. Los paquetes de FastSim que arma Lynkeus la reciben igual. Sirve cuando un agente de IA arranca el host por MCP, porque no puede exportar variables. Desde 0.4.0. |
 | `strictMode` | booleano | `false` | Conserva `React.StrictMode` en el host. Está apagado por defecto porque producción no lo tiene, y sus renders dobles duplican cada petición, cada commit y cada milisegundo que el host mide. |
 | `live` | lista de textos | ninguno | Expresiones regulares para los `testID` de controles cuyo contenido cambia solo: un reloj, una cuenta regresiva. Su texto deja de contar como commit. Sin esto, `idle` agotaría todo su tiempo de espera en cada pantalla que muestre uno. |
 

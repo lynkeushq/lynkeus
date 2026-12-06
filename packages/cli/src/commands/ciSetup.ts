@@ -186,7 +186,7 @@ ${plan.dir ? `    defaults:\n      run:\n        working-directory: ${plan.dir}\
         with:
           node-version: 22
       - run: ${plan.install}
-${bundleSteps(plan.cli, plan.job.targets)}${seenCache(at, base ? ['base-frames', 'events-baseline.json'] : [])}      - name: Run the cases this diff reaches
+${bundleSteps(plan.cli, plan.job.targets, plan.job.bundleEnv)}${seenCache(at, base ? ['base-frames', 'events-baseline.json'] : [])}      - name: Run the cases this diff reaches
 ${secretEnv(plan.job.secrets)}        run: ${base ? `|\n          if [ "$GITHUB_EVENT_NAME" = push ]; then ${npx} ci --keep-base-frames\n          else ${affected}; fi` : affected}
       - name: Keep the run
         id: run

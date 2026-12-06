@@ -30,7 +30,7 @@ The app needs its dependencies installed and the Lynkeus agent mounted, as for a
 <FastSim folder>/bin/fastsim-bundle . .lynkeus/fastsim-ios ios
 ```
 
-Run it in a shell that has the environment your development build uses, such as `EXPO_PUBLIC_` variables, the backend's address and the project's Lynkeus token. They are written into the bundle. If you run `lynkeus case run --on targets` first, it prints the exact command for your project.
+Run it in a shell that has the environment your development build uses, such as `EXPO_PUBLIC_` variables, the backend's address and the project's Lynkeus token. They are written into the bundle. If you run `lynkeus case run --on targets` first, it prints the exact command for your project, with the variables from `build.env` in `lynkeus.config.json` in front.
 
 Then run cases on it:
 
@@ -41,6 +41,14 @@ npx lynkeus case run <cases> --on fastsim:ios
 Lynkeus starts one FastSim host per case, waits for the app to attach and stops the host when the case ends. `--jobs <n>` runs `n` cases side by side. The run's [launch facts](/reference/cli/#launch-facts) (`--seed`, `--locale`, `--time-zone`, `--epoch`) apply on FastSim too. No case inherits anything from the one before it: not its storage, its navigation or its module state. A host's log goes to `<bundle folder>/hosts/<port>.err`.
 
 A run never tests old code: when the app's code changed after the bundle was made, `case run` bundles it again first and says so. Start Lynkeus (or the MCP server) with the environment the bundle needs.
+
+The backend address is fixed when the app is bundled, so put it in `lynkeus.config.json` rather than in your shell. Every bundle Lynkeus makes gets `build.env`, the same variables `setup` gives the device build and Metro, and they win over the shell's. `apiUrl` is added under `apiEnv` when neither sets that variable. The headless host gets the same variables. A signed-in case then reaches the backend its fixtures write to, on every target:
+
+```json
+"build": { "env": { "API_URL": "http://localhost:3006/api/mobile" } }
+```
+
+A bundle made with other values is bundled again before the run. Lynkeus can tell in two ways: the `build-env.json` it keeps beside each bundle it makes, or, for a bundle you made yourself, whether the bundle contains the address `build.env` or `apiUrl` gives.
 
 The bundle is a release bundle, so `__DEV__` is false in it. The agent turns itself on anyway, but app code behind `if (__DEV__)` does not run. Register the app's commands (`reset`, a sign-in shortcut) with `qa.register` outside that check, as the [Agent API](/reference/agent-api/#qa) says.
 
@@ -63,6 +71,8 @@ Test each platform on its own: an iOS run tells you nothing about Android.
 **`its app's agent stayed off, as the bundle carries no Lynkeus token`.** The bundle was made without the project's token. Bundle it again with `EXPO_PUBLIC_LYNKEUS_TOKEN="$(cat .lynkeus/token)"` in front of `fastsim-bundle`, or let `case run` bundle it.
 
 **`status` shows FastSim as not yet seen running this app.** `status` marks FastSim ready only once a case has passed on it. Run one case with `case run --on fastsim:ios <case>`. When the app never started, `status` quotes the error from the host's log.
+
+**`the FastSim bundle at ... does not carry API_URL=...` or `... was made with another environment than lynkeus.config.json gives now`.** The bundle was made with another backend address than the config's, so its app would call a database the fixtures never wrote to. Lynkeus bundles it again with `build.env`. When it says `⚠ it still does not carry ...`, the app does not read that variable when it is bundled (it gets the address from native code, for example), and FastSim calls whatever address the app falls back to.
 
 **`the FastSim bundle at ... is older than ...`, followed by a `fastsim-bundle` command.** The app's code changed and Lynkeus could not bundle it again. Run the command it prints, fix what it reports, and run the cases again.
 

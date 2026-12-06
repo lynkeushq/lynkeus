@@ -4,16 +4,16 @@
     "now": "3c003220b27a175c"
   },
   "surface/help/setup": {
-    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails The build's line names repository files setup changed, and an app that did not attach is said not to run when no process of it does.",
-    "now": "fd3c8e99c5084d82"
+    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails The build's line names repository files setup changed, and an app that did not attach is said not to run when no process of it does. build.env also reaches FastSim bundles and the headless host.",
+    "now": "180118f4a1f8d313"
   },
   "surface/mcp/tool/headless_doctor": {
     "why": "the fix parameter's description says it also adds lynkeus to the jest allow-list",
     "now": "55c2fd934c1d4aac"
   },
   "surface/mcp/tool/setup": {
-    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens It says the build's line names repository files it changed.",
-    "now": "ed073f08d9563434"
+    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens It says the build's line names repository files it changed. It says env also reaches FastSim bundles and the headless host.",
+    "now": "7eff205bb7eb11db"
   },
   "surface/help/crawl": {
     "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges.",
@@ -182,5 +182,17 @@
   "surface/mcp/tool/fastsim_install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
     "now": "86d2d8daac373e1f"
+  },
+  "surface/help/fastsim start": {
+    "why": "a bundle made with another environment than lynkeus.config.json's build.env (and apiUrl) is bundled again, with that environment, before the host starts",
+    "now": "4fe39619b511ecda"
+  },
+  "surface/help/headless start": {
+    "why": "the headless host sets build.env over the environment, as the device build and FastSim bundles get it",
+    "now": "669fbb5e75ccd634"
+  },
+  "surface/mcp/tool/fastsim_start": {
+    "why": "fastsim_start says a bundle made without the config's build.env is bundled again with it",
+    "now": "9857f326b10b84bd"
   }
 }

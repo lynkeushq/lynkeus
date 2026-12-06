@@ -121,7 +121,7 @@ The token is not a configuration key, because it is a secret and the config file
 | `build.ios.appId`, `build.android.appId` | string | The bundle id or application id that build installs, when it is not the app's own (a flavor with an `applicationIdSuffix`). `setup` looks for it, launches it and, with the React Native CLI, passes it as `--appId`. |
 | `build.android.reverse` | number[] | Ports on this machine the Android app reaches at its own `localhost`, such as `[3000]` for a development backend. `setup` and every attach run `adb reverse tcp:<port> tcp:<port>` for each, as they do for Metro and the driver. The port of `apiUrl` or `ci.backend.ready` is forwarded too when it is on `localhost`. A request wait that fails on Android after the app sent to a `localhost` port nobody forwarded names the port and this key. |
 | `build.ios.command`, `build.android.command` | string | The project's own command that builds, installs and opens the app, in place of the ones above. It runs in a shell in the app's folder, with `LYNKEUS_DEVICE_ID` set to the Simulator's udid or the device's `adb` serial that `setup` picked. |
-| `build.env` | object | Environment variables for the build and for Metro, as the project's own run script exports them. |
+| `build.env` | object | Environment variables for the build and for Metro, as the project's own run script exports them. They also go to every FastSim bundle Lynkeus makes and to the headless host, where they win over the shell's environment, so the backend address the app inlines is the same on every target. A FastSim bundle made with other values is bundled again before a run. |
 
 ```json
 "build": {
@@ -149,7 +149,7 @@ With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while
 |---|---|---|---|
 | `entry` | string | an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry: the file that exports your `App` for `lynkeus headless start`. |
 | `apiEnv` | string | detected | The environment variable your app reads its API base from. Lynkeus finds it by reading the app's source; set this only to override that. An app that reads none gets none. |
-| `apiUrl` | string | none | The local backend `headless start` gives the app under `apiEnv` when the environment does not set that variable. Useful when an AI agent starts the host over MCP, since it cannot export a variable. Since 0.4.0. |
+| `apiUrl` | string | none | The local backend `headless start` gives the app under `apiEnv` when neither the environment nor `build.env` sets that variable. A FastSim bundle Lynkeus makes gets it the same way. Useful when an AI agent starts the host over MCP, since it cannot export a variable. Since 0.4.0. |
 | `live` | string[] | none | Regular expressions for the `testID`s of controls whose content changes on its own: a ticking clock, a countdown. Their text stops counting as a commit. Without this, `idle` waits out its whole timeout on every screen that shows one. |
 | `strictMode` | boolean | `false` | Keep `React.StrictMode` in the headless host. It is off by default because its double renders inflate every request, commit and millisecond the host measures. |
 

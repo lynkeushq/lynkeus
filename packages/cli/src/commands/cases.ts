@@ -34,6 +34,7 @@ import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, runTargetOf, whereOf } from '../cases/flakes.js';
+import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
 import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
@@ -68,6 +69,7 @@ import {
   freshBundle,
   kitCapabilities,
   kitGivesToken,
+  rebundleCommand,
   staleDeviceJs,
   staleJsWarning,
   startsFastsim,
@@ -1049,6 +1051,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
         log: ctx.err,
         signal: halt.signal,
         token: readToken(ctx.root),
+        ...appBuildEnv(ctx.config, ctx.root),
       });
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       rebundled = fresh.note;
@@ -1890,7 +1893,7 @@ export const lastLogLine = (file: string | undefined): string | undefined => {
  */
 export const fastsimHostCommand = (
   root: string,
-  o: { bundle?: string; configured?: string; kits?: string; platform?: 'ios' | 'android' } = {},
+  o: { bundle?: string; configured?: string; kits?: string; platform?: 'ios' | 'android'; env?: Record<string, string> } = {},
 ): { command: string } | { unavailable: string } => {
   const configuredBundle = o.configured ? fastsimBundleDir(o.configured, root) : undefined;
   if (!o.bundle && o.configured && configuredBundle && (!o.platform || bundlePlatform(configuredBundle) === o.platform)) return { command: o.configured };
@@ -1906,7 +1909,7 @@ export const fastsimHostCommand = (
   if (!bundle) {
     const p = o.platform ?? 'ios';
     return {
-      unavailable: `no ${o.platform ? `${o.platform} ` : ''}bundle under .lynkeus: make one with ${path.join(anyKit, 'bin', 'fastsim-bundle')} ${root} ${path.join(root, '.lynkeus', `fastsim-${p}`)} ${p}${o.platform ? '' : ' (or android)'}, or pass --bundle`,
+      unavailable: `no ${o.platform ? `${o.platform} ` : ''}bundle under .lynkeus: make one with ${rebundleCommand({ app: root, bundle: path.join(root, '.lynkeus', `fastsim-${p}`), platform: p }, path.join(anyKit, 'bin', 'fastsim-bundle'), o.env)}${o.platform ? '' : ' (or android)'}, or pass --bundle`,
     };
   }
   const platform = bundlePlatform(bundle);
@@ -2050,6 +2053,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     const found = await fastsimTarget(ctx.root, {
       bundle: typeof ctx.flags.bundle === 'string' ? ctx.flags.bundle : undefined,
       configured: ctx.config.ci?.hosts?.command,
+      env: appBuildEnv(ctx.config, ctx.root).env,
       ...(t === 'fastsim:ios' ? { platform: 'ios' as const } : t === 'fastsim:android' ? { platform: 'android' as const } : {}),
     });
     if ('unavailable' in found) return found;
