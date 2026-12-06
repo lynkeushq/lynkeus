@@ -74,6 +74,47 @@ const OBSERVING = new Set([
 // fetching its bundle from Metro can take well past the 10 s an app that just left gets.
 const RELAUNCH_BACK_MS = 60_000;
 
+/**
+ * Starts the app again keeping what it stored, the way its target can: a phone's app is terminated and launched
+ * (simctl, adb), which needs its id; FastSim runs the app's JavaScript over in its own process (`relaunch`); a headless
+ * host mounts the app again (`reset` with `relaunch`). Neither host has a device id simctl or adb would know.
+ */
+export const startAppAgain = async (device: Device, appId: string | undefined, timeoutMs = RELAUNCH_BACK_MS): Promise<void> => {
+  // A phone's app that crashed said no hello since: what it said last tells the target.
+  const hello = device.server.hello;
+  if (onPhone({ hello: hello ?? device.lastHello })) {
+    if (!appId)
+      throw new Error(
+        'Lynkeus does not know the app’s bundle id or application id to relaunch it: set app in lynkeus.config.json, or pass --app (the app’s agent did not say it either)',
+      );
+    await device.launchApp(appId, { fresh: true });
+    return;
+  }
+  if (!device.server.connected || !hello)
+    throw new Error(
+      'the host is gone (it crashed or was stopped), and a host cannot be started again from here: start it again (fastsim_start, or the run’s host)',
+    );
+  if (hello.commands?.includes('relaunch')) {
+    // The call is answered by the process that comes back, its request resent on the new hello; held past the
+    // reconnect grace it fails instead, and the new process still holds the ask until a second call clears it.
+    const attached = nextHello(device.server, timeoutMs);
+    device.server.expectBack?.(timeoutMs);
+    const answered = device.command('relaunch', undefined, timeoutMs).then(
+      () => true,
+      () => false,
+    );
+    if (!(await attached.done)) throw new Error(`the app did not attach again within ${timeoutMs} ms of its relaunch on the host`);
+    if (!(await answered)) await device.command('relaunch', undefined, timeoutMs);
+    return;
+  }
+  // Only the headless host's own remount keeps storage: an app's `reset` on another host is its own (a sign-out, say).
+  if (hello.app?.runtime === 'headless') {
+    await device.command('reset', { relaunch: true });
+    return;
+  }
+  throw new Error('this host cannot start the app again by itself (it has no relaunch or reset command): start the host again');
+};
+
 export class Device {
   info: DeviceInfo;
   readonly server: AgentServer;
@@ -164,6 +205,12 @@ export class Device {
       this.#resolving = undefined;
     }
     return this.info;
+  }
+
+  /** The app's hello on this connection, or the last one while it is away (crashed, relaunching). */
+  get lastHello(): HelloEvent | null {
+    this.#hello = this.server.hello ?? this.#hello;
+    return this.#hello;
   }
 
   /** The id the caller gave (config, --app), else the one the app said in its hello. */
@@ -371,10 +418,10 @@ export class Device {
   }
 
   /** A command the app registered with `qa.register`. */
-  command<T = unknown>(name: string, params?: unknown): Promise<T> {
+  command<T = unknown>(name: string, params?: unknown, timeoutMs?: number): Promise<T> {
     // An app's own command may move it anywhere (a reset, a sign-in); Lynkeus's own observers move nothing.
     if (!OBSERVING.has(name)) this.#walk?.acted(true);
-    return this.server.call<T>(name, params);
+    return this.server.call<T>(name, params, timeoutMs);
   }
 }
 

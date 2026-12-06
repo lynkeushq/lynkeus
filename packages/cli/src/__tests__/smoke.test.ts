@@ -81,14 +81,40 @@ test('smoke opens a screen of a nested navigator through its parent, and says wh
 
 // A fake app whose `breaks` routes unmount its screens once opened, logging `error`; a relaunch mounts them again on
 // `relaunchedOn` (undefined: it comes back without navigation).
-const breakingApp = (o: { breaks: string[]; error: string; relaunchedOn?: string | ((n: number) => string | undefined); commands?: string[] }) => {
+// `host`: the app runs on FastSim (starts over through its `relaunch` command, answered after a new hello) or on the
+// headless host (mounted again with `reset`); neither has a device simctl or adb would know.
+const breakingApp = (o: {
+  breaks: string[];
+  error: string;
+  relaunchedOn?: string | ((n: number) => string | undefined);
+  commands?: string[];
+  host?: 'fastsim' | 'headless';
+}) => {
   let crashed = false;
   let at: string | undefined = 'Home';
   const launches: unknown[] = [];
   const asked: unknown[] = [];
   const navigated: string[] = [];
+  const onHello = new Set<() => void>();
+  const startOver = () => {
+    launches.push(o.host);
+    crashed = false;
+    at = typeof o.relaunchedOn === 'function' ? o.relaunchedOn(launches.length) : o.relaunchedOn;
+  };
+  const hello =
+    o.host === 'fastsim'
+      ? { platform: 'ios', native: true, commands: ['logs', 'clock', 'relaunch', ...(o.commands ?? [])] }
+      : o.host === 'headless'
+        ? { platform: 'ios', native: false, commands: ['logs', ...(o.commands ?? [])], app: { runtime: 'headless' } }
+        : { platform: 'ios', native: true, commands: ['logs', ...(o.commands ?? [])] };
   const device = {
-    server: { connected: true, hello: { platform: 'ios', native: true, commands: ['logs', ...(o.commands ?? [])] } },
+    server: {
+      connected: true,
+      hello,
+      on: (_: string, f: () => void) => onHello.add(f),
+      off: (_: string, f: () => void) => onHello.delete(f),
+      expectBack: () => undefined,
+    },
     requests: async () => ({ requests: [] }),
     navigate: async (name: string) => {
       if (crashed || at === undefined) throw new Error('Navigation container not found yet');
@@ -105,9 +131,16 @@ const breakingApp = (o: { breaks: string[]; error: string; relaunchedOn?: string
     }),
     command: async (name: string, params?: unknown) => {
       asked.push(params === undefined ? [name] : [name, params]);
+      if (o.host === 'fastsim' && name === 'relaunch') {
+        startOver();
+        for (const f of [...onHello]) f();
+        return { relaunched: true };
+      }
+      if (o.host === 'headless' && name === 'reset') return startOver();
       return name === 'logs' ? [{ at: 1, level: 'error', source: 'js', text: `${o.error}\n    at Screen (screen.tsx:94)` }] : undefined;
     },
     launchApp: async (id: string, options: unknown) => {
+      if (o.host) throw new Error(`Command failed: xcrun simctl launch --terminate-running-process headless ${id}\nInvalid device: headless`);
       launches.push([id, options]);
       crashed = false;
       at = typeof o.relaunchedOn === 'function' ? o.relaunchedOn(launches.length) : o.relaunchedOn;
@@ -539,4 +572,72 @@ test('smoke does not open a navigator, only its screens, unless the navigator is
   navigated.length = 0;
   await smoke({ device, graph: nested as never, appRoot: outDir, outDir, routeParams: [], only: ['Tabs'] });
   assert.ok(navigated.includes('Tabs'), navigated.join(', '));
+});
+
+test('on FastSim smoke starts the app over through the host, with no app id and no simctl', async () => {
+  // A route broke the app's navigation; smoke stopped with "no app id to relaunch", and given one ran simctl against
+  // the host's "headless" device.
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-fastsim-'));
+  const { device, launches, asked } = breakingApp({ breaks: ['Detail'], error: 'Error: Missing theme provider', relaunchedOn: 'Home', host: 'fastsim' });
+  const graph = { screens: { About: {}, Detail: {}, Settings: {} } };
+  const run = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [] });
+  assert.equal(run.stopped, undefined);
+  assert.deepEqual(launches, ['fastsim']);
+  assert.deepEqual(
+    asked.filter((a) => (a as unknown[])[0] === 'relaunch'),
+    [['relaunch']],
+  );
+  const by = Object.fromEntries(run.results.map((r) => [r.route, r]));
+  assert.equal(by.Detail!.ok, false);
+  assert.ok(by.Settings!.ok, by.Settings!.problems.join('; '));
+});
+
+test('on the headless host smoke mounts the app again, keeping what it stored', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-headless-'));
+  const { device, launches, asked } = breakingApp({ breaks: ['Detail'], error: 'Error: Missing theme provider', relaunchedOn: 'Home', host: 'headless' });
+  const graph = { screens: { About: {}, Detail: {}, Settings: {} } };
+  const run = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], appId: 'com.example.chat' });
+  assert.equal(run.stopped, undefined);
+  assert.deepEqual(launches, ['headless']);
+  assert.deepEqual(
+    asked.filter((a) => (a as unknown[])[0] === 'reset'),
+    [['reset', { relaunch: true }]],
+  );
+  assert.ok(run.results.find((r) => r.route === 'Settings')!.ok);
+});
+
+test('a route an earlier smoke run found throwing without params is not opened again unless named', async () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-earlier-'));
+  fs.mkdirSync(path.join(parent, '2026-01-01T00-00-00-000Z'));
+  fs.writeFileSync(
+    path.join(parent, '2026-01-01T00-00-00-000Z', 'summary.json'),
+    JSON.stringify({ results: [], skipped: [{ route: 'Detail', why: 'it threw when opened without params: TypeError: x', by: 'threw' }] }),
+  );
+  const opened: string[] = [];
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => void opened.push(name),
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ route: opened.at(-1) ?? 'About', path: [opened.at(-1) ?? 'About'], window: { w: 390, h: 844 }, elements: [] }),
+  } as unknown as Device;
+  const graph = { screens: { About: {}, Detail: {} } };
+  const first = await smoke({ device, graph: graph as never, appRoot: parent, outDir: path.join(parent, '2026-01-02T00-00-00-000Z'), routeParams: [] });
+  assert.deepEqual(opened, ['About']);
+  assert.deepEqual(first.skipped, [
+    { route: 'Detail', why: 'it threw when opened without params: TypeError: x, in an earlier smoke run; name the route to open it again', by: 'read' },
+  ]);
+  // Remembered through the run that skipped it, and opened when named.
+  const named = await smoke({
+    device,
+    graph: graph as never,
+    appRoot: parent,
+    outDir: path.join(parent, '2026-01-03T00-00-00-000Z'),
+    routeParams: [],
+    only: ['Detail'],
+  });
+  assert.deepEqual(named.skipped, []);
+  assert.deepEqual(opened, ['About', 'Detail']);
+  const after = await smoke({ device, graph: graph as never, appRoot: parent, outDir: path.join(parent, '2026-01-04T00-00-00-000Z'), routeParams: [] });
+  assert.deepEqual(after.skipped, []);
 });
