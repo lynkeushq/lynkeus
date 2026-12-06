@@ -24,6 +24,7 @@ import {
   type Prepared,
   preparable,
   runCase,
+  setupBeforeApp,
 } from '../cases/runner.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
@@ -1297,6 +1298,53 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               };
               const checked = keepHosts && port !== undefined ? await keptUp(index, port, log, ended) : undefined;
               const caseEnv = async () => ({ ...(await hostEnv()), ...(storage ? { FASTSIM_STORAGE: storage } : {}) });
+              const where = port !== undefined ? { host: `port ${port}` } : ctx.flags.host ? { host: 'headless' } : {};
+              let startedAt = new Date();
+              // What runs before the host or without it: a step that reaches for the app fails at once.
+              const appless = (why: string): Base => ({
+                root: ctx.root,
+                config: ctx.config,
+                graph: ctx.graph,
+                err: ctx.err,
+                attached: false,
+                device: () => Promise.reject(new Error(why)),
+              });
+              // A host started for the case launches its app at once, and the app reads the backend as it starts (its
+              // flags, its session): the setup's first steps that need no app run before it, not beside it.
+              const early = !prepared && !dry && hostCommand && port !== undefined && !keepHosts ? setupBeforeApp(c, config) : 0;
+              let before: Prepared | undefined;
+              if (early > 0 && !halt.signal.aborted) {
+                emit({ type: 'case-start', at: startedAt.toISOString(), id: c.id, job: index, attempt: n, steps: c.setup.length + c.steps.length, ...where });
+                await runCase(
+                  { ...c, setup: c.setup.slice(0, early), steps: [], teardown: [] },
+                  {
+                    base: appless('the app starts once the setup steps before it have run'),
+                    config,
+                    fixtures: own,
+                    log,
+                    signal: halt.signal,
+                    setupOnly: { keep: (p) => (before = { ...p, covered: early }), failed: true },
+                    onStep: (p) => emit({ type: 'step', at: now(), id: c.id, job: index, ...p }),
+                  },
+                );
+              }
+              // The case's teardown, when its host never came after the setup changed the backend: what it can do without
+              // the app still runs, so the next cases do not inherit the change.
+              const putBack = async () => {
+                if (!before) return;
+                const teardown = c.teardown.filter((step) => setupBeforeApp({ setup: [step] }, config) === 1);
+                if (teardown.length === 0) return;
+                await runCase(
+                  { ...c, setup: [], steps: [], teardown },
+                  {
+                    base: appless('the host did not start'),
+                    config,
+                    fixtures: own,
+                    log,
+                    prepared: { ...before, covered: 0 },
+                  },
+                ).catch(() => undefined);
+              };
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
                 const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
                 if (env) host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n));
@@ -1304,6 +1352,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
               if (halt.signal.aborted) {
                 await checked?.stop();
+                await putBack();
                 return undefined;
               }
               if (host) {
@@ -1322,6 +1371,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   await stopHost(host);
                   perCase.delete(host);
                   await scoped.stop();
+                  await putBack();
                   if (down) await laneDown(down);
                   return undefined;
                 }
@@ -1341,16 +1391,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                 );
                 if (!(await freshJs)) return undefined;
               }
-              const startedAt = new Date();
-              emit({
-                type: 'case-start',
-                at: startedAt.toISOString(),
-                id: c.id,
-                job: index,
-                attempt: n,
-                steps: (prepared ? 0 : c.setup.length) + c.steps.length,
-                ...(port !== undefined ? { host: `port ${port}` } : ctx.flags.host ? { host: 'headless' } : {}),
-              });
+              if (!before) {
+                startedAt = new Date();
+                emit({
+                  type: 'case-start',
+                  at: startedAt.toISOString(),
+                  id: c.id,
+                  job: index,
+                  attempt: n,
+                  steps: (prepared ? 0 : c.setup.length) + c.steps.length,
+                  ...where,
+                });
+              }
               try {
                 // A host just started is still drawing its first screens; with the setup made ahead nothing
                 // else gives it that moment before the first press.
@@ -1378,7 +1430,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                   ...(out ? { failureShot: out.evidenceDir(c.id, n) } : {}),
                   keep: out !== undefined,
                   log,
-                  prepared,
+                  prepared: prepared ?? before,
                   continue: !!ctx.flags.continue,
                   seed: launch.seed,
                   routes: seenDir ? (host || reset ? 'fresh' : true) : false,
@@ -1436,7 +1488,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
                         },
                       }
                     : {}),
-                  onStep: (p) => emit({ type: 'step', at: now(), id: c.id, job: index, ...p }),
+                  // The steps after the ones run before the host count on from them.
+                  onStep: (p) =>
+                    emit({ type: 'step', at: now(), id: c.id, job: index, ...p, ...(before ? { index: p.index + early, steps: p.steps + early } : {}) }),
                 });
                 // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
                 if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);

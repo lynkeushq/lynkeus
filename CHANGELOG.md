@@ -76,6 +76,7 @@
 
 ### Fixed
 
+- On FastSim (and a headless host started per case) the app starts after the setup's first steps that need no app (fixtures, `exec`, `assert`, up to the first `app.` step, macro or `on:`), not beside them: an app that reads the backend as it starts (a feature flag, a session) read it before the setup changed it, and the case needed `app.relaunch`. A setup step that fails there fails the case as before, and the case's teardown steps that need no app still run if the host then never comes.
 - A Lynkeus FastSim refusal names the organization and the credential used: your `lynkeus login` (bound to the organization you picked) or `LYNKEUS_CLOUD_KEY`/`LYNKEUS_REPORTS_KEY`, and when that key won over a sign-in for another organization, how to use the sign-in instead. With a service that lists them, it names your other organizations that have FastSim and says to run `lynkeus login` and pick one; admin@lynkeus.io is suggested only when none does.
 - `on:` blocks may nest: a step inside runs where every condition around it holds (it failed with "a step must be one step"). `--dry-run` refuses an unknown `on:` condition and a broken block, in a case and in the macros it calls.
 - `case impact` finds a translation key named under a namespace or key prefix the file binds: `useTranslation('screens.profile')`, `withTranslation('ns')` or `{ keyPrefix }` with `t('changePin')`, as well as `t('ns:key')`.

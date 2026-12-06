@@ -65,6 +65,8 @@ Other keys are allowed and ignored by the runner.
 
 All three are optional. `setup` and `steps` use the same step syntax and the same verbs. The difference is what a failure means, and that a setup made only of fixtures can be run ahead of time by `lynkeus case prepare`.
 
+When the run starts a host for each case (FastSim, or the headless host without `--keep-hosts`), the app starts only after the setup's first steps that need no app: fixtures, `exec` and `assert`, up to the first `app.` step, macro or `on:` block. An app that reads the backend as it starts (feature flags, a session) therefore sees what the setup changed, with no `app.relaunch`. The rest of the setup runs once the app is up. A Simulator, emulator or phone already runs the app before the case, so a case that needs the app to read its setup there still starts with `app.relaunch`.
+
 ## How a step is read
 
 A step is written `verb: value`, or as a bare word when the verb takes no value:

@@ -59,6 +59,8 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 
 `setup` y `steps` son listas de pasos y aceptan los mismos verbos. La diferencia está en lo que pasa cuando algo falla: un paso de `setup` que falla detiene el caso siempre, incluso con `--continue`, porque los pasos siguientes no tendrían sobre qué apoyarse.
 
+Si la ejecución levanta un host por caso (FastSim, o el host headless sin `--keep-hosts`), la app arranca recién cuando terminaron los primeros pasos del `setup` que no la necesitan: fixtures, `exec` y `assert`, hasta el primer paso `app.`, la primera macro o el primer bloque `on:`. Así, una app que consulta el backend al arrancar (flags, la sesión) ya encuentra lo que el `setup` cambió, sin `app.relaunch`. El resto del `setup` corre con la app levantada. En un Simulator, un emulador o un teléfono la app ya está corriendo antes del caso: ahí, si la app tiene que leer lo que preparó el `setup`, el caso sigue empezando con `app.relaunch`.
+
 ### Secciones numeradas
 
 Un comentario de `steps` cuyo texto empieza con un número abre una sección: `# 3 Un PIN equivocado`, o `# 2b …`. Cada paso que viene después, hasta el próximo comentario así, pertenece a ella. Los demás comentarios son notas y no abren nada.
