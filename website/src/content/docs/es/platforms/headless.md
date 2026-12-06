@@ -156,7 +156,7 @@ Las pantallas de SDK nativos que jest no puede ejecutar (verificación de identi
 
 Reanimated y gesture-handler quedan intactos a propósito: su soporte para Jest es un plugin de Babel, no un `jest.mock`. Si tu app los quiere simulados, pásalos en `overrides`.
 
-Las opciones que acepta son `skip`, `overrides`, `network`, `networkHosts`, `websocket`, `animations`, `deviceVersion` y `locale`.
+Las opciones que acepta son `skip`, `overrides`, `network`, `networkHosts`, `websocket`, `animations`, `deviceVersion` y `locale`. El mock de device-info informa la versión 9.9.9 (build 9999) para pasar cualquier control de versión del backend, salvo que indiques otra: con `deviceVersion`, o en `cases.nativeMocks` sobre `RNDeviceInfo` (`"RNDeviceInfo.appVersion": { "value": "3.2.3" }`, y lo mismo con `buildNumber`, `model`, `isTablet` y las demás constantes que leen sus funciones). Así responde igual que FastSim y que un dispositivo con esos valores.
 
 **Idioma y zona horaria.** Si la ejecución arranca con `--locale es-ES` (o con `launch.locale` en `lynkeus.config.json`), la app ve ese idioma en todos los lugares donde lo consulta: expo-localization, react-native-localize y el propio `Intl`. Un `toLocaleString()` o un `new Intl.NumberFormat()` sin idioma da formato de es-AR. Los separadores, la moneda, el reloj de 12 o 24 horas y el primer día de la semana salen de lo que Intl dice que muestra un teléfono configurado así. `--time-zone` cambia a la vez la zona que informan esas bibliotecas y la zona en la que corre `Date` (el `TZ` del host). La opción `locale` de la entrada da las mismas respuestas cuando la ejecución no fija otra, pero no mueve la zona de `Date`: eso solo lo hace el entorno del host.
 

@@ -1054,6 +1054,26 @@ test('a FastSim app that died on a native module’s constants names the package
   );
 });
 
+test('a FastSim app that died on a call that answered nothing is told to answer it with a result, not a value', async () => {
+  const { appNeverStarted } = await import('../commands/cases.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-call-'));
+  const log = path.join(root, '8130.err');
+  fs.writeFileSync(
+    log,
+    `[js] TypeError: Cannot read property 'ENV' of undefined [FastSim: RNCConfigModule.getConfig() answered nothing, as no stand-in serves RNCConfigModule: give its values in lynkeus.config.json's cases.nativeMocks, e.g. "RNCConfigModule.<name>": { "value": ... }]\nInvariant Violation: "App" has not been registered.\n`,
+  );
+  const said = appNeverStarted(log, root) ?? '';
+  assert.match(said, /RNCConfigModule\.getConfig\(\) answered nothing, as no stand-in serves RNCConfigModule\]/);
+  assert.match(said, /"RNCConfigModule\.getConfig": \{ "result": …, "sync": true \}/);
+  assert.doesNotMatch(said, /"value": \.\.\./);
+  // A FastSim that already says how adds nothing.
+  fs.writeFileSync(
+    log,
+    `[js] TypeError: Cannot read property 'ENV' of undefined [FastSim: RNCConfigModule.getConfig() answered nothing, as no stand-in serves RNCConfigModule: give what it returns in lynkeus.config.json's cases.nativeMocks, e.g. "RNCConfigModule.getConfig": { "result": ..., "sync": true } (without "sync" when it returns a Promise)]\nInvariant Violation: "App" has not been registered.\n`,
+  );
+  assert.doesNotMatch(appNeverStarted(log, root) ?? '', /is a call: answer it/);
+});
+
 // An iOS host log, cut: React Native's handler logged the fatal error, and nothing said "not registered".
 const FATAL_AT_INIT = `W1130 05:17:23.323131 4017217920 ReactInstance.cpp:267] ReactInstance: evaluateJavaScript() with JS bundle
 [stub] RNTurboLog

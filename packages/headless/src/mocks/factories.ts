@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 
 import { onReset, resolvable } from '../runtime.js';
 import { localeFacts } from './locale.js';
+import { configuredNativeValues } from './nativeValues.js';
 
 export type MockFactory = () => unknown;
 
@@ -175,13 +176,45 @@ export const keychain: MockFactory = () => {
 
 export type DeviceVersion = { version?: string; build?: number; system?: string };
 
-// Servers gate old binaries, and the library's own mock reports 0.0.0.
+// The constants react-native-device-info's getters read off its native module, RNDeviceInfo. What the cases config's
+// nativeMocks sets one of them to is what its getter answers here, as on a device: the library is mocked whole, so
+// nothing reads the module itself.
+const DEVICE_INFO_GETTERS: Record<string, string[]> = {
+  appVersion: ['getVersion'],
+  buildNumber: ['getBuildNumber'],
+  systemName: ['getSystemName'],
+  systemVersion: ['getSystemVersion'],
+  deviceId: ['getDeviceId'],
+  model: ['getModel'],
+  brand: ['getBrand'],
+  bundleId: ['getBundleId'],
+  appName: ['getApplicationName'],
+  isTablet: ['isTablet'],
+  isLowRamDevice: ['isLowRamDevice'],
+  isDisplayZoomed: ['isDisplayZoomed'],
+  deviceType: ['getDeviceType', 'getDeviceTypeSync'],
+};
+
+// Servers gate old binaries, and the library's own mock reports 0.0.0. The entry's deviceVersion wins over nativeMocks,
+// which win over these defaults.
 export const deviceInfo =
-  ({ version = '9.9.9', build = 9999, system = 'iOS' }: DeviceVersion = {}): MockFactory =>
+  (given: DeviceVersion = {}): MockFactory =>
   () => {
+    const platform = (require('react-native') as { Platform: { OS: string } }).Platform.OS === 'android' ? 'android' : 'ios';
+    const native = configuredNativeValues('RNDeviceInfo', platform);
+    const configured = Object.fromEntries(
+      Object.entries(DEVICE_INFO_GETTERS).flatMap(([constant, getters]) =>
+        native.has(constant) ? getters.map((getter) => [getter, () => native.get(constant)]) : [],
+      ),
+    );
+    const version = given.version ?? text(native.get('appVersion')) ?? '9.9.9';
+    const build = given.build !== undefined ? String(given.build) : (text(native.get('buildNumber')) ?? '9999');
+    const system = given.system ?? text(native.get('systemName')) ?? 'iOS';
     const overrides = {
+      ...configured,
       getVersion: () => version,
-      getBuildNumber: () => String(build),
+      getBuildNumber: () => build,
+      getReadableVersion: () => `${version}.${build}`,
       getSystemName: () => system,
     };
     const libraryMock = 'react-native-device-info/jest/react-native-device-info-mock';
@@ -190,7 +223,6 @@ export const deviceInfo =
       return { ...(base.default ?? base), ...overrides };
     }
     return {
-      ...overrides,
       getSystemVersion: () => '17.0',
       getModel: () => 'Simulator',
       getBrand: () => 'Apple',
@@ -203,8 +235,11 @@ export const deviceInfo =
       isEmulatorSync: () => true,
       hasNotch: () => false,
       getDeviceType: () => 'Handset',
+      ...overrides,
     };
   };
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' || typeof value === 'number' ? String(value) : undefined);
 
 // SafeAreaProvider renders nothing until insets arrive; the library's own mock reports them at once.
 export const safeAreaContext: MockFactory = () => {

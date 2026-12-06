@@ -217,6 +217,17 @@ const fromEnv = (): Record<string, unknown> => {
   }
 };
 
+/** The values the cases config's `nativeMocks` (LYNKEUS_NATIVE_VALUES) sets on `module`'s properties on `platform`. */
+export const configuredNativeValues = (module: string, platform: Platform): Map<string, unknown> => {
+  const values = new Map<string, unknown>();
+  for (const [key, entry] of Object.entries(fromEnv())) {
+    if (!key.startsWith(`${module}.`)) continue;
+    const answer = resolveNativeValue(entry, platform);
+    if (answer && !answer.absent) values.set(key.slice(module.length + 1), answer.value);
+  }
+  return values;
+};
+
 export const installNativeValues = (): void => {
   const rn = require('react-native') as RN;
   const platform = platformOf(rn);

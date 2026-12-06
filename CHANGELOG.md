@@ -76,6 +76,9 @@
 
 ### Fixed
 
+- A run on FastSim no longer warns "nativeMocks not in place" for a call `cases.nativeMocks` answers (`"RNConfig.getConfig": { "result": …, "sync": true }`): FastSim answers it through the method's function, so its read was no news. The warning, now about constants only, no longer sends you to a kit date the installed kit already passes.
+- When the app on FastSim dies on a call that answered nothing (`[FastSim: X.getConfig() answered nothing …]`), the message says to answer it with `{ "result": …, "sync": true }`, not the `{ "value": … }` older kits suggest, which turns the method into a value the app cannot call.
+- Headless: `cases.nativeMocks` values on `RNDeviceInfo` (`appVersion`, `buildNumber`, `model`, `isTablet` and the other constants react-native-device-info's getters read) reach the device-info mock, which reported 9.9.9 whatever they said. `deviceVersion` in the entry still wins.
 - A Lynkeus FastSim refusal names the organization and the credential used: your `lynkeus login` (bound to the organization you picked) or `LYNKEUS_CLOUD_KEY`/`LYNKEUS_REPORTS_KEY`, and when that key won over a sign-in for another organization, how to use the sign-in instead. With a service that lists them, it names your other organizations that have FastSim and says to run `lynkeus login` and pick one; admin@lynkeus.io is suggested only when none does.
 - `on:` blocks may nest: a step inside runs where every condition around it holds (it failed with "a step must be one step"). `--dry-run` refuses an unknown `on:` condition and a broken block, in a case and in the macros it calls.
 - `case impact` finds a translation key named under a namespace or key prefix the file binds: `useTranslation('screens.profile')`, `withTranslation('ns')` or `{ keyPrefix }` with `t('changePin')`, as well as `t('ns:key')`.

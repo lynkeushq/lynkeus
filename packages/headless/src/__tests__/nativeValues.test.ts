@@ -141,6 +141,8 @@ describe('LYNKEUS_NATIVE_VALUES', () => {
     }
     expect(modules.RNEnv?.isTablet).toBe(false);
     expect(modules.RNEnv?.sdk).toBe(Platform.OS === 'android' ? 2 : 1);
+    // An app module read once at import, `const { sdk } = NativeModules.RNEnv.getConstants()`, gets them as well.
+    expect((modules.RNEnv as { getConstants: () => unknown }).getConstants()).toEqual({ isTablet: false, sdk: Platform.OS === 'android' ? 2 : 1 });
   });
 
   it('ignores a value that is not JSON', () => {

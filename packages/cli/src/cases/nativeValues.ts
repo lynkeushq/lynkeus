@@ -91,9 +91,12 @@ export const describeNativeValues = (
   reads: RunNativeValue[],
   options: { entry?: string; nativeMocks?: Record<string, unknown>; specs?: NativeSpecs } = {},
 ): string[] => {
-  reads = reads.filter((r) => !declaredAbsent(options.nativeMocks?.[r.module], r.platform));
-  // A host that has a key's mock never reports a read of it: one reported anyway was read before the mock was in place.
-  const mocked = (r: RunNativeValue) => r.host === 'fastsim' && r.property !== undefined && options.nativeMocks?.[`${r.module}.${r.property}`] != null;
+  const entryOf = (r: RunNativeValue) => (r.property === undefined ? undefined : options.nativeMocks?.[`${r.module}.${r.property}`]);
+  // FastSim answers a call nativeMocks gives through the function it hands out for the method, so its read is no news.
+  // One answered too late shows as the call answering nothing, which the host's log names.
+  reads = reads.filter((r) => !declaredAbsent(options.nativeMocks?.[r.module], r.platform) && !isCall(entryOf(r)));
+  // A host that has a constant's mock never reports a read of it: one reported anyway was read before the mock was in place.
+  const mocked = (r: RunNativeValue) => r.host === 'fastsim' && isConstant(entryOf(r));
   const early = reads.filter(mocked);
   reads = reads.filter((r) => !mocked(r));
   const late = early.length ? lateMocks(early) : [];
@@ -102,8 +105,8 @@ export const describeNativeValues = (
 };
 
 /**
- * What a FastSim host answered before the config's nativeMocks reached it: a module the bundle reads as it loads
- * (a config library's `getConfig()` at import) sees no mock on a kit that applies them only after the first module ran.
+ * The constants a FastSim host read before the config's nativeMocks reached it. The host takes them from its
+ * environment as it starts, so this is a host started without them, or an older FastSim.
  */
 export const lateMocks = (reads: RunNativeValue[]): string[] => {
   const keys = [...new Set(reads.map((r) => `${r.module}.${r.property}`))];
@@ -111,7 +114,7 @@ export const lateMocks = (reads: RunNativeValue[]): string[] => {
   return [
     `nativeMocks not in place when the app read them on Lynkeus FastSim (${keys.length}):`,
     ...keys.map((k) => `  • ${k}`),
-    `  the app read ${keys.length === 1 ? 'it' : 'them'} as its modules load (a config library's getConfig() at import, for one), before this FastSim applied nativeMocks; a FastSim kit after 2026.11.27 applies them before the bundle's first module runs: ${platforms.map((p) => `\`lynkeus fastsim install --platform ${p}\``).join(', ')}`,
+    `  this FastSim did not have ${keys.length === 1 ? 'it' : 'them'} when the app read ${keys.length === 1 ? 'it' : 'them'}: a host lynkeus starts (case run, fastsim start) gets nativeMocks as it starts, before the bundle's first module runs; on an older FastSim, install the latest: ${platforms.map((p) => `\`lynkeus fastsim install --platform ${p}\``).join(', ')}`,
   ];
 };
 
@@ -170,7 +173,7 @@ export const shortNotice = (lines: string[]): string[] => {
       /does not apply nativeMocks to Expo modules/.test(lines.join('\n')) && /guessed/.test(title)
         ? ' (this FastSim does not apply nativeMocks to them)'
         : /^nativeMocks not in place/.test(title)
-          ? ' (a FastSim kit after 2026.11.27 applies them first: `lynkeus fastsim install`)'
+          ? ' (the latest FastSim gets them as it starts: `lynkeus fastsim install`)'
           : '';
     return `${title} (${names.size}): ${list([...names], 4)}${note}; verbose says what each read as and how to answer it`;
   });
