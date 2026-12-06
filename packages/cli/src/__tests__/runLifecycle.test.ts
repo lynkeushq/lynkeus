@@ -1116,6 +1116,27 @@ test('a dry run says each case parsed, opens only a case that cannot run as writ
   assert.match(all.text ?? '', /app\.wait/);
 });
 
+test('a dry run of several cases on an attached app never asks for the app, so no case waits for one to dial in', async () => {
+  const p = project();
+  fs.writeFileSync(
+    path.join(p.root, 'cases', 'gate.md'),
+    '---\nid: gate\n---\nsteps:\n  - app.wait: { request: "GET /api/accounts", status: 403 }\n  - app.see: { text: "$100", absent: true }\n  - app.swipe: { from: "40,300", to: "360,300" }\n',
+  );
+  let asked = 0;
+  // An app that never dials in: each ask would wait out the attach timeout.
+  const never = () => {
+    asked++;
+    return new Promise<never>(() => undefined);
+  };
+  const run = await Promise.race([
+    execute(['case', 'run', '--dry-run', '--brief'], { ...p.base, device: never }),
+    new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 5000).unref()),
+  ]);
+  assert.notEqual(run, 'hung', 'the dry run waited on an app');
+  assert.match((run as { text?: string }).text ?? '', /^2 cases parsed, nothing run$/m);
+  assert.equal(asked, 0);
+});
+
 test('a FastSim app that died on a native module’s constants names the package that owns it and its constants', async () => {
   const { appNeverStarted } = await import('../commands/cases.js');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-owner-'));

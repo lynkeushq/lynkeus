@@ -1369,11 +1369,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                 perCase.add(host);
                 hostPids.add(host);
               }
+              // A dry run reaches no app: asking for one (the hello after each case) would wait out the attach
+              // timeout per case, on an app nobody started.
               const scoped =
                 checked ??
-                (port !== undefined && ctx.forPort
-                  ? ctx.forPort(port, hostCommand ? { ended } : undefined)
-                  : { base: ctx as Base, stop: async () => undefined });
+                (dry
+                  ? { base: appless('a dry run reaches no app'), stop: async () => undefined }
+                  : port !== undefined && ctx.forPort
+                    ? ctx.forPort(port, hostCommand ? { ended } : undefined)
+                    : { base: ctx as Base, stop: async () => undefined });
               if (host && port !== undefined) {
                 const down = await hostAttached(scoped.base, host, port);
                 if (down || halt.signal.aborted) {
