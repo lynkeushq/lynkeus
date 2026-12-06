@@ -42,8 +42,33 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
     if (isConstant(entry)) out[key] = entry;
     else if (isCall(entry) && key.includes('.')) out[key] = { result: entry.result, ...(syncOf(key, entry) ? { sync: true } : {}) };
   }
+  // Each constant of a getConstants entry also goes as its own entry: a FastSim kit up to 2026.12.07 applies constants
+  // only by name and left the module's getConstants() and properties without them.
+  for (const [key, constants] of getConstantsEntries(mocks)) {
+    // As a call's answer, also when written as a value: a value would make getConstants no longer a function.
+    out[key] = { result: constants, sync: true };
+    const module = key.slice(0, key.indexOf('.'));
+    for (const [name, value] of Object.entries(constants)) if (!Object.hasOwn(mocks ?? {}, `${module}.${name}`)) out[`${module}.${name}`] = { value };
+  }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : undefined;
 };
+
+/**
+ * The `"Module.getConstants"` entries of `nativeMocks`, each with the constants it gives (its `result`, or its `value`).
+ * One whose answer is not an object of constants is refused: no host could apply it, and a run that went on would test
+ * the app without the values the entry was written for.
+ */
+export const getConstantsEntries = (mocks: Record<string, unknown> | undefined): [string, Record<string, unknown>][] =>
+  Object.entries(mocks ?? {}).flatMap(([key, entry]): [string, Record<string, unknown>][] => {
+    if (!key.endsWith('.getConstants') || key.indexOf('.') !== key.lastIndexOf('.') || typeof entry !== 'object' || entry === null) return [];
+    if (Object.hasOwn(entry, 'absent') || Object.hasOwn(entry, 'ios') || Object.hasOwn(entry, 'android')) return [];
+    const given = Object.hasOwn(entry, 'result') ? (entry as { result: unknown }).result : (entry as { value?: unknown }).value;
+    if (typeof given === 'object' && given !== null && !Array.isArray(given)) return [[key, given as Record<string, unknown>]];
+    const module = key.slice(0, key.indexOf('.'));
+    throw new Error(
+      `nativeMocks ${key}: getConstants() answers an object of the module's constants, and this entry gives ${JSON.stringify(given) ?? 'nothing'}; write { "result": { "NAME": value, … } }, or one entry per constant ("${module}.NAME": { "value": … })`,
+    );
+  });
 
 const keyOf = (r: RunNativeValue) => `${r.platform}:${r.module}.${r.property ?? ''}`;
 

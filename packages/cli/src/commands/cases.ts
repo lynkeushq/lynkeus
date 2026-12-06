@@ -44,7 +44,7 @@ import { compareWithLastPass, describeEventChanges } from '../knowledge/eventCha
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
-import { androidDevices, bootedSimulators, type DeviceInfo, runsApp } from '../device/devices.js';
+import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
 import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
 import { runtimeAt } from '../runtimes/index.js';
 import type { FlagValues } from '../args.js';
@@ -125,7 +125,7 @@ const phoneProbe = async (ctx: Ctx, platform?: 'ios' | 'android'): Promise<strin
   if (!ios || !android) return undefined;
   if (ios.length + android.length > 0) return undefined;
   return platform === 'ios'
-    ? 'no iOS Simulator is booted'
+    ? noSimulatorBooted(simulatorsLastSeen())
     : platform === 'android'
       ? 'no Android emulator or phone is up (adb devices lists none)'
       : 'no Simulator or emulator is running';

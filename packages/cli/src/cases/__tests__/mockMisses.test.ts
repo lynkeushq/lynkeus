@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { RequestRecord } from 'lynkeus-protocol';
+
+import { describeMockMiss, ruleKeyOf } from '../mockMisses.js';
+
+const sent = (id: number, method: string, url: string, mocked = false): RequestRecord => ({ id, method, url, startedAt: 0, ...(mocked ? { mocked } : {}) });
+
+test('a mock command line names its rule as a host lists it', () => {
+  assert.equal(ruleKeyOf(['mock', 'get /a', '--status', '500']), 'GET /a');
+  assert.equal(ruleKeyOf(['os', 'mock', '/a']), '* /a');
+  assert.equal(ruleKeyOf(['mock', '--clear']), undefined);
+});
+
+test('a request the rule fits that came before the rule is said as such, also after a relaunch set the rules again', () => {
+  const rule = { method: 'GET', path: '/api/v1/apps/abc' };
+  const requests = [sent(5, 'GET', 'https://auth.example.com/api/v1/apps/abc'), sent(7, 'POST', 'http://localhost/api/session')];
+  assert.equal(
+    describeMockMiss('mock rule GET /api/v1/apps/abc', rule, requests, { from: 6 }),
+    'mock rule GET /api/v1/apps/abc never matched: the app asked for GET /api/v1/apps/abc before the rule was set, so it went to the network then, and did not ask again; set the mock before the step that makes the request',
+  );
+  assert.match(
+    describeMockMiss('mock rule GET /api/v1/apps/abc', rule, requests, { from: 6, again: true }),
+    /before the rule was set again after the app started anew/,
+  );
+});
+
+test('a request the rule fits that went to the network after it was set is said as passing by the rules', () => {
+  const said = describeMockMiss('mock rule GET /a/', { method: 'GET', path: '/a/' }, [sent(9, 'GET', 'http://x/a?b=1')], { from: 6 });
+  assert.match(
+    said,
+    /^mock rule GET \/a\/ never matched, though GET \/a went to the network after it was set and fits it by method and path: the request did not pass through the rules/,
+  );
+});
+
+test('the part that differs is named: the method, a host in the rule, or the path', () => {
+  assert.equal(
+    describeMockMiss('mock rule GET /orders', { method: 'GET', path: '/orders' }, [sent(2, 'POST', 'http://x/orders')], { from: 1 }),
+    'mock rule GET /orders never matched: POST /orders went to the network; its path fits the rule, its method does not (the rule says GET)',
+  );
+  assert.match(
+    describeMockMiss('mock rule GET https://auth.example.com/apps', { method: 'GET', path: 'https://auth.example.com/apps' }, [
+      sent(2, 'GET', 'https://auth.example.com/apps'),
+    ]),
+    /its path names a scheme and host \(https:\/\/auth\.example\.com\/apps\), and a rule matches the path and query of a request only/,
+  );
+  assert.equal(
+    describeMockMiss('mock rule GET /feed', { method: 'GET', path: '/feed' }, [sent(2, 'GET', 'http://x/api/news'), sent(3, 'GET', 'http://x/n', true)], {
+      from: 1,
+    }),
+    "mock rule GET /feed never matched; GET /api/news went to the network, and none has a path that contains the rule's (a trailing slash on either does not matter)",
+  );
+  assert.equal(describeMockMiss('mock rule GET /feed', { method: 'GET', path: '/feed' }, [], { from: 1 }), 'mock rule GET /feed never matched');
+});

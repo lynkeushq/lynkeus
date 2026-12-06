@@ -1527,8 +1527,38 @@ test('a mock rule nothing matched is a warning naming what went to the network i
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'passed');
   assert.deepEqual(report.warnings, [
-    'mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network (a rule matches a request whose path contains it; a trailing slash on either does not matter)',
+    "mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network, and none has a path that contains the rule's (a trailing slash on either does not matter)",
   ]);
+});
+
+test('a rule set after the app asked for its path says so, not that the request it names went to the network instead', async () => {
+  // A sign-in macro mocks the app's config after an earlier mock of the case; the app fetched its config before.
+  const c = parseCase(
+    '---\nid: late\n---\nsteps:\n  - app.mock: { route: "GET /cards/eligibility", body: {} }\n  - app.press: "#refresh"\n  - app.mock: { route: "GET /api/v1/apps/abc", body: {} }\n',
+    'late.md',
+  );
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  let rules: { method: string; path: string; hits: number }[] = [];
+  (device as unknown as { command: unknown }).command = async (name: string, params: { action?: string; method?: string; path?: string }) => {
+    if (name === 'netmock' && params.action === 'add') rules.push({ method: params.method ?? '*', path: params.path!, hits: 0 });
+    if (name === 'netmock' && params.action === 'clear') rules = [];
+    return name === 'netmock' && params.action === 'list' ? { rules, holds: [] } : {};
+  };
+  const press = device.press;
+  device.press = async (params) => {
+    requests.push({ id: requests.length + 1, method: 'GET', url: 'https://auth.example.com/api/v1/apps/abc', status: 0, startedAt: 0 });
+    return press(params);
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  const said = (report.warnings ?? []).filter((w) => /never matched/.test(w));
+  assert.ok(
+    said.includes(
+      'mock rule GET /api/v1/apps/abc never matched: the app asked for GET /api/v1/apps/abc before the rule was set, so it went to the network then, and did not ask again; set the mock before the step that makes the request',
+    ),
+    said.join('\n'),
+  );
 });
 
 test('an on block inside a macro runs on the hosts it names, in steps and in teardown, and a teardown that fails is said', async () => {

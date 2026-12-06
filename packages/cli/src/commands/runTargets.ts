@@ -55,9 +55,17 @@ export const fastsimProven = (facts: Pick<RunFacts, 'fastsim' | 'fastsimRefused'
         : 'unknown';
 
 /** The simulators, emulators and phones this machine has up; asking takes a fraction of a second, and none without Xcode or adb. */
-export const machineTargets = async (): Promise<{ simulators: DeviceInfo[]; android: DeviceInfo[] }> => {
-  const [simulators, android] = await Promise.all([bootedSimulators().catch(() => []), androidDevices().catch(() => [])]);
-  return { simulators, android };
+export const machineTargets = async (): Promise<{ simulators: DeviceInfo[]; android: DeviceInfo[]; simulatorsError?: string }> => {
+  let simulatorsError: string | undefined;
+  const [simulators, android] = await Promise.all([
+    bootedSimulators().catch((error: unknown): DeviceInfo[] => {
+      // Not "none booted": `case run --on ios` takes a failed ask as no proof either way, and status says the same.
+      simulatorsError = (error instanceof Error ? error.message : String(error)).split('\n')[0];
+      return [];
+    }),
+    androidDevices().catch(() => []),
+  ]);
+  return { simulators, android, ...(simulatorsError ? { simulatorsError } : {}) };
 };
 
 export type RunFacts = {
@@ -65,6 +73,8 @@ export type RunFacts = {
   port: number;
   /** Undefined when the machine was not asked (`--offline`). */
   simulators?: DeviceInfo[];
+  /** Why `xcrun simctl` could not say which Simulators are booted; `simulators` is then empty and proves nothing. */
+  simulatorsError?: string;
   android?: (DeviceInfo & { reversed?: boolean })[];
   headless: SetupCheck;
   /** The cases headless has passed and failed on this app; undefined when not read. */
@@ -115,7 +125,9 @@ export const targetGap = (t: TargetName, facts: RunFacts): string | undefined =>
     case 'fastsim':
       return kits.length ? undefined : `Lynkeus FastSim not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''}`;
     case 'ios':
-      return devices(facts.simulators, 'no iOS Simulator booted with the app');
+      return facts.simulatorsError
+        ? `whether an iOS Simulator is booted is not known (xcrun simctl failed: ${facts.simulatorsError})`
+        : devices(facts.simulators, 'no iOS Simulator booted with the app');
     case 'android':
       return devices(facts.android, 'no Android emulator or phone with the app');
     case 'simulator':
@@ -168,8 +180,16 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
   if (facts.simulators)
     checks.push(
       facts.simulators.length
-        ? { what: `iOS Simulator: ${facts.simulators.map((d) => d.name).join(', ')} (booted)`, ok: true, group }
-        : { what: 'iOS Simulator: none booted', ok: false, optional: true, group, fix: 'boot one and open a development build of the app on it' },
+        ? { what: `iOS Simulator: ${facts.simulators.map((d) => `${d.name} (booted, ${d.id})`).join(', ')}`, ok: true, group }
+        : facts.simulatorsError
+          ? {
+              what: `iOS Simulator: not known (xcrun simctl failed: ${facts.simulatorsError})`,
+              ok: false,
+              optional: true,
+              group,
+              fix: 'run `xcrun simctl list devices booted` to see why',
+            }
+          : { what: 'iOS Simulator: none booted', ok: false, optional: true, group, fix: 'boot one and open a development build of the app on it' },
     );
   if (facts.android) {
     const emulators = facts.android.filter((d) => d.type === 'emulator');
