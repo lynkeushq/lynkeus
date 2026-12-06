@@ -11,6 +11,7 @@ import { createReturns, RecoveryError } from './crawl/return.js';
 import { candidates, controlName, isToggle, label, layerName, nodeOf, pattern, presented, stateKey, targetOf } from './crawl/state.js';
 import { awayAfter } from './drive.js';
 import { clearOverlayIfShown, type Overlay } from './overlay.js';
+import { onPhone } from '../runtime.js';
 
 export type LoginRecovery = {
   /** Run in order after a reset, with `vars`; the last should land logged in. */
@@ -321,7 +322,8 @@ export const crawl = async (
   // Nothing inside the app reaches such a view's close button: the app is started again, and the crawl walks back.
   const closeView = async (): Promise<'relaunched'> => {
     try {
-      if (device.server.hello?.app?.runtime === 'headless' || !(device.appId ?? options.appId)) await recover();
+      // A host (FastSim, headless) starts the app again through the agent: recover does it.
+      if (!onPhone(device.server) || !(device.appId ?? options.appId)) await recover();
       else await device.relaunch();
       await clearOverlayIfShown(device, options.overlay);
       await relaunchedNow();

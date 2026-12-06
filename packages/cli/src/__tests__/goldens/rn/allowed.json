@@ -116,8 +116,8 @@
     "now": "8f53918d44230012"
   },
   "surface/help/smoke": {
-    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator.",
-    "now": "aceab2f11eb00b98"
+    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator; on FastSim and the headless host it restarts the app through the agent, with no app id.",
+    "now": "cdcea43238783e1a"
   },
   "wire/native-window-scrolls": {
     "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down.",

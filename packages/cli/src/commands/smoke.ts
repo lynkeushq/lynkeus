@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { lynkeusDir } from '../config.js';
 import { androidInFront } from '../device/devices.js';
-import { type Device, logboxDismissed } from '../device/driver.js';
+import { type Device, logboxDismissed, startAppAgain } from '../device/driver.js';
 import { writeJson } from '../files.js';
 import { navigatorRoutes, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { problemsOf } from '../knowledge/problems.js';
@@ -156,6 +156,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   const results: SmokeResult[] = [];
   let stopped: SmokeRun['stopped'];
   let stuck = false;
+  // The target, while the app is still attached: a phone's app is relaunched by its id, a host's through the agent.
+  const phone = onPhone(device.server);
 
   const keepLogBoxOut = async () => {
     if (options.logbox === 'dismiss' && device.server.hello?.commands?.includes('logbox'))
@@ -163,8 +165,16 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   };
 
   const recover = async () => {
-    if (!options.appId) throw new Error('App disconnected and no app id to relaunch (--app, app in lynkeus.config.json, or the agent’s hello)');
-    await device.launchApp(options.appId, { fresh: true });
+    if (phone && !options.appId) throw new Error('App disconnected and no app id to relaunch (--app, app in lynkeus.config.json, or the agent’s hello)');
+    // A host's app that left mid-relaunch comes back on its own; one that does not went with its host, and
+    // startAppAgain says so.
+    const back =
+      !phone &&
+      (await device.server.waitForApp(10_000).then(
+        () => true,
+        () => false,
+      ));
+    if (!back) await startAppAgain(device, options.appId);
     await keepLogBoxOut();
     await clearOverlayIfShown(device, options.overlay);
   };
@@ -201,12 +211,13 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   // (signed in). Back on the route smoke started from, or the reason it cannot go on.
   // A prompt closed by a relaunch is not the app breaking: it does not count toward the relaunches allowed.
   const relaunch = async (broke: string | undefined, counted = true): Promise<string | undefined> => {
-    if (!options.appId) return 'the app lost its navigation and smoke has no app id to relaunch it (--app, or app in lynkeus.config.json)';
+    // A host (FastSim, headless) starts the app again through the agent, with no app id.
+    if (phone && !options.appId) return 'the app lost its navigation and smoke has no app id to relaunch it (--app, or app in lynkeus.config.json)';
     if (counted && relaunches >= MAX_RELAUNCHES)
       return `the app lost its navigation ${MAX_RELAUNCHES + 1} times; smoke relaunched it after each of the first ${MAX_RELAUNCHES}`;
     if (counted) relaunches += 1;
     try {
-      await device.launchApp(options.appId, { fresh: true });
+      await startAppAgain(device, options.appId);
       await keepLogBoxOut();
       await clearOverlayIfShown(device, options.overlay);
       await options.afterRelaunch?.();

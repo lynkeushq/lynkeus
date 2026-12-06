@@ -27,7 +27,7 @@ import type {
 
 import { lynkeusDir, runsDir } from '../config.js';
 import { androidInFront, androidReversePorts, localPort } from '../device/devices.js';
-import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover } from '../device/driver.js';
+import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover, startAppAgain } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
@@ -2165,6 +2165,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const d = await device();
       if (onWallClock(d)) {
         await d.relaunch();
+        how = 'relaunched the app';
+      } else if (helloOf(d)?.commands?.includes('relaunch')) {
+        // A FastSim host the run did not start runs the app over in its own process, what it stored kept.
+        await startAppAgain(d, undefined);
         how = 'relaunched the app';
       } else {
         await d.command('reset', { relaunch: true }).catch((error: unknown) => {
