@@ -43,6 +43,7 @@ import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../t
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
+import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
 import { readsOf } from './nativeValues.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
@@ -1213,6 +1214,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   // The app's last request when the case set its first mock: what it asked for after that is what the mocks were for.
   let mockedFrom: number | undefined;
+  // The same for each rule: a request the app sent before a rule was set is no miss of the rule's path.
+  const ruleSetAt = new Map<string, RuleSetAt>();
   const lastRequest = async (d: Device): Promise<number> => Math.max(0, ...(await d.requests()).requests.map((r) => r.id));
   const markRequests = async (d: Device, byHand = false): Promise<void> => {
     if (markedByHand && !byHand) return;
@@ -2091,9 +2094,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       default: {
         const command = find(name) ?? find(`os ${name}`);
         if (!command) throw new Error(`app.${name} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`);
+        let setFrom: number | undefined;
         if (name === 'mock') {
           mocksSet = true;
-          if (mockedFrom === undefined) mockedFrom = await lastRequest(d).catch(() => undefined);
+          setFrom = await lastRequest(d).catch(() => undefined);
+          if (mockedFrom === undefined) mockedFrom = setFrom;
         }
         // A case's rule is the case's until it ends (the runner clears them before and after each case): an app reset
         // inside it (a sign-in macro calling the app's `reset`) must not drop it on a host, as it does not on a device
@@ -2108,7 +2113,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
                 : value;
         const argv = argvFor(command, kept, isKnownRoute);
         await timed('action', () => cli(argv));
-        if (name === 'mock') caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
+        if (name === 'mock') {
+          caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
+          if (argv.includes('--clear')) ruleSetAt.clear();
+          const key = ruleKeyOf(argv);
+          if (key && !argv.includes('--list') && !argv.includes('--release')) ruleSetAt.set(key, { from: setFrom });
+        }
         if (name === 'appstate') away = (params?.state ?? value) === 'background' && onWallClock(d);
         return undefined;
       }
@@ -2182,10 +2192,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device();
     // A host that mounts the app again keeps the case's rules (they are sticky); a new process has none.
     if (how === 'relaunched the app' || how === 'started the host again') {
-      for (const argv of caseMocks)
+      // The new process asked for what it needs at start before the rules were back: a miss told for those is no
+      // mismatch of the rule's path.
+      const from = caseMocks.length ? await lastRequest(d).catch(() => undefined) : undefined;
+      for (const argv of caseMocks) {
         await cli(argv).catch((error: unknown) =>
           warn(`the case's ${argv.join(' ')} could not be set again after the relaunch: ${(error as Error).message.split('\n')[0]}`),
         );
+        const key = ruleKeyOf(argv);
+        if (key) ruleSetAt.set(key, { from, again: true });
+      }
     }
     // A remount in a kept host is the reset between cases, and takes its quiet: modules, fonts and i18n are loaded already.
     await d.idle({ quietMs: remounted ? 100 : 300, timeoutMs: 8000 }).catch(() => undefined);
@@ -2941,9 +2957,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
     const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? [])].filter((r) => r.hits).map(ruleKey));
     const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
+    const named = (kind: string, r: { method?: string; path?: string }) => `mock ${kind} ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`;
     const idle = [
-      ...(listed?.rules ?? []).filter(unmatched).map((r) => `mock rule ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
-      ...(listed?.holds ?? []).filter(unmatched).map((r) => `mock hold ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`),
+      ...(listed?.rules ?? []).filter(unmatched).map((r) => ({ label: named('rule', r), rule: r })),
+      ...(listed?.holds ?? []).filter(unmatched).map((r) => ({ label: named('hold', r), rule: r })),
     ];
     if (idle.length === 0) return [];
     const asked =
@@ -2953,20 +2970,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             (r) => r.requests,
             () => [],
           );
-    const pathOf = (url: string) => {
-      try {
-        return new URL(url).pathname;
-      } catch {
-        return url.split('?')[0]!;
-      }
-    };
-    const real = [...new Set(asked.filter((r) => !r.mocked).map((r) => `${r.method.toUpperCase()} ${pathOf(r.url)}`))];
-    const network = real.length ? `; ${real.slice(0, 3).join(', ')}${real.length > 3 ? ` and ${real.length - 3} more` : ''} went to the network` : '';
-    // A rule matches a request whose path and query contain it, a slash at its end aside: said where the paths differ.
-    return idle.map(
-      (rule) =>
-        `${rule} never matched${network}${network ? ' (a rule matches a request whose path contains it; a trailing slash on either does not matter)' : ''}`,
-    );
+    return idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule))));
   };
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
@@ -2975,6 +2979,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (options.setupOnly || options.dry || away) return;
     mocksSet = false;
     caseMocks = [];
+    ruleSetAt.clear();
     const d = await device().catch(() => undefined);
     if (d?.server.connected) await d.command('netmock', { action: 'clear' }).catch(() => undefined);
   };
