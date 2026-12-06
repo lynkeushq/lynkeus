@@ -592,6 +592,63 @@ test('on FastSim smoke starts the app over through the host, with no app id and 
   assert.ok(by.Settings!.ok, by.Settings!.problems.join('; '));
 });
 
+test('on FastSim a crash that took the agent with it starts the host again, and the skip says what crashed', async () => {
+  // A route crashed the app's JavaScript: the connection went with it, so the host's relaunch command had nobody to
+  // answer, and smoke stopped with 90 routes untried, saying only that the app was gone.
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-fastsim-crash-'));
+  const server = {
+    connected: true,
+    hello: { platform: 'ios', native: true, commands: ['clock', 'relaunch'] },
+    waitForApp: async () => server.hello,
+  };
+  let at = 'Home';
+  const restarts: string[] = [];
+  const device = {
+    server,
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      if (name === 'Detail') {
+        server.connected = false;
+        throw new Error('the app is gone (crashed or closed): it disconnected 6.5 s ago and has not dialed back in');
+      }
+      at = name;
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      route: at,
+      path: [at],
+      window: { w: 390, h: 844 },
+      elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } }],
+    }),
+    command: async () => undefined,
+  } as unknown as Device;
+  const graph = { screens: { About: {}, Detail: {}, Zebra: {} } };
+  const run = await smoke({
+    device,
+    graph: graph as never,
+    appRoot: outDir,
+    outDir,
+    routeParams: [],
+    crashReason: () => (server.connected ? undefined : "the app's JavaScript crashed: TypeError: Cannot read property 'direction' of undefined (at Detail)"),
+    restartHost: async () => {
+      restarts.push('host');
+      server.connected = true;
+      at = 'Home';
+      return true;
+    },
+  });
+  assert.equal(run.stopped, undefined);
+  assert.deepEqual(restarts, ['host']);
+  assert.deepEqual(
+    run.results.map((r) => [r.route, r.ok]),
+    [
+      ['About', true],
+      ['Zebra', true],
+    ],
+  );
+  assert.match(run.skipped[0]!.why, /crashed the app when opened without params: the app's JavaScript crashed: TypeError: Cannot read property 'direction'/);
+});
+
 test('on the headless host smoke mounts the app again, keeping what it stored', async () => {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-headless-'));
   const { device, launches, asked } = breakingApp({ breaks: ['Detail'], error: 'Error: Missing theme provider', relaunchedOn: 'Home', host: 'headless' });

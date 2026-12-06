@@ -13,7 +13,7 @@ import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { appBuildEnv } from './appEnv.js';
 import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, savedLogin, signedInToken, type Credential, type LoginOptions } from './login.js';
-import { bundlePlatform, fastsimBundles, platformInName, stopHost } from './cases.js';
+import { bundlePlatform, fastsimBundles, fatalJsError, platformInName, stopHost } from './cases.js';
 import { serviceBase } from './report.js';
 
 export type FastsimRelease = { version: string; variant: string; sha256: string; bytes: number; signature?: string };
@@ -731,7 +731,52 @@ export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'varian
 
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
 // input from this process, so it stops when this process does.
-let exploring: { child: ChildProcess; bundle: string; port: number; release: () => Promise<void> } | undefined;
+// `spawn` starts it again on the same bundle and port; `mark` is how far its log reached when its app last attached.
+let exploring:
+  | { child: ChildProcess; bundle: string; port: number; release: () => Promise<void>; spawn: () => ChildProcess; mark: number }
+  | undefined;
+
+const exploringLog = (host: { bundle: string; port: number }) => path.join(host.bundle, 'hosts', `${host.port}.err`);
+
+const logSize = (file: string): number => {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return 0;
+  }
+};
+
+/**
+ * The fatal JavaScript error the host `fastsim start` keeps on `port` logged since its app last attached, with the log's
+ * path: what an answer that only saw the app leave is missing. Undefined for another port or no such error.
+ */
+export const exploringCrash = (port: number | undefined): string | undefined => {
+  const host = exploring;
+  if (!host || host.port !== port) return undefined;
+  const log = exploringLog(host);
+  let said: string;
+  try {
+    said = fs.readFileSync(log).subarray(host.mark).toString('utf8');
+  } catch {
+    return undefined;
+  }
+  const fatal = fatalJsError(said);
+  return fatal ? `the app's JavaScript crashed: ${fatal} (the host's log: ${log})` : undefined;
+};
+
+/**
+ * Starts the host `fastsim start` keeps on `port` again, on the same bundle, after its app crashed: a fatal JavaScript
+ * error takes the agent's connection with it, so the host's own relaunch command has nobody left to answer it. False
+ * for another port. The caller waits for the app to attach.
+ */
+export const restartExploring = async (port: number | undefined): Promise<boolean> => {
+  const host = exploring;
+  if (!host || host.port !== port) return false;
+  await stopHost(host.child);
+  host.mark = logSize(exploringLog(host));
+  host.child = host.spawn();
+  return true;
+};
 
 const stopExploring = async (): Promise<string | undefined> => {
   const was = exploring;
@@ -919,13 +964,25 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
         ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
       };
-      const child = spawn(run, [bundle, String(port)], { cwd: ctx.root, env, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
-      const scoped = ctx.forPort(port, { ended: () => (hostExited(child) ? `the FastSim host exited (${child.exitCode ?? child.signalCode})` : undefined) });
+      const start = () => spawn(run, [bundle, String(port)], { cwd: ctx.root, env, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+      const log = path.join(bundle, 'hosts', `${port}.err`);
+      const mark = logSize(log);
+      const child = start();
+      const scoped = ctx.forPort(port, {
+        ended: () => {
+          const now = exploring?.port === port ? exploring.child : child;
+          if (!hostExited(now)) return undefined;
+          const crash = exploringCrash(port);
+          return `the FastSim host exited (${now.exitCode ?? now.signalCode})${crash ? `: ${crash}` : ''}`;
+        },
+      });
       const takeOver = ctx.takeOver;
       exploring = {
         child,
         bundle,
         port,
+        spawn: start,
+        mark,
         release: async () => {
           takeOver(undefined);
           await scoped.stop();
@@ -939,7 +996,6 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         d = await scoped.base.device().catch(() => undefined);
         if (!d) await new Promise((r) => setTimeout(r, Math.max(0, 250 - (Date.now() - tried))));
       }
-      const log = path.join(bundle, 'hosts', `${port}.err`);
       if (!d) {
         await stopExploring();
         return {
@@ -948,6 +1004,11 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         };
       }
       takeOver(scoped.base);
+      // An error logged before the app last attached was answered by that start: only one after it is a crash.
+      d.server.on('hello', () => {
+        if (exploring?.port === port) exploring.mark = logSize(log);
+      });
+      if (exploring?.port === port) exploring.mark = logSize(log);
       const lane = scoped.base.lane?.() ?? `FastSim ${platform === 'android' ? 'Android' : 'iOS'}`;
       const offered = d.server.hello?.commands ?? [];
       const notes = [

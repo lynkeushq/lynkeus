@@ -70,16 +70,27 @@ export const androidDevices = async (): Promise<DeviceInfo[]> => {
 };
 
 /**
- * Gives each Android device and emulator the driver's port at its own localhost. A phone on USB cannot reach this
- * machine at 10.0.2.2 as the emulator can, and an emulator whose network blocks 10.0.2.2 (or an app whose network
- * security config does) reaches nothing either; `localhost` after `adb reverse` works on both, and the agent tries it
- * next. The serials it reversed; none, quietly, without adb or a device.
+ * The Android devices Lynkeus may change anything on: the one asked for (`--device`, LYNKEUS_DEVICE, the config's
+ * `device`) when it is on adb, else the emulators. A phone attached over adb that nobody named is someone's own
+ * device: Lynkeus leaves it alone.
  */
-export const reverseAndroid = async (port: number, devices?: DeviceInfo[], extra: number[] = []): Promise<string[]> => {
+export const androidAllowed = (devices: DeviceInfo[], wanted?: string): DeviceInfo[] => {
+  const android = devices.filter((one) => one.platform === 'android');
+  const asked = wanted ? android.filter((one) => one.id === wanted || one.name === wanted) : [];
+  return asked.length ? asked : android.filter((one) => one.type === 'emulator');
+};
+
+/**
+ * Gives the Android devices Lynkeus may use (`androidAllowed`) the driver's port at their own localhost. A phone on USB
+ * cannot reach this machine at 10.0.2.2 as the emulator can, and an emulator whose network blocks 10.0.2.2 (or an app
+ * whose network security config does) reaches nothing either; `localhost` after `adb reverse` works on both, and the
+ * agent tries it next. The serials it reversed; none, quietly, without adb or a device.
+ */
+export const reverseAndroid = async (port: number, devices?: DeviceInfo[], extra: number[] = [], wanted?: string): Promise<string[]> => {
   const list = devices ?? (await androidDevices().catch(() => []));
   const done: string[] = [];
   // One after the other: a few milliseconds each, and adb's own server takes them in turn anyway.
-  for (const d of list.filter((one) => one.platform === 'android')) {
+  for (const d of androidAllowed(list, wanted ?? process.env.LYNKEUS_DEVICE)) {
     const reversed = await run('adb', ['-s', d.id, 'reverse', `tcp:${port}`, `tcp:${port}`]).then(
       () => true,
       () => false,

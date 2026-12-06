@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import type { Element, Screen } from 'lynkeus-protocol';
 
-import { parseAdbDevices } from '../device/devices.js';
+import { androidAllowed, parseAdbDevices } from '../device/devices.js';
 import { describeScreen } from '../device/driver.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget } from '../targets.js';
 
@@ -191,4 +191,23 @@ test('a text target that matched part of a label names the element pressed', () 
   assert.equal(partMatchNote({ text: 'only show favorites' }, toggle), undefined);
   assert.equal(partMatchNote({ testId: 'fav-toggle' }, toggle), undefined);
   assert.equal(partMatchNote({ text: 'Favorite' }, undefined), undefined);
+});
+
+test('Lynkeus changes nothing on a phone on adb nobody asked it to use: only the one named, else the emulators', () => {
+  // status ran `adb reverse tcp:8123` on a person's phone that happened to be attached over adb.
+  const devices = parseAdbDevices('List of devices attached\nemulator-5554\tdevice\nR58M12ABCDE\tdevice\n\n');
+  assert.deepEqual(
+    androidAllowed(devices).map((d) => d.id),
+    ['emulator-5554'],
+  );
+  assert.deepEqual(
+    androidAllowed(devices, 'R58M12ABCDE').map((d) => d.id),
+    ['R58M12ABCDE'],
+  );
+  // A simulator's name asked for (both platforms driven) is not an Android device: the emulators stay the default.
+  assert.deepEqual(
+    androidAllowed(devices, 'iPhone 17 Pro').map((d) => d.id),
+    ['emulator-5554'],
+  );
+  assert.deepEqual(androidAllowed(parseAdbDevices('List of devices attached\nR58M12ABCDE\tdevice\n\n')), []);
 });

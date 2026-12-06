@@ -30,7 +30,7 @@ import { IMPACT_DEPTH, vocabularyOf } from '../knowledge/query.js';
 import * as screens from '../knowledge/screens.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { type Base, define } from '../registry.js';
-import { changedCases } from '../cases/changedCases.js';
+import { changedCases, diffFrom } from '../cases/changedCases.js';
 import { changedAppEntry, entryReason, headlessEntryOf } from './appEntry.js';
 import { caseFiles, startHost, stopHost } from './cases.js';
 import { runtimeAt } from '../runtimes/index.js';
@@ -299,8 +299,14 @@ export const coverageCommands = [
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
       const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
       if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes, setupOnly } };
+      const from = diffFrom(ctx.root, base);
+      // Said when the diff does not start at base itself: a reader comparing with `git diff <base>` sees why they differ.
+      const fromNote =
+        from && from.at !== from.tip
+          ? ` (diffed from ${from.at.slice(0, 9)}, where this branch left ${base}; a file the working tree holds as ${base} has it is not counted)`
+          : '';
       const lines = [
-        `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
+        `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}${fromNote}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
         ...(setupOnly.length ? [setupOnlyNote(setupOnly)] : []),
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
         ...(blind
@@ -323,7 +329,7 @@ export const coverageCommands = [
             ]
           : []),
       ];
-      return { text: lines.join('\n'), json: { base, changed, setupOnly, ...told, notes } };
+      return { text: lines.join('\n'), json: { base, ...(from ? { from: from.at } : {}), changed, setupOnly, ...told, notes } };
     },
   }),
   define({

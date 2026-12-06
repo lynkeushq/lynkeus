@@ -143,6 +143,8 @@ const describeTarget = (target: Target): string => JSON.stringify(target);
  */
 class LeftScreen extends Error {}
 
+const FOCUS_LOOKS = 12;
+
 type Point = { x: number; y: number; element?: Element };
 
 // Within a point is the same place: a breathing CTA is not a transition.
@@ -398,6 +400,21 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     }
   };
 
+  // Another field holding the focus while the target field does not: a tap that missed it. Only a target that is the
+  // field itself is judged (a testID on a wrapper is not focused when its field is), and a host that tracks no focus
+  // has no focused field, so it is never told it missed.
+  const otherFocused = (target: Target): Element | undefined => {
+    const field = find(target);
+    if (!field || field.kind !== 'input' || field.focused) return undefined;
+    return elements().find((e) => e.focused && e.i !== field.i);
+  };
+
+  // A device moves the focus a moment after the tap: given a few looks before it counts as missed.
+  const focusMissed = async (target: Target): Promise<boolean> => {
+    for (let looks = 0; backend.native && looks < FOCUS_LOOKS && otherFocused(target); looks++) await sleep(stillLookMs);
+    return otherFocused(target) !== undefined;
+  };
+
   const type = async (params: CoreMethods['type']['params']) => {
     let element: Element | undefined;
     if (params.target) {
@@ -405,6 +422,12 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       if (found?.kind === 'input' && found.hidden === 'inert') {
         element = found;
       } else {
+        // A tap where the keyboard covers the field would press a key into the field focused now.
+        if (found?.covered && otherFocused(params.target)) {
+          await backend.dismissKeyboard();
+          if (backend.native) await sleep(300);
+          await waitFor({ target: params.target, scroll: true, timeoutMs: 3000 }).catch(() => undefined);
+        }
         element = (await pressNative(params.target, 50)).element;
         if (backend.native) {
           // The keyboard needs a frame to attach to the field before it accepts input.
@@ -413,6 +436,20 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
           // field out where it was then, so wait it out like a person would.
           await settled(params.target);
         }
+        // The tap on a field the keyboard covers lands on the keyboard, and the keys would go to the field focused
+        // before: the field is uncovered and tapped once more, and an answer names it when it still has no focus.
+        if (await focusMissed(params.target)) {
+          await backend.dismissKeyboard();
+          if (backend.native) await sleep(300);
+          await waitFor({ target: params.target, scroll: true, timeoutMs: 3000 }).catch(() => undefined);
+          element = (await pressNative(params.target, 50)).element;
+          if (backend.native) await sleep(80);
+        }
+        const other = (await focusMissed(params.target)) ? otherFocused(params.target) : undefined;
+        if (other)
+          throw new Error(
+            `${describeTarget(params.target)} did not take the focus: ${other.testId ? `#${other.testId}` : JSON.stringify(other.text ?? other.accessibilityLabel ?? 'another field')} still has it, so nothing was typed (a view or the keyboard covers the field)`,
+          );
       }
     }
     if (params.clear) {

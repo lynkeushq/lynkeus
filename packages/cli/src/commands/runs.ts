@@ -31,6 +31,7 @@ import { crawl, describeCrawl, describeGate, rememberScreens } from './crawl.js'
 import { describeFlake, summarizeRuns } from './flake.js';
 import type { Overlay } from './overlay.js';
 import { describeEvent, draftFlow } from './record.js';
+import { exploringCrash, restartExploring } from './fastsim.js';
 import { smoke } from './smoke.js';
 import { baselinePath, describeSnapshot, snapshot } from './snapshot.js';
 
@@ -412,6 +413,8 @@ export const runsCommands = [
         errorCopy: anyOf(ctx.config.errorCopy),
         routeParams: (await runtimeAt(ctx.root)).routeParams(ctx.root, ctx.flags.params as string | undefined, graph),
         afterRelaunch: afterRelaunchOf(ctx, device, crawlLogin(ctx)),
+        crashReason: () => exploringCrash(device.server.port),
+        restartHost: () => restartExploring(device.server.port),
         ...(ctx.config.logbox ? { logbox: ctx.config.logbox } : {}),
         onResult: (r) =>
           ctx.err(
@@ -598,6 +601,11 @@ export const runsCommands = [
           },
           code: bad.length ? 1 : 0,
         };
+      } catch (error) {
+        // The app left mid-crawl: what its host logged says why, where the connection only says it is gone.
+        const crash = exploringCrash(device.server.port);
+        if (!crash || !(error instanceof Error)) throw error;
+        throw new Error(`${error.message}\n${crash}`);
       } finally {
         unpin?.();
         known.compact();

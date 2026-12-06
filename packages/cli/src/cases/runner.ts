@@ -25,7 +25,7 @@ import type {
   TraceEvent,
 } from 'lynkeus-protocol';
 
-import { lynkeusDir, runsDir } from '../config.js';
+import { edgesFile, lynkeusDir, runsDir } from '../config.js';
 import { androidInFront, androidReversePorts, localPort } from '../device/devices.js';
 import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover, startAppAgain } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
@@ -33,6 +33,7 @@ import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
+import { load as loadEdges } from '../knowledge/edges.js';
 import { leafOf } from '../knowledge/nesting.js';
 import { type Base, type Command, find } from '../registry.js';
 import { parseFor } from '../registry.js';
@@ -1142,6 +1143,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // come and go while that step's frame settles or a wait for a request runs, and a wait for it still counts it.
   // Waits and looks change nothing, so they keep the mark of the action before them.
   let actedFrom: number | undefined;
+  // A route wait passes on a screen reached since the last action, even one the app has already left (a screen that
+  // opens and bounces back). Until the next action, each step checks it is still there, and says once when it is not.
+  let waitedRoute: { route: string; at: number } | undefined;
   // With routes asked for, where the trace stood as each step first acted, by its place among the steps run: the
   // screens reached before the next one acted are where that step left the app. Read off marks the steps take anyway.
   const actedAt: (number | undefined)[] = [];
@@ -1800,9 +1804,36 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (/while the press waited for it to hold still/.test(error.message)) warn(movingNote(optionalWait));
         return 'skipped';
       }
+      const left = error instanceof Error && error.message.includes('No element matches') ? await leftDuringPress(d, target) : undefined;
+      if (left?.landed) {
+        warn(
+          `app.press ${shownAs}: the app reached ${left.route}, where ${shownAs} leads, before the press touched it (a scroll toward it that the host took as a tap, or an earlier touch the app answered late); the step counts it as pressed`,
+        );
+        return undefined;
+      }
+      if (left) throw new Error(`${(error as Error).message.split('\n')[0]}: the app went to ${left.route} during this step, before the press touched it`);
       throw error;
     }
     return undefined;
+  };
+
+  /**
+   * Where the app went during a press that found its target gone: the agent touches nothing it cannot find, so a
+   * screen reached since the step began came from something else (a scroll toward the target that a host took as a
+   * tap). `landed` when an earlier run saw that control lead to that screen (edges.jsonl).
+   */
+  const leftDuringPress = async (d: Device, target: Target): Promise<{ route: string; landed: boolean } | undefined> => {
+    if (actedFrom === undefined) return undefined;
+    const events = await d.trace(actedFrom).then(
+      (t) => t.events,
+      () => [],
+    );
+    const moved = [...events].reverse().find((e) => e.kind === 'route');
+    const route = moved?.kind === 'route' ? moved.route : undefined;
+    if (!route) return undefined;
+    const via = 'testId' in target ? target.testId : 'text' in target ? `text:${target.text}` : undefined;
+    const landed = !!via && loadEdges(edgesFile(base.root)).some((e) => e.via === via && e.to === route && !e.typed);
+    return { route, landed };
   };
 
   /**
@@ -1986,6 +2017,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
+  const routeStayed = async (d: Device): Promise<void> => {
+    const visit = waitedRoute;
+    if (!visit) return;
+    const shown = await d.screen().catch(() => undefined);
+    if (!shown?.route || [shown.route, ...(shown.path ?? [])].includes(visit.route)) return;
+    waitedRoute = undefined;
+    warn(
+      `app.wait ${visit.route} passed on a visit: ${Date.now() - visit.at} ms later the app was on ${shown.route}, where the steps after the wait ran; \`app.see "route: ${visit.route}"\` after them checks the screen stays`,
+    );
+  };
+
   const app = async (name: string, value: StepValue): Promise<'skipped' | undefined> => {
     const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
     const d = await device();
@@ -2008,6 +2050,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // An interruption handled inside a wait is not the action the wait is about.
       if (!away && ((!LOOKING.has(name) && !handling && macroDepth === 0) || requestsAfter === undefined)) await markRequests(d).catch(() => undefined);
     });
+    if (waitedRoute && !away) {
+      const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
+      // A wait for the next screen expects the app to move on: a splash waited for, then the screen after it.
+      if (name === 'wait' && isRoute(what)) waitedRoute = undefined;
+      else await routeStayed(d);
+      if (!LOOKING.has(name)) waitedRoute = undefined;
+    }
     switch (name) {
       case 'press': {
         await interrupted(value);
@@ -2092,6 +2141,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             );
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
+          if (isRoute(what) && params?.gone !== true) waitedRoute = { route: routeOf(what), at: Date.now() };
         }
         // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
         // look. It is handled before the next step reads, whatever kind of wait this was (a route, a request, time).
@@ -3266,6 +3316,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   await flush();
   stepAt = -1;
+  if (waitedRoute && !failed && !away && !options.dry) {
+    const d = await device().catch(() => undefined);
+    if (d?.server.connected) await routeStayed(d);
+  }
   // A case that changes what the next one runs on (a face enrolled on a shared Simulator) puts it back here, whether
   // its steps passed, failed or were skipped. A teardown step that fails is said and does not change the result.
   if (!options.dry && !options.setupOnly && !options.signal?.aborted) {

@@ -389,7 +389,7 @@ const idleShare = async (): Promise<number> => {
 };
 
 /** Every case under a directory and its subdirectories, in path order, so a suite can group its cases in folders. */
-const casesIn = (dir: string): string[] =>
+export const casesIn = (dir: string): string[] =>
   fs
     .readdirSync(dir, { withFileTypes: true })
     .filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules')

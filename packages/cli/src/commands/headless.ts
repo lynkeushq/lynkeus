@@ -27,7 +27,7 @@ import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } f
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
 import { declaredTargets, TARGETS } from '../cases/onTargets.js';
-import { bundlePlatform, fastsimBundles, fastsimNeverStarted } from './cases.js';
+import { bundlePlatform, casesIn, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
 import { detectApiEnv, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
@@ -436,7 +436,8 @@ export const headlessCommands = [
         if (foreign) checks.push({ what: `Metro on port ${metroPort} serves this app`, ok: false, fix: foreign });
       }
       const dir = path.resolve(ctx.config.cases?.base ?? ctx.root, ctx.config.cases?.dir ?? 'cases');
-      const cases = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !/^(README|FORMAT|CATALOG)\.md$/i.test(f)).length : 0;
+      // Counted as a run finds them: a suite that groups its cases in folders (cases/smoke/…) has cases too.
+      const cases = fs.existsSync(dir) ? casesIn(dir).length : 0;
       checks.push({
         what: cases ? `${cases} case${cases === 1 ? '' : 's'} in ${path.relative(ctx.root, dir) || '.'}` : 'cases to run',
         ok: cases > 0,
@@ -445,7 +446,8 @@ export const headlessCommands = [
       checks.push(await reportsCheck(ctx.root, ctx.config, { offline }));
       checks.push(ciCheck(ctx.root, { offline, config: ctx.config }));
       const found = machine ? await machine : undefined;
-      const reversed = found ? await reverseAndroid(port, found.android, androidReversePorts(ctx.config)) : [];
+      const wantedDevice = (ctx.flags.device as string | undefined) ?? process.env.LYNKEUS_DEVICE ?? ctx.config.device;
+      const reversed = found ? await reverseAndroid(port, found.android, androidReversePorts(ctx.config), wantedDevice) : [];
       const devMenu = found ? await prepareDevMenu(ctx.root, ctx.config.app, [...found.simulators, ...found.android]) : [];
       const refused = offline ? undefined : await fastsimRefusal((['ios', 'android'] as const).flatMap((p) => installedKit(p) ?? []));
       // Without FastSim installed, whether the organization has it: what decides if installing it is worth suggesting.
