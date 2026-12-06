@@ -17,7 +17,7 @@ import { describeHolder, portHolder } from '../device/portHolder.js';
 import { androidReversePorts, type DeviceInfo, reverseAndroid } from '../device/devices.js';
 import { describeExplanations, explainError } from '../knowledge/errors.js';
 import { type Ctx, define } from '../registry.js';
-import { laneLabel } from '../runtime.js';
+import { laneLabel, moduleFix, withoutModule } from '../runtime.js';
 import { doctor } from './doctor.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { fastsimCacheNote, fastsimEntitlement, fastsimRefusal, installedFastsim, installedKit } from './fastsim.js';
@@ -176,11 +176,45 @@ const jestDefaults = (root: string): string[] => {
   return flags;
 };
 
+/**
+ * The folder the Metro on `port` serves, from the header the React Native CLI's status page sends; undefined when
+ * none answers or it does not say (Expo's own server).
+ */
+export const metroRootOn = async (port: number): Promise<string | undefined> => {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(1500) });
+    return (await r.text()).includes('packager-status:running') ? (r.headers.get('X-React-Native-Project-Root') ?? undefined) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Why the Metro serving `served` is not this app's at `root`, or undefined when it is: the same folder, or one inside
+ * the other (a monorepo runs Metro at its top). Another worktree's Metro on the port hands this app the other's code.
+ */
+export const foreignMetro = (root: string, served: string | undefined, port: number): string | undefined => {
+  if (!served) return undefined;
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const [ours, theirs] = [real(root), real(served)];
+  const inside = (a: string, b: string) => a === b || a.startsWith(`${b}${path.sep}`);
+  if (inside(ours, theirs) || inside(theirs, ours)) return undefined;
+  return `port ${port} is held by a Metro serving ${theirs}, not this app (${ours}): an app opened now loads that project's JavaScript. Stop that Metro, or give this app a port of its own (RCT_METRO_PORT=8082 for setup and the build)`;
+};
+
 /** The status line for the app on the driver's port, from its latest hello; none is an app that was attached and left. */
 export const attachedCheck = (hello: HelloEvent | null, attachFix: string): { what: string; ok: boolean; fix?: string } => {
   if (!hello) return { what: 'an app is attached', ok: false, fix: `the app that was attached is gone (crashed or closed): start it again; ${attachFix}` };
   const name = hello.app?.runtime === 'headless' ? 'headless host' : String(hello.app?.name ?? hello.platform);
-  return { what: `an app is attached (${name === hello.platform ? name : `${name}, ${hello.platform}`})`, ok: true };
+  const what = `an app is attached (${name === hello.platform ? name : `${name}, ${hello.platform}`}${hello.appId ? `, ${hello.appId}` : ''})`;
+  if (withoutModule(hello)) return { what: `${what}, without the Lynkeus native module`, ok: false, fix: moduleFix(hello.platform, hello.appId) };
+  return { what, ok: true };
 };
 
 /**
@@ -395,6 +429,11 @@ export const headlessCommands = [
           const taken = error instanceof AgentError && error.code === 'port-in-use';
           checks.push(attachFailureCheck(error, port, runtime.attachFix, taken ? describeHolder(port, await portHolder(port), ctx.root) : undefined));
         }
+      }
+      if (!offline) {
+        const metroPort = Number(process.env.RCT_METRO_PORT ?? 8081);
+        const foreign = foreignMetro(ctx.root, await metroRootOn(metroPort), metroPort);
+        if (foreign) checks.push({ what: `Metro on port ${metroPort} serves this app`, ok: false, fix: foreign });
       }
       const dir = path.resolve(ctx.config.cases?.base ?? ctx.root, ctx.config.cases?.dir ?? 'cases');
       const cases = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !/^(README|FORMAT|CATALOG)\.md$/i.test(f)).length : 0;

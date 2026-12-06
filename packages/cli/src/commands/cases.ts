@@ -45,7 +45,7 @@ import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
 import { androidDevices, bootedSimulators, type DeviceInfo, runsApp } from '../device/devices.js';
-import { noteRunStart, onPhone } from '../runtime.js';
+import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
 import { runtimeAt } from '../runtimes/index.js';
 import type { FlagValues } from '../args.js';
 import {
@@ -716,12 +716,14 @@ const staleOnDevice = async (device: Device, root: string, skip: string[]) => {
 
 /**
  * A device run on code older than the source proves nothing, so the app is relaunched to load it before the first
- * case. `refused` when even then it runs the old code; `note` when a
+ * case. `refused` when even then it runs the old code, or when the build has no native module; `note` when a
  * relaunch fixed it.
  */
 const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<{ note?: string; refused?: string }> => {
   const device = await base.device().catch(() => undefined);
   if (!device) return {};
+  // Not a stale bundle but a build that cannot press: every case would fail at its first step.
+  if (withoutModule(device.server.hello)) return { refused: `${moduleFix(device.server.hello?.platform, device.server.hello?.appId)}. No case was run` };
   const stale = await staleOnDevice(device, root, skip).catch(() => undefined);
   if (!stale) return {};
   const failed = await device.relaunch().then(
@@ -2009,7 +2011,8 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     const probe = await phoneProbe(ctx, platform);
     if (probe) return { unavailable: probe };
     const where = platform === 'ios' ? 'the iOS Simulator' : platform === 'android' ? 'the Android emulator or phone' : 'a booted Simulator or emulator';
-    const scoped = platform ? ctx.forApp?.((hello) => hello.platform === platform && onPhone({ hello }), platform) : undefined;
+    // A build without the native module is taken too, to be refused with what to do rather than waited for.
+    const scoped = platform ? ctx.forApp?.((hello) => hello.platform === platform && (onPhone({ hello }) || withoutModule(hello)), platform) : undefined;
     if (platform && !scoped)
       return { unavailable: `cannot attach the ${platform} app on a connection of its own here: run --on ${platform} from the CLI or the MCP server` };
     const base = scoped?.base ?? ctx;
@@ -2037,6 +2040,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     if (typeof device === 'string') return unavailable(`no app attached from ${where} on port ${port} (${device}): open the development build there`);
     const hello = device.server.connected ? device.server.hello : await device.server.waitForApp(3000).catch(() => null);
     if (!hello) return unavailable(`the app on port ${port} is gone: open the development build on ${where} again`);
+    if (withoutModule(hello)) return unavailable(`on port ${port}, ${moduleFix(hello.platform, hello.appId)}`);
     if (!onPhone({ hello }))
       return unavailable(
         `the app on port ${port} runs on ${hello.app?.runtime === 'headless' ? 'the headless host' : 'a host (FastSim)'}, not on a Simulator or emulator`,

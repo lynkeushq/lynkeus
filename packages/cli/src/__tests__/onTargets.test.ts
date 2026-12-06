@@ -534,6 +534,20 @@ test('the simulator target is not available when the attached app runs on a host
   );
 });
 
+test('a Simulator build without the native module is refused with what to do, not taken for a host', async () => {
+  const p = simulatorProject({ native: false, backend: 'fabric', commands: [], platform: 'ios', appId: 'com.example.shop' });
+  const outcome = await withDevices(1, 0, () => execute(['case', 'run', '--on', 'simulator'], p.base));
+  assert.equal(outcome.code, 1);
+  assert.match(
+    outcome.text ?? '',
+    /^○ simulator not available: on port \d+, com\.example\.shop is a build without the Lynkeus native module .*\(`lynkeus setup --platform ios --rebuild`\)\nno target could run the cases$/,
+  );
+  // A plain run on it stops before its first case, saying the same.
+  const plain = await withDevices(1, 0, () => execute(['case', 'run', '--once'], p.base));
+  assert.notEqual(plain.code, 0);
+  assert.match(`${plain.text ?? ''}${plain.error ?? ''}`, /com\.example\.shop is a build without the Lynkeus native module .*\. No case was run/);
+});
+
 test('--on targets runs each case on its declared targets only; a declared target missing here leaves the check incomplete', async () => {
   const root = tmp('lynkeus-on-declared-');
   const ctx = ctxIn(root, { on: 'targets' });

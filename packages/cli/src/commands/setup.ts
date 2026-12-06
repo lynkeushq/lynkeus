@@ -20,7 +20,7 @@ import { iosLaunchArgv } from '../device/launchArgs.js';
 import { type Ctx, define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
 import { type BuildChoice, type BuildDevice, runtimeAt } from '../runtimes/index.js';
-import { proposeStartableTargets } from './headless.js';
+import { foreignMetro, metroRootOn, proposeStartableTargets } from './headless.js';
 import { managerOf } from './init.js';
 import { appPlatforms, type Platform } from './runTargets.js';
 
@@ -42,6 +42,8 @@ export type SetupDeps = {
   detach: (command: string, args: string[], o: { cwd: string; log: string; env?: Record<string, string> }) => number | undefined;
   /** Whether Metro answers on this port. */
   metroUp: (port: number) => Promise<boolean>;
+  /** The folder the Metro on this port serves, when it says. */
+  metroRoot?: (port: number) => Promise<string | undefined>;
   /** The app of this platform, once it dials the driver, within `timeoutMs`; undefined when none did. */
   attach: (platform: Platform, timeoutMs: number) => Promise<HelloEvent | undefined>;
   sleep: (ms: number) => Promise<void>;
@@ -515,6 +517,11 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     metroChecked = true;
     const pidFile = path.join(dir, 'metro.pid');
     if (await deps.metroUp(metroPort)) {
+      const foreign = foreignMetro(ctx.root, await deps.metroRoot?.(metroPort), metroPort);
+      if (foreign) {
+        fail('metro', foreign);
+        return false;
+      }
       if (!changed) {
         done('metro', `already running on port ${metroPort}`);
         return true;
@@ -584,8 +591,8 @@ export const runSetup = async (ctx: Ctx, o: SetupOptions, deps: SetupDeps): Prom
     const already = changed || o.rebuild ? undefined : await deps.attach(platform, 3000);
     if (already) {
       // Attached says nothing about Metro: an app that loaded before it stopped still dials in, and its next
-      // relaunch would find no JavaScript.
-      if (await deps.metroUp(metroPort)) {
+      // relaunch would find no JavaScript. Another project's Metro is refused by ensureMetro.
+      if ((await deps.metroUp(metroPort)) && !foreignMetro(ctx.root, await deps.metroRoot?.(metroPort), metroPort)) {
         done(`${platform} app`, `already attached: ${said(already)}`);
         continue;
       }
@@ -877,6 +884,7 @@ export const setupCommands = [
         stream: streamDefault,
         detach: detachDefault,
         metroUp: metroUpDefault,
+        metroRoot: metroRootOn,
         attach: attachOn(ctx),
         sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
         now: Date.now,

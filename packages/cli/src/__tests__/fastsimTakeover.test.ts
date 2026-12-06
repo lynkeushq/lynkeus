@@ -59,6 +59,9 @@ test('lanes are named for an answer: FastSim by its clock, the headless host, a 
   assert.equal(laneLabel({ platform: 'ios', native: true, commands: [] }), 'iOS Simulator');
   assert.equal(laneLabel({ platform: 'android', native: true }, 'physical'), 'Android phone');
   assert.equal(laneLabel(null), undefined);
+  // A device build without the native module drives the device's renderer: a Simulator, never the headless host.
+  assert.equal(laneLabel({ platform: 'ios', native: false, backend: 'fabric', commands: [] }), 'iOS Simulator, without the native module');
+  assert.equal(laneLabel({ platform: 'ios', native: false, backend: 'headless', commands: [] }), 'headless');
   assert.equal(fromLane('FastSim iOS', '✓ pressed'), '[FastSim iOS] ✓ pressed');
   assert.equal(fromLane(undefined, '✓ pressed'), '✓ pressed');
 });

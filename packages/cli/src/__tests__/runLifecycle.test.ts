@@ -218,6 +218,17 @@ test('status names the app from its latest hello, and an app that left as gone',
     attachedCheck({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Shop' } }, 'x').what,
     'an app is attached (Shop, ios)',
   );
+  // A Simulator's build without the native module: named with its id, and what to do.
+  const bare = attachedCheck(
+    { event: 'hello', protocolVersion: 2, platform: 'ios', native: false, backend: 'fabric', appId: 'com.example.shop', commands: [], app: { name: 'Shop' } },
+    'x',
+  );
+  assert.equal(bare.what, 'an app is attached (Shop, ios, com.example.shop), without the Lynkeus native module');
+  assert.equal(bare.ok, false);
+  assert.match(
+    bare.fix ?? '',
+    /^com\.example\.shop is a build without the Lynkeus native module .*: build and install it again \(`lynkeus setup --platform ios --rebuild`\)$/,
+  );
   assert.deepEqual(attachedCheck(null, 'open the app'), {
     what: 'an app is attached',
     ok: false,
@@ -374,7 +385,7 @@ test('why reads the case of the attached app’s platform, not the other app on 
   scopeWhy(port, { at: now - 500, case: 'checkout', failed: 'app.press #pay: android broke' }, 'android');
   const on = (platform: string) =>
     ({
-      server: { port, hello: { platform } },
+      server: { port, hello: { platform, native: true, commands: [] } },
       screen: async () => ({ route: 'Home', elements: [] }),
       requests: async () => ({ requests: [], inFlight: 0 }),
       trace: async () => ({ events: [] }),
@@ -396,6 +407,14 @@ test('why reads the case of the attached app’s platform, not the other app on 
     picked.text ?? '',
     /^the last case \(login\) there failed at app\.press #go: ios broke\nthe app attached here runs on android, and no ios app is attached/,
   );
+  // The other app is attached too: the answer is about it, and named by its lane, not the attached app's.
+  const both: Base = {
+    ...base('ios'),
+    forApp: (() => ({ base: { device: async () => on('android') }, stop: async () => undefined })) as unknown as Base['forApp'],
+  };
+  const other = await execute(['why', '--on', 'android'], both);
+  assert.match(other.text ?? '', /^the last case \(checkout\) failed at app\.press #pay: android broke/);
+  assert.equal(other.lane, 'Android emulator');
 });
 
 test('why with no target explains the last failed case of the last run on its own lane, a FastSim host gone since', async () => {

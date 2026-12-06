@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
+import { withoutModule } from './cases/flakes.js';
 import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
@@ -33,13 +34,23 @@ export const unreachable = (server: Partial<Pick<AgentServer, 'gone' | 'appState
   return undefined;
 };
 
+type HelloLane = { platform?: string; native?: boolean; backend?: string; commands?: string[] };
+
+export { withoutModule };
+
+/** What to do about `withoutModule`, said wherever such an app is refused. */
+export const moduleFix = (platform: string | undefined, appId?: string): string =>
+  `${appId ? `${appId} is` : 'the app is'} a build without the Lynkeus native module (another build installed over the one setup made, or one built before lynkeus-agent was added), so nothing can press in it: build and install it again (\`lynkeus setup${platform ? ` --platform ${platform}` : ''} --rebuild\`)`;
+
 /**
  * The lane an app runs in, from its hello, for an answer to name: a FastSim host, the headless host, or a phone's OS
  * (`type` tells an iPhone from a Simulator once the device is known).
  */
-export const laneLabel = (hello: { platform?: string; native?: boolean; commands?: string[] } | null | undefined, type?: string): string | undefined => {
+export const laneLabel = (hello: HelloLane | null | undefined, type?: string): string | undefined => {
   if (!hello?.platform) return undefined;
   const ios = hello.platform === 'ios';
+  if (withoutModule(hello))
+    return `${type === 'physical' ? (ios ? 'iPhone' : 'Android phone') : ios ? 'iOS Simulator' : 'Android emulator'}, without the native module`;
   if (!hello.native) return 'headless';
   if (hello.commands?.includes('clock')) return `FastSim ${ios ? 'iOS' : 'Android'}`;
   if (type === 'physical') return ios ? 'iPhone' : 'Android phone';
@@ -114,8 +125,9 @@ export const whyScope = (port: number | undefined, platform?: string): WhyScope 
 export const platformOf = (device: { server?: { hello?: { platform?: string } | null } } | undefined): string | undefined => device?.server?.hello?.platform;
 
 /** The `--on` name of the lane an app runs in, from its hello: `fastsim:ios`, `headless`, `android`… */
-export const targetOf = (hello: { platform?: string; native?: boolean; commands?: string[] } | null | undefined): string | undefined => {
+export const targetOf = (hello: HelloLane | null | undefined): string | undefined => {
   if (!hello?.platform) return undefined;
+  if (withoutModule(hello)) return hello.platform;
   if (!hello.native) return 'headless';
   return hello.commands?.includes('clock') ? `fastsim:${hello.platform}` : hello.platform;
 };

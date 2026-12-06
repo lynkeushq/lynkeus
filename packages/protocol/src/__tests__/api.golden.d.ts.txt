@@ -381,6 +381,7 @@ export type HelloEvent = {
     agentVersion?: string;
     platform: 'ios' | 'android' | string;
     native: boolean;
+    backend?: string;
     commands: string[];
     route?: string;
     app?: Record<string, unknown>;

@@ -35,9 +35,18 @@ export type Outcome = {
   evidence?: boolean;
 };
 
+/**
+ * An app on a Simulator, emulator or phone in a build without the agent's native module: it drives the device's own
+ * renderer (`fabric`) but cannot touch. Another build installed over the one setup made looks like this. Without
+ * `backend` (an older agent) it cannot be told from the headless host.
+ */
+export const withoutModule = (hello: { native?: boolean; backend?: string; commands?: string[] } | null | undefined): boolean =>
+  !!hello && hello.native === false && hello.backend === 'fabric' && !hello.commands?.includes('clock');
+
 /** What ran the app, from what it said when it attached: a phone's platform, FastSim's or a host's. */
-export const whereOf = (hello: { platform?: string; native?: boolean; commands?: string[] } | undefined): string | undefined => {
+export const whereOf = (hello: { platform?: string; native?: boolean; backend?: string; commands?: string[] } | undefined): string | undefined => {
   if (!hello?.platform) return undefined;
+  if (withoutModule(hello)) return hello.platform;
   if (!hello.native) return `host:${hello.platform}`;
   return hello.commands?.includes('clock') ? `fastsim:${hello.platform}` : hello.platform;
 };
