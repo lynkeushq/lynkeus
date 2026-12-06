@@ -42,6 +42,7 @@ import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
+import { type Content, contentParts, movedOnlyByItself, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { readsOf } from './nativeValues.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
@@ -571,12 +572,14 @@ const asText = (text: string): string => {
   const read = parseTarget(text);
   return 'text' in read && read.text === text && read.nth === undefined ? text : quoteText(text);
 };
-type Before = { commit: number; content?: string };
+type Before = { commit: number; content?: Content };
 const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
 // How long an action's frame waits for the app's screen to read differently from before the step.
 const EFFECT_WAIT_MS = 1000;
 const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
 const EFFECT_POLL_MS = 100;
+// Reads after an action across which a changed text stood still: then the action changed it, not a ticker.
+const STILL_READS = 2;
 /** What the app's screen says and where: the route, the layer open, and each element's id, text, value, state and place. */
 const contentOf = (screen: Screen): string =>
   `${screen.route ?? ''}|${screen.presenting?.testId ?? (screen.presenting ? 'layer' : '')}|${screen.elements
@@ -708,7 +711,6 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
   );
 };
 
-/** Two frames byte for byte alike: the same picture from the same device. */
 /** How long an optional press waits for a target the app's tree does not hold before calling it absent. */
 const OPTIONAL_ABSENT_MS = 1000;
 
@@ -719,13 +721,15 @@ const treeHolds = async (d: Device, target: Target): Promise<boolean> => {
   return screen.elements.some((e) => ('testId' in target ? e.testId === target.testId : e.text === target.text || e.accessibilityLabel === target.text));
 };
 
-const sameFile = (a: string, b: string): boolean => {
+const readBytes = (file: string): Buffer | undefined => {
   try {
-    return fs.readFileSync(a).equals(fs.readFileSync(b));
+    return fs.readFileSync(file);
   } catch {
-    return false;
+    return undefined;
   }
 };
+// Between the frame after an action and one more taken to see what moves on the screen by itself.
+const SELF_MOTION_MS = 300;
 
 /** The route and the layer over it: a scroll that changes them closed something or left. */
 const layerOf = (screen: Screen): string => `${screen.route ?? ''}|${screen.presenting ? (screen.presenting.testId ?? `layer${screen.presenting.i}`) : ''}`;
@@ -832,12 +836,52 @@ const targetParams = (value: StepValue): Record<string, unknown> => {
   return typeof timeout === 'number' && rest.timeoutMs === undefined ? { ...rest, timeoutMs: timeout } : (value as Record<string, unknown>);
 };
 
+// Every key `app.see` reads (`app.event` hands its own to it): one it does not read was a check that passed whatever
+// the app showed (`disabled: true` passed, and so did `disabled: false`).
+const SEE_KEYS = [
+  'target',
+  'testId',
+  'text',
+  'contains',
+  'within',
+  'nth',
+  'route',
+  'layer',
+  'absent',
+  'scroll',
+  'timeoutMs',
+  'timeout',
+  'request',
+  'status',
+  'answered',
+  'event',
+  'props',
+  'properties',
+  'sdk',
+  'browser',
+];
+const EVENT_KEYS = ['name', 'props', 'properties', 'sdk', 'absent', 'timeoutMs', 'timeout'];
+const STATE_KEYS = /^(enabled|disabled|checked|selected|focused|editable|visible|hidden|value)$/;
+
+/** What `app.see` or `app.event` would not read in a step's value; undefined when it reads every key. */
+export const lookProblem = (verb: 'app.see' | 'app.event', value: StepValue): string | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const known = verb === 'app.see' ? SEE_KEYS : EVENT_KEYS;
+  const unknown = Object.keys(value).filter((k) => !known.includes(k));
+  if (unknown.length === 0) return undefined;
+  const state = unknown.some((k) => STATE_KEYS.test(k))
+    ? `; it checks no state: \`app.wait: { target, enabled: true }\` waits until a control is present, enabled and taking touches`
+    : '';
+  return `${verb} has no ${unknown.join(', ')} (it takes ${known.join(', ')})${state}`;
+};
+
 /** How long after the app attached `app.call` waits for it to register a command it does not have yet: an app registers them as it starts. */
 const REGISTRATION_MS = 5000;
 
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
+  if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
   const waits = name === 'wait' && !(step.value && typeof step.value === 'object' && 'request' in step.value);
   if (BUILT_IN.includes(name) && !waits) return undefined;
@@ -1138,7 +1182,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     routeLog.push({ seq: marks.length ? Math.max(read, ...marks) + 0.5 : read, route });
   };
   let stepAt = -1;
-  let lastFrame: { file: string; shape?: string } | undefined;
+  // `bytes`: the picture as taken, kept before a report copy replaces the file (a PNG encoded again as AVIF).
+  let lastFrame: { file: string; shape?: string; bytes?: Buffer } | undefined;
   // The app numbers its requests as they start. A step that looks for one counts only those started after the
   // action before it began: an earlier screen's request to the same path would otherwise pass for the one the
   // action caused. `app.requests` marks by hand, and holds until a step has looked for a request.
@@ -1999,9 +2044,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (name === 'swipe' && onWallClock(d)) await timed('settle', () => settleOnWallClock(d, SWIPE_SETTLE_MS));
         return undefined;
       }
-      case 'see':
+      case 'see': {
+        const unread = lookProblem('app.see', value);
+        if (unread) throw new Error(unread);
         await timed('look', () => see(value));
         return undefined;
+      }
       case 'requests':
         mark = (await d.trace()).last;
         await markRequests(d, true);
@@ -2085,9 +2133,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         told = [];
         if (eventsFrom !== undefined) eventsFrom = await lastRequest(d).catch(() => eventsFrom);
         return undefined;
-      case 'event':
+      case 'event': {
+        const unread = lookProblem('app.event', value);
+        if (unread) throw new Error(unread);
         await see({ ...(params ?? {}), event: typeof value === 'string' ? value : params?.name, name: undefined } as StepValue);
         return undefined;
+      }
       default: {
         const command = find(name) ?? find(`os ${name}`);
         if (!command) throw new Error(`app.${name} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`);
@@ -2625,17 +2676,30 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
   /** Whether the app's screen still reads as `content` EFFECT_WAIT_MS after an action; once it changes, a quiet spell for it to be drawn. */
-  const stillAsBefore = async (d: Device, content: string, quietMs: number): Promise<boolean> => {
+  /**
+   * Whether the app's screen still reads as `before` EFFECT_WAIT_MS after an action: undefined when it changed, else
+   * how many texts were left out because they change by themselves (a ticking balance changes with no action).
+   */
+  const stillAsBefore = async (d: Device, before: Content, quietMs: number): Promise<{ ticking: number } | undefined> => {
     const until = Date.now() + EFFECT_WAIT_MS;
-    for (let first = true; ; first = false) {
-      const now = await d.screen().then(contentOf, () => undefined);
-      if (now === undefined) return false;
-      // Changed by the time the step's own settle ended: nothing more to wait for.
-      if (now !== content) {
-        if (!first) await d.idle({ quietMs, timeoutMs: Math.max(1000, quietMs * 4) }).catch(() => undefined);
-        return false;
-      }
-      if (Date.now() >= until) return true;
+    const reads: Content[] = [];
+    // The first read that differed from before: an effect that arrived after it is given a quiet spell to finish.
+    let differedAt: number | undefined;
+    const changed = async () => {
+      if ((differedAt ?? reads.length) > 1) await d.idle({ quietMs, timeoutMs: Math.max(1000, quietMs * 4) }).catch(() => undefined);
+      return undefined;
+    };
+    for (;;) {
+      const now = await d.screen().then(contentParts, () => undefined);
+      if (now === undefined) return undefined;
+      reads.push(now);
+      const differs = saidDiffers(before, now);
+      if (differs === undefined) return changed();
+      if (differs.length) differedAt ??= reads.length;
+      const moving = ticking(reads);
+      // A text that changed and then stood still across reads was changed by the action (a typed value, a count).
+      if (reads.length - (differedAt ?? reads.length) + 1 >= STILL_READS && differs.some((i) => !moving.has(i))) return changed();
+      if (Date.now() >= until) return differs.every((i) => moving.has(i)) ? { ticking: moving.size } : changed();
       await sleep(EFFECT_POLL_MS);
     }
   };
@@ -2743,7 +2807,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const unchanged =
         !away && report.status === 'passed' && before?.content !== undefined && ACTING_STEP.test(report.step) && onWallClock(d)
           ? await stillAsBefore(d, before.content, quietMs)
-          : false;
+          : undefined;
       const stem = path.join(
         evidence.dir,
         `${String(index).padStart(2, '0')}-${report.step
@@ -2845,16 +2909,34 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         }
       }
       if (taken && (encoding.includes(file) || fs.existsSync(file))) {
-        const previous = lastFrame?.file;
+        const previous = lastFrame;
+        const bytes = encoding.includes(file) ? undefined : readBytes(file);
         report.screenshot = file;
-        lastFrame = { file, shape };
+        lastFrame = { file, shape, ...(bytes ? { bytes } : {}) };
         // The app's tree can stay as it was while the picture changes (dots a keypad draws, a canvas): only a frame
-        // whose pixels are the step before's too is one where nothing happened.
-        if (unchanged && previous && ![file, previous].some((f) => encoding.includes(f)) && sameFile(previous, file)) {
-          noEffect = { n: index, step: report.step };
-          warn(
-            `${FRAME_UNCHANGED} at step ${index} (${report.step}): the app's screen read as before the step ${EFFECT_WAIT_MS} ms after it, so the action changed nothing the app lists, or its effect came later than the frame`,
-          );
+        // whose pixels are the step before's too is one where nothing happened. On a screen where something moves by
+        // itself (a ticking balance), the pixels are compared apart from what moves between two pictures after the step.
+        if (unchanged && previous?.bytes && bytes) {
+          let same = previous.bytes.equals(bytes);
+          let byItself = false;
+          if (!same && file.endsWith('.png')) {
+            await sleep(SELF_MOTION_MS);
+            const again = `${stem}.again.png`;
+            if ((await execute(['screenshot', again], base)).code === 0 && fs.existsSync(again))
+              byItself = movedOnlyByItself(previous.bytes, bytes, fs.readFileSync(again));
+            fs.rmSync(again, { force: true });
+            same = byItself;
+          }
+          if (same) {
+            noEffect = { n: index, step: report.step };
+            const apart = [
+              ...(unchanged.ticking ? [`${unchanged.ticking} text(s) that change by themselves`] : []),
+              ...(byItself ? ['what moves on screen by itself'] : []),
+            ];
+            warn(
+              `${FRAME_UNCHANGED} at step ${index} (${report.step}): the app's screen read as before the step ${EFFECT_WAIT_MS} ms after it${apart.length ? `, apart from ${apart.join(' and ')}` : ''}, so the action changed nothing the app lists, or its effect came later than the frame`,
+            );
+          }
         }
         // The OS tells the agent when something covers the app (a permission prompt, another app): a frame then is
         // not of the app. Read from what the app last said, so it costs no call.
@@ -3093,7 +3175,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     let commitBefore: Before | undefined =
       evidence?.screenshots && acts && !away
         ? await (await device().catch(() => undefined))?.screen().then(
-            (sc) => ({ commit: sc.commit, content: contentOf(sc) }),
+            (sc) => ({ commit: sc.commit, content: contentParts(sc) }),
             () => undefined,
           )
         : undefined;

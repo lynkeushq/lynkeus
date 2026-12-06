@@ -42,7 +42,7 @@ The file must start with `---` on its first line. A file without frontmatter is 
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `id` | string | the file name without `.md` | The case's name in output, reports and file names. |
+| `id` | string | the file name without `.md` | The case's name in output, reports and file names. Two case files with the same id are refused before anything runs, with both files named, because a result, its retry, its flake history and its frames could not be told apart. |
 | `title` | string | none | One line saying what the case proves. Printed when the case starts and shown in reports. |
 | `description` | string | none | What the case proves, in a paragraph. Shown above the steps in a report. |
 | `why` | string | none | What breaks for people if it fails. Shown in a report. Since 0.5.0. |
@@ -313,6 +313,8 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. Inside a bottom sheet or a modal it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
 
 There, what a person cannot see does not count: an element under a view the app does not list (a header, a native view), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. An element under a control the app lists, such as a transparent pressable laid over a card, is still in view, so the step passes. The case's warnings then name what covers it (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), because a press would land on that control. `absent` still asks only whether the app lists it.
+
+A key the step does not read is an error, in a run and in a dry run: `app.see: { testId: continue-button, disabled: true }` fails with `app.see has no disabled`, where it used to pass whatever the button's state. `app.see` checks no state; `app.wait: { target: "#continue-button", enabled: true }` waits until a control is present, enabled and taking touches. `app.event` refuses keys outside its own (`name`, `props`, `sdk`, `absent`, `timeoutMs`) the same way.
 
 A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
 

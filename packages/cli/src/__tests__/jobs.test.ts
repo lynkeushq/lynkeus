@@ -689,6 +689,21 @@ test('evidence answers a line per case with its result on each target and where 
   );
 });
 
+test('evidence and the count lines say a case passed on its second attempt, and why the first failed', async () => {
+  const { onRetry } = await import('../cases/onTargets.js');
+  const ok = report('send-money', [{ step: 'app.press #go', status: 'passed', ms: 1 }]);
+  const again = { ...ok, retried: true, firstTry: 'the first try failed at step 1 app.press #go: not on screen: "#go"' };
+  assert.deepEqual(
+    caseResults([
+      { label: 'ios', dir: '', reports: [again] },
+      { label: 'android', dir: '', reports: [ok] },
+    ]),
+    ['send-money: ios ✅ (2nd attempt) · android ✅ — ios: the first try failed at step 1 app.press #go: not on screen: "#go"'],
+  );
+  assert.equal(onRetry([again, ok]), ' (1 on the 2nd attempt)');
+  assert.equal(onRetry([ok]), '');
+});
+
 test('a devDependency with no native code asks setup for no new build', async () => {
   const { buildKey } = await import('../commands/setup.js');
   const root = tmp('lynkeus-buildkey-');

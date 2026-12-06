@@ -12,7 +12,7 @@ import { Fixtures } from '../cases/fixtures.js';
 import { askedByFlag, caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
-import { caseArtifactId, readCases } from '../cases/format.js';
+import { caseArtifactId, duplicateIds, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import {
   type CasesConfig,
@@ -53,6 +53,7 @@ import {
   DEVICE_TARGETS,
   declaredTargets,
   skippedOn,
+  onRetry,
   parseTargets,
   retryNote,
   runOnTargets,
@@ -777,6 +778,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
   const read = files.flatMap(readCases);
+  const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
+  if (shared) return { text: shared, code: 2 };
   const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
     if (skip) left.push(`⏭️ ${c.id}: ${skip}`);
@@ -1698,7 +1701,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
-      : `${count('passed')}/${reports.length} passed${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+      : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     ...notes,
     ...uploadedUnder,
   ].join('\n');
@@ -1969,6 +1972,8 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
   const cases = files.flatMap(readCases);
+  const shared = duplicateIds(cases.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
+  if (shared) return { text: shared, code: 2 };
   const declared = on === 'declared' ? casesDeclared(cases, config.targets) : undefined;
   if (typeof declared === 'string') return { text: declared, code: 2 };
   const targets = declared ? TARGETS.filter((t) => declared.some((c) => c.targets.includes(t))) : (on as TargetName[]);
