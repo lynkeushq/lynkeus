@@ -206,7 +206,20 @@ export const runTargets = (facts: RunFacts): { checks: SetupCheck[]; declared: S
         ? { what: `Android emulator: ${listed(emulators)}`, ok: true, group }
         : { what: 'Android emulator: none running', ok: false, optional: true, group, fix: 'start one and open a development build of the app on it' },
     );
-    if (phones.length) checks.push({ what: `${plural(phones.length, 'phone')} on adb: ${listed(phones)}`, ok: true, group });
+    // A phone nobody named is left alone (no adb reverse, no app opened on it): naming it is what puts it to use.
+    const untouched = phones.filter((d) => !d.reversed);
+    if (phones.length)
+      checks.push({
+        what: `${plural(phones.length, 'phone')} on adb: ${listed(phones)}`,
+        ok: untouched.length === 0,
+        optional: true,
+        group,
+        ...(untouched.length
+          ? {
+              fix: `Lynkeus does not touch a phone it was not asked to use: to run on ${untouched.map((d) => d.id).join(' or ')}, set "device" in lynkeus.config.json (or LYNKEUS_DEVICE, or --device) to its serial`,
+            }
+          : {}),
+      });
   }
   const proven = headlessProven(facts);
   const record = facts.headlessRecord;

@@ -659,3 +659,59 @@ describe('a press right after a swipe', () => {
     expect(pressedAt).toEqual([y]);
   });
 });
+
+describe('typing into a field another one keeps the focus from', () => {
+  const account = () => element({ i: 1, kind: 'input', testId: 'account', focused: true });
+  const name = () => element({ i: 2, kind: 'input', testId: 'name', frame: { x: 0, y: 700, w: 300, h: 40 }, covered: true });
+
+  it('closes the keyboard over a covered field before tapping it, and types once it has the focus', async () => {
+    const a = account();
+    const n = name();
+    const typed: string[] = [];
+    const { backend } = fakeBackend([a, n]);
+    backend.dismissKeyboard = async () => {
+      n.covered = undefined;
+    };
+    backend.press = async (e) => {
+      if (e.testId === 'name' && !n.covered) {
+        a.focused = undefined;
+        n.focused = true;
+      }
+    };
+    backend.typeText = async (text) => {
+      typed.push(text);
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: 'Ana', target: { testId: 'name' } });
+    expect(n.focused).toBe(true);
+    expect(typed.join('')).toBe('Ana');
+  });
+
+  it('refuses to type when the field never takes the focus, naming the one that has it', async () => {
+    const typed: string[] = [];
+    const n = name();
+    const { backend } = fakeBackend([account(), n]);
+    backend.dismissKeyboard = async () => {
+      n.covered = undefined;
+    };
+    backend.typeText = async (text) => {
+      typed.push(text);
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'type', { text: 'Ana', target: { testId: 'name' } })).rejects.toThrow(/did not take the focus: #account still has it/);
+    expect(typed).toEqual([]);
+  });
+
+  it('leaves a testID on a wrapper alone: its field holds the focus, not the wrapper', async () => {
+    const typed: string[] = [];
+    const wrapper = element({ i: 3, kind: 'view', testId: 'wrapper' });
+    const inner = element({ i: 4, kind: 'input', focused: true, parent: 3 });
+    const { backend } = fakeBackend([wrapper, inner]);
+    backend.typeText = async (text) => {
+      typed.push(text);
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: 'x', target: { testId: 'wrapper' } });
+    expect(typed).toEqual(['x']);
+  });
+});

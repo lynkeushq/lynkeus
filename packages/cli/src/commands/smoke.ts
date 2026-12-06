@@ -59,6 +59,13 @@ export type SmokeOptions = {
   afterRelaunch?: () => Promise<void>;
   /** `dismiss` keeps React Native's LogBox closed for the whole run, a relaunch included; each error it showed is a problem of its route. */
   logbox?: 'dismiss';
+  /** Why the app went away, from its host's log (a fatal JavaScript error), when the connection only says it left. */
+  crashReason?: () => string | undefined;
+  /**
+   * Starts the app's host again, for a host Lynkeus started (`fastsim start`): a crash took the agent's connection, and
+   * with it the host's own relaunch. False when this run cannot.
+   */
+  restartHost?: () => Promise<boolean>;
   onResult?: (r: SmokeResult) => void;
   onSkip?: (s: SmokeSkip) => void;
 };
@@ -68,6 +75,8 @@ const TRANSITION_MS = 400;
 // every route after it failed the same way after 10 s.
 const NO_NAVIGATION = /Navigation container not found/;
 const MAX_RELAUNCHES = 5;
+// A host started again loads the whole bundle before its app attaches.
+const HOST_RESTART_MS = 60_000;
 // Routes in a row that fail with the same error: the app or its setup is broken, and every route after would fail too.
 const SAME_FAILURES = 3;
 // What a screen opened without the params it reads throws: a read of a member of undefined.
@@ -204,6 +213,16 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       await device.command('logbox', { keepOut: true }).catch(() => undefined);
   };
 
+  // A crash that took the agent with it leaves nobody to ask for a relaunch: the host itself is started again then.
+  const startAgain = async () => {
+    try {
+      await startAppAgain(device, options.appId);
+    } catch (error) {
+      if (device.server.connected || !(await options.restartHost?.())) throw error;
+      await device.server.waitForApp(HOST_RESTART_MS);
+    }
+  };
+
   const recover = async () => {
     if (phone && !options.appId) throw new Error('App disconnected and no app id to relaunch (--app, app in lynkeus.config.json, or the agent’s hello)');
     // A host's app that left mid-relaunch comes back on its own; one that does not went with its host, and
@@ -214,7 +233,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
         () => true,
         () => false,
       ));
-    if (!back) await startAppAgain(device, options.appId);
+    if (!back) await startAgain();
     await keepLogBoxOut();
     await clearOverlayIfShown(device, options.overlay);
   };
@@ -257,7 +276,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       return `the app lost its navigation ${MAX_RELAUNCHES + 1} times; smoke relaunched it after each of the first ${MAX_RELAUNCHES}`;
     if (counted) relaunches += 1;
     try {
-      await startAppAgain(device, options.appId);
+      await startAgain();
       await keepLogBoxOut();
       await clearOverlayIfShown(device, options.overlay);
       await options.afterRelaunch?.();
@@ -452,7 +471,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (sent && (CRASHED.test(message) || !device.server.connected)) return { gone: false, crashed: true, threw: message };
+      if (sent && (CRASHED.test(message) || !device.server.connected)) return { gone: false, crashed: true, threw: options.crashReason?.() ?? message };
       result.problems.push(message);
       return { gone: NO_NAVIGATION.test(message), threw: message };
     }

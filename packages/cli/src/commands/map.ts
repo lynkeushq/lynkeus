@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { sameAsBase } from '../cases/changedCases.js';
 import { readSeenRuns, SEEN_DIR } from '../cases/coverage.js';
 import { CI_TARGETS, declaredTargets, type TargetName } from '../cases/onTargets.js';
 import { edgesFile, graphFile, type LynkeusConfig, lynkeusDir, saveGraph } from '../config.js';
@@ -147,7 +148,7 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
       return false;
     }
   };
-  const listed = [
+  const named = [
     ...new Set(
       names
         .split('\n')
@@ -155,6 +156,24 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
         .filter((l) => source.test(l) || table(l)),
     ),
   ];
+  // A file the working tree holds as `base` itself does is no change against it, wherever the branch left it.
+  const repoTop = (() => {
+    try {
+      return git('rev-parse', '--show-toplevel').trim();
+    } catch {
+      return top;
+    }
+  })();
+  const realRoot = (() => {
+    try {
+      return fs.realpathSync(root);
+    } catch {
+      return root;
+    }
+  })();
+  const repoPath = (f: string) => (sources.relative ? path.relative(repoTop, path.join(realRoot, f)).split(path.sep).join('/') : f);
+  const same = sameAsBase(repoTop, base, named.map(repoPath));
+  const listed = named.filter((f) => !same.has(repoPath(f)));
   // Where the branch left `base`, to the working tree: what the branch and its uncommitted edits did to each file.
   const from = (() => {
     try {

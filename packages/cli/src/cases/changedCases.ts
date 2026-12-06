@@ -36,8 +36,44 @@ const SHARED_CASES = [
 
 const NOT_A_CASE = /^(README|FORMAT|CATALOG)\.md$/i;
 
+/**
+ * Repository-relative paths whose working-tree content is what `base` itself holds (both without the file counts too):
+ * whatever happened since the branch left `base`, they are no part of the change against it. A base made of the
+ * working tree (a snapshot commit) then differs only where the tree does, as `git diff <base>` says.
+ */
+export const sameAsBase = (top: string, base: string, files: string[]): Set<string> => {
+  const same = new Set<string>();
+  if (!files.length) return same;
+  const git = (args: string[], input: string) =>
+    execFileSync('git', args, { cwd: top, encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+  try {
+    const atBase = git(['cat-file', '--batch-check=%(objectname)'], `${files.map((f) => `${base}:${f}`).join('\n')}\n`).split('\n');
+    const present = files.filter((f) => fs.existsSync(path.join(top, f)));
+    const hashes = present.length ? git(['hash-object', '--stdin-paths'], `${present.join('\n')}\n`).split('\n') : [];
+    const now = new Map(present.map((f, i) => [f, hashes[i]]));
+    files.forEach((f, i) => {
+      const was = atBase[i] ?? '';
+      const missing = was.endsWith(' missing');
+      if (now.has(f) ? !missing && now.get(f) === was.trim() : missing) same.add(f);
+    });
+  } catch {
+    // Without git's answer every file counts as changed, as before.
+  }
+  return same;
+};
+
+/** Where a diff against `base` starts: where HEAD left it, and whether that is `base` itself; undefined outside git. */
+export const diffFrom = (root: string, base: string): { at: string; tip: string } | undefined => {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    return { at: git('merge-base', base, 'HEAD'), tip: git('rev-parse', '--verify', `${base}^{commit}`) };
+  } catch {
+    return undefined;
+  }
+};
+
 /** Files changed against `base`, the working tree and untracked ones included, as absolute paths; empty outside git. */
-const changedPaths = (root: string, base: string): { paths: string[]; before: (file: string) => string | undefined } => {
+const changedPaths = (root: string, base: string): { paths: string[]; untracked: Set<string>; before: (file: string) => string | undefined } => {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
   let top: string;
@@ -46,12 +82,15 @@ const changedPaths = (root: string, base: string): { paths: string[]; before: (f
     top = git('rev-parse', '--show-toplevel').trim();
     at = git('merge-base', base, 'HEAD').trim();
   } catch {
-    return { paths: [], before: () => undefined };
+    return { paths: [], untracked: new Set(), before: () => undefined };
   }
-  const named = [git('diff', '--name-only', at), git('ls-files', '--others', '--exclude-standard', '--full-name', top)].join('\n');
-  const paths = [...new Set(named.split('\n').filter(Boolean))].map((f) => path.join(top, f));
+  const others = git('ls-files', '--others', '--exclude-standard', '--full-name', top).split('\n').filter(Boolean);
+  const named = [...new Set([...git('diff', '--name-only', at).split('\n').filter(Boolean), ...others])];
+  const same = sameAsBase(top, base, named);
+  const paths = named.filter((f) => !same.has(f)).map((f) => path.join(top, f));
   return {
     paths,
+    untracked: new Set(others.filter((f) => !same.has(f)).map((f) => real(path.join(top, f)))),
     before: (file) => {
       try {
         return git('show', `${at}:${path.relative(top, file).split(path.sep).join('/')}`);
@@ -131,7 +170,7 @@ const configChanges = (root: string, config: LynkeusConfig, cases: Case[], befor
  * the files beside the cases that every run uses (the headless entry, the fixtures server).
  */
 export const changedCases = (root: string, base: string, config: LynkeusConfig, cases: Case[], entry?: string): ChangedCases => {
-  const { paths, before } = changedPaths(root, base);
+  const { paths, untracked, before } = changedPaths(root, base);
   if (!paths.length) return { cases: [] };
   const changed = new Set(paths.map(real));
   const home = config.cases?.base ?? root;
@@ -147,7 +186,13 @@ export const changedCases = (root: string, base: string, config: LynkeusConfig, 
     (file) =>
       !caseByFile.has(file) && (used.has(file) || (file.startsWith(`${dir}${path.sep}`) && !file.endsWith('.md') && !NOT_A_CASE.test(path.basename(file)))),
   );
-  if (support) return { cases: own, everything: `${path.relative(real(root), support)} changed, which the cases run with` };
+  if (support)
+    return {
+      cases: own,
+      everything: `${path.relative(real(root), support)} changed, which the cases run with${
+        untracked.has(support) ? ` (it is not committed: commit the Lynkeus setup, or pass as base a commit that holds it)` : ''
+      }`,
+    };
   const fromConfig = changed.has(real(configFile(root))) ? configChanges(root, config, cases, before) : { cases: [] };
   if (fromConfig.everything) return { cases: own, everything: fromConfig.everything };
   const listed = new Set(own.map((c) => c.id));

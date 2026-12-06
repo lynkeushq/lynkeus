@@ -118,3 +118,25 @@ test('case impact and ci --affected take the cases a pull request edits, with no
   const planned = await execute(['ci', '--affected', '--base', 'HEAD', '--dry-run'], base);
   assert.match(planned.text ?? '', /1 of 2 case files: .*and 1 the diff edits/);
 });
+
+test('against a base that holds the uncommitted setup, only what differs from that base changed', () => {
+  // A project whose Lynkeus setup is not committed: a snapshot commit of the tree (on no branch) given as base still
+  // answered "every case is affected: cases/fixtures.mjs changed", as the diff ran from where HEAD left the base.
+  const p = project();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: p.root, encoding: 'utf8' }).trim();
+  git('rm', '-rq', '--cached', 'cases');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'without the setup');
+  assert.match(p.of().everything ?? '', /changed, which the cases run with \(it is not committed: commit the Lynkeus setup/);
+  git('add', '-A');
+  const tree = git('write-tree');
+  const snapshot = git('commit-tree', tree, '-p', 'HEAD', '-m', 'snapshot');
+  git('reset', '-q');
+  const config = loadConfig(p.root);
+  const cases = ['sign-out', 'about'].map((id) => path.join(p.root, 'cases', `${id}.md`)).flatMap(readCases);
+  assert.deepEqual(changedCases(p.root, snapshot, config, cases), { cases: [] });
+  p.write('cases/about.md', '---\nid: about\n---\nsteps:\n  - app.press: "#about-row"\n');
+  assert.deepEqual(
+    changedCases(p.root, snapshot, config, cases).cases.map((c) => c.via),
+    ['cases/about.md changed'],
+  );
+});

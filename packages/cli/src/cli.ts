@@ -152,7 +152,7 @@ const contextFor = (
     // Asking the OS which simulators are up takes longer than the app takes to dial in, so listen first.
     picking.catch(() => undefined);
     await server.listen();
-    if (!ownHost) void reverseAndroid(server.port, undefined, androidReversePorts(currentConfig()));
+    if (!ownHost) void reverseAndroid(server.port, undefined, androidReversePorts(currentConfig()), wantedDevice);
     const hello = await server
       .waitForApp(Number(g['attach-timeout'] ?? process.env.LYNKEUS_ATTACH_TIMEOUT_MS ?? currentConfig().attachTimeout ?? 15000))
       .catch(async (error) => {
