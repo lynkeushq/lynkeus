@@ -8,6 +8,7 @@ exports[`answers the scripted sequence as it did 1`] = `
       "app": {
         "name": "golden",
       },
+      "backend": "headless",
       "commands": [
         "events",
         "exit",
@@ -23,6 +24,7 @@ exports[`answers the scripted sequence as it did 1`] = `
         "traceContext",
       ],
       "event": "hello",
+      "heartbeatMs": "<time>",
       "js": {
         "loadedMs": "<time>",
       },
