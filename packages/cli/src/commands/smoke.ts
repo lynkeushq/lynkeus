@@ -35,6 +35,8 @@ export type SmokeSkip = { route: string; why: string; by: 'read' | 'threw' | 'cr
 export type SmokeRun = {
   results: SmokeResult[];
   skipped: SmokeSkip[];
+  /** Routes that are navigators, not opened: their screens are. */
+  navigators?: string[];
   /** Why the run ended before the last route, and the routes it did not try. */
   stopped?: { why: string; untried: string[] };
 };
@@ -76,10 +78,40 @@ const NOT_MOUNTED = /No mounted navigator has a screen named/;
 const CRASHED = /App disconnected mid-call|the app is gone/;
 // Parents tried for a nested screen the route graph cannot place: enough for a tab bar, not a walk of every route.
 const MAX_PARENTS = 6;
-// A deny button of a system alert or permission prompt, in the words it lists.
-const DENY = /^(don[’']t allow|deny|not now|cancel|close|no|dismiss|while using the app|only this time)$/i;
-const DENY_FIRST = /^(don[’']t allow|deny|not now|cancel|close|no|dismiss)$/i;
-const ASKS_FOR = /camera|photo|microphone|location|contacts|notification|bluetooth|calendar|reminders|motion|tracking|health|speech|media/i;
+// A deny button of a system alert or permission prompt, in the words it lists: the system writes them in the device's
+// language, so the common ones are here in the languages a test device is most often set to.
+const DENY_WORDS = [
+  "don[’']t allow|deny|not now|cancel|close|no|dismiss",
+  'no permitir|denegar|ahora no|cancelar|cerrar|rechazar|descartar',
+  'não permitir|negar|agora não|cancelar|fechar|recusar',
+  'ne pas autoriser|refuser|pas maintenant|annuler|fermer|non',
+  'nicht erlauben|ablehnen|nicht jetzt|abbrechen|schließen|nein',
+  'non consentire|non consentito|nega|non ora|annulla|chiudi',
+].join('|');
+// What allows the least when no deny button shows: Android's "while using the app" and "only this time".
+const ALLOW_LEAST =
+  'while using the app|only this time|mientras se usa la app|mientras usas la app|solo esta vez|durante o uso do app|apenas desta vez|seulement cette fois|nur dieses mal|solo questa volta';
+const DENY = new RegExp(`^(${DENY_WORDS}|${ALLOW_LEAST})$`, 'i');
+const DENY_FIRST = new RegExp(`^(${DENY_WORDS})$`, 'i');
+// What a prompt asks for, in its words, by the service name `os permissions grant` takes.
+const ASKS_FOR: [string, RegExp][] = [
+  ['camera', /camera|cámara|câmera|caméra|kamera|fotocamera/i],
+  ['photos', /photo|fotos|foto|galería|galeria|médiathèque/i],
+  ['microphone', /microphone|micrófono|microfone|mikrofon|microfono/i],
+  ['location', /location|ubicación|localização|localisation|standort|posizione/i],
+  ['contacts', /contacts|contactos|contatos|kontakte|contatti/i],
+  ['notifications', /notification|notificaciones|notificações|mitteilungen|notifiche/i],
+  ['calendar', /calendar|calendario|calendário|calendrier|kalender/i],
+  ['bluetooth', /bluetooth/i],
+  ['reminders', /reminders|recordatorios|lembretes|rappels|erinnerungen|promemoria/i],
+  ['motion', /motion|movimiento|movimento|mouvement|bewegung/i],
+  ['tracking', /tracking|rastre|rastrear|suivre|tracken|tracciare/i],
+  ['health', /health|salud|saúde|santé|gesundheit|salute/i],
+  ['speech', /speech|voz|parole|sprache|vocale/i],
+  ['media', /media|música|musique|musik|musica/i],
+];
+// What `os permissions grant` takes (granted after the prompt showed, a Simulator still queues it: before the run).
+const GRANTABLE = new Set(['camera', 'photos', 'microphone', 'location', 'contacts', 'calendar', 'reminders', 'motion', 'notifications']);
 
 // A native transition runs on after the JavaScript is quiet (a picture shows the screen before, then half of the
 // push): wait out a push, then take pictures until two in a row match.
@@ -101,9 +133,18 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   const read = options.routeParams ?? readRouteParams(options.appRoot, options.paramsFile, graph);
   const params = new Map(read.map((p) => [p.route, p]));
   const skipped: SmokeSkip[] = [];
+  // A navigator is no screen of its own: navigating to its name fails ("No mounted navigator has a screen named"),
+  // and its screens are opened instead. Named whole in `only`, it is tried.
+  const containers = new Set(navigatorRoutes(graph));
+  const navigators: string[] = [];
   const routes = Object.keys(graph.screens)
     .filter((r) => (options.only ? options.only.some((o) => r === o || r.startsWith(o)) : true))
     .sort()
+    .filter((route) => {
+      if (!containers.has(route) || options.only?.includes(route)) return true;
+      navigators.push(route);
+      return false;
+    })
     // A route whose params are unknown is tried: what it cannot do without one shows as its problem.
     .filter((route) => {
       const known = params.get(route);
@@ -114,6 +155,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   fs.mkdirSync(options.outDir, { recursive: true });
   const results: SmokeResult[] = [];
   let stopped: SmokeRun['stopped'];
+  let stuck = false;
 
   const keepLogBoxOut = async () => {
     if (options.logbox === 'dismiss' && device.server.hello?.commands?.includes('logbox'))
@@ -223,14 +265,18 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     // A system alert or permission prompt the screen raised stays in front of the app, and of every route and case
     // after it: said on this route, and closed before the next.
     const prompt = await promptInFront();
-    if (prompt) {
-      const closed = await closePrompt(prompt);
-      result.problems.push(`${prompt.said}; ${closed ? `smoke closed it (${closed})` : 'smoke could not close it'}`);
-    }
+    const closed = prompt ? await closePrompt(prompt) : undefined;
+    if (prompt) result.problems.push(`${prompt.said}; ${closed ? `smoke closed it (${closed})` : 'smoke could not close it'}`);
     result.ok = result.problems.length === 0;
     result.ms = Math.round(performance.now() - t0);
     results.push(result);
     options.onResult?.(result);
+    // A prompt left in front stays over every route after it: each would only relaunch the app and fail behind it.
+    if (prompt && !closed) {
+      stopped = { why: stuckPrompt(prompt), untried: routes.slice(n + 1) };
+      stuck = true;
+      break;
+    }
     const failure = opened.threw?.replace(/\d+/g, '#');
     same = failure !== undefined && failure === thrown ? same + 1 : failure === undefined ? 0 : 1;
     thrown = failure;
@@ -240,19 +286,20 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     }
   }
   // Never left in front: the next run would find the app inactive under it.
-  const left = await promptInFront();
+  const left = stuck ? undefined : await promptInFront();
   if (left && !(await closePrompt(left))) {
-    const note = `${left.said}, and smoke could not close it: answer it on the device before the next run`;
+    const note = stuckPrompt(left);
     stopped = stopped ? { ...stopped, why: `${stopped.why}; ${note}` } : { why: note, untried: [] };
   }
-  writeJson(path.join(options.outDir, 'summary.json'), { results, skipped, ...(stopped ? { stopped } : {}) });
-  return { results, skipped, ...(stopped ? { stopped } : {}) };
+  const run: SmokeRun = { results, skipped, ...(navigators.length ? { navigators } : {}), ...(stopped ? { stopped } : {}) };
+  writeJson(path.join(options.outDir, 'summary.json'), run);
+  return run;
 
   /**
    * A system alert or permission prompt in front of the app, what it asks for, and its deny button: iOS leaves the app
    * inactive under one, Android puts its permission controller in front, and either may list the alert's words.
    */
-  async function promptInFront(): Promise<{ said: string; deny?: string } | undefined> {
+  async function promptInFront(): Promise<{ said: string; deny?: string; service?: string } | undefined> {
     if (!onPhone(device.server)) return undefined;
     const screen = await device.screen().catch(() => undefined);
     const words = (screen?.elements ?? []).filter((e) => e.system && e.text).map((e) => e.text!.trim());
@@ -266,14 +313,21 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     }
     const alert = device.server.appState === 'inactive' || android !== undefined || (!!screen?.system && deny !== undefined);
     if (!alert) return undefined;
-    const asks = words.join(' ').match(ASKS_FOR)?.[0]?.toLowerCase();
+    const all = words.join(' ');
+    const asks = ASKS_FOR.find(([, says]) => says.test(all))?.[0];
     const title = words.find((w) => !DENY.test(w) && w.length > 8);
     const said = asks
       ? `it asks for ${asks} permission${title ? ` ("${title.slice(0, 100)}")` : ''}`
       : android
         ? `an Android permission prompt came up over it (${android})`
         : `a system alert or prompt came up over it${title ? ` ("${title.slice(0, 100)}")` : ''}`;
-    return { said, ...(deny ? { deny } : {}) };
+    return { said, ...(deny ? { deny } : {}), ...(asks ? { service: asks } : {}) };
+  }
+
+  /** Why a run stops at a prompt it cannot close, and how the person gets past it. */
+  function stuckPrompt(prompt: { said: string; service?: string }): string {
+    const grant = prompt.service && GRANTABLE.has(prompt.service) ? `, or grant it before the run (\`os permissions grant ${prompt.service}\`)` : '';
+    return `${prompt.said}, and smoke could not close it: answer it on the device${grant}, then run smoke again`;
   }
 
   /** Closes what promptInFront found: its deny button when listed, else a relaunch, which takes an app's prompt away. */

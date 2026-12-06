@@ -76,6 +76,10 @@
 
 ### Fixed
 
+- `smoke` closes a permission prompt by its deny button in the device's language (Spanish, Portuguese, French, German and Italian besides English), stops at the first prompt it cannot close with how to grant it beforehand (`os permissions grant camera`), instead of relaunching the app behind it for every route left, and no longer opens navigators: their screens are opened, and the answer lists the navigators left out.
+- `why --on android` (or `ios`) with the other platform's app attached heads its answer with the lane of the app it read, not the attached one's.
+- An app on a Simulator, emulator or phone built without the Lynkeus native module is named as such (`iOS Simulator, without the native module`) instead of "headless" or "a host (FastSim)", and `status`, `case run` and `--on ios` refuse it with the rebuild command; `status` names the attached app's bundle id. The agent's `hello` carries `backend` to tell it from the headless host.
+- `setup` and `status` refuse a Metro on the port that serves another project (another worktree), naming the folder it serves; `setup` said "already running" and the app never attached.
 - A Lynkeus FastSim refusal names the organization and the credential used: your `lynkeus login` (bound to the organization you picked) or `LYNKEUS_CLOUD_KEY`/`LYNKEUS_REPORTS_KEY`, and when that key won over a sign-in for another organization, how to use the sign-in instead. With a service that lists them, it names your other organizations that have FastSim and says to run `lynkeus login` and pick one; admin@lynkeus.io is suggested only when none does.
 - `on:` blocks may nest: a step inside runs where every condition around it holds (it failed with "a step must be one step"). `--dry-run` refuses an unknown `on:` condition and a broken block, in a case and in the macros it calls.
 - `case impact` finds a translation key named under a namespace or key prefix the file binds: `useTranslation('screens.profile')`, `withTranslation('ns')` or `{ keyPrefix }` with `t('changePin')`, as well as `t('ns:key')`.

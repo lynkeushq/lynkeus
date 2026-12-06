@@ -251,6 +251,11 @@ export type HelloEvent = {
   agentVersion?: string;
   platform: 'ios' | 'android' | string;
   native: boolean;
+  /**
+   * What drives the app: `fabric` on a device or FastSim, `headless` in the headless host. A `fabric` app that says
+   * `native: false` runs on a device in a build without the agent's native module. Absent from older agents.
+   */
+  backend?: string;
   commands: string[];
   route?: string;
   app?: Record<string, unknown>;

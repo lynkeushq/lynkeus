@@ -425,3 +425,118 @@ test('a permission prompt a screen raises is its problem, closed before the next
   assert.equal(server.appState, 'active');
   assert.equal(run.stopped, undefined);
 });
+
+test('a prompt in the device’s language is answered by its deny button; one smoke cannot close stops the run there', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-stuck-'));
+  const server = { connected: true, appState: 'active', hello: { platform: 'ios', native: true, commands: [] } };
+  let at = 'Home';
+  let alert: 'fotos' | 'cámara' | undefined;
+  const pressed: unknown[] = [];
+  const navigated: string[] = [];
+  const device = {
+    server,
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      navigated.push(name);
+      at = name;
+      if (name === 'Album') alert = 'fotos';
+      // The camera's prompt stays queued over the app, a relaunch included, until someone answers it.
+      if (name === 'Scan') alert = 'cámara';
+      if (alert) server.appState = 'inactive';
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      route: at,
+      path: [at],
+      window: { w: 390, h: 844 },
+      ...(alert ? { system: { frame: { x: 40, y: 300, w: 310, h: 200 } } } : {}),
+      elements: [
+        { i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } },
+        ...(alert
+          ? [
+              {
+                i: 1,
+                kind: 'text',
+                system: true,
+                text: `Shop solicita acceso a la ${alert}`,
+                enabled: true,
+                depth: 0,
+                frame: { x: 50, y: 320, w: 290, h: 40 },
+              },
+              ...(alert === 'fotos'
+                ? [{ i: 2, kind: 'button', system: true, text: 'No permitir', enabled: true, depth: 0, frame: { x: 50, y: 440, w: 140, h: 40 } }]
+                : []),
+            ]
+          : []),
+      ],
+    }),
+    press: async (target: { text?: string }) => {
+      pressed.push(target);
+      if (alert === 'fotos' && target.text === 'No permitir') {
+        alert = undefined;
+        server.appState = 'active';
+      }
+      return { x: 0, y: 0, mode: 'native' };
+    },
+    launchApp: async () => {
+      at = 'Home';
+    },
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Album: { route: 'Album', file: 'src/Album.tsx', declaredIn: 'src/App.tsx' },
+      Scan: { route: 'Scan', file: 'src/Scan.tsx', declaredIn: 'src/App.tsx' },
+      Wallet: { route: 'Wallet', file: 'src/Wallet.tsx', declaredIn: 'src/App.tsx' },
+      Zoo: { route: 'Zoo', file: 'src/Zoo.tsx', declaredIn: 'src/App.tsx' },
+    },
+  };
+  const run = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], appId: 'com.example.shop' });
+  const by = Object.fromEntries(run.results.map((r) => [r.route, r]));
+  assert.match(by.Album!.problems.join('; '), /it asks for photos permission \("Shop solicita acceso a la fotos"\); smoke closed it \(pressed "No permitir"\)/);
+  assert.match(by.Scan!.problems.join('; '), /it asks for camera permission .*; smoke could not close it/);
+  assert.deepEqual(navigated, ['Album', 'Scan']);
+  assert.deepEqual(run.stopped?.untried, ['Wallet', 'Zoo']);
+  assert.match(
+    run.stopped!.why,
+    /smoke could not close it: answer it on the device, or grant it before the run \(`os permissions grant camera`\), then run smoke again$/,
+  );
+});
+
+test('smoke does not open a navigator, only its screens, unless the navigator is named whole', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-navigator-'));
+  const navigated: string[] = [];
+  let at = { route: 'Home', path: ['Home'] };
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string, params?: { screen?: string }) => {
+      navigated.push(params?.screen ? `${name}>${params.screen}` : name);
+      at = params?.screen ? { route: params.screen, path: [name, params.screen] } : { route: name, path: [name] };
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      ...at,
+      window: { w: 390, h: 844 },
+      elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } }],
+    }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Home: { route: 'Home', file: 'src/Home.tsx', declaredIn: 'src/App.tsx' },
+      Tabs: { route: 'Tabs', file: 'src/Tabs.tsx', declaredIn: 'src/App.tsx' },
+    },
+  };
+  const run = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [] });
+  assert.deepEqual(navigated, ['Home', 'Tabs']);
+  assert.equal(run.navigators, undefined);
+  // Tabs declares a screen: a navigator.
+  const nested = { screens: { ...graph.screens, Feed: { route: 'Feed', file: 'src/Feed.tsx', declaredIn: 'src/Tabs.tsx' } } };
+  navigated.length = 0;
+  const skipped = await smoke({ device, graph: nested as never, appRoot: outDir, outDir, routeParams: [] });
+  assert.deepEqual(skipped.navigators, ['Tabs']);
+  // Its screen is opened through it.
+  assert.deepEqual(navigated, ['Tabs>Feed', 'Home']);
+  navigated.length = 0;
+  await smoke({ device, graph: nested as never, appRoot: outDir, outDir, routeParams: [], only: ['Tabs'] });
+  assert.ok(navigated.includes('Tabs'), navigated.join(', '));
+});

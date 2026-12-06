@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -21,6 +22,7 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
+import { foreignMetro, metroRootOn } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import type { Ctx } from '../registry.js';
 import { isExpo, podsStale, reactNative } from '../runtimes/react-native/index.js';
@@ -289,6 +291,30 @@ test("setup on a set-up app takes the booted Simulator, starts Metro, builds wit
     stopped.calls.join('; '),
   );
   assert.match(third.lines.at(-1)!.text, /^was attached while Metro was not running/);
+});
+
+test('setup refuses a Metro that serves another project (another worktree), and takes one that serves this app or the monorepo it is in', async () => {
+  const root = fs.realpathSync(readyApp());
+  const hello: HelloEvent = { event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Shop' } };
+  const machine = (served: string | undefined) => {
+    const deps = fakeDeps({ answer: (a) => (a.includes('list') ? { code: 0, stdout: simulators(true) } : undefined), metro: () => true, attach: () => hello });
+    deps.metroRoot = async () => served;
+    return deps;
+  };
+  const other = tmp('lynkeus-other-worktree-');
+  const refused = await runSetup(ctxFor(root, []), {}, machine(other));
+  assert.equal(refused.ok, false);
+  const metro = refused.lines.find((l) => l.step === 'metro');
+  assert.equal(metro?.ok, false);
+  assert.match(
+    metro?.text ?? '',
+    /^port 8081 is held by a Metro serving .*lynkeus-other-worktree-.*, not this app \(.*\): .*Stop that Metro, or give this app a port of its own \(RCT_METRO_PORT=8082/,
+  );
+  for (const served of [root, path.dirname(root), undefined]) {
+    const taken = await runSetup(ctxFor(root, []), {}, machine(served));
+    assert.equal(taken.ok, true, JSON.stringify(taken.lines));
+    assert.match(taken.lines.at(-1)!.text, /^already attached/);
+  }
 });
 
 test("a new Expo development build's dev-menu onboarding sheet is marked seen after it attaches, and the app launched once more without it", async () => {
@@ -848,4 +874,25 @@ test('an action whose navigation lands after its frame is not called one that ch
     (f) => frames[f],
   );
   assert.equal(nothing.length, 1);
+});
+
+test("the folder a Metro serves is read from its status page; Expo's, which does not say, is not called foreign", async () => {
+  const say = (root?: string) =>
+    http.createServer((_req, res) => {
+      if (root) res.setHeader('X-React-Native-Project-Root', root);
+      res.end('packager-status:running');
+    });
+  for (const root of ['/work/other', undefined]) {
+    const server = say(root);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      assert.equal(await metroRootOn(port), root);
+    } finally {
+      server.close();
+    }
+  }
+  assert.match(foreignMetro('/work/app', '/work/other', 8081) ?? '', /^port 8081 is held by a Metro serving \/work\/other, not this app \(\/work\/app\)/);
+  assert.equal(foreignMetro('/work/repo/apps/shop', '/work/repo', 8081), undefined);
+  assert.equal(foreignMetro('/work/app', undefined, 8081), undefined);
 });

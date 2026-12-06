@@ -177,6 +177,7 @@ export const start = (given: ClientOptions): (() => void) => {
     agentVersion: AGENT_VERSION,
     platform: Platform.OS,
     native: backend.native,
+    backend: backend.name,
     commands: host.commands(),
     route: navigation.currentRoute()?.name,
     app: options.app,

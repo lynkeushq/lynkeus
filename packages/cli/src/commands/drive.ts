@@ -16,7 +16,7 @@ import { coverName } from '../knowledge/why.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptFailure, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
+import { awayNote, describeKept, keptFailure, laneLabel, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -655,6 +655,8 @@ export const driveCommands = [
       const on = ctx.flags.on as string | undefined;
       if (on !== undefined && !WHY_LANES.includes(on)) return { text: `--on takes ${WHY_LANES.join(', ')}, not ${on}`, code: 2 };
       const asked = ctx.args[0] !== undefined || ctx.flags.route !== undefined;
+      // An answer about the last run on a lane is that lane's, not the attached app's.
+      const withLane = (text: string) => (on ? { text, lane: HOST_LANE_NAMES[on] ?? on } : text);
       // A FastSim or headless host a run started is gone: what the run read at its last failure is the answer.
       const kept = asked ? undefined : keptFailure(on);
       if (kept && 'case' in kept) return { text: describeKept(kept), ...(kept.lane ? { lane: kept.lane } : {}) };
@@ -663,12 +665,16 @@ export const driveCommands = [
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;
         const at = on ? ` on ${on}` : '';
         if (unrun.length)
-          return [
-            `no case of the last run failed${at} (${ran}), but ${unrun.length} could not run there (unsupported), so they checked nothing:`,
-            ...unrun.slice(0, 5).map((u) => `  • ${u.case}: ${u.stopped}`),
-            ...(unrun.length > 5 ? [`  • and ${unrun.length - 5} more`] : []),
-          ].join('\n');
-        return `the last run failed nothing${on ? ` on ${on}` : ''} (${ran}): there is no failure to explain. Give what you looked for to read the app now.`;
+          return withLane(
+            [
+              `no case of the last run failed${at} (${ran}), but ${unrun.length} could not run there (unsupported), so they checked nothing:`,
+              ...unrun.slice(0, 5).map((u) => `  • ${u.case}: ${u.stopped}`),
+              ...(unrun.length > 5 ? [`  • and ${unrun.length - 5} more`] : []),
+            ].join('\n'),
+          );
+        return withLane(
+          `the last run failed nothing${on ? ` on ${on}` : ''} (${ran}): there is no failure to explain. Give what you looked for to read the app now.`,
+        );
       }
       if (on && !DEVICE_LANES.includes(on)) {
         // A host's screen is gone with it: what it was asked to look for is answered from what the run kept.
@@ -708,7 +714,10 @@ export const driveCommands = [
         const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
         const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
         const word = ctx.args[0] ? await bareWordOnScreen(base, device, ctx.args[0]) : undefined;
-        return [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+        const text = [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+        // Named by the app it read: with --on that may not be the app the session drives, whose lane heads answers.
+        const lane = on ? laneLabel(device.server.hello, device.info?.type) : undefined;
+        return lane ? { text, lane } : text;
       } finally {
         await other?.stop().catch(() => undefined);
       }
