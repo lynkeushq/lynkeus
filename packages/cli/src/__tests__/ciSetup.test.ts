@@ -514,3 +514,39 @@ test('ci setup warns that a headless job would fail every case when no case ever
   ledger.save();
   assert.doesNotMatch(setupCi(root, config).lines.join('\n'), /no case has passed on headless/);
 });
+
+test('ci setup refuses a plan that would run nothing, and writes no workflow for it', () => {
+  const { top, root, config } = repo('', { cases: { targets: ['ios', 'android'] } });
+  const done = setupCi(root, config, { write: true });
+  const said = done.lines.join('\n');
+  assert.equal(done.ok, false);
+  assert.match(
+    said,
+    /^per pull request: nothing: cases\.targets names only targets a CI job cannot start \(ios, android\); add headless or a FastSim target$/m,
+  );
+  assert.doesNotMatch(said, /rough time|on headless/);
+  assert.match(said, /nothing written: a workflow would run no case$/);
+  assert.equal(fs.existsSync(path.join(top, '.github', 'workflows', 'lynkeus.yml')), false);
+});
+
+test('the time estimate counts only passes on the CI target, and says how many cases never passed there', async () => {
+  const { Flakes } = await import('../cases/flakes.js');
+  const { root, config } = repo('', { cases: { targets: ['headless'] } });
+  for (const id of ['a', 'b', 'c']) fs.writeFileSync(path.join(root, 'cases', `${id}.md`), `---\nid: ${id}\n---\nsteps:\n  - app.press: "#x"\n`);
+  const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
+  const ran = (id: string, result: 'passed' | 'failed', ms: number, where: string) =>
+    plain.note({ id, file: `${id}.md`, result, ms, steps: [] }, new Date('2026-12-01T10:00:00Z'), undefined, { where });
+  // One signed-out case passes on headless in a second; the others fail there early, and pass on the Simulator.
+  ran('home', 'passed', 1000, 'host:ios');
+  for (const id of ['a', 'b', 'c']) {
+    ran(id, 'failed', 300, 'host:ios');
+    ran(id, 'passed', 30000, 'ios');
+  }
+  plain.save();
+  const said = setupCi(root, config).lines.join('\n');
+  assert.match(said, /^⚠ only 1 of 4 cases have passed on headless on this machine: as they stand, a CI job there would fail the others/m);
+  assert.match(
+    said,
+    /1 of 4 cases about 1 s on 2 hosts \(from the last passing run of 1 of them .*\); the other 3 have not passed on these targets here, so the estimate leaves them out/,
+  );
+});

@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { Flakes } from '../cases/flakes.js';
 import { readCases } from '../cases/format.js';
-import { skippedOn, targetSlug, type TargetName } from '../cases/onTargets.js';
+import { declaredTargets, skippedOn, targetSlug, type TargetName } from '../cases/onTargets.js';
 import { gitOf } from '../cases/runfile.js';
 import type { LynkeusConfig } from '../config.js';
 import { define } from '../registry.js';
@@ -82,29 +82,49 @@ export const detectCi = (root: string): { providers: Provider[]; wired: string[]
   return { providers, wired, easBuild: fs.existsSync(path.join(root, 'eas.json')) };
 };
 
-/** About how long the cases take on each CI target, from what they took on this machine's last passing runs. */
+/** Whether an outcome's `where` (what ran the app, as the flake ledger notes it) is the target `t`. */
+const ranOn = (t: TargetName) => (where: string | undefined) => (t === 'headless' ? !!where?.startsWith('host:') : where === t);
+
+/**
+ * About how long the cases take on each CI target, from what they took on this machine's last passing runs there.
+ * A case that has not passed on a target is not timed for it: a run elsewhere, or a failure, says nothing of the time.
+ */
 export const caseSeconds = (
   root: string,
   config: LynkeusConfig,
   targets: TargetName[],
-): { cases: number; seconds?: number; timed?: number; from?: string; to?: string; elsewhere?: number } => {
+): {
+  cases: number;
+  seconds?: number;
+  timed?: number;
+  from?: string;
+  to?: string;
+  elsewhere?: number;
+  /** Per target, the cases that run there, how many of them ran there on this machine, and how many passed there. */
+  targets: { target: TargetName; cases: number; ran: number; passed: number }[];
+} => {
   const files = caseFiles([], config.cases?.base ?? root, config.cases?.dir);
-  if (typeof files === 'string') return { cases: 0 };
+  if (typeof files === 'string') return { cases: 0, targets: [] };
   const all = files.flatMap(readCases);
   let ms = 0;
   const timed = new Set<string>();
   const runs = new Set<string>();
   const dates: string[] = [];
+  const perTarget: { target: TargetName; cases: number; ran: number; passed: number }[] = [];
   for (const target of targets.length ? targets : (['headless'] as TargetName[])) {
     const ledger = new Flakes(path.join(root, '.lynkeus', `flakes.${targetSlug(target)}.json`));
     const plain = new Flakes(path.join(root, '.lynkeus', 'flakes.json'));
     // A case whose own targets leave this one out (a device-only case) does not run there, nor count in its time.
     const ids = all.filter((c) => !skippedOn(c.meta, target)).map((c) => c.id);
     for (const id of ids) runs.add(id);
+    // The target's own ledger is that target's; the plain one holds every place this machine ran the app.
+    const own = (where: string | undefined) => where === undefined || ranOn(target)(where);
+    const kept = (id: string, passed: boolean) => ledger.ranOn(id, own, passed) || plain.ranOn(id, ranOn(target), passed);
+    perTarget.push({ target, cases: ids.length, ran: ids.filter((id) => kept(id, false)).length, passed: ids.filter((id) => kept(id, true)).length });
     for (const id of ids) {
       // The last passing run that kept no frames or film: an evidence run takes many times longer and would
       // skew the estimate.
-      const took = ledger.lastPass(id) ?? plain.lastPass(id);
+      const took = ledger.lastPass(id, own) ?? plain.lastPass(id, ranOn(target));
       if (!took) continue;
       timed.add(id);
       ms += took.ms;
@@ -115,9 +135,27 @@ export const caseSeconds = (
   const elsewhere = all.length - runs.size;
   return {
     cases: runs.size,
+    targets: perTarget,
     ...(elsewhere ? { elsewhere } : {}),
     ...(timed.size ? { seconds: Math.round(ms / 1000), timed: timed.size, from: dates[0], to: dates.at(-1) } : {}),
   };
+};
+
+/** The declared targets as written, for a plan that cannot use any of them. */
+const declaredList = (config: LynkeusConfig): string => {
+  const declared = declaredTargets({}, config.cases?.targets);
+  return Array.isArray(declared) ? declared.join(', ') : 'none';
+};
+
+/**
+ * How long the cases take, from those that passed on the CI targets here; the others are named apart, since a case
+ * that never passed there gives no time (a failure ends early: 18 cases "in 1 s" from one signed-out case).
+ */
+const timeLine = (time: ReturnType<typeof caseSeconds>, jobs: number): string => {
+  if (time.seconds === undefined) return `${time.cases} case(s), none timed here yet: none has passed on these targets on this machine`;
+  const about = `about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)`;
+  if (time.timed! >= time.cases) return `all ${time.cases} cases ${about}`;
+  return `${time.timed} of ${time.cases} cases ${about}; the other ${time.cases - time.timed!} have not passed on these targets here, so the estimate leaves them out`;
 };
 
 /** Where an estimate comes from, so a jump in it can be traced to the runs it read. */
@@ -309,19 +347,33 @@ export const setupCi = (
   // A job on headless that never rendered this app would only fail every case, or pass a run that tested nothing.
   const record = targets.length === 0 || targets.includes('headless') ? headlessRecord(root) : undefined;
   const headlessBlind = record && record.passed === 0 && record.failed > 0;
+  // Declared targets with none a CI job can start: a plan would run nothing, and never say so on a pull request.
+  const nothing = plan.job.declared && plan.job.targets.length === 0;
+  // Most of a target's cases have never passed there: the job would fail them as they stand.
+  const unproven = nothing ? [] : time.targets.filter((t) => t.ran > 0 && t.passed * 2 < t.cases && !(t.target === 'headless' && headlessBlind));
   const lines = [
     ...(headlessBlind
       ? [
           `⚠ no case has passed on headless for this app (${record!.failed} failed, in the flake ledgers and the runs under .lynkeus/runs): a CI job there would fail every case; run one case with \`case run --host\` to see why (\`lynkeus headless doctor\`), or declare FastSim in cases.targets`,
         ]
       : []),
+    ...unproven.map(
+      (t) =>
+        `⚠ only ${t.passed} of ${t.cases} cases have passed on ${t.target} on this machine: as they stand, a CI job there would fail the others; run them there first (\`case run --on ${t.target}\`) and fix what fails`,
+    ),
     ...(blocked ? [`⚠ this workflow would fail at install: ${blocked}; ${installAdvice(blocked)}`] : []),
     `CI: ${found.providers.length ? found.providers.map((p) => PROVIDERS[p]).join(', ') : 'none found (GitHub Actions is written)'}${found.easBuild && !found.providers.includes('eas') ? '; eas.json is EAS Build, not a pull request job' : ''}`,
     ...(found.wired.length ? [`already runs Lynkeus: ${found.wired.join(', ')}`] : []),
     `package manager: ${plan.manager}${plan.dir ? `; the app is in ${plan.dir}/` : ''}`,
-    `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no CI target in cases.targets)'}, and one comment that says what broke and which change caused it`,
+    nothing
+      ? `per pull request: nothing: cases.targets names only targets a CI job cannot start (${declaredList(config)}); add headless or a FastSim target`
+      : `per pull request: the cases the diff reaches (\`ci --affected\`) on ${targets.length ? targets.join(', ') : 'headless (no cases.targets declared)'}, and one comment that says what broke and which change caused it`,
     `runner: ${plan.runner}${plan.runner.startsWith('macos') ? ' (FastSim iOS needs Apple Silicon)' : ''}`,
-    `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${time.seconds !== undefined ? `all ${time.cases} cases about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)` : `${time.cases} case(s), not timed here yet`}${time.elsewhere ? `; ${time.elsewhere} more are not run in CI (their targets: name no CI target)` : ''}`,
+    ...(nothing
+      ? []
+      : [
+          `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${timeLine(time, jobs)}${time.elsewhere ? `; ${time.elsewhere} more are not run in CI (their targets: name no CI target)` : ''}`,
+        ]),
     config.ci?.backend
       ? `backend: \`${config.ci.backend.up}\` (ci.backend)`
       : api
@@ -333,7 +385,6 @@ export const setupCi = (
     ...(targets.includes('headless') || !targets.length
       ? [`headless draws no screen: ${headlessOnly ? 'the comment carries no picture' : 'its failures carry no picture'}`]
       : []),
-    ...(plan.job.declared && !plan.job.targets.length ? ['cases.targets has only device targets: a CI job would run nothing; add headless or FastSim'] : []),
     o.baseFrames
       ? `base frames: every push to ${plan.baseBranch} runs all the cases and keeps their frames, so a failure is shown beside how that step looked there (one more job per merge)`
       : 'base frames: off; with --base-frames a push to the default branch runs the cases too, and a failure is shown beside how the step looked there',
@@ -341,6 +392,7 @@ export const setupCi = (
     ...others.map((p) => elsewhere(p, plan)),
     ...(plan.version.note ? [plan.version.note] : []),
   ];
+  if (nothing) return { ok: false, lines: [...lines, 'nothing written: a workflow would run no case'] };
   if (!github) return { ok: true, lines: [...lines, 'nothing written: this repository does not use GitHub Actions'] };
   const top = repoTop(root);
   const file = path.join(top, WORKFLOW);

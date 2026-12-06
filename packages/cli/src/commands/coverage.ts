@@ -34,7 +34,7 @@ import { changedCases } from '../cases/changedCases.js';
 import { changedAppEntry, entryReason, headlessEntryOf } from './appEntry.js';
 import { caseFiles, startHost, stopHost } from './cases.js';
 import { runtimeAt } from '../runtimes/index.js';
-import { changedSources, reachOfChanges } from './map.js';
+import { changedSources, reachOfChanges, setupOnlyNote } from './map.js';
 
 // The project's cases and what they cover, read the way `case run` reads them.
 const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown) => {
@@ -275,7 +275,8 @@ export const coverageCommands = [
       if (typeof read === 'string') return { text: read, code: 1 };
       const base = ctx.flags.base as string;
       const runtime = await runtimeAt(ctx.root);
-      const changed = changedSources(ctx.root, base, runtime.sources);
+      const setupOnly: string[] = [];
+      const changed = changedSources(ctx.root, base, runtime.sources, setupOnly);
       const { affected, code, texts, ids, notes } = await reachOfChanges(ctx.root, graph, changed, {
         base,
         depth: ctx.flags.depth as number,
@@ -297,9 +298,10 @@ export const coverageCommands = [
       const own = changedCases(ctx.root, base, ctx.config, read.cases, headlessEntryOf(ctx.root, ctx.config));
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
       const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
-      if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes } };
+      if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes, setupOnly } };
       const lines = [
         `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
+        ...(setupOnly.length ? [setupOnlyNote(setupOnly)] : []),
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
         ...(blind
           ? [
@@ -321,7 +323,7 @@ export const coverageCommands = [
             ]
           : []),
       ];
-      return { text: lines.join('\n'), json: { base, changed, ...told, notes } };
+      return { text: lines.join('\n'), json: { base, changed, setupOnly, ...told, notes } };
     },
   }),
   define({

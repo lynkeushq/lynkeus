@@ -1357,6 +1357,8 @@ A changed string table (a file of object literals of strings, lists of strings i
 
 When git cannot make the diff (a `--base` that is not a ref in the checkout, or a shallow checkout that does not hold where the branch left its base), `case impact`, `map check` and `ci --affected` fail with exit code 1 and say why: git's own message, then the fix (`git fetch origin <branch>`, `git fetch --unshallow`, or `fetch-depth: 0` in `actions/checkout`). Over MCP, `case_impact` answers with that error. They never report that nothing changed, which would pass a branch nobody tested.
 
+A file whose only change is what `lynkeus init` writes into the app (the agent's mount in the entry, Metro's `blockList` for `.lynkeus`, the Babel token plugin) is not counted, and a line names it: before, an uncommitted mount in `index.js` made every case "affected". `map check` and `ci --affected` leave such files out too. A file with a change of its own beside the setup still counts.
+
 Cases the diff edits itself run too, whatever screens they cover: case files changed or new, cases calling a macro whose steps changed in `lynkeus.config.json`, and every case when that file changes what they run with (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` and the like) or a fixtures server or headless entry does. Reports-only settings (`report`, `ci`, `device`) change nothing. `lynkeus ci --affected` does the same.
 
 When the change reaches any screen, a case with no record in `--seen`, or one that kept no screen (it never passed here, or the checkout is fresh), is listed too, as `no record of the screens it passes`: a case can reach a screen by pressing, which its source does not say. `ci --affected` does the same.
@@ -1455,7 +1457,7 @@ lynkeus ci --affected --base origin/main
 lynkeus ci setup [--write] [--force]
 ```
 
-Proposes how CI runs the cases on each pull request: the CI found (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the targets, the runner, about how long, the backend need and the secrets with the commands that set them. Writes nothing without `--write`. See [Running on CI](/guides/ci/#let-ci-setup-write-the-workflow). Over MCP, the `ci_setup` tool.
+Proposes how CI runs the cases on each pull request: the CI found (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows are told what applies), the package manager, the targets, the runner, about how long, the backend need and the secrets with the commands that set them. The time comes only from cases that passed on the CI targets here; the others are counted apart, and a warning says when fewer than half of a target's cases have passed there. Writes nothing without `--write`, and nothing at all when `cases.targets` names no target a CI job can start (it exits 1). See [Running on CI](/guides/ci/#let-ci-setup-write-the-workflow). Over MCP, the `ci_setup` tool.
 
 | Flag | Meaning |
 |---|---|

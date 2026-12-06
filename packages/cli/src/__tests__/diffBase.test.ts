@@ -11,7 +11,7 @@ import { test } from 'node:test';
 
 import { ciCommands } from '../commands/ci.js';
 import { coverageCommands } from '../commands/coverage.js';
-import { changedSources, DiffError, mapCommands } from '../commands/map.js';
+import { changedSources, DiffError, mapCommands, onlyLynkeusSetup } from '../commands/map.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { type Base, register } from '../registry.js';
 import { execute } from '../runtime.js';
@@ -158,4 +158,28 @@ test('case impact on a route map with no screen narrows by what cases name inste
     impact.text ?? '',
     /the route map has no screen \(share_extension\/index\.tsx: route "Share" has no resolvable component\): a change to code is traced to no case/,
   );
+});
+
+test("a file changed only by Lynkeus's own setup is not a change: the agent's mount, Metro's blockList, the token plugin", () => {
+  const root = checkout(upstream());
+  fs.writeFileSync(path.join(root, 'index.js'), "import { AppRegistry } from 'react-native'\nAppRegistry.registerComponent('app', () => App)\n");
+  fs.writeFileSync(path.join(root, 'babel.config.js'), "module.exports = { presets: ['rn'], plugins: ['reanimated'] }\n");
+  git(root, 'add', '.');
+  git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'entry');
+  git(root, 'push', '-q', 'origin', 'HEAD:main', '--force');
+  git(root, 'fetch', '-q', 'origin');
+  // What init writes, uncommitted.
+  fs.writeFileSync(
+    path.join(root, 'index.js'),
+    "import { AppRegistry } from 'react-native'\nimport { auto } from 'lynkeus-agent/auto'\n// Dev-only QA agent; a release build never evaluates the client.\nauto({ token: process.env.LYNKEUS_TOKEN })\nAppRegistry.registerComponent('app', () => App)\n",
+  );
+  fs.writeFileSync(path.join(root, 'babel.config.js'), "module.exports = { presets: ['rn'], plugins: ['lynkeus-agent/babel', 'reanimated'] }\n");
+  const setupOnly: string[] = [];
+  assert.deepEqual(changedSources(root, 'origin/main', SOURCES, setupOnly), []);
+  assert.deepEqual(setupOnly.sort(), ['babel.config.js', 'index.js']);
+  // A change of the app's own beside it counts.
+  fs.appendFileSync(path.join(root, 'index.js'), 'export const flag = true\n');
+  assert.deepEqual(changedSources(root, 'origin/main', SOURCES), ['index.js']);
+  assert.equal(onlyLynkeusSetup('-const a = 1\n+const a = 2\n'), false);
+  assert.equal(onlyLynkeusSetup(''), false);
 });

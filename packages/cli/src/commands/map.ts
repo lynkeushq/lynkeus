@@ -81,11 +81,46 @@ const diffFailure = (root: string, base: string, error: unknown): DiffError => {
   return new DiffError(`could not diff against ${base}: ${said}\n${fix}`);
 };
 
+// A line `init` writes into the app's own files: the agent's mount and its comment, Metro's blockList for .lynkeus.
+const SETUP_LINE = /lynkeus|Dev-only QA agent; a release build never evaluates the client/i;
+// The token plugin `init` puts at the head of an existing plugins list, on a line the app already had.
+const SETUP_FRAGMENT = /(['"])lynkeus-agent\/babel\1,\s*/g;
+
+/**
+ * Whether a file's diff (`git diff`, any context) changes nothing but the lines `lynkeus init` writes: the agent's
+ * mount in the entry, Metro's blockList, the Babel token plugin. Such a file changes no screen, and an entry changed
+ * this way would make every case "affected".
+ */
+export const onlyLynkeusSetup = (diff: string): boolean => {
+  const added: string[] = [];
+  const removed: string[] = [];
+  let setup = false;
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---') || (line[0] !== '+' && line[0] !== '-')) continue;
+    const body = line.slice(1);
+    const kept = line[0] === '+' ? body.replace(SETUP_FRAGMENT, '') : body;
+    if (kept !== body) setup = true;
+    if (SETUP_LINE.test(kept)) {
+      setup = true;
+      continue;
+    }
+    if (kept.trim()) (line[0] === '+' ? added : removed).push(kept.trim());
+  }
+  if (!setup || added.length !== removed.length) return false;
+  const left = [...removed].sort();
+  return [...added].sort().every((l, i) => l === left[i]);
+};
+
+/** The line that says which changed files were left out as Lynkeus's own setup. */
+export const setupOnlyNote = (files: string[]): string =>
+  `not counted, changed only by Lynkeus's own setup (the agent's mount, Metro's blockList for .lynkeus, the Babel token plugin): ${files.join(', ')}`;
+
 /**
  * Source files a branch changed against `base`, committed or not. Throws a DiffError when git cannot make the diff
- * (an unknown ref, a shallow checkout without the base): no list is not an empty list.
+ * (an unknown ref, a shallow checkout without the base): no list is not an empty list. A file whose change is only
+ * Lynkeus's own setup (`onlyLynkeusSetup`) is left out and named in `setupOnly` when given.
  */
-export const changedSources = (root: string, base: string, sources: RuntimeAdapter['sources']): string[] => {
+export const changedSources = (root: string, base: string, sources: RuntimeAdapter['sources'], setupOnly?: string[]): string[] => {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const diff = sources.relative ? ['diff', '--name-only', '--relative'] : ['diff', '--name-only'];
   const source = sources.pattern;
@@ -112,7 +147,7 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
       return false;
     }
   };
-  return [
+  const listed = [
     ...new Set(
       names
         .split('\n')
@@ -120,6 +155,27 @@ export const changedSources = (root: string, base: string, sources: RuntimeAdapt
         .filter((l) => source.test(l) || table(l)),
     ),
   ];
+  // Where the branch left `base`, to the working tree: what the branch and its uncommitted edits did to each file.
+  const from = (() => {
+    try {
+      return git('merge-base', base, 'HEAD').trim();
+    } catch {
+      return undefined;
+    }
+  })();
+  if (!from) return listed;
+  const cwd = sources.relative ? root : top;
+  return listed.filter((file) => {
+    let diff: string;
+    try {
+      diff = execFileSync('git', ['diff', '--no-ext-diff', '--unified=0', from, '--', file], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return true;
+    }
+    if (!onlyLynkeusSetup(diff)) return true;
+    setupOnly?.push(file);
+    return false;
+  });
 };
 
 /**
@@ -424,14 +480,20 @@ export const mapCommands = [
       const graph = ctx.graph();
       const base = ctx.flags.base as string;
       const runtime = await runtimeAt(ctx.root);
-      const changed = changedSources(ctx.root, base, runtime.sources);
+      const setupOnly: string[] = [];
+      const changed = changedSources(ctx.root, base, runtime.sources, setupOnly);
       const { affected, notes } = await reachOfChanges(ctx.root, graph, changed, {
         base,
         depth: ctx.flags.depth as number,
         runtime,
         relative: runtime.sources.relative,
       });
-      const lines = [`changed against ${base}: ${changed.length} source file(s)`, ...notes.map((n) => `  ${n}`), ...describeAffected(affected, true)];
+      const lines = [
+        `changed against ${base}: ${changed.length} source file(s)`,
+        ...(setupOnly.length ? [`  ${setupOnlyNote(setupOnly)}`] : []),
+        ...notes.map((n) => `  ${n}`),
+        ...describeAffected(affected, true),
+      ];
       if (!affected.length && changed.length) lines.push('  (no screen imports these files within the depth)');
       const baseFile = (ctx.flags['graph-base'] as string | undefined) ?? baseGraphFile(ctx.root);
       const graphDiff = fs.existsSync(baseFile) ? diffGraphs(readJson<ScreenGraph>(baseFile), graph) : undefined;
