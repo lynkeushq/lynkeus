@@ -173,9 +173,14 @@ export class Flakes {
     return this.lastPass(id)?.ms;
   }
 
-  /** The last plain run of a case that passed: when, and how long it took. */
-  lastPass(id: string): { ms: number; at: string } | undefined {
-    const o = [...(this.ledger[id]?.last ?? [])].reverse().find((r) => r.result === 'passed' && r.ms !== undefined && !r.evidence);
+  /** Whether a kept run of the case passed (with `passed: false`, ran at all) where `on` holds of what ran the app, frames or not. */
+  ranOn(id: string, on: (where: string | undefined) => boolean, passed = true): boolean {
+    return !!this.ledger[id]?.last.some((r) => (!passed || r.result === 'passed') && on(r.where));
+  }
+
+  /** The last plain run of a case that passed (where `on` holds of what ran the app, when given): when, and how long it took. */
+  lastPass(id: string, on?: (where: string | undefined) => boolean): { ms: number; at: string } | undefined {
+    const o = [...(this.ledger[id]?.last ?? [])].reverse().find((r) => r.result === 'passed' && r.ms !== undefined && !r.evidence && (!on || on(r.where)));
     return o ? { ms: o.ms!, at: o.at } : undefined;
   }
 

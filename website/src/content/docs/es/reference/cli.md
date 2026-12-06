@@ -1367,6 +1367,8 @@ Si lo que cambió es una tabla de textos (un archivo de objetos literales de tex
 
 Si git no puede hacer el diff (porque `--base` no es una referencia de ese checkout, o porque el checkout es superficial y no tiene el punto donde la rama se separó de la base), `case impact`, `map check` y `ci --affected` fallan con código de salida 1. El error trae el mensaje de git y cómo resolverlo: `git fetch origin <rama>`, `git fetch --unshallow`, o `fetch-depth: 0` en `actions/checkout`. Por MCP, `case_impact` responde con ese error. Nunca informan que no cambió nada, porque eso daría por buena una rama que nadie probó.
 
+No cuenta un archivo cuyo único cambio es lo que `lynkeus init` escribe en la app: el montaje del agente en la entrada, el `blockList` de Metro para `.lynkeus` y el plugin de Babel del token. Una línea lo nombra. Antes, el montaje sin commitear en `index.js` dejaba todos los casos como "afectados". `map check` y `ci --affected` también lo dejan afuera. Si el archivo tiene además un cambio propio, sí cuenta.
+
 También corren los casos que el diff toca directamente, cubran las pantallas que cubran: los archivos de casos cambiados o nuevos, los que llaman a una macro cuyos pasos cambiaron en `lynkeus.config.json`, y todos cuando ese archivo cambia con qué corren (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` y similares) o cambia el servidor de fixtures o la entrada del host sin pantalla. Lo que solo usan los reportes (`report`, `ci`, `device`) no cambia nada. `lynkeus ci --affected` hace lo mismo.
 
 Si el cambio alcanza alguna pantalla, también se listan los casos sin registro en `--seen`, o cuyo registro no guardó ninguna pantalla (porque nunca pasaron aquí o porque el checkout es nuevo), con el motivo `no record of the screens it passes`: un caso puede llegar a una pantalla tocando botones, y eso no se ve en su texto. `ci --affected` hace lo mismo.
@@ -1456,7 +1458,7 @@ También escribe en `<out>/comment.md` un comentario para el pull request con lo
 lynkeus ci setup [--write] [--force]
 ```
 
-Propone cómo ejecutar los casos en CI en cada pull request: qué CI encontró (escribe para GitHub Actions; a GitLab CI, CircleCI, Bitrise y EAS Workflows les dice qué hacer), el gestor de paquetes, los destinos, el runner, cuánto tarda, si hace falta un backend y los secretos con los comandos que los cargan. Sin `--write` no escribe nada. Está explicado en [Ejecutar en CI](/es/guides/ci/#deja-que-ci-setup-escriba-el-flujo). Por MCP es la herramienta `ci_setup`.
+Propone cómo ejecutar los casos en CI en cada pull request: qué CI encontró (escribe para GitHub Actions; a GitLab CI, CircleCI, Bitrise y EAS Workflows les dice qué hacer), el gestor de paquetes, los destinos, el runner, cuánto tarda, si hace falta un backend y los secretos con los comandos que los cargan. El tiempo sale solo de los casos que pasaron en los destinos de CI en esta máquina; el resto se cuenta aparte, y un aviso dice cuándo pasó menos de la mitad de los casos de un destino. Sin `--write` no escribe nada, y no escribe nada en absoluto (sale con 1) si `cases.targets` no nombra ningún destino que un job de CI pueda levantar. Está explicado en [Ejecutar en CI](/es/guides/ci/#deja-que-ci-setup-escriba-el-flujo). Por MCP es la herramienta `ci_setup`.
 
 | Opción | Qué hace |
 |---|---|
