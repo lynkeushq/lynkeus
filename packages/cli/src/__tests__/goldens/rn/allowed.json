@@ -28,28 +28,28 @@
     "now": "a01d2b54dd777127"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles",
-    "now": "ba146f1ec9949a26"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "c7c4e4d4a77ca748"
   },
   "surface/fails/help for press": {
-    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
-    "now": "c761eeed8363eb3b"
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "f32eccf1268bdc73"
   },
   "surface/fails/press with an unknown flag": {
-    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
-    "now": "01f4750c8562b0c0"
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "5821c7ad3677d9cc"
   },
   "surface/fails/press without a target": {
-    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
-    "now": "c761eeed8363eb3b"
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "f32eccf1268bdc73"
   },
   "surface/help/press": {
-    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
-    "now": "77183b9ab066a2c6"
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "587c55ecc74b8dfc"
   },
   "surface/mcp/tool/press": {
-    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger",
-    "now": "841341b0b2a5440b"
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "d4f8dc438116869d"
   },
   "surface/help/wait": {
     "why": "the scroll flag says a pager of tabs is never swiped to reach a target",
@@ -60,8 +60,8 @@
     "now": "20b08184bf675953"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.",
-    "now": "c349bec01ccbf2e1"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn",
+    "now": "5947615415c90a64"
   },
   "surface/mcp/tool/case_run": {
     "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.",
@@ -158,5 +158,17 @@
   "surface/mcp/tool/status": {
     "why": "status says whether the signed-in organization has FastSim when it is not installed.",
     "now": "34b7d8983cb406ef"
+  },
+  "surface/help/case impact": {
+    "why": "case impact counts a translation key named under a namespace or key prefix the file binds (useTranslation/withTranslation/keyPrefix)",
+    "now": "dbff887a21ad36bb"
+  },
+  "surface/mcp/tool/case_impact": {
+    "why": "case_impact counts a translation key named under a namespace or key prefix the file binds (useTranslation/withTranslation/keyPrefix)",
+    "now": "f4c1e8c699c4a901"
+  },
+  "wire/macros-blocks-and-commands": {
+    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets:",
+    "now": "33c19b96afbe8435"
   }
 }

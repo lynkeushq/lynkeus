@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import type { RunNativeValue } from 'lynkeus-protocol';
 
-import { describeNativeValues, mergeNativeValues, nativeValuesEnv, readsOf } from '../nativeValues.js';
+import { describeNativeValues, mergeNativeValues, nativeValuesEnv, readsOf, shortNotice } from '../nativeValues.js';
 import { RunFile } from '../runfile.js';
 
 const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativeValue => ({
@@ -114,6 +114,20 @@ test('headless says undefined, and a module it does not have gets no snippet lin
   assert.match(text, /RNFoo\.isTablet on android, which headless does not know; it read as undefined/);
   assert.match(text, /the native module RNGone on android/);
   assert.doesNotMatch(text, /"RNGone/);
+});
+
+test('a FastSim read of a key nativeMocks sets was made before the mock was in place, and says which kit applies them first', () => {
+  const lines = describeNativeValues([fastsim('getConfig', { called: true }), fastsim('isTablet')], {
+    nativeMocks: { 'RNFoo.getConfig': { result: { API_URL: 'http://localhost' }, sync: true } },
+  });
+  assert.deepEqual(lines.slice(0, 2), ['nativeMocks not in place when the app read them on Lynkeus FastSim (1):', '  • RNFoo.getConfig']);
+  assert.match(
+    shortNotice(lines)[0]!,
+    /^nativeMocks not in place when the app read them on Lynkeus FastSim \(1\): RNFoo\.getConfig \(a FastSim kit after 2026\.11\.27/,
+  );
+  assert.match(lines[2]!, /a FastSim kit after 2026\.11\.27 applies them before the bundle's first module runs: `lynkeus fastsim install --platform ios`/);
+  assert.match(lines.join('\n'), /RNFoo\.isTablet on ios/);
+  assert.equal(lines.filter((l) => l.includes('RNFoo.getConfig')).length, 1);
 });
 
 test('nothing to say when every read was called or none was made', () => {

@@ -154,12 +154,15 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
 | `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. |
 | `scroll` | booleano | ninguno | Si no lo indicas, un objetivo que no está en el listado o queda fuera de la ventana se busca desplazando la página, igual que en `app.see`. Con `scroll: true`, un `optional` también baja por la página a buscarlo antes de omitir el paso. Con `scroll: false` solo se pulsa lo que ya está a la vista, sin desplazarse. |
-| `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. |
+| `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. Si el control no está en el árbol de la app, el paso lo da por ausente en un segundo, aunque la pantalla siga cambiando, y la corrida avisa que se omitió por ausente. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |
 | `js` | booleano | `false` | Llama a `onPress` directamente, sin sintetizar un toque. |
+| `covered` | booleano | `false` | Pulsa el control aunque algo lo tape. El toque le llega a lo que está encima. |
 
 Si el objetivo no aparece en el listado, `app.press` espera un momento y después se desplaza por la página para buscarlo. Lo mismo si está en el listado pero fuera de la ventana.
+
+Si el control sigue tapado cuando se acaba la espera, el paso falla en vez de pulsar. El toque le llegaría a lo que está encima, y antes el paso pasaba sin haber pulsado nada. El error dice qué lo tapa, por ejemplo `#logout is covered by #promo-sheet at 0,400 390×444`. Cierra eso primero (púlsalo o usa `app.back`), o agrega `covered: true` si de verdad quieres tocar ahí.
 
 Un punto en coordenadas (`app.press: "390,450"`) se pulsa tal cual: no se busca, no se desplaza la página ni se espera a que nada lo destape, aunque lo cubra algo (el fondo de un menú lateral, por ejemplo). Si un paso tarda más de 3 s en encontrar su objetivo, pase o no, el caso lo anota entre sus advertencias con el tiempo que tardó.
 
@@ -538,11 +541,30 @@ steps:
 | `headless` | La app corre en el host sin pantalla, en Node. |
 | `fastsim` | La app corre en un host de Lynkeus FastSim. |
 | `host` | La app corre en cualquiera de los dos hosts, el sin pantalla o FastSim. |
-| `ios`, `android` | La app informa esa plataforma. |
+| `ios`, `android` | La app corre en un dispositivo de esa plataforma: el simulador de iOS o un iPhone, el emulador de Android o un teléfono Android. Nunca en un host, aunque dibuje para esa plataforma. |
+| `fastsim:ios`, `fastsim:android` | La app corre en un host de FastSim de esa plataforma. |
+| `headless:ios`, `headless:android` | La app corre en el host sin pantalla, con el diseño de esa plataforma. |
+| `platform:ios`, `platform:android` | La app informa esa plataforma, corra donde corra. |
 | `has:<comando>` | La app registró ese comando. Sirve cuando un build tiene comandos que otro no. |
 | `!<condición>` | Lo contrario de cualquiera de las anteriores: `!ios`, `!has:reset`. |
 
-Un bloque con `do:` y sin `on:` se rechaza.
+Los nombres de plataforma se leen igual que en los `targets:` de un caso, donde `ios` es el dispositivo y `fastsim:ios` el host. Por eso un `exec: xcrun simctl …` dentro de `on: ios` no se ejecuta nunca en el host sin pantalla.
+
+Dentro de `do:` puede ir otro bloque `on:`. Un paso anidado corre solo donde se cumplen todas las condiciones que lo rodean:
+
+```yaml
+steps:
+  - on: platform:android
+    do:
+      - on: device
+        do: { exec: "adb shell pm grant com.example.app android.permission.CAMERA" }
+      - on: host
+        do: { app.call: { command: grantCamera } }
+```
+
+Un bloque con `do:` y sin `on:` se rechaza, igual que una condición que Lynkeus no conoce. `--dry-run` revisa las dos cosas antes de correr nada, tanto en el caso como en las macros que llama.
+
+Antes de 0.7.7, `ios` y `android` se cumplían en cualquier lugar donde la app informara esa plataforma, incluidos el host sin pantalla y FastSim. Ese significado ahora se escribe `platform:ios`.
 
 Antes de 0.7.7, `headless` también se cumplía en FastSim. Pero FastSim corre la app como un dispositivo, así que un paso pensado para el host en Node (por ejemplo, un control de texto que reemplaza a uno nativo) no le corresponde. Para un paso que necesitan los dos hosts, usa `host`.
 

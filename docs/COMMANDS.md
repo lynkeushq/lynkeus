@@ -20,11 +20,11 @@ One line per element: index, kind, #testId, label, value and state (`!disabled`,
 | `--frames` | with each centre, in points |
 | `--verbose` | commit count and read cost in the header |
 
-### `lynkeus press <target> [--in <target>] [--nth <n>] [--hold <ms>] [--js] [--settle]`
+### `lynkeus press <target> [--in <target>] [--nth <n>] [--hold <ms>] [--js] [--settle] [--covered]`
 
 A finger on an element
 
-Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.
+Waits for the target to hold still first, and for what covers it to go (3 s); one still covered then is refused, naming what covers it, since the tap would reach that instead (`--covered` taps it anyway; `--js` calls its onPress and ignores covering). On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.
 
 | Argument | |
 |---|---|
@@ -37,6 +37,7 @@ Waits for the target to hold still first. On a device, while the screen is still
 | `--hold <ms>` | hold for this long |
 | `--js` | call onPress directly instead of a synthesized touch |
 | `--settle` | wait for the app to stop committing and nothing to move, then print the screen |
+| `--covered` | tap the target where it is even though something covers it: the tap reaches what covers it |
 
 ### `lynkeus type <text> [target] [--in <target>] [--nth <n>] [--paste] [--submit] [--clear]`
 
@@ -714,7 +715,7 @@ The tree is the screen as nested lines of meaning: kinds, labels, testIDs, value
 
 Run cases: setup through fixtures, steps against the app, the evidence when one fails
 
-A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, so both run side by side without a rebuild; `simulator` is whichever device's app is attached.
+A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached.
 
 | Argument | |
 |---|---|
@@ -848,7 +849,7 @@ A screen counts as touched when a case, or a macro it calls, goes to it (`app.na
 
 The cases a branch’s changes reach, to run only those, and the reached screens no case covers
 
-The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx="a:b"`, `strings.a.b`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.
+The screens the diff against --base touches or imports (as `map check` finds them), crossed with what each case covers (as `case coverage` finds it), plus, when a screen is reached, each case with no record in .lynkeus/seen, and the cases the diff edits itself: case files changed or new, cases calling a changed macro, and every case when lynkeus.config.json changes how they run (or a fixtures server or headless entry does). A change to a string table (a file of object literals of strings, lists of strings included, such as the app’s translations) counts only for the cases whose steps (or macros) name a changed string’s old or new text, or a testID on the element showing a changed key (`t('a.b')`, `tx="a:b"`, `strings.a.b`, or `t('b')` under `useTranslation('a')` or a `keyPrefix`), not every case on those screens; when a changed key is named nowhere by its whole key, or the file holds a value that is not a string, every importer counts and a line says why. A file whose change is only testIDs or accessibility labels (or comments and formatting) reaches no screen, only the cases whose steps or macros name a changed testID (old or new) or a changed label’s text. --files prints one case file per line: `lynkeus case run $(lynkeus case impact --files)`.
 
 | Flag | |
 |---|---|

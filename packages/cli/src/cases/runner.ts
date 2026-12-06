@@ -709,6 +709,9 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
 };
 
 /** Two frames byte for byte alike: the same picture from the same device. */
+/** How long an optional press waits for a target the app's tree does not hold before calling it absent. */
+const OPTIONAL_ABSENT_MS = 1000;
+
 /** Whether the app's tree holds the target in any state: hidden, outside the window, or under something. */
 const treeHolds = async (d: Device, target: Target): Promise<boolean> => {
   const screen = await d.screen().catch(() => undefined);
@@ -847,6 +850,52 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
     if (!JSON.stringify(step.value ?? null).includes('{{')) parseFor(command, argv.slice(command.name.split(' ').length));
   } catch (error) {
     return (error as Error).message;
+  }
+  return undefined;
+};
+
+const CONDITION = /^(device|host|headless|fastsim|ios|android|(fastsim|headless|platform):(ios|android)|has:\S+)$/;
+
+/** What is wrong with an `on` condition, nested ones joined with `&`; undefined when every part is one Lynkeus knows. */
+export const conditionProblem = (on: string): string | undefined => {
+  const bad = on
+    .split('&')
+    .map((c) => c.trim().replace(/^!/, ''))
+    .find((c) => !CONDITION.test(c));
+  return bad === undefined
+    ? undefined
+    : `on: ${bad} is no condition: device, host, headless, fastsim, ios, android (a Simulator, emulator or phone), fastsim:<platform>, headless:<platform>, platform:<platform> (any of them), has:<command>, each turned around by !`;
+};
+
+/**
+ * What a run would refuse in a macro's steps, found before it runs: a block without `on`, an unknown condition, an
+ * entry that is not one step, blocks inside blocks included, and the same through the macros it calls.
+ */
+const macroProblem = (verb: string, config: CasesConfig, within: string[] = []): string | undefined => {
+  const body = config.macros?.[verb];
+  if (!body || within.includes(verb)) return undefined;
+  const visit = (item: unknown, where: string): string | undefined => {
+    const entry = item as Record<string, unknown> | null;
+    if (entry && typeof entry === 'object' && !Array.isArray(entry) && 'do' in entry) {
+      if (!('on' in entry || 'when' in entry || 'unless' in entry)) return `${where} has \`do\` without \`on\`, \`when\` or \`unless\``;
+      const bad = 'on' in entry ? conditionProblem(String(entry.on)) : undefined;
+      if (bad) return `${where}: ${bad}`;
+      for (const [j, inner] of (Array.isArray(entry.do) ? entry.do : [entry.do]).entries()) {
+        const problem = visit(inner, `${where}.do[${j}]`);
+        if (problem) return problem;
+      }
+      return undefined;
+    }
+    try {
+      const step = stepOf(item, where);
+      return macroProblem(step.verb, config, [...within, verb]) ?? (config.macros?.[step.verb] ? undefined : unknownStep(step, config));
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  for (const [i, item] of body.entries()) {
+    const problem = visit(item, `${verb}[${i}]`);
+    if (problem) return problem;
   }
   return undefined;
 };
@@ -1649,7 +1698,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (params.optional === true) {
       // Decided once the app has gone quiet: what it presses (a one-time question, a promo) arrives a moment
       // after the screen before it, and a fast host gets here first.
-      const there = await timed('target', async (): Promise<boolean | 'moving'> => {
+      const there = await timed('target', async (): Promise<boolean | 'moving' | 'absent'> => {
         const quiet = (await d.idle({ quietMs: 150, timeoutMs: 1000 }).catch(() => undefined)) as { idle?: boolean } | undefined;
         const shown = () =>
           d.waitFor({ target, timeoutMs: 300 }).then(
@@ -1663,14 +1712,27 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // Asked to scroll for it: further down the page is not absent.
         if (!inTree && params.scroll === true && (await scrollTo(() => treeHolds(d, target), false, Date.now() + optionalWait))) return true;
         if (!inTree && quiet?.idle !== false) return false;
+        // Not in the tree on a screen still changing: it gets a short while to arrive (a sheet that slides in), then
+        // is absent. Only a target in the tree, moving or covered, gets the whole wait.
+        if (!inTree) {
+          const until = Date.now() + Math.min(OPTIONAL_ABSENT_MS, optionalWait);
+          while (Date.now() < until && !(await treeHolds(d, target))) await sleep(100);
+          if (!(await treeHolds(d, target))) return 'absent';
+        }
         const found = await d.waitFor({ target, timeoutMs: optionalWait }).then(
           () => true,
           () => false,
         );
-        return found || (inTree ? 'moving' : false);
+        return found || 'moving';
       });
       if (there === 'moving') {
         warn(movingNote(optionalWait));
+        return 'skipped';
+      }
+      if (there === 'absent') {
+        warn(
+          `app.press ${shownAs} (optional) was skipped as absent: not in the app's tree within ${Math.min(OPTIONAL_ABSENT_MS, optionalWait) / 1000} s while the screen kept changing (a target in the tree that moves or is covered gets the whole timeoutMs)`,
+        );
         return 'skipped';
       }
       if (!there) return 'skipped';
@@ -1728,7 +1790,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const given = asked === undefined ? undefined : Date.now() + asked;
     // Not listed at all: arriving, or further down a page that only lists its window. A short wait, then
     // a scroll, rather than spending the whole deadline on something that is below the fold.
-    const listed = async () => !!(await d.server.call('find', target));
+    // The last read of the target: a text target is waited on only when that read found it covered.
+    let seen: Element | null = null;
+    const listed = async () => {
+      seen = (await d.server.call('find', target)) as Element | null;
+      return !!seen;
+    };
     // `scroll: false` presses only what is already there; by default (or `scroll: true`) it searches as app.see does.
     const scrolls = params.scroll !== false;
     if (!(await listed())) {
@@ -1755,14 +1822,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const deadline = given ?? Date.now() + 3000;
     const hard = given ?? Date.now() + 15_000;
     let was: string | undefined;
-    while (Date.now() < hard && 'testId' in target) {
+    const underKeyboard = async (e: Element) => e.kind !== 'input' && (await d.screen()).elements.some((x) => x.focused);
+    while (Date.now() < hard && ('testId' in target || (seen as Element | null)?.covered)) {
       const found = (await d.server.call('find', target)) as Element | null;
+      seen = found;
       // Covered or still moving is often for a moment (a screen or button sliding in, a sheet still
       // closing), and a press then lands on whatever covers it or where the control no longer is.
       const at = found ? JSON.stringify(found.frame) : undefined;
       // A control the keyboard covers stays covered until the press: the agent closes the keyboard before it
       // presses anything but a field, and measures again. Waiting for it to clear only ran out the deadline.
-      const underKeyboard = async (e: Element) => e.kind !== 'input' && (await d.screen()).elements.some((x) => x.focused);
       // Still is two reads alike, a quiet window apart; a host that draws nothing has no transition to wait out, and
       // the agent's own press waits for the target to hold still anyway.
       const still = at === was || (at !== undefined && !helloOf(d)?.native);
@@ -1770,6 +1838,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       was = at;
       if (Date.now() > deadline && !(await d.screen()).busy) break;
       await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => undefined);
+    }
+    // Still covered once the wait ran out: a tap reaches what covers it and the step would pass with nothing pressed.
+    // The keyboard closes before the press, and a view the app did not draw is said by the press itself.
+    const last = seen as Element | null;
+    if (last?.covered && params.covered !== true && !params.js) {
+      const screen = await d.screen();
+      if (!screen.system && !(await underKeyboard(last))) {
+        const named = last.testId ? `#${last.testId}` : JSON.stringify((last.text ?? last.accessibilityLabel ?? '').slice(0, 40));
+        throw new Error(
+          `${named} is ${coverName(screen.elements, last)}: a tap there reaches that instead, and nothing would be pressed. Close or wait out what covers it (press it, app.back), or give the step covered: true to tap it anyway`,
+        );
+      }
     }
   };
 
@@ -2207,18 +2287,27 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if ('when' in entry && !all(entry.when).every((c) => holds(c, param, ran))) continue;
         if ('unless' in entry && all(entry.unless).some((c) => holds(c, param, ran))) continue;
         if ('on' in entry && !(await runsHere(String(entry.on)))) continue;
-        for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) await run(stepOf(inner), i + 1);
+        for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) {
+          // A block inside a block: its own conditions, then its steps.
+          if (inner && typeof inner === 'object' && !Array.isArray(inner) && 'do' in inner) await performAll([inner], param, macroName);
+          else await run(stepOf(inner), i + 1);
+        }
       } else await run(stepOf(entry), i + 1);
     }
   };
 
   /**
    * `device` (a Simulator, an emulator, a phone), `headless` (the app in Node), `fastsim` (a FastSim host), `host`
-   * (either host), a platform, or `has:<command>` for a host whose app registered that command (a hosted build often
+   * (either host), a platform (`ios`, `android`: a device only; `fastsim:ios`, `headless:ios`: that host; `platform:ios`: any), or `has:<command>` for a host whose app registered that command (a hosted build often
    * has commands a store build does not); `!` in front turns any of them around. One case then carries the way each
    * host does a thing, and runs on all of them.
    */
   const runsHere = async (on: string): Promise<boolean> => {
+    // Nested blocks: every condition around a step holds.
+    if (on.includes('&')) {
+      for (const one of on.split('&')) if (!(await runsHere(one.trim()))) return false;
+      return true;
+    }
     if (on.startsWith('!')) return !(await runsHere(on.slice(1)));
     const hello = helloOf(await device());
     const phone = onWallClock(await device());
@@ -2227,6 +2316,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A FastSim host draws natively, with real layout and frames: it is not the Node host a headless step is for.
     if (on === 'headless') return !phone && !hello?.native;
     if (on === 'fastsim') return !phone && !!hello?.native;
+    // As cases.targets names them: `ios` and `android` are a Simulator, emulator or phone, never a host that reports
+    // that platform (an `exec: xcrun simctl …` step must not run headless). `platform:ios` is any of them.
+    if (on === 'ios' || on === 'android') return phone && hello?.platform === on;
+    if (on.startsWith('fastsim:')) return !phone && !!hello?.native && hello.platform === on.slice(8);
+    if (on.startsWith('headless:')) return !phone && !hello?.native && hello?.platform === on.slice(9);
+    if (on.startsWith('platform:')) return hello?.platform === on.slice(9);
     if (on.startsWith('has:')) {
       const name = on.slice(4);
       const live = await liveCommands(await device(), hello);
@@ -2955,7 +3050,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       continue;
     }
     if (options.dry) {
-      const unknown = unknownStep(step, config);
+      const unknown = (step.on ? conditionProblem(step.on) : undefined) ?? unknownStep(step, config) ?? macroProblem(step.verb, config);
       steps.push({ step: text, status: unknown ? 'failed' : 'passed', ms: 0, ...(unknown ? { error: unknown } : {}) });
       if (unknown) log(`  ❌ ${text}  — ${unknown}`);
       continue;

@@ -286,6 +286,19 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   });
 
   let results: { lane: (typeof lanes)[number]; result: SuiteResult }[];
+  // The apps on a Simulator, an emulator or a phone all dial the driver's one port: run side by side, a relaunch of one
+  // could come back on the other's connection (cases landed on the other device's flow, "App disconnected mid-call").
+  // They run one after the other; hosts, each on ports of its own, run beside them.
+  const deviceLanes = lanes.filter((lane) => DEVICE_TARGETS.includes(lane.target));
+  let deviceTurn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(lane: (typeof lanes)[number], go: () => Promise<T>): Promise<T> => {
+    if (!DEVICE_TARGETS.includes(lane.target)) return go();
+    const mine = deviceTurn.then(go, go);
+    deviceTurn = mine.catch(() => undefined);
+    return mine;
+  };
+  if (deviceLanes.length > 1)
+    ctx.err(`${deviceLanes.map((l) => l.label).join(' and ')} run one after the other: their apps dial the same driver port; the hosts run beside them`);
   try {
     results = await Promise.all(
       lanes.map(async (lane) => {
@@ -304,7 +317,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           },
           signal: halt.signal,
         };
-        const result = await o.run(sub, lane.target).catch((error: unknown): SuiteResult => ({ text: (error as Error).message, code: 1 }));
+        const result = await inTurn(lane, () =>
+          halt.signal.aborted ? Promise.resolve<SuiteResult>({ text: `not run: ${String(halt.signal.reason)}`, code: 1 }) : o.run(sub, lane.target),
+        ).catch((error: unknown): SuiteResult => ({ text: (error as Error).message, code: 1 }));
         return { lane, result };
       }),
     );

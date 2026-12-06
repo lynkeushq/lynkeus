@@ -312,7 +312,7 @@ export const setupCi = (
   const lines = [
     ...(headlessBlind
       ? [
-          `⚠ no case has passed on headless for this app (${record!.failed} failed): a CI job there would fail every case; run one case with \`case run --host\` to see why (\`lynkeus headless doctor\`), or declare FastSim in cases.targets`,
+          `⚠ no case has passed on headless for this app (${record!.failed} failed, in the flake ledgers and the runs under .lynkeus/runs): a CI job there would fail every case; run one case with \`case run --host\` to see why (\`lynkeus headless doctor\`), or declare FastSim in cases.targets`,
         ]
       : []),
     ...(blocked ? [`⚠ this workflow would fail at install: ${blocked}; ${installAdvice(blocked)}`] : []),

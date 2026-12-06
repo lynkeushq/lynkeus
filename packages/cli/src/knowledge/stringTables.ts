@@ -29,6 +29,19 @@ export const diffStringTables = (before: StringEntry[], after: StringEntry[]): S
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const BOUND = /\b(?:useTranslation|withTranslation|getFixedT)\(\s*(?:\[\s*)?(['"])([\w.:/-]+)\1|\bkeyPrefix\s*:\s*(['"])([\w.:/-]+)\3/g;
+
+/** The namespaces and key prefixes a source binds for its `t` calls, each as key parts. */
+const boundPrefixes = (source: string): string[][] => {
+  if (!/useTranslation|withTranslation|getFixedT|keyPrefix/.test(source)) return [];
+  const found = [...source.matchAll(BOUND)].map((m) => (m[2] ?? m[4])!.split(/[.:/]/).filter(Boolean));
+  // A namespace and a key prefix in the same file read as one prefix too: `useTranslation('screens', { keyPrefix: 'profile' })`.
+  const ns = [...source.matchAll(BOUND)].filter((m) => m[2]).map((m) => m[2]!.split(/[.:/]/));
+  const kp = [...source.matchAll(BOUND)].filter((m) => m[4]).map((m) => m[4]!.split(/[.:/]/));
+  for (const a of ns) for (const b of kp) found.push([...a, ...b]);
+  return found.filter((p) => p.length > 0);
+};
+
 /**
  * Whether a source names a key: as a string (`t('a.b')`, `tx="a:b"`, a key path `'a/b'`), as a member chain
  * (`strings.a.b`), or as a key built from a literal prefix of it (`` t(`a.${x}`) ``, `'a.' + x`), which may be any key under it.
@@ -37,6 +50,12 @@ export const namesKey = (source: string, key: string[]): boolean => {
   const parts = key.map(escapeRegex);
   const sep = '[.:/]';
   if (new RegExp(`(['"\`])${parts.join(sep)}\\1`).test(source)) return true;
+  // A namespace or key prefix bound once for the file (`useTranslation('screens.profile')`, `withTranslation('ns')`,
+  // `{ keyPrefix: 'profile' }`) and the rest of the key named alone: `t('changePin')`.
+  for (const prefix of boundPrefixes(source)) {
+    if (prefix.length >= key.length || prefix.some((p, i) => p !== key[i])) continue;
+    if (new RegExp(`(['"\`])${parts.slice(prefix.length).join(sep)}\\1`).test(source)) return true;
+  }
   if (new RegExp(`[\\w$\\])]\\??\\.${parts.join('\\??\\.')}(?![\\w$])`).test(source)) return true;
   for (let n = 1; n < parts.length; n++) {
     const prefix = parts.slice(0, n).join(sep);
@@ -242,12 +261,16 @@ export const narrowStringTables = async (
     }
     if (unnamed && json) {
       for (const c of changes) for (const t of [c.before, c.after]) if (t?.trim()) texts.push({ text: t, file });
-      notes.push(`${file}: a string table, and no file names \`${shown(unnamed.key)}\` by its whole key: only the cases naming an old or new text of it count`);
+      notes.push(
+        `${file}: a string table, and no file names \`${shown(unnamed.key)}\` by its whole key, nor by the rest of it under a namespace it binds: only the cases naming an old or new text of it count`,
+      );
       continue;
     }
     if (unnamed) {
       files.add(file);
-      notes.push(`${file}: a string table, but no file names \`${shown(unnamed.key)}\` by its whole key, so every importer counts`);
+      notes.push(
+        `${file}: a string table, but no file names \`${shown(unnamed.key)}\` by its whole key, nor by the rest of it under a namespace it binds, so every importer counts`,
+      );
       continue;
     }
     for (const f of users) {

@@ -169,12 +169,15 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. |
 | `scroll` | boolean | | Leave it out and a target that is not listed, or is outside the window, is scrolled to as `app.see` does. `scroll: true` also makes an `optional` press look down the page before it skips the step. `scroll: false` presses only what is already there, without scrolling. |
-| `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. |
+| `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. A target that is not in the tree at all is decided absent within a second, even on a screen that keeps changing, and the run says it was skipped as absent. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
 | `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
 | `js` | boolean | `false` | Call the element's `onPress` directly instead of synthesizing a touch. |
+| `covered` | boolean | `false` | Press the target where it is even though something covers it. The touch reaches what covers it. |
 
 When the target is not listed, the step waits half a second and then scrolls to find it. When it is listed but outside the window, the step scrolls toward it.
+
+A target still covered once the wait for it to clear has run out fails the step instead of pressing: the touch would reach whatever is on top, and the step would pass with nothing pressed. The error names what covers it, such as `#logout is covered by #promo-sheet at 0,400 390×444`. Close that first (press it, or `app.back`), or give `covered: true` to press anyway. Before 0.7.7 such a press passed.
 
 A point (`app.press: "390,450"`) is pressed where it is: the step does not look for it, scroll or wait for anything to clear, whatever covers the point (a drawer's overlay, say). A step that spends more than 3 s finding its target, passed or not, is named in the case's warnings with the time, so a slow target shows up before it slows the whole suite.
 
@@ -598,12 +601,31 @@ steps:
 | `headless` | The app runs on the headless host, in Node. |
 | `fastsim` | The app runs on a Lynkeus FastSim host. |
 | `host` | The app runs on either host, headless or FastSim. |
-| `ios` | The app reports the platform `ios`. |
-| `android` | The app reports the platform `android`. |
+| `ios` | The app runs on the iOS Simulator or an iPhone. Never on a host, even one that lays out for iOS. |
+| `android` | The app runs on the Android emulator or an Android phone. Never on a host. |
+| `fastsim:ios`, `fastsim:android` | The app runs on a FastSim host for that platform. |
+| `headless:ios`, `headless:android` | The app runs on the headless host, laying out for that platform. |
+| `platform:ios`, `platform:android` | The app reports that platform, wherever it runs: a device or either host. |
 | `has:<command>` | The app registered that command, as `lynkeus hello` lists them. |
 | `!<condition>` | The condition does not hold: `!ios`, `!has:reset`. |
 
-`do` takes one step or a list of steps. An entry with `do` and no `on` is refused.
+The platform names mean what they mean in a case's `targets:`: `ios` is the device, `fastsim:ios` the FastSim host. A step such as `exec: xcrun simctl …` under `on: ios` therefore never runs on a host.
+
+`do` takes one step or a list of steps, and a step in it may be another `on` block. A step inside nested blocks runs only where every condition around it holds:
+
+```yaml
+steps:
+  - on: platform:ios
+    do:
+      - on: device
+        do: { exec: "xcrun simctl privacy booted grant photos com.example.app" }
+      - on: host
+        do: { app.call: { command: grantPhotos } }
+```
+
+An entry with `do` and no `on` is refused, and so is a condition Lynkeus does not know. `--dry-run` checks both, in the case and inside the macros it calls, before anything runs.
+
+Before 0.7.7, `ios` and `android` held wherever the app reported that platform, the headless host and FastSim included. Write `platform:ios` for that meaning.
 
 Before 0.7.7, `headless` also held on FastSim. FastSim draws natively, with real layout, so a step written for the Node host (a text control that stands in for a native one) does not belong there; write `host` for a step both hosts need.
 

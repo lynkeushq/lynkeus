@@ -233,7 +233,7 @@ export class Flakes {
  * passed and failed. A host that starts is no proof: one may render nothing.
  */
 export const headlessRecord = (root: string): { passed: number; failed: number; rendered?: boolean } => {
-  const record = recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'));
+  const record = recordOn(root, (where, file) => file === 'flakes.headless.json' || !!where?.startsWith('host:'), ['headless']);
   return fs.existsSync(renderedFile(root)) ? { ...record, rendered: true } : record;
 };
 
@@ -253,9 +253,49 @@ export const markHeadlessRendered = (root: string, route: string | undefined): v
 };
 
 /** The same for FastSim: one that is installed and starts may still not start this app. */
-export const fastsimRecord = (root: string): { passed: number; failed: number } => recordOn(root, (where) => !!where?.startsWith('fastsim:'));
+export const fastsimRecord = (root: string): { passed: number; failed: number } =>
+  recordOn(root, (where) => !!where?.startsWith('fastsim:'), ['fastsim-ios', 'fastsim-android']);
 
-const recordOn = (root: string, on: (where: string | undefined, file: string) => boolean): { passed: number; failed: number } => {
+/**
+ * The cases that passed on one of `targets` in any run `case run --out` kept under .lynkeus/runs (a run folder, or a
+ * target's folder of an `--on` run, up to three levels down), by id: a ledger keeps only each case's last outcomes,
+ * and a run made with its own `--flakes` none of them.
+ */
+const passedInRuns = (root: string, targets: string[]): Set<string> => {
+  const passed = new Set<string>();
+  const visit = (dir: string, depth: number) => {
+    let manifest: { target?: string } | undefined;
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as { target?: string };
+    } catch {
+      manifest = undefined;
+    }
+    if (manifest?.target && targets.includes(manifest.target)) {
+      try {
+        for (const line of fs.readFileSync(path.join(dir, 'cases.jsonl'), 'utf8').split('\n')) {
+          if (!line.trim()) continue;
+          const c = JSON.parse(line) as { id?: string; result?: string };
+          if (c.id && c.result === 'passed') passed.add(c.id);
+        }
+      } catch {
+        // A run cut short mid-line still counts what it wrote before.
+      }
+      return;
+    }
+    if (depth === 0) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) if (e.isDirectory()) visit(path.join(dir, e.name), depth - 1);
+  };
+  visit(path.join(root, '.lynkeus', 'runs'), 3);
+  return passed;
+};
+
+const recordOn = (root: string, on: (where: string | undefined, file: string) => boolean, targets: string[]): { passed: number; failed: number } => {
   const dir = path.join(root, '.lynkeus');
   let files: string[] = [];
   try {
@@ -265,6 +305,7 @@ const recordOn = (root: string, on: (where: string | undefined, file: string) =>
   }
   let passed = 0;
   let failed = 0;
+  const passedHere = new Set<string>();
   for (const file of files) {
     let ledger: Ledger = {};
     try {
@@ -272,12 +313,16 @@ const recordOn = (root: string, on: (where: string | undefined, file: string) =>
     } catch {
       continue;
     }
-    for (const entry of Object.values(ledger))
+    for (const [id, entry] of Object.entries(ledger))
       for (const o of entry.last ?? []) {
         if (!on(o.where, file)) continue;
-        if (o.result === 'passed') passed += 1;
-        else if (o.result === 'failed') failed += 1;
+        if (o.result === 'passed') {
+          passed += 1;
+          passedHere.add(id);
+        } else if (o.result === 'failed') failed += 1;
       }
   }
+  // A pass only a run folder kept counts once per case, past what the ledgers already counted.
+  for (const id of passedInRuns(root, targets)) if (!passedHere.has(id)) passed += 1;
   return { passed, failed };
 };

@@ -12,6 +12,7 @@ import { lintContrast } from '../knowledge/contrast.js';
 import { describeFindings, lintScreen } from '../knowledge/lint.js';
 import { leafOf, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { describePerf, summarize, visitsFrom } from '../knowledge/perf.js';
+import { coverName } from '../knowledge/why.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
@@ -93,9 +94,9 @@ const look = (device: Device, ms: number) => device.idle({ quietMs: ms, timeoutM
  * A control still under what covers it (a screen sliding in, the app coming back from a reset) takes no tap: a press
  * is lost and typing finds no focused input. Waited for as a case's steps wait: there, then not covered.
  */
-export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000): Promise<void> => {
+export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000): Promise<Element | null | undefined> => {
   // A point is pressed where it is, whatever covers it: the agent never lists one, so a wait would only run out.
-  if ('x' in target) return;
+  if ('x' in target) return undefined;
   const deadline = Date.now() + timeoutMs;
   const find = async () => (await device.server.call('find', target).catch(() => null)) as Element | null;
   // The keyboard of a focused field covers a control only until the press itself closes it (the agent does); a view
@@ -113,6 +114,21 @@ export const untilUncovered = async (device: Device, target: Target, timeoutMs =
     await look(device, 50);
     found = await find();
   }
+  return found?.covered && (await stuck(found)) ? undefined : found;
+};
+
+/**
+ * Why a press must not tap its target: still covered once the wait for it to clear ran out, so the finger would land
+ * on what covers it and the press would pass with nothing pressed. Undefined for a target that is clear, or covered
+ * only by the keyboard (the press closes it first) or by a view the app did not draw (the press says that itself).
+ */
+export const coveredRefusal = async (device: Device, target: Target, waitMs: number): Promise<string | undefined> => {
+  const found = await untilUncovered(device, target, waitMs);
+  if (!found?.covered) return undefined;
+  const screen = await device.screen().catch(() => undefined);
+  const cover = coverName(screen?.elements ?? [], found);
+  const named = found.testId ? `#${found.testId}` : JSON.stringify((found.text ?? found.accessibilityLabel ?? '').slice(0, 40));
+  return `${named} is ${cover}, still after ${waitMs / 1000} s: a tap there reaches that instead, and nothing would be pressed. Close or wait out what covers it (press it, \`back\`), or pass --covered to tap the point anyway`;
 };
 
 const coveredShape = (screen: Screen) =>
@@ -272,20 +288,25 @@ export const driveCommands = [
     group: 'drive',
     summary: 'A finger on an element',
     details:
-      'Waits for the target to hold still first. On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.',
+      'Waits for the target to hold still first, and for what covers it to go (3 s); one still covered then is refused, naming what covers it, since the tap would reach that instead (`--covered` taps it anyway; `--js` calls its onPress and ignores covering). On a device, while the screen is still committing (a banner or an image arriving above the target), it also waits, up to a second, for the layout to stop moving, and measures again. Right after a swipe it waits for the scroll to stop coasting (a tap on a decelerating scroll only stops it). A control that still moved out from under the finger is said: the press may have landed on what was there before; let the screen settle (`idle`, `app.idle` in a case) and press again.',
     positionals: [{ name: 'target', help: TARGET_HELP, required: true }],
     flags: {
       ...SCOPE_FLAGS,
       hold: { type: 'number', help: 'hold for this long', value: 'ms' },
       js: { type: 'boolean', help: 'call onPress directly instead of a synthesized touch' },
       settle: { type: 'boolean', help: 'wait for the app to stop committing and nothing to move, then print the screen' },
+      covered: { type: 'boolean', help: 'tap the target where it is even though something covers it: the tap reaches what covers it' },
     },
     needs: 'app',
     run: async (ctx) => {
       const device = await ctx.device();
-      // A control a screen is still sliding over takes no tap: waited for as a case's press waits.
-      if (!ctx.waited) await untilUncovered(device, scopedTarget(ctx.args[0]!, ctx.flags));
       const target = scopedTarget(ctx.args[0]!, ctx.flags);
+      // A control a screen is still sliding over takes no tap: waited for as a case's press waits (a case's step
+      // waited, and refuses a covered target, itself). One still covered then is refused, naming what covers it.
+      if (!ctx.waited && !ctx.flags.js && !ctx.flags.covered) {
+        const refused = await coveredRefusal(device, target, 3000);
+        if (refused) throw new Error(refused);
+      } else if (!ctx.waited) await untilUncovered(device, target);
       let prompt: Awaited<ReturnType<typeof pressOsPrompt>>;
       const result = await device
         .press({

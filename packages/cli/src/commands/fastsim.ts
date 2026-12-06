@@ -8,6 +8,8 @@ import { freePorts } from '../cases/portClaim.js';
 import { freshBundle } from '../cases/staleBundle.js';
 import { portFromEnv, readToken } from '../config.js';
 import { define, type Ctx, type Result } from '../registry.js';
+import { nativeValuesEnv } from '../cases/nativeValues.js';
+import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, signedInToken, type Credential, type LoginOptions } from './login.js';
 import { stopHost } from './cases.js';
@@ -831,7 +833,17 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       await stopExploring();
       // The host hands the agent the project's token when the bundle carries none.
       const token = readToken(ctx.root);
-      const env = token && !granted.env.LYNKEUS_TOKEN ? { ...granted.env, LYNKEUS_TOKEN: token } : granted.env;
+      // The config's native constants and views reach the host's environment as a case run's hosts get them: read
+      // when it starts, before the bundle's first module (a value sent once the app attached comes too late for one
+      // read at import).
+      const nativeValues = nativeValuesEnv(cases.nativeMocks, ctx.root);
+      const nativeViews = nativeViewsEnv(cases.nativeViews);
+      const env = {
+        ...granted.env,
+        ...(token && !granted.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
+        ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
+        ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
+      };
       const child = spawn(run, [bundle, String(port)], { cwd: ctx.root, env, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
       const scoped = ctx.forPort(port, { ended: () => (hostExited(child) ? `the FastSim host exited (${child.exitCode ?? child.signalCode})` : undefined) });
       const takeOver = ctx.takeOver;

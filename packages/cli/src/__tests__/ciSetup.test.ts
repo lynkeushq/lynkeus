@@ -499,7 +499,17 @@ test('ci setup warns that a headless job would fail every case when no case ever
     { where: 'host:ios' },
   );
   ledger.save();
-  assert.match(setupCi(root, config).lines[0]!, /^⚠ no case has passed on headless for this app \(1 failed\): a CI job there would fail every case/);
+  assert.match(
+    setupCi(root, config).lines[0]!,
+    /^⚠ no case has passed on headless for this app \(1 failed, in the flake ledgers and the runs under \.lynkeus\/runs\): a CI job there would fail every case/,
+  );
+  // A pass another run kept in its own folder (`--out .lynkeus/runs/<name>`, a target's folder of an --on run) counts.
+  const run = path.join(root, '.lynkeus', 'runs', 'nightly', 'headless');
+  fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, 'run.json'), JSON.stringify({ schema: 1, startedAt: '2026-12-01T00:00:00Z', target: 'headless' }));
+  fs.writeFileSync(path.join(run, 'cases.jsonl'), `${JSON.stringify({ id: 'login', result: 'passed' })}\n`);
+  assert.doesNotMatch(setupCi(root, config).lines.join('\n'), /no case has passed on headless/);
+  fs.rmSync(path.join(root, '.lynkeus', 'runs'), { recursive: true });
   ledger.note({ id: 'home', file: 'home.md', result: 'passed', ms: 900, steps: [] }, new Date(), undefined, { where: 'host:ios' });
   ledger.save();
   assert.doesNotMatch(setupCi(root, config).lines.join('\n'), /no case has passed on headless/);

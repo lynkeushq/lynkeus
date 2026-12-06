@@ -123,14 +123,17 @@ const onTargets = async (
     /** Each target's run waits for its own stop instead of `hold`: a run that is never stopped then never ends. */
     holdUntilStopped?: boolean;
     budget?: { ms: number; stop: string };
+    targets?: TargetName[];
+    /** Filled as each target's run starts, for a test that looks before the run ends. */
+    started?: TargetName[];
   },
   root = tmp('lynkeus-on-'),
 ) => {
   const ctx = ctxIn(root, { on: 'all', jobs: 2, verbose: o.verbose }, o.signal);
-  const started: TargetName[] = [];
+  const started: TargetName[] = o.started ?? [];
   const seen: { target: TargetName; flags: Ctx['flags']; signal?: AbortSignal }[] = [];
   const outcome = await runOnTargets(ctx, {
-    targets: ['simulator', 'fastsim', 'headless'],
+    targets: o.targets ?? ['simulator', 'fastsim', 'headless'],
     cases: (o.cases ?? ['login']).map((id) => ({ id })),
     plan: async (t) => o.plans[t] ?? { unavailable: 'nothing here' },
     run: async (sub, t) => {
@@ -206,6 +209,36 @@ test('every target that can run takes the cases at once; one that cannot is said
   assert.equal(status.total, 2);
   assert.equal(status.jobs, 3);
   assert.equal(status.passed, 2);
+});
+
+test('the device targets run one after the other, since their apps dial one port; hosts run beside them', async () => {
+  const soFar: TargetName[] = [];
+  let release: () => void = () => undefined;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const run = onTargets({
+    plans: { ios: { flags: { jobs: 1 }, jobs: 1 }, android: { flags: { jobs: 1 }, jobs: 1 }, headless: host() },
+    results: {
+      ios: { code: 0, reports: [passed('login')], notes: [] },
+      android: { code: 0, reports: [passed('login')], notes: [] },
+      headless: { code: 0, reports: [passed('login')], notes: [] },
+    },
+    hold,
+    targets: ['ios', 'android', 'headless'],
+    started: soFar,
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const early = [...soFar];
+  release();
+  const { outcome, started, ctx } = await run;
+  assert.deepEqual(early.sort(), ['headless', 'ios']);
+  assert.deepEqual(started.sort(), ['android', 'headless', 'ios']);
+  assert.equal(outcome.code, 0);
+  assert.ok(
+    ctx.said.some((l) => l.startsWith('ios and android run one after the other: their apps dial the same driver port')),
+    ctx.said.join('\n'),
+  );
 });
 
 test('a one-target failure says where the app stood in one line, and does not suggest running that target alone', async () => {
@@ -588,7 +621,7 @@ test('--on refuses the flags that pick one place to run, and names that are not 
   assert.match(unknown.text ?? '', /^--on web: not a target/);
 });
 
-test('--on ios,android runs on the iOS Simulator and the Android emulator side by side, each app on its own connection', async () => {
+test('--on ios,android runs on the iOS Simulator and the Android emulator, each app on its own connection', async () => {
   const ios = simulatorProject({ native: true, commands: [], platform: 'ios' });
   const android = simulatorProject({ native: true, commands: [], platform: 'android' });
   const apps = [await ios.base.device(), await android.base.device()];

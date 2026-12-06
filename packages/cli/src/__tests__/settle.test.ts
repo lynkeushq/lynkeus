@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Element, Screen } from 'lynkeus-protocol';
 
 import { settleOnWallClock } from '../cases/runner.js';
-import { awayAfter, settledScreen, untilUncovered } from '../commands/drive.js';
+import { awayAfter, coveredRefusal, settledScreen, untilUncovered } from '../commands/drive.js';
 import type { Device } from '../device/driver.js';
 import { awayNote } from '../runtime.js';
 
@@ -114,6 +114,27 @@ test('a press waits no transition out under a view the app did not draw: it stay
   await untilUncovered(device, { testId: 'logout' });
   assert.equal(finds, 1);
   assert.ok(Date.now() - began < 500, `took ${Date.now() - began} ms`);
+});
+
+test('a press on a control still covered once the wait ran out is refused, naming what covers it', async () => {
+  const sheet: Element = { i: 5, kind: 'view', testId: 'promo-sheet', frame: { x: 0, y: 400, w: 390, h: 444 }, enabled: true, depth: 1 };
+  const under = { ...button(true), coveredBy: 5 };
+  const device = {
+    idle: async () => ({ commit: 1, idle: true }),
+    waitFor: async () => ({ waitedMs: 0 }),
+    screen: async () => screenOf([under, sheet]),
+    server: { call: async () => under },
+  } as unknown as Device;
+  assert.equal(
+    await coveredRefusal(device, { testId: 'logout' }, 200),
+    '#logout is covered by #promo-sheet at 0,400 390×444, still after 0.2 s: a tap there reaches that instead, and nothing would be pressed. Close or wait out what covers it (press it, `back`), or pass --covered to tap the point anyway',
+  );
+  // Clear, or covered only by the keyboard the press closes first: pressed.
+  const clear = { ...device, server: { call: async () => button(false) } } as unknown as Device;
+  assert.equal(await coveredRefusal(clear, { testId: 'logout' }, 200), undefined);
+  const field: Element = { ...button(false), i: 1, kind: 'input', testId: 'email', focused: true };
+  const typing = { ...device, screen: async () => screenOf([field, button(true)]), server: { call: async () => button(true) } } as unknown as Device;
+  assert.equal(await coveredRefusal(typing, { testId: 'logout' }, 200), undefined);
 });
 
 const phone = (appState: string) => {

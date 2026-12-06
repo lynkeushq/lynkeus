@@ -70,6 +70,8 @@ Test each platform on its own: an iOS run tells you nothing about Android.
 
 **`[FastSim: X.getConstants() answered nothing …]` … `"main" has not been registered`.** The app read a constant of its native module `X` while it loaded, and FastSim had no value for it. The message names the package and the constants. Give them a value in `cases.nativeMocks`, for example `"DeviceInfo.model": { "value": "Pixel 8" }`, and run again.
 
+**`nativeMocks not in place when the app read them on Lynkeus FastSim`.** `cases.nativeMocks` sets those keys, yet the app read them before they took effect. That happens with a value read while the bundle's modules load, such as a config library that calls `getConfig()` at import. Lynkeus hands every FastSim host the mocks in its environment when the host starts (`case run`, `ci` and `fastsim start` alike), but the FastSim kit 2026.11.27 and older applies them only after the first module has run. Install a newer kit with `lynkeus fastsim install --platform <ios|android>` and run again.
+
 **`A step only the person can do: run lynkeus login in a terminal ...`** (exit code 2). There is no key and no valid sign-in, and nobody at a terminal to sign in. Run `lynkeus login` yourself, or set `LYNKEUS_CLOUD_KEY`.
 
 **The service refuses the key, the sign-in or the organization.** Your organization does not have FastSim enabled, or the key was not made for it. Write to [admin@lynkeus.io](mailto:admin@lynkeus.io).

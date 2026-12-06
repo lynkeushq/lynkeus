@@ -15,6 +15,9 @@
 - An expired or refused sign-in with nobody at a terminal exits 2 (was 1). Run `lynkeus login` in a terminal.
 - `case run --push` without a reports key runs the cases and keeps their exit code (it exited 2); a failed upload ends with `⚠ report not uploaded`.
 - The pull request comment's download link points at the uploaded artifact. Regenerate the workflow with `ci setup --write --force`.
+- A step-level `on: ios` or `on: android` holds only on a device (Simulator, emulator, phone), as in a case's `targets:`; it no longer holds on the headless host or FastSim when they lay out for that platform. Write `on: platform:ios` for the old meaning, or `fastsim:ios` / `headless:ios` for one host.
+- `app.press` (and `press`) on a target still covered once its wait runs out fails, naming what covers it (`#logout is covered by #promo-sheet at 0,400 390×444`), instead of passing with nothing pressed. Add `covered: true` (`--covered`) to tap it anyway; `js: true` ignores covering.
+- `case run --on ios,android` runs the two device targets one after the other (it says so); both apps dial one driver port, and run at once a relaunch could land on the other's connection. Host targets still run beside them.
 - `smoke --json` and its `summary.json` are an object, `{ results, skipped, stopped? }`, not the array of results: `skipped` lists the routes not opened for want of params and why, `stopped` why the run ended early and the routes it did not try. A run that stopped early exits 1.
 
 ### Added
@@ -26,7 +29,7 @@
 - `lynkeus cloud` (`cloud` MCP tool) lists the reports service's tools or calls one with `--args <json>`, including pass-rate, timing, flaky-case and event trends.
 - `lynkeus setup [--platform] [--rebuild] [--targets]` connects an app in one call: init, device, Metro, CocoaPods, dev build, launch and `status`. New `avd` config key.
 - `cases.targets` declares where cases must pass (a case's `targets:` frontmatter overrides it); `case run --on targets` runs each case there and nowhere else.
-- `case run --on` takes `ios`, `android`, `fastsim:ios`, `fastsim:android`, `headless` or a list, runs them side by side, and answers one line per case per target; `--brief` lists only failures.
+- `case run --on` takes `ios`, `android`, `fastsim:ios`, `fastsim:android`, `headless` or a list, runs them side by side (the two device targets in turn), and answers one line per case per target; `--brief` lists only failures.
 - `lynkeus evidence` runs cases with a frame per step, a film and `report.html`, flags frames that look wrong, and writes a `contact.jpg` sheet per case.
 - Every `case run --out` writes an offline `report.html` (`lynkeus report html <dir>`, `report_html`; `--embed` inlines frames, `--embed-film` the film), and `--video` now films Simulators, emulators and phones.
 - `lynkeus ci setup` (`ci_setup`) plans and, with `--write`, writes a CI workflow; `map ci --cases` adds a `ci --affected` job; `ci --affected --on-diff-error fail|all` handles a diff git cannot make.
@@ -72,6 +75,12 @@
 - `login` and `fastsim install` use lynkeus.io or the service you signed in to, not `LYNKEUS_REPORTS_URL`; `--cloud` names another.
 
 ### Fixed
+
+- `on:` blocks may nest: a step inside runs where every condition around it holds (it failed with "a step must be one step"). `--dry-run` refuses an unknown `on:` condition and a broken block, in a case and in the macros it calls.
+- `case impact` finds a translation key named under a namespace or key prefix the file binds: `useTranslation('screens.profile')`, `withTranslation('ns')` or `{ keyPrefix }` with `t('changePin')`, as well as `t('ns:key')`.
+- An `optional: true` press whose target is not in the app's tree is skipped as absent within a second, saying so, even on a screen that keeps changing; only a target in the tree (moving or covered) gets the whole `timeoutMs`.
+- `ci setup` and `status` count headless and FastSim passes kept in run folders under `.lynkeus/runs` (an `--on` run's target folders included), not only the flake ledgers' latest outcomes.
+- `fastsim start` hands its host `cases.nativeMocks` and `cases.nativeViews` in its environment, as `case run` does, so a value read at import is in place. A FastSim read of a key `nativeMocks` sets is reported as `nativeMocks not in place …`, with the newer kit to install (2026.11.27 and older apply mocks after the first module ran).
 
 - `smoke` no longer opens a route whose screen reads `route.params` with no default (`route.params.id`, `const { id } = route.params`, `'id' in route.params`), whatever its params type says. A route that threw a TypeError when opened without params is counted with those that need params and named with the error, not as a failure.
 - `why` names an action that changed nothing first: when a swipe (checked on every run) or another action (checked when frames are kept) left the screen as it was, the next failure's reasons start with "the step before it changed nothing on screen (step N, …)", before any request error.

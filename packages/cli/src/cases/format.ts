@@ -39,18 +39,25 @@ export const stepOf = (item: unknown, where = 'a step'): Step => {
   return { verb: keys[0]!, value: (item as Record<string, StepValue>)[keys[0]!]! };
 };
 
+/**
+ * One entry of a step list: a step, or an `on` block of them, blocks inside blocks included. A step inside nested
+ * blocks runs where every condition around it holds: their `on` joined with `&`.
+ */
+const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
+  const entry = item as Record<string, unknown> | null;
+  if (entry && typeof entry === 'object' && !Array.isArray(entry) && 'do' in entry) {
+    if (typeof entry.on !== 'string') throw new Error(`${where} has \`do\` without \`on\``);
+    const on = outer ? `${outer}&${entry.on}` : entry.on;
+    const inner = Array.isArray(entry.do) ? entry.do : [entry.do];
+    return inner.flatMap((s, j) => blockSteps(s, `${where}.do[${j}]`, on));
+  }
+  return [{ ...stepOf(item, where), ...(outer ? { on: outer } : {}) }];
+};
+
 const stepsOf = (list: unknown, file: string, section: string): Step[] => {
   if (list === undefined || list === null) return [];
   if (!Array.isArray(list)) throw new Error(`${file}: ${section} is not a list`);
-  return list.flatMap((item, i) => {
-    const entry = item as Record<string, unknown> | null;
-    if (entry && typeof entry === 'object' && 'do' in entry) {
-      if (typeof entry.on !== 'string') throw new Error(`${file}: ${section}[${i}] has \`do\` without \`on\``);
-      const inner = Array.isArray(entry.do) ? entry.do : [entry.do];
-      return inner.map((s, j) => ({ ...stepOf(s, `${file}: ${section}[${i}].do[${j}]`), on: entry.on as string }));
-    }
-    return [stepOf(item, `${file}: ${section}[${i}]`)];
-  });
+  return list.flatMap((item, i) => blockSteps(item, `${file}: ${section}[${i}]`));
 };
 
 // `# 3 A wrong PIN`, or `# 3b …`: a comment line that opens a numbered section of the steps.
@@ -186,10 +193,12 @@ export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = 
     const body = macros[step.verb];
     if (!body || within.includes(step.verb)) return [step];
     const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
-    const inner = body.flatMap((raw) => {
+    const open = (raw: unknown): unknown[] => {
       const entry = raw as Record<string, unknown> | null;
-      const items = entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]) : [raw];
-      return items.flatMap((item) => {
+      return entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap(open) : [raw];
+    };
+    const inner = body.flatMap((raw) => {
+      return open(raw).flatMap((item) => {
         try {
           const sub = stepOf(item);
           return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(step.on ? { on: step.on } : {}) }];

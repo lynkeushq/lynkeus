@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import type { RequestRecord, Screen } from 'lynkeus-protocol';
+import type { Element, RequestRecord, Screen } from 'lynkeus-protocol';
 
 import { driveCommands } from '../../commands/drive.js';
 import { osCommands } from '../../commands/os.js';
@@ -425,6 +425,50 @@ test('an optional press waits for a target that is there but moving, and says so
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('an optional press whose target is not in the tree is called absent within a second, even on a screen that keeps changing', async () => {
+  const c = parseCase('---\nid: opt-absent\n---\nsteps:\n  - app.press: { target: "#nowhere", optional: true, timeoutMs: 27000 }\n', 'opt-absent.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const waits: number[] = [];
+  (device as unknown as { idle: () => Promise<unknown> }).idle = async () => ({ commit: 9, idle: false });
+  (device as unknown as { waitFor: (p: { timeoutMs: number }) => Promise<never> }).waitFor = async (p) => {
+    waits.push(p.timeoutMs);
+    throw new Error('Timed out');
+  };
+  const t0 = Date.now();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped'],
+  );
+  assert.deepEqual(waits, [300]);
+  assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #nowhere \(optional\) was skipped as absent: not in the app's tree within 1 s/);
+});
+
+test('a press on a target still covered once its wait ran out fails, naming the cover, unless the step says covered: true', async () => {
+  const c = (extra: string) => parseCase(`---\nid: covered\n---\nsteps:\n  - app.press: { target: "#refresh", timeoutMs: 300${extra} }\n`, 'covered.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const sheet: Element = { i: 7, kind: 'view', testId: 'promo-sheet', enabled: true, depth: 1, frame: { x: 0, y: 400, w: 390, h: 444 } };
+  const screenOf = device.screen;
+  device.screen = async () => {
+    const s = await screenOf();
+    return { ...s, elements: [{ ...s.elements[0]!, covered: true, coveredBy: 7 }, s.elements[1]!, sheet] };
+  };
+  const call = device.server.call;
+  device.server.call = (async (method: string, params: { testId?: string }) =>
+    method === 'find' && params.testId === 'refresh' ? (await device.screen()).elements[0] : call(method, params)) as typeof call;
+  const report = await runCase(c(''), { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error ?? '', /^#refresh is covered by #promo-sheet at 0,400 390×444: a tap there reaches that instead/);
+  assert.equal(calls.filter((x) => x.method === 'press').length, 0);
+  const anyway = await runCase(c(', covered: true'), { base, config, fixtures });
+  assert.equal(anyway.result, 'passed', JSON.stringify(anyway.steps));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 1);
+});
+
 test('an optional press is skipped when its one-time control disappears before the native tap', async () => {
   const c = parseCase('---\nid: opt-race\n---\nsteps:\n  - app.press: { target: "#refresh", optional: true }\n', 'opt-race.md');
   const { base } = fakeApp();
@@ -651,6 +695,57 @@ test('a step kept to a device is skipped on a host, and one kept to the host run
     ['skipped', 'passed', 'passed'],
   );
   assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
+test('on: ios is a Simulator or phone, never a host that reports ios; platform:ios is either; nested blocks need both', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  // The headless host reports the platform it lays out for.
+  (device as unknown as { server: { hello: unknown } }).server.hello = { platform: 'ios', native: false, commands: [] };
+  const c = parseCase(
+    `---
+id: t
+---
+steps:
+  - on: ios
+    do: { app.press: "#nowhere" }
+  - on: platform:ios
+    do:
+      - on: headless
+        do: { app.press: "#refresh" }
+      - on: device
+        do: { app.press: "#nowhere" }
+  - app.see: { text: "25 points" }
+`,
+    't.md',
+  );
+  assert.deepEqual(
+    c.steps.map((s) => s.on),
+    ['ios', 'platform:ios&headless', 'platform:ios&device', undefined],
+  );
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped', 'passed', 'skipped', 'passed'],
+  );
+  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
+test('a dry run refuses an unknown on condition and a broken block inside a macro, and takes a nested one', async () => {
+  const { base } = fakeApp();
+  const macros = {
+    'app.scan': [{ on: 'device', do: [{ on: 'ios', do: [{ exec: 'xcrun simctl help' }] }] }],
+    'app.broken': [{ on: 'device', do: [{ on: 'ios', 'app.press': '#x' }] }],
+  };
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.scan\n  - app.broken\n  - on: simulator\n    do: { app.back: null }\n', 't.md');
+  const report = await runCase(c, { base, config: { ...config, macros }, fixtures, dry: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'failed', 'failed'],
+  );
+  assert.match(report.steps[1]!.error ?? '', /app\.broken\[0\]\.do\[0\] has `do` without|must be one step/);
+  assert.match(report.steps[2]!.error ?? '', /^on: simulator is no condition/);
 });
 
 test('a step the host cannot do stops the case without failing it', async () => {
