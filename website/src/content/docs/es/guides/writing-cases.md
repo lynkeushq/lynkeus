@@ -141,6 +141,8 @@ steps:
   - app.mock: clear
 ```
 
+La ruta lleva el método y el camino de la petición, más la query si importa (`"GET /api/orders?page=2"`), y vale para cualquier servidor. Si escribes la URL completa, con `https://` y el dominio, el caso no corre: Lynkeus lo rechaza antes de empezar y te muestra cómo escribir la ruta, porque así no coincidiría con ninguna petición.
+
 Con `lost: true`, la petición sale y el servidor la recibe y actúa, y lo que se pierde es la respuesta: a la app le llega un fallo de red, como si la conexión se hubiera caído a medio camino. Es la forma de probar qué hace la app cuando cree que algo falló y en el backend ya ocurrió (un pedido, un pago):
 
 ```yaml
@@ -392,7 +394,7 @@ npx lynkeus case run --jobs 2 --ports 8123,8124
 
 Los casos más largos empiezan primero, para que los trabajos terminen juntos; `--in-order` respeta el orden dado. Sin `--ports`, Lynkeus elige puertos libres después del que usa la app conectada y los muestra al empezar. Si `--ports` trae menos puertos que trabajos verás `--jobs and --host-command need a driver port per job: --ports with 2`.
 
-Los casos que corren uno al lado del otro comparten el backend. Un caso que cambia lo que ven todos (un flag global, un ajuste para todos los usuarios) rompería a los que corren a su lado: un inicio de sesión que debía rechazarse entra porque otro caso encendió el flag. Márcalo con `exclusive: true` en su encabezado y corre solo: espera a que terminen los que están en curso, ningún otro empieza hasta que termina, y su `setup` nunca se prepara por adelantado.
+Los casos que corren uno al lado del otro comparten el backend. Un caso que cambia lo que ven todos (un flag global, un ajuste para todos los usuarios) rompería a los que corren a su lado: un inicio de sesión que debía rechazarse entra porque otro caso encendió el flag. Márcalo con `exclusive: true` en su encabezado y corre solo: espera a que terminen los que están en curso, ningún otro empieza hasta que termina, y su `setup` nunca se prepara por adelantado. Con `--on`, eso vale para todos los destinos a la vez: mientras el caso corre en FastSim iOS, tampoco corre nada en FastSim Android.
 
 ```yaml
 ---
@@ -400,6 +402,8 @@ id: login-blocked-by-flag
 exclusive: true
 ---
 ```
+
+Sumar trabajos no siempre acelera la corrida, porque todas las apps le hablan al mismo backend. Un servidor de desarrollo local (un solo proceso que recarga el código cuando cambia) suele aguantar unas dos apps a la vez. Con más, las peticiones tardan varios segundos o responden 503 o 429, los inicios de sesión vencen y los toques se quedan esperando datos: la corrida tarda más y falla más. Antes de subir, mide la suite con `--jobs 1` y con `--jobs 2`, y recuerda que con `--on` cada destino suma esa misma cantidad de apps. Un backend levantado como en producción (el código cargado una vez, varios workers) soporta más.
 
 `--host-command <comando>` va un paso más allá: arranca un host nuevo para cada caso y lo detiene al terminar. En el comando, `{port}` es el puerto al que debe marcar el host y `{job}` el número de trabajo.
 

@@ -165,16 +165,32 @@ const nearestControls = (sought: string, els: Element[]): { near: boolean; named
   return { near: close.length > 0, named: [...new Set(shown.map(named))] };
 };
 
-/** The text on screen closest to the one sought, when one is close enough. */
-const closestText = (sought: string, texts: string[]): string | undefined => {
+/** A testId's words: `preference-security-settings-item` and `securitySettingsItem` both hold "security" and "settings". */
+const idWords = (id: string): Set<string> => words(fold(id.replace(/([a-z\d])([A-Z])/g, '$1 $2')));
+
+/**
+ * The text on screen closest to the one sought, when one is close enough, with the testId of the element that shows it.
+ * Texts as close as each other ("Security" and "Settings" for "Security settings") are told apart by the element's
+ * testId holding the sought words (`#preference-security-settings-item`), then by being a control rather than a label
+ * (a header), then by fewer edits.
+ */
+const closestText = (sought: string, els: Element[]): { text: string; testId?: string } | undefined => {
   const want = fold(sought);
-  let best: { text: string; score: number } | undefined;
-  for (const t of new Set(texts)) {
-    if (t === sought) continue;
-    const score = closeness(fold(t), want);
-    if (score > 0 && (!best || score > best.score)) best = { text: t, score };
-  }
-  return best?.text;
+  const wanted = [...words(want)];
+  const ranked = els
+    .filter((el) => !el.hidden || el.hidden === 'inert')
+    .flatMap((el) => {
+      const text = el.text ?? el.accessibilityLabel;
+      if (!text || text === sought) return [];
+      const score = Math.round(closeness(fold(text), want) * 1000);
+      if (score <= 0) return [];
+      const ids = el.testId ? idWords(el.testId) : undefined;
+      const named = ids && wanted.length ? wanted.filter((w) => ids.has(w)).length / wanted.length : 0;
+      return [{ text, testId: el.testId, score, named, control: el.kind === 'text' ? 0 : 1, edits: distance(fold(text), want) }];
+    })
+    .sort((a, b) => b.score - a.score || b.named - a.named || b.control - a.control || a.edits - b.edits);
+  const best = ranked[0];
+  return best && { text: best.text, ...(best.testId ? { testId: best.testId } : {}) };
 };
 
 const clip = (line: string) => {
@@ -422,10 +438,7 @@ export const explain = (e: Evidence): Finding[] => {
       });
     if (!sought && text) {
       const want = fold(text);
-      const near = closestText(
-        text,
-        els.map((el) => el.text ?? el.accessibilityLabel).filter((t): t is string => !!t),
-      );
+      const near = closestText(text, els);
       const change = e.sourceDiff ? textChangeIn(e.sourceDiff, text) : undefined;
       const where =
         change &&
@@ -439,11 +452,11 @@ export const explain = (e: Evidence): Finding[] => {
           );
       // Only a list is of items to pick among: one text of its kind is the same one reworded.
       const alike = kin.length >= 2 ? kin : [];
-      const reworded = near ?? (kin.length === 1 ? kin[0] : undefined);
+      const reworded = near ?? (kin.length === 1 ? { text: kin[0]! } : undefined);
       if (reworded && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded)} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded.text)}${reworded.testId ? ` (#${reworded.testId})` : ''} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)

@@ -139,6 +139,8 @@ The longest cases start first, so the jobs finish together (`--in-order` keeps t
 
 The jobs share one backend. A case that changes what every case sees, such as a global feature flag, declares `exclusive: true` in its frontmatter and runs alone: it waits for the cases in flight to end, no other case starts until it has ended, and its setup is never made ahead. A case waiting to run alone goes before the cases asked for after it.
 
+The backend also sets how many hosts are worth starting. A development server that reloads code as it changes often keeps up with about two apps at once; with more, requests slow to seconds or answer 503 and the run gets longer, not shorter. Size `hosts.count` against the backend the job starts: time the suite with `--jobs 1` and `--jobs 2` first. The time `ci setup` estimates divides the cases' past times by the hosts and says it assumes the backend keeps up; `case status` says when the cases of a running suite take longer than their past runs, and stretches the time left to match.
+
 A long-lived host clears what the app's jest mocks record about their calls every 10 s, which was most of what made its heap grow. What is left grows slowly: a runner that drives hundreds of cases on one host can still restart it when `npx lynkeus call memory` reports too much.
 
 ## Run the suite with `lynkeus ci`

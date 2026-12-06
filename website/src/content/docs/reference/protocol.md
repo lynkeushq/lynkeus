@@ -66,6 +66,7 @@ Neither side ever sends the token. Each proves that it holds it, with an HMAC-SH
 | `agentVersion` | string | The release of `lynkeus-agent` in the app. Absent from older agents. |
 | `appId` | string | The app's own bundle identifier (iOS) or application id (Android). The CLI uses it to bring the app back or relaunch it when neither `app` in `lynkeus.config.json` nor `--app` gives one. Absent from older agents and from hosts with none. |
 | `js` | object | How old the JavaScript the app runs is, in ms before this message: `loadedMs` since the bundle loaded, `refreshedMs` since a Fast Refresh last applied an edit (absent when none has). Ages, not instants, so a device clock that differs from the computer's does not matter. `ping` answers it too. `case run` compares it with the app's newest source file and warns when the app on a device runs older code. Absent from older agents. |
+| `heartbeatMs` | number | How often the app sends `heartbeat` while it runs a command. Absent from agents that send none. |
 | `platform` | string | `ios`, `android`, or whatever the host reports. |
 | `native` | boolean | Whether touch synthesis is compiled in, so that presses are real touches. Debug builds only. |
 | `commands` | string[] | The commands the app answers beyond the core methods: the ones it registered with `qa.register`, and the built-in ones. The driver calls them like any method. |
@@ -103,6 +104,16 @@ Whenever the focused route may have changed, the app sends:
 ```json
 { "event": "navigation", "route": "Auth.Login" }
 ```
+
+### 5. The app beats while it runs a command
+
+While at least one request is in progress, the app sends this every `heartbeatMs` (1000 ms), where `running` is how many requests it is working on:
+
+```json
+{ "event": "heartbeat", "running": 1 }
+```
+
+A heartbeat proves the app's JavaScript thread is free. When a call times out, the driver uses it to say why: heartbeats came, so the command itself was still waiting; or nothing came, so that thread was blocked. In both cases the driver waits up to half the call's timeout more (10 s at most) before giving up, since the answer may still come. A driver that does not know the event ignores it.
 
 ## Requests and responses
 

@@ -33,7 +33,7 @@ import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../co
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
-import { appStamp, caseVersion, Flakes, runTargetOf, whereOf } from '../cases/flakes.js';
+import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
 import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
@@ -758,8 +758,11 @@ const backendHosts = (apiUrl: string | undefined): string[] => {
   }
 };
 
-/** One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on` runs it beside others. */
-const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<SuiteResult> => {
+/**
+ * One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on`
+ * runs it beside others, and `as.turns` is the turns those runs share, so an exclusive case runs alone on every target.
+ */
+const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {}): Promise<SuiteResult> => {
   const config = ctx.config.cases ?? {};
   const home = config.base ?? ctx.root;
   const files = caseFiles(ctx.args, home, config.dir);
@@ -1266,7 +1269,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           )
         : undefined;
     let next = 0;
-    const turns = new Turns();
+    const turns = as.turns ?? new Turns();
     // The shared hosts that have served a case: the next case on one starts with a reset.
     const served = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
@@ -1278,7 +1281,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
           const lines: string[] = [];
           // With several jobs a case's lines are held and printed together, not interleaved.
           const log = jobs > 1 ? (line: string) => lines.push(line) : ctx.err;
-          if (c.exclusive && turns.busy(true)) ctx.err(`… ${c.id} runs alone: waiting for the cases in flight to end`);
+          if (c.exclusive && turns.busy(true)) ctx.err(`… ${c.id} runs alone: waiting for the cases in flight${as.turns ? ' on every target' : ''} to end`);
           const release = await turns.take(!!c.exclusive);
           try {
             log(`▶ ${c.id}${c.title ? ` — ${c.title}` : ''}`);
@@ -1668,6 +1671,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName } = {}): Promise<Sui
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
+    ...infrastructureNote(reports),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
     ...iterationHints({
       reports,
@@ -2014,6 +2018,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const portsOf = (t: TargetName) => hostPorts.slice(hostTargets.indexOf(t) * jobs, (hostTargets.indexOf(t) + 1) * jobs);
   const out = typeof ctx.flags.out === 'string' ? ctx.flags.out : undefined;
   const ledger = typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : path.join('.lynkeus', 'flakes.json');
+  const turns = new Turns();
   const own = (t: TargetName): FlagValues => ({
     ...Object.fromEntries(ONE_PLACE.map((f) => [f, undefined])),
     ...(out ? { out: path.join(out, targetSlug(t)) } : {}),
@@ -2108,7 +2113,8 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
     ...(declared ? { declared: true } : {}),
     plan,
-    run: (sub, target) => runSuite(sub, { target }),
+    // The targets share one backend: a case that changes what every case sees runs with no other case on any of them.
+    run: (sub, target) => runSuite(sub, { target, turns }),
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,

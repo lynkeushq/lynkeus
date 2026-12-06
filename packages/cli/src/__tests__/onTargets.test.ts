@@ -808,6 +808,41 @@ test('FastSim targets run together keep the app’s storage apart, each case in 
   for (const file of files) assert.ok(!fs.existsSync(path.dirname(file)), `${file} is left behind`);
 });
 
+test('an exclusive case runs alone across targets: FastSim iOS and Android never run it at once', { timeout: 30_000 }, async () => {
+  const root = tmp('lynkeus-on-exclusive-');
+  const kits = tmp('lynkeus-on-exclusive-kits-');
+  const said = path.join(kits, 'said.txt');
+  for (const platform of ['ios', 'android'])
+    fs.writeFileSync(
+      path.join(kit(kits, platform), 'bin', 'fastsim-run'),
+      `#!/bin/sh\necho "${platform} in" >> "${said}"; sleep 0.6; echo "${platform} out" >> "${said}"\nexit 3\n`,
+      {
+        mode: 0o755,
+      },
+    );
+  const future = Date.now() / 1000 + 60;
+  bundle(root, 'fastsim-ios', 'ios', future);
+  bundle(root, 'fastsim-android', 'android', future);
+  fs.mkdirSync(path.join(root, 'cases'));
+  fs.writeFileSync(path.join(root, 'cases', 'flag.md'), '---\nid: flag\nexclusive: true\n---\nsteps:\n  - app.see: { route: Login }\n');
+  const before = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    await execute(['case', 'run', '--on', 'fastsim:ios,fastsim:android', '--once', '--host-timeout', '3000'], {
+      ...ctxIn(root),
+      config: { cases: { dir: 'cases' } },
+      forPort: (() => ({ base: { ...ctxIn(root), device: async () => Promise.reject(new Error('no app')) }, stop: async () => undefined })) as never,
+    });
+  } finally {
+    if (before === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = before;
+  }
+  const lines = fs.readFileSync(said, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 4, lines.join('\n'));
+  const first = lines[0]!.split(' ')[0];
+  assert.deepEqual(lines.slice(0, 2), [`${first} in`, `${first} out`], lines.join('\n'));
+});
+
 test('a case that passed on its retry says how its first try failed, and that it began in another state when it did', () => {
   const first: SuiteReport = {
     ...failed('article-list'),

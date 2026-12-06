@@ -159,6 +159,17 @@ test('mock --lost refuses a status, a body or a delay, which a lost answer would
   await assert.rejects(Promise.resolve(mock.run(ctx({ lost: true }))), /no app/);
 });
 
+test('mock refuses a full URL before it reaches the app, and names the path to write', async () => {
+  const mock = osCommands.find((c) => c.name === 'mock')!;
+  const ctx = (route: string, flags: Record<string, unknown> = {}) =>
+    ({ args: [route], flags: { status: 200, ...flags }, device: () => Promise.reject(new Error('no app')) }) as unknown as Parameters<typeof mock.run>[0];
+  const refused = (await mock.run(ctx('GET https://api.example.com/v1/me'))) as { code?: number; text?: string };
+  assert.equal(refused.code, 2);
+  assert.match(refused.text ?? '', /is a full URL.*write "GET \/v1\/me"/);
+  assert.equal(((await mock.run(ctx('https://api.example.com/v1/me', { hold: true }))) as { code?: number }).code, 2);
+  await assert.rejects(Promise.resolve(mock.run(ctx('GET /v1/me'))), /no app/);
+});
+
 test('os language takes the app, as the CLI flag does', () => {
   const language = osCommands.find((c) => c.name === 'os language');
   assert.ok(language?.flags?.app);

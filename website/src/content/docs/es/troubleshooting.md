@@ -380,6 +380,17 @@ En `smoke` y `crawl`, entrégales el objetivo que la delata y el flow que la res
 npx lynkeus crawl --overlay-when '#key-1' --overlay-flow flows/keypad.json
 ```
 
+### `press timed out after 20000ms and 10000ms more: …`
+
+**Por qué pasa.** La app no contestó a tiempo, ni siquiera en la prórroga. Cuando la app podría seguir trabajando en la llamada, Lynkeus espera la mitad del timeout más (como mucho 10 s) antes de rendirse. El final del mensaje dice cuál fue el caso:
+
+- **`nothing came from the app meanwhile, not even its heartbeat`**: el hilo de JavaScript de la app estuvo bloqueado todo ese tiempo. Lo típico es un render largo en una máquina cargada, con muchos hosts a la vez o un backend lento que manda todos los datos juntos.
+- **`the app's JavaScript was free the whole time (its heartbeats came)`**: la app estaba libre, y lo que esperaba era el propio comando: que la pantalla se quedara quieta, una petición o el host.
+
+En los dos casos el comando puede haber hecho su trabajo: el toque quizá llegó y cambió la pantalla.
+
+**Cómo se arregla.** Antes de culpar al toque, mira en qué pantalla está la app en el paso siguiente. Si pasa con `--jobs`, baja la cantidad de hosts: un backend de desarrollo suele aguantar unas dos apps a la vez. Si el comando estaba esperando, `lynkeus requests` muestra qué petición tardó.
+
 ### Un texto cambiado sigue pasando, o se sigue viendo el viejo
 
 **Qué ves.** Cambiaste un texto (una traducción, un valor de configuración) y el caso que comprueba el texto viejo sigue pasando. `case run` empieza con `⚠ build/i18n/en.json is older than src/i18n/en.json, and differs from it`.

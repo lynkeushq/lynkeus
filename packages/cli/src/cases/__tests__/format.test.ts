@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { caseArtifactId, dig, duplicateIds, interpolate, matcherOf, matches, parseCase, readCases } from '../format.js';
+import { caseArtifactId, dig, duplicateIds, fullUrlRoute, interpolate, matcherOf, matches, parseCase, readCases } from '../format.js';
 
 const CASE = `---
 id: gift
@@ -35,6 +35,17 @@ test('a case is its frontmatter, its setup, its steps and what it expects', () =
 test('a file without frontmatter, or a step with two verbs, is refused with its place', () => {
   assert.throws(() => parseCase('steps: []', 'x.md'), /x\.md: no frontmatter/);
   assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - { a: 1, b: 2 }\n', 'x.md'), /steps\[0\] must be one step/);
+});
+
+test('a mock route that is a full URL is refused when the case is read, with the path to write', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET https://auth.example.com/api/v1/apps/abc?x=1", body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock route "GET https:\/\/auth\.example\.com\/api\/v1\/apps\/abc\?x=1" is a full URL.* write "GET \/api\/v1\/apps\/abc\?x=1"/,
+  );
+  assert.throws(() => parseCase('---\nid: x\n---\nsetup:\n  - app.mock: "https://example.com"\n', 'x.md'), /write "\/"/);
+  assert.equal(fullUrlRoute('GET /api/v1/apps/abc'), undefined);
+  assert.equal(fullUrlRoute('^/api/.*'), undefined);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: "POST /login"\n', 'x.md').steps.length, 1);
 });
 
 test('a path reads into lists, and a star collects from every element', () => {

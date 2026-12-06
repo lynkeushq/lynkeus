@@ -153,7 +153,12 @@ const declaredList = (config: LynkeusConfig): string => {
  */
 const timeLine = (time: ReturnType<typeof caseSeconds>, jobs: number): string => {
   if (time.seconds === undefined) return `${time.cases} case(s), none timed here yet: none has passed on these targets on this machine`;
-  const about = `about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer)`;
+  // Hosts side by side share the backend: dividing by them holds only while it keeps up.
+  const shared =
+    jobs > 1
+      ? `; it assumes the backend keeps up with ${jobs} apps at once: a development server often serves about 2 before its requests slow to seconds or answer 503 or 429, and past that more hosts make the run longer, so time \`--jobs 1\` and \`--jobs ${jobs}\` against the backend the job uses`
+      : '';
+  const about = `about ${Math.ceil(time.seconds / jobs)} s on ${jobs} hosts (${estimateSource(time)}; a diff reaching fewer runs fewer${shared})`;
   if (time.timed! >= time.cases) return `all ${time.cases} cases ${about}`;
   return `${time.timed} of ${time.cases} cases ${about}; the other ${time.cases - time.timed!} have not passed on these targets here, so the estimate leaves them out`;
 };

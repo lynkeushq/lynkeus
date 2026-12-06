@@ -63,6 +63,9 @@ export type Socket = {
 
 const OPEN = 1;
 const EAGER_MS = 3000;
+// While a command runs, a beat this often tells the driver the JavaScript thread is free and the command still waiting:
+// a call that hears none for its whole timeout found that thread blocked.
+const HEARTBEAT_MS = 1000;
 const REPLAY_WINDOW = 64;
 // Reads would drown the timeline; only actions are worth a line.
 const DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
@@ -185,6 +188,7 @@ export const start = (given: ClientOptions): (() => void) => {
     ...(typeof AppState.currentState === 'string' ? { appState: AppState.currentState } : {}),
     locale: deviceLocale(),
     js: jsAge(),
+    heartbeatMs: HEARTBEAT_MS,
     ...proof,
   });
 
@@ -197,6 +201,14 @@ export const start = (given: ClientOptions): (() => void) => {
   const replies = new Map<string, Response>();
   const running = new Map<string, Promise<void>>();
   let session = '';
+  let beating: ReturnType<typeof setInterval> | null = null;
+  const stopBeating = () => {
+    if (beating) clearInterval(beating);
+    beating = null;
+  };
+  const startBeating = () => {
+    beating ??= setInterval(() => (running.size ? send({ event: 'heartbeat', running: running.size }) : stopBeating()), HEARTBEAT_MS);
+  };
 
   const serve = async (request: Request) => {
     // Parsed from JSON, so it serializes back.
@@ -229,10 +241,12 @@ export const start = (given: ClientOptions): (() => void) => {
       send(reply);
     })();
     running.set(key, run);
+    startBeating();
     try {
       await run;
     } finally {
       running.delete(key);
+      if (running.size === 0) stopBeating();
     }
   };
 
@@ -332,6 +346,7 @@ export const start = (given: ClientOptions): (() => void) => {
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);
+    stopBeating();
     unsubscribe();
     appState?.remove();
     socket?.close();

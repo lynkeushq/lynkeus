@@ -198,5 +198,13 @@
   "surface/mcp/tool/fastsim_start": {
     "why": "fastsim_start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes platform; it says a bundle made without the config's build.env is bundled again with it",
     "now": "be535e5caa001a2e"
+  },
+  "surface/help/mock": {
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
+    "now": "9ff0f2cdcb8eba9c"
+  },
+  "surface/mcp/tool/mock": {
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
+    "now": "9139181c7a406bdc"
   }
 }

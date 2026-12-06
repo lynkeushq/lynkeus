@@ -33,6 +33,8 @@ export type Outcome = {
   launch?: string;
   /** The run kept frames or a film: slower than a plain one, so no measure of how long the case takes. */
   evidence?: boolean;
+  /** It failed on what the run stands on (the fixtures command, a host), not on the case: never counted as flaky. */
+  infrastructure?: true;
 };
 
 /**
@@ -126,7 +128,36 @@ const STEADY = [
   /(?:^|: )no command \S+ registered/,
 ];
 
-export const countsForFlakiness = (o: Outcome): boolean => !(o.result === 'failed' && o.error && STEADY.some((p) => p.test(o.error!)));
+// Failures of what the run stands on, not of the case or the app: the fixtures command that died or stopped answering,
+// a host that exited, no grant for the next host. Counted apart: they say nothing of whether the case is flaky.
+const INFRASTRUCTURE = [
+  /(?:^|: )the fixtures command (?:ended|did not answer within)/,
+  /(?:^|: )the host on port \d+ /,
+  /(?:^|: )no Lynkeus FastSim grant for the next host/,
+];
+
+/** Whether a failure's error is one of what the run stands on (the fixtures command, a host), not of the case. */
+export const infrastructureFailure = (error: string | undefined): boolean => !!error && INFRASTRUCTURE.some((p) => p.test(error));
+
+export const countsForFlakiness = (o: Outcome): boolean =>
+  !(o.result === 'failed' && o.error && (STEADY.some((p) => p.test(o.error!)) || infrastructureFailure(o.error)));
+
+/**
+ * The cases of a run that failed on what the run stands on, said apart from the app's failures and the flaky warning:
+ * the cause once, with the cases it took down.
+ */
+export const infrastructureNote = (reports: Pick<CaseReport, 'id' | 'result' | 'steps'>[]): string[] => {
+  const down = reports.flatMap((r) => {
+    const error = r.result === 'failed' ? r.steps.find((s) => s.status === 'failed')?.error?.split('\n')[0] : undefined;
+    return error && infrastructureFailure(error) ? [{ id: r.id, error }] : [];
+  });
+  if (down.length === 0) return [];
+  const cause = down[0]!.error.replace(/^.*?(?=the fixtures command|the host on port|no Lynkeus FastSim grant)/, '');
+  const ids = down.map((d) => d.id);
+  return [
+    `⚠ ${down.length} case(s) failed on what the run stands on, not on the app or the case: ${cause.length > 160 ? `${cause.slice(0, 159)}…` : cause}. Not counted as flaky; fix that and run them again: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? `, ${ids.length - 5} more` : ''}`,
+  ];
+};
 
 export class Flakes {
   private readonly ledger: Ledger;
@@ -153,8 +184,9 @@ export class Flakes {
     if (version !== undefined) entry.version = version;
     this.ledger[report.id] = entry;
     const broke = report.steps.find((s) => s.status === 'failed');
+    const infrastructure = report.result === 'failed' && infrastructureFailure(broke?.error?.split('\n')[0]);
     entry.runs += 1;
-    if (report.result === 'failed') entry.failed += 1;
+    if (report.result === 'failed' && !infrastructure) entry.failed += 1;
     if (report.retried) entry.retried += 1;
     entry.last = [
       ...entry.last,
@@ -164,6 +196,7 @@ export class Flakes {
         retried: !!report.retried,
         ms: report.ms,
         ...(broke ? { step: broke.step, error: broke.error?.split('\n')[0] } : {}),
+        ...(infrastructure ? { infrastructure: true as const } : {}),
         ...(ran.where ? { where: ran.where } : {}),
         ...(ran.app ? { app: ran.app } : {}),
         ...(ran.launch ? { launch: ran.launch } : {}),
@@ -333,7 +366,7 @@ const recordOn = (root: string, on: (where: string | undefined, file: string) =>
         if (o.result === 'passed') {
           passed += 1;
           passedHere.add(id);
-        } else if (o.result === 'failed') failed += 1;
+        } else if (o.result === 'failed' && !o.infrastructure && !infrastructureFailure(o.error)) failed += 1;
       }
   }
   // A pass only a run folder kept counts once per case, past what the ledgers already counted.

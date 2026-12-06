@@ -327,6 +327,17 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 
 **Fix.** For the first, keep one connection open with `lynkeus session`, or run cases with `lynkeus case run`. For the second, `lynkeus requests` shows how long each request took.
 
+### `press timed out after 20000ms and 10000ms more: …`
+
+**Why.** The app did not answer within the call's timeout, nor in the grace after it. Lynkeus waits that extra half of the timeout, up to 10 s, when the app may still be working on the call. The end of the message tells the two cases apart:
+
+- **`nothing came from the app meanwhile, not even its heartbeat`**: its JavaScript thread was blocked the whole time. Usually a long render on a loaded machine: many hosts at once, or a slow backend whose data all arrives together.
+- **`the app's JavaScript was free the whole time (its heartbeats came)`**: the command itself was still waiting for the screen to settle, a request or the host.
+
+Either way the command may have done its work: a press may have landed and changed the screen.
+
+**Fix.** Look at the screen the next step finds before blaming the press. When it happens under `--jobs`, run fewer hosts at once: a development backend often keeps up with about two apps. When the command was waiting, `lynkeus requests` shows which request was slow.
+
 ### In an Expo app, the tabs are not listed and cannot be pressed
 
 **Why.** The native tab bar of the newest Expo template is drawn by the system, not by React Native. The agent reads React's tree, so those tabs are not elements.

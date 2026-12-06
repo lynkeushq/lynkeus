@@ -27,7 +27,13 @@ type Message = { event?: string; token?: string; session?: string; nonce?: strin
 const hmac = (token: string, text: string) => createHmac('sha256', token).update(text).digest('hex');
 
 /** An app holding `token` (the real agent's handshake): proves it in hello and checks the driver's proof. */
-const fakeApp = async (server: AgentServer, answer: (m: Message) => unknown = () => ({ ok: true }), token = 'secret', platform = 'ios') => {
+const fakeApp = async (
+  server: AgentServer,
+  answer: (m: Message) => unknown = () => ({ ok: true }),
+  token = 'secret',
+  platform = 'ios',
+  said: Record<string, unknown> = {},
+) => {
   const socket = new WebSocket(`ws://127.0.0.1:${server.port}`);
   const seen: Message[] = [];
   let expected = '';
@@ -39,7 +45,7 @@ const fakeApp = async (server: AgentServer, answer: (m: Message) => unknown = ()
       const nonce = randomBytes(16).toString('hex');
       expected = hmac(token, `lynkeus/driver/${m.session}/${m.nonce}/${nonce}`);
       const proof = hmac(token, `lynkeus/app/${m.session}/${m.nonce}/${nonce}`);
-      socket.send(JSON.stringify({ event: 'hello', protocolVersion: 2, platform, native: false, commands: [], nonce, proof }));
+      socket.send(JSON.stringify({ event: 'hello', protocolVersion: 2, platform, native: false, commands: [], nonce, proof, ...said }));
     } else if (m.event === 'verified') verified = m.proof === expected;
     else if (m.id !== undefined) {
       const reply = answer(m);
@@ -330,14 +336,45 @@ test('a call to an app that said it went to the background times out saying so',
   app.socket.close();
 });
 
-test('a call that hears nothing at all from the app says so, as a suspended app or a stuck JS thread', async () => {
+test('a call that hears nothing at all from the app waits half its timeout more, then says the JS thread was busy or stuck', async () => {
   const server = await serve();
   const app = await fakeApp(server, () => undefined);
   await server.waitForApp(2000);
   await assert.rejects(
-    server.call('screen', undefined, 100),
-    /screen timed out after 100ms: nothing at all came from the app meanwhile \(another app in front/,
+    server.call('press', undefined, 100),
+    /press timed out after 100ms and 50ms more: nothing at all came from the app meanwhile: its JavaScript thread was busy or stuck .*another app was in front; press may still have done its work \(a press may have landed\)$/,
   );
+  app.socket.close();
+});
+
+test('an agent that beats while it works tells a blocked thread (no heartbeat) from a command still waiting (heartbeats)', async () => {
+  const server = await serve();
+  const app = await fakeApp(server, () => undefined, 'secret', 'ios', { heartbeatMs: 1000 });
+  await server.waitForApp(2000);
+  await assert.rejects(
+    server.call('screen', undefined, 100),
+    /screen timed out after 100ms and 50ms more: nothing came from the app meanwhile, not even its heartbeat, so its JavaScript thread was blocked the whole time/,
+  );
+  const beating = setInterval(() => app.socket.send(JSON.stringify({ event: 'heartbeat', running: 1 })), 20);
+  try {
+    await assert.rejects(
+      server.call('press', undefined, 100),
+      /press timed out after 100ms and 50ms more: the app's JavaScript was free the whole time \(its heartbeats came\), so press itself was still waiting/,
+    );
+  } finally {
+    clearInterval(beating);
+  }
+  app.socket.close();
+});
+
+test('a busy app whose answer comes just after the timeout still answers the call', async () => {
+  const server = await serve();
+  const app = await fakeApp(server, (m) => {
+    setTimeout(() => app.socket.send(JSON.stringify({ id: m.id, result: { pressed: true } })), 130);
+    return undefined;
+  });
+  await server.waitForApp(2000);
+  assert.deepEqual(await server.call('press', undefined, 100), { pressed: true });
   app.socket.close();
 });
 

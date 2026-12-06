@@ -51,7 +51,27 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
     const inner = Array.isArray(entry.do) ? entry.do : [entry.do];
     return inner.flatMap((s, j) => blockSteps(s, `${where}.do[${j}]`, on));
   }
-  return [{ ...stepOf(item, where), ...(outer ? { on: outer } : {}) }];
+  const step = stepOf(item, where);
+  const url =
+    step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : (step.value as { route?: unknown } | null)?.route) : undefined;
+  if (url) throw new Error(`${where}: ${url}`);
+  return [{ ...step, ...(outer ? { on: outer } : {}) }];
+};
+
+/**
+ * Why a mock route that is a full URL (`GET https://api.example.com/v1/me`) is refused, with the route to write: a rule
+ * matches a request by its path and query, on every host Lynkeus drives (the agent, headless, FastSim), so a URL there
+ * never matches anything. Undefined for any other route.
+ */
+export const fullUrlRoute = (route: unknown): string | undefined => {
+  if (typeof route !== 'string') return undefined;
+  const parts = route.trim().split(/\s+/);
+  const method = parts.length > 1 && /^[A-Za-z]+$/.test(parts[0]!) ? parts[0] : undefined;
+  const address = method ? parts.slice(1).join(' ') : route.trim();
+  const url = /^[a-z][a-z\d+.-]*:\/\/[^/?#\s]*(\S*)$/i.exec(address);
+  if (!url) return undefined;
+  const path = url[1]!.startsWith('/') ? url[1]! : `/${url[1]}`;
+  return `the mock route ${JSON.stringify(route)} is a full URL, and a rule matches a request by its path and query, never its address, so it would match nothing: write ${JSON.stringify(`${method ? `${method} ` : ''}${path}`)} (it matches that path on any host)`;
 };
 
 const stepsOf = (list: unknown, file: string, section: string): Step[] => {
