@@ -222,7 +222,7 @@ Its options:
 | `websocket` | `'stub'` | What `WebSocket` is. `'stub'` connects and stays silent; `'real'` is a real socket, restricted to `networkHosts`; `'none'` leaves it undefined. |
 | `animations` | `'deferred'` | Reanimated's mock completes `withTiming` and `withSpring` synchronously, which can loop forever when a completion triggers another animation. `'deferred'` moves completions to the next tick; `'sync'` leaves the mock as the app registered it. |
 | `locale` | US, `en-US`, `en`, America/New_York | The locale the app reads, for example `{ country: 'DE', languageTag: 'de-DE', languageCode: 'de' }`. `case run --locale` and `--time-zone` win over it. |
-| `deviceVersion` | version 9.9.9, build 9999, iOS | What the device-info mock reports. |
+| `deviceVersion` | version 9.9.9, build 9999, iOS | What the device-info mock reports. Without it, the mock reports what `cases.nativeMocks` sets on `RNDeviceInfo` (`"RNDeviceInfo.appVersion": { "value": "3.2.3" }`, also `buildNumber`, `model`, `isTablet` and the other constants its getters read), as a device would. |
 | `initialUrl` | none | What `Linking.getInitialURL` answers: the deep link the app was opened with. |
 | `skip` | none | Modules to leave alone, so that you mock them yourself. |
 | `overrides` | none | Your own mock factories by module name. One wins over the default, and applies even when the module is not installed. |

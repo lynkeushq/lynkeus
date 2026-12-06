@@ -116,18 +116,27 @@ test('headless says undefined, and a module it does not have gets no snippet lin
   assert.doesNotMatch(text, /"RNGone/);
 });
 
-test('a FastSim read of a key nativeMocks sets was made before the mock was in place, and says which kit applies them first', () => {
-  const lines = describeNativeValues([fastsim('getConfig', { called: true }), fastsim('isTablet')], {
-    nativeMocks: { 'RNFoo.getConfig': { result: { API_URL: 'http://localhost' }, sync: true } },
+test('a FastSim read of a constant nativeMocks sets was made before the mock was in place, and says how to get it in place', () => {
+  const lines = describeNativeValues([fastsim('appVersion'), fastsim('isTablet')], {
+    nativeMocks: { 'RNFoo.appVersion': { value: '3.2.3' } },
   });
-  assert.deepEqual(lines.slice(0, 2), ['nativeMocks not in place when the app read them on Lynkeus FastSim (1):', '  • RNFoo.getConfig']);
+  assert.deepEqual(lines.slice(0, 2), ['nativeMocks not in place when the app read them on Lynkeus FastSim (1):', '  • RNFoo.appVersion']);
   assert.match(
     shortNotice(lines)[0]!,
-    /^nativeMocks not in place when the app read them on Lynkeus FastSim \(1\): RNFoo\.getConfig \(a FastSim kit after 2026\.11\.27/,
+    /^nativeMocks not in place when the app read them on Lynkeus FastSim \(1\): RNFoo\.appVersion \(the latest FastSim gets them as it starts/,
   );
-  assert.match(lines[2]!, /a FastSim kit after 2026\.11\.27 applies them before the bundle's first module runs: `lynkeus fastsim install --platform ios`/);
+  assert.match(lines[2]!, /a host lynkeus starts \(case run, fastsim start\) gets nativeMocks as it starts.*`lynkeus fastsim install --platform ios`/);
+  assert.doesNotMatch(lines.join('\n'), /2026\.11\.27/);
   assert.match(lines.join('\n'), /RNFoo\.isTablet on ios/);
-  assert.equal(lines.filter((l) => l.includes('RNFoo.getConfig')).length, 1);
+  assert.equal(lines.filter((l) => l.includes('RNFoo.appVersion')).length, 1);
+});
+
+test('a FastSim read of a call nativeMocks answers is how FastSim answers it, not a mock that came late', () => {
+  const mocks = { 'RNFoo.getConfig': { result: { API_URL: 'http://localhost' }, sync: true }, 'RNFoo.load': { result: 1 } };
+  assert.deepEqual(describeNativeValues([fastsim('getConfig', { called: true }), fastsim('load')], { nativeMocks: mocks }), []);
+  const lines = describeNativeValues([fastsim('getConfig', { called: true }), fastsim('isTablet')], { nativeMocks: mocks });
+  assert.doesNotMatch(lines.join('\n'), /not in place|getConfig/);
+  assert.match(lines.join('\n'), /RNFoo\.isTablet on ios/);
 });
 
 test('nothing to say when every read was called or none was made', () => {

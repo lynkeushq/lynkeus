@@ -4,7 +4,7 @@ import { host } from 'lynkeus-agent';
 import { render } from '@testing-library/react-native';
 
 import { installControls } from '../mocks/controls.js';
-import { biometrics, cameras, imagePicker, keychain, mmkv, pickerQueue, vectorIconsNative, visionCamera } from '../mocks/factories.js';
+import { biometrics, cameras, deviceInfo, imagePicker, keychain, mmkv, pickerQueue, vectorIconsNative, visionCamera } from '../mocks/factories.js';
 import { reset } from '../runtime.js';
 
 type Command = (params: unknown) => unknown;
@@ -202,5 +202,46 @@ describe('a relaunch', () => {
     reset();
     expect(new MMKV().getString('auth')).toBeUndefined();
     expect(await vault.getGenericPassword()).toBeFalsy();
+  });
+});
+
+describe('react-native-device-info', () => {
+  type DeviceInfo = Record<string, () => unknown>;
+  const withValues = (values: Record<string, unknown> | undefined, make: () => DeviceInfo): DeviceInfo => {
+    if (values) process.env.LYNKEUS_NATIVE_VALUES = JSON.stringify(values);
+    try {
+      return make();
+    } finally {
+      delete process.env.LYNKEUS_NATIVE_VALUES;
+    }
+  };
+
+  it('reports a version above any server gate by default', () => {
+    const info = withValues(undefined, () => deviceInfo()() as DeviceInfo);
+    expect(info.getVersion!()).toBe('9.9.9');
+    expect(info.getBuildNumber!()).toBe('9999');
+  });
+
+  it('answers what nativeMocks sets on RNDeviceInfo, as a device does, since nothing reads the mocked module', () => {
+    const info = withValues(
+      {
+        'RNDeviceInfo.appVersion': { value: '3.2.3' },
+        'RNDeviceInfo.buildNumber': { value: 1 },
+        'RNDeviceInfo.isTablet': { value: false },
+        'RNDeviceInfo.model': { ios: 'iPhone 17', android: 'Pixel 9' },
+        'RNOther.appVersion': { value: '0.0.1' },
+      },
+      () => deviceInfo()() as DeviceInfo,
+    );
+    expect(info.getVersion!()).toBe('3.2.3');
+    expect(info.getBuildNumber!()).toBe('1');
+    expect(info.getReadableVersion!()).toBe('3.2.3.1');
+    expect(info.isTablet!()).toBe(false);
+    expect(info.getModel!()).toBe(require('react-native').Platform.OS === 'android' ? 'Pixel 9' : 'iPhone 17');
+  });
+
+  it('lets the entry’s deviceVersion win over nativeMocks', () => {
+    const info = withValues({ 'RNDeviceInfo.appVersion': { value: '3.2.3' } }, () => deviceInfo({ version: '4.0.0' })() as DeviceInfo);
+    expect(info.getVersion!()).toBe('4.0.0');
   });
 });

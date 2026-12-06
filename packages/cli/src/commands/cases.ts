@@ -1753,8 +1753,10 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
   } catch {
     return undefined;
   }
+  const call = unansweredCall(said);
   const fatal = fatalJsError(said);
-  if (fatal && !/has not been registered/.test(said)) return `${fatal} (a fatal error in the app's JavaScript as it loaded; the host's log: ${log})`;
+  if (fatal && !/has not been registered/.test(said))
+    return `${call.line(fatal)} (a fatal error in the app's JavaScript as it loaded${call.hint}; the host's log: ${log})`;
   if (!/has not been registered/.test(said)) return undefined;
   const lines = said.split('\n').map((l) => l.trim());
   const thrown = lines.find((l) => /\b(Error|ReferenceError|TypeError|SyntaxError|Invariant Violation)\b/.test(l) && !/has not been registered/.test(l));
@@ -1765,7 +1767,23 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
   const owned = owner
     ? `; ${unanswered} is ${owner.pkg}'s native module (spec ${owner.spec}${owner.constants.length ? `; its constants: ${owner.constants.join(', ')}` : ''}): give FastSim their values in cases.nativeMocks, as "${unanswered}.${owner.constants[0] ?? 'name'}": { "value": … }`
     : '';
-  return `${(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}; the host's log: ${log})`;
+  return `${call.line(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}${call.hint}; the host's log: ${log})`;
+};
+
+/**
+ * A native call FastSim named as answering nothing (a config library's getConfig() at import), and how to answer it.
+ * FastSim up to 2026.12.06 suggests `{ "value": … }` for it, which makes the method a value the app cannot call: that
+ * suggestion is taken out of the line.
+ */
+const unansweredCall = (said: string): { line: (text: string) => string; hint: string } => {
+  const found = /\[FastSim: ([\w$]+)\.([\w$]+)\(\) answered nothing/.exec(said);
+  const key = found ? `${found[1]}.${found[2]}` : '';
+  // A FastSim that suggests the result form itself needs nothing added.
+  if (!found || found[2] === 'getConstants' || said.includes(`"${key}": { "result"`)) return { line: (text) => text, hint: '' };
+  return {
+    line: (text) => text.replace(/: give its values in lynkeus\.config\.json's cases\.nativeMocks, e\.g\. "[\w$.<>]+": \{ "value": \.\.\. \}/, ''),
+    hint: `; ${key}() is a call: answer it in cases.nativeMocks with "${key}": { "result": …, "sync": true } (without "sync" when it returns a Promise), not "value", which leaves nothing to call; a FastSim from 2026.12.06 on has that answer before the bundle's first module runs`,
+  };
 };
 
 /**
