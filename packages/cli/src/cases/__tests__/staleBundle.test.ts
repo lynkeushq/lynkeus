@@ -88,13 +88,10 @@ test("the bundler is the fastsim-bundle beside the command's fastsim-run, or on 
 
 test('the command to bundle again is quoted for a shell', () => {
   assert.equal(
-    rebundleCommand({ bundle: '/a b/out', app: '/app', platform: 'android', newest: 'x.ts' }, '/kit/bin/fastsim-bundle'),
+    rebundleCommand({ bundle: '/a b/out', app: '/app', platform: 'android' }, '/kit/bin/fastsim-bundle'),
     "/kit/bin/fastsim-bundle /app '/a b/out' android",
   );
-  assert.match(
-    rebundleCommand({ bundle: '/out', app: '/app', platform: 'ios', newest: 'x.ts' }, undefined),
-    /^<FastSim folder>\/bin\/fastsim-bundle \/app \/out ios$/,
-  );
+  assert.match(rebundleCommand({ bundle: '/out', app: '/app', platform: 'ios' }, undefined), /^<FastSim folder>\/bin\/fastsim-bundle \/app \/out ios$/);
 });
 
 test('a current bundle runs as it is, without bundling', async () => {
@@ -384,4 +381,95 @@ test('a gitignored copy the app reads, older than its tracked source and differe
   );
   write('dist/assets/i18n/en.json', '{"posts.comments":"1 note"}', now + 5);
   assert.deepEqual(staleGeneratedCopies(root), []);
+});
+
+test("a bundle lacking the config's API address is bundled again with build.env, Metro's cache cleared, and recorded", async () => {
+  const root = project();
+  const k = kit();
+  const bundleDir = path.join(root, '.lynkeus', 'fastsim-ios');
+  const command = `${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`;
+  // Made by a bundler that saw no build.env: the app's own fallback address is inlined.
+  fs.writeFileSync(path.join(bundleDir, 'app.hbc'), 'hermes bytes http://localhost:3000/api/mobile');
+  fs.utimesSync(path.join(bundleDir, 'app.hbc'), 2000, 2000);
+  fs.mkdirSync(path.join(bundleDir, '.metro-tmp', 'metro-cache'), { recursive: true });
+  const configEnv = { API_URL: 'http://localhost:3006/api/mobile', APP_ENV: 'qa' };
+  const lines: string[] = [];
+  let env: NodeJS.ProcessEnv | undefined;
+  let cacheLeft: boolean | undefined;
+  const inlines: Bundle = async (_b, _a, o) => {
+    env = o.env;
+    cacheLeft = fs.existsSync(path.join(bundleDir, '.metro-tmp'));
+    fs.writeFileSync(path.join(bundleDir, 'app.hbc'), `hermes bytes ${o.env?.API_URL}`);
+    fs.utimesSync(path.join(bundleDir, 'app.hbc'), 4000, 4000);
+    return { code: 0, output: '' };
+  };
+  const fresh = await freshBundle(command, root, { bundle: inlines, env: configEnv, apiEnv: 'API_URL', log: (l) => lines.push(l) });
+  assert.equal(fresh.ok, true, fresh.ok ? '' : fresh.text);
+  assert.match(lines[0] ?? '', /does not carry API_URL=http:\/\/localhost:3006\/api\/mobile, the address lynkeus\.config\.json gives/);
+  assert.match(lines[0] ?? '', /bundling it again: API_URL=http:\/\/localhost:3006\/api\/mobile APP_ENV=qa .*fastsim-bundle/);
+  assert.match(fresh.ok ? (fresh.note ?? '') : '', /again in .* s: its environment was not lynkeus\.config\.json's$/);
+  assert.equal(env?.API_URL, 'http://localhost:3006/api/mobile');
+  assert.equal(env?.APP_ENV, 'qa');
+  assert.equal(cacheLeft, false);
+  assert.ok(fs.existsSync(path.join(bundleDir, 'build-env.json')));
+  // Made with this environment: it runs as it is.
+  let called = false;
+  const never: Bundle = async () => {
+    called = true;
+    return { code: 0, output: '' };
+  };
+  assert.deepEqual(await freshBundle(command, root, { bundle: never, env: configEnv, apiEnv: 'API_URL' }), { ok: true });
+  assert.equal(called, false);
+  // build.env changed since: bundled again, though its bytes still hold the address.
+  const changed = await freshBundle(command, root, { bundle: inlines, env: { ...configEnv, APP_ENV: 'dev' }, apiEnv: 'API_URL' });
+  assert.equal(changed.ok, true);
+  assert.match(changed.ok ? (changed.note ?? '') : '', /its environment was not lynkeus\.config\.json's/);
+});
+
+test('this process environment does not beat build.env in the bundler, and the token is still added', async () => {
+  const { bundleEnv } = await import('../staleBundle.js');
+  const saved = process.env.API_URL;
+  process.env.API_URL = 'http://localhost:3000/api/mobile';
+  try {
+    const env = bundleEnv('tok', { API_URL: 'http://localhost:3006/api/mobile' });
+    assert.equal(env.API_URL, 'http://localhost:3006/api/mobile');
+    assert.equal(env.LYNKEUS_TOKEN, process.env.LYNKEUS_TOKEN || 'tok');
+    assert.equal(bundleEnv(undefined).API_URL, 'http://localhost:3000/api/mobile');
+  } finally {
+    if (saved === undefined) delete process.env.API_URL;
+    else process.env.API_URL = saved;
+  }
+});
+
+test('an app that does not inline the address is bundled once, said, and not again; with no API variable nothing is judged by bytes', async () => {
+  const root = project();
+  const k = kit();
+  const bundleDir = path.join(root, '.lynkeus', 'fastsim-ios');
+  const command = `${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`;
+  fs.writeFileSync(path.join(bundleDir, 'app.hbc'), 'hermes bytes, address read from native config');
+  fs.utimesSync(path.join(bundleDir, 'app.hbc'), 2000, 2000);
+  let calls = 0;
+  const ignores: Bundle = async () => {
+    calls++;
+    fs.utimesSync(path.join(bundleDir, 'app.hbc'), 4000 + calls, 4000 + calls);
+    return { code: 0, output: '' };
+  };
+  // No variable the app reads its address from: the bytes cannot say, the bundle runs.
+  assert.deepEqual(await freshBundle(command, root, { bundle: ignores, env: { API_URL: 'http://x:1' } }), { ok: true });
+  assert.equal(calls, 0);
+  const env = { API_URL: 'http://localhost:3006' };
+  const fresh = await freshBundle(command, root, { bundle: ignores, env, apiEnv: 'API_URL' });
+  assert.equal(fresh.ok, true);
+  assert.match(fresh.ok ? (fresh.note ?? '') : '', /⚠ it still does not carry API_URL=http:\/\/localhost:3006: the app does not inline process\.env\.API_URL/);
+  assert.deepEqual(await freshBundle(command, root, { bundle: ignores, env, apiEnv: 'API_URL' }), { ok: true });
+  assert.equal(calls, 1);
+});
+
+test("a bundle with the config's environment and no fastsim-bundle at hand is refused with the variables in the command", async () => {
+  const root = project();
+  fs.writeFileSync(path.join(root, '.lynkeus', 'fastsim-ios', 'app.hbc'), 'old address');
+  fs.utimesSync(path.join(root, '.lynkeus', 'fastsim-ios', 'app.hbc'), 2000, 2000);
+  const refused = await freshBundle(RUN, root, { envPath: '', env: { API_URL: 'http://localhost:3006/a b' }, apiEnv: 'API_URL' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.ok ? '' : refused.text, /\n {2}API_URL='http:\/\/localhost:3006\/a b' <FastSim folder>\/bin\/fastsim-bundle /);
 });

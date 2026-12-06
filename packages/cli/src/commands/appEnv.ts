@@ -5,6 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import type { LynkeusConfig } from '../config.js';
+
 const SKIP = new Set(['node_modules', 'ios', 'android', 'build', 'dist', 'web-build', 'coverage', '__tests__', '__mocks__']);
 const CODE = /\.[cm]?[jt]sx?$/;
 const MAX_FILES = 3000;
@@ -50,6 +52,27 @@ export const detectApiEnv = (root: string): string | undefined => {
     }
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+};
+
+/**
+ * What lynkeus.config.json adds to this process's environment wherever the app's JavaScript is bundled (Metro for a
+ * device, fastsim-bundle, the headless host's transform): `apiUrl` under `apiEnv` when the environment sets no
+ * value there, then `build.env`, which wins over the environment as it does for the device build. The bundler
+ * inlines `process.env`, so a value left out here is whatever the shell that started Lynkeus happened to export.
+ */
+export const projectBuildEnv = (
+  config: Pick<LynkeusConfig, 'apiUrl' | 'build'>,
+  apiEnv: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> => ({
+  ...(config.apiUrl && apiEnv && !env[apiEnv] ? { [apiEnv]: config.apiUrl } : {}),
+  ...config.build?.env,
+});
+
+/** The env var the app reads its API address from (the config's `apiEnv`, else the one its source reads) and what the config adds to the bundler's environment. */
+export const appBuildEnv = (config: LynkeusConfig, root: string): { apiEnv?: string; env: Record<string, string> } => {
+  const apiEnv = config.apiEnv ?? detectApiEnv(root);
+  return { ...(apiEnv ? { apiEnv } : {}), env: projectBuildEnv(config, apiEnv) };
 };
 
 // What every React Native app has untranspiled, by convention of the ecosystem, whatever it depends on.
