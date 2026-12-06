@@ -14,6 +14,7 @@ import { agentInstallCommand, headlessSpecs, importStyle, managerCommand, mountA
 import { caseCommands } from '../commands/cases.js';
 import { proposeCasesTargets } from '../commands/headless.js';
 import { fastsimRefusal } from '../commands/fastsim.js';
+import type { TargetName } from '../cases/onTargets.js';
 import { appPlatforms, proposeTargets, runTargets, targetGap } from '../commands/runTargets.js';
 import { ensureLynkeusIgnore, loadConfig, LYNKEUS_GITIGNORE } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
@@ -269,9 +270,12 @@ test('status shows the declared targets and whether each runs here, or proposes 
   });
   assert.equal(wrong.declared[0]!.ok, false);
   assert.equal(targetGap('ios', { ...facts, simulators: undefined }), 'not asked (--offline)');
+  // No bundle yet is no gap: the first run makes it, and status says so.
+  const unbundled = { ...facts, targets: { declared: ['fastsim:ios'] as TargetName[], platforms: ['ios' as const], kits: ['ios' as const], bundles: [] } };
+  assert.equal(targetGap('fastsim:ios', unbundled), undefined);
   assert.equal(
-    targetGap('fastsim:ios', { ...facts, targets: { declared: undefined, platforms: ['ios'], kits: ['ios'], bundles: [] } })?.startsWith('no ios bundle'),
-    true,
+    runTargets(unbundled).declared[0]?.what,
+    'fastsim:ios: available here, and the first run makes its bundle in .lynkeus/fastsim-ios (about 1-2 min)',
   );
 });
 

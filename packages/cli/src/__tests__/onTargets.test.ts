@@ -402,14 +402,16 @@ const bundle = (root: string, name: string, platform: string, at: number): strin
   return dir;
 };
 
-test('the FastSim target runs the installed kit on the last bundle under .lynkeus, or says what is missing', () => {
+test('the FastSim target runs the installed kit on the last bundle under .lynkeus, names the folder to make one in, or says what is missing', () => {
   const root = tmp('lynkeus-on-fastsim-');
   const kits = tmp('lynkeus-on-kits-');
   assert.match(JSON.stringify(fastsimHostCommand(root, { kits })), /not installed in [^:]+: `lynkeus fastsim install --platform ios\|android`/);
   const ios = kit(kits, 'ios');
-  const none = fastsimHostCommand(root, { kits });
-  assert.ok('unavailable' in none);
-  assert.ok(none.unavailable.startsWith(`no bundle under .lynkeus: make one with ${path.join(ios, 'bin', 'fastsim-bundle')} ${root}`));
+  // No bundle yet: the run makes one in .lynkeus/fastsim-<platform> before its first host.
+  assert.deepEqual(fastsimHostCommand(root, { kits }), {
+    command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(path.join(root, '.lynkeus', 'fastsim-ios'))} {port}`,
+    missing: true,
+  });
   const older = bundle(root, 'fastsim-ios', 'ios', 1_000);
   const newer = bundle(root, 'fastsim-android', 'android', 2_000);
   assert.deepEqual(fastsimBundles(root), [newer, older]);
@@ -417,6 +419,13 @@ test('the FastSim target runs the installed kit on the last bundle under .lynkeu
   fs.mkdirSync(nested, { recursive: true });
   fs.writeFileSync(path.join(nested, 'host.args'), '--platform ios\n');
   assert.ok(fastsimBundles(root).includes(nested), 'one level into a fastsim folder');
+  const elsewhere = path.join(root, '.lynkeus', 'bundles', 'ios');
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.writeFileSync(path.join(elsewhere, 'host.args'), '--platform ios\n');
+  assert.ok(fastsimBundles(root).includes(elsewhere), 'one level into any other folder');
+  fs.mkdirSync(path.join(root, '.lynkeus', 'runs', 'r1'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.lynkeus', 'runs', 'r1', 'host.args'), '--platform ios\n');
+  assert.ok(!fastsimBundles(root).some((b) => b.includes(`${path.sep}runs${path.sep}`)), 'never into a run folder');
   assert.match(JSON.stringify(fastsimHostCommand(root, { kits })), /the bundle draws android, and no Lynkeus FastSim for it is installed/);
   assert.deepEqual(fastsimHostCommand(root, { kits, bundle: older }), {
     command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(older)} {port}`,
@@ -439,11 +448,19 @@ test('the FastSim target runs the installed kit on the last bundle under .lynkeu
   });
   assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'ios', configured }), { command: configured });
   fs.rmSync(newer, { recursive: true });
-  assert.ok(
-    String((fastsimHostCommand(root, { kits, platform: 'android' }) as { unavailable: string }).unavailable).startsWith(
-      `no android bundle under .lynkeus: make one with ${path.join(android, 'bin', 'fastsim-bundle')} ${root} ${path.join(root, '.lynkeus', 'fastsim-android')} android`,
-    ),
-  );
+  assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'android' }), {
+    command: `${JSON.stringify(path.join(android, 'bin', 'fastsim-run'))} ${JSON.stringify(path.join(root, '.lynkeus', 'fastsim-android'))} {port}`,
+    missing: true,
+  });
+  // A --bundle folder not made yet is made for the platform its name says; the other target takes its own.
+  const mine = path.join(root, 'out', 'android');
+  assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'android', bundle: mine }), {
+    command: `${JSON.stringify(path.join(android, 'bin', 'fastsim-run'))} ${JSON.stringify(mine)} {port}`,
+    missing: true,
+  });
+  assert.deepEqual(fastsimHostCommand(root, { kits, platform: 'ios', bundle: mine }), {
+    command: `${JSON.stringify(path.join(ios, 'bin', 'fastsim-run'))} ${JSON.stringify(older)} {port}`,
+  });
 });
 
 test('an organization that cannot start FastSim is told that, not to make a bundle', async () => {

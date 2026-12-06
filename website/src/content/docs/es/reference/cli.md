@@ -1705,13 +1705,14 @@ Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSi
 ### `lynkeus fastsim start`
 
 ```bash
-lynkeus fastsim start <bundle> [--kit <carpeta>] [--timeout <ms>]
+lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <carpeta>] [--timeout <ms>]
 ```
 
-Arranca Lynkeus FastSim con un bundle de tu app y le conecta la sesión, para recorrer la app antes de escribir un caso: desde ese momento [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` y los demás comandos la manejan a ella, y cada respuesta empieza con `[FastSim iOS]` o `[FastSim Android]`. Está pensado para un cliente MCP (`fastsim_start`) o una [`lynkeus session`](#lynkeus-session). Una app que ya estaba conectada (la de un simulador, por ejemplo) sigue ahí, pero nadie la maneja hasta que FastSim se detiene. Espera hasta `--timeout` a que la app se conecte. Si el bundle es más viejo que el código de la app, primero lo vuelve a empaquetar, igual que [`lynkeus case run`](#lynkeus-case-run); si eso falla, no arranca nada y la respuesta trae el comando que hay que ejecutar. La respuesta indica dónde queda el log (`<bundle>/hosts/<puerto>.err`).
+Arranca Lynkeus FastSim con un bundle de tu app y le conecta la sesión, para recorrer la app antes de escribir un caso: desde ese momento [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` y los demás comandos la manejan a ella, y cada respuesta empieza con `[FastSim iOS]` o `[FastSim Android]`. Está pensado para un cliente MCP (`fastsim_start`) o una [`lynkeus session`](#lynkeus-session). Una app que ya estaba conectada (la de un simulador, por ejemplo) sigue ahí, pero nadie la maneja hasta que FastSim se detiene. Espera hasta `--timeout` a que la app se conecte. Si no le das una carpeta, usa el último bundle de esa plataforma dentro de `.lynkeus`. Si la carpeta está vacía, o no hay ningún bundle (entonces usa `.lynkeus/fastsim-<plataforma>`), primero lo crea; si el bundle es más viejo que el código de la app, lo vuelve a empaquetar, igual que [`lynkeus case run`](#lynkeus-case-run). Si eso falla, no arranca nada y la respuesta trae el comando que hay que ejecutar. La respuesta indica dónde queda el log (`<bundle>/hosts/<puerto>.err`).
 
 | Opción | Por defecto | Qué hace |
 |---|---|---|
+| `--platform <ios\|android>` | la que diga el nombre de la carpeta; si no, la instalada | De qué plataforma es el bundle que se usa o se crea. |
 | `--kit <carpeta>` | la instalación más reciente para la plataforma del bundle | La carpeta de Lynkeus FastSim que se usa. |
 | `--timeout <ms>` | `60000` | Cuánto esperar a que la app se conecte. |
 

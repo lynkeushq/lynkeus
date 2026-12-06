@@ -1689,13 +1689,14 @@ Checks that this machine may start Lynkeus FastSim: it asks lynkeus.io with the 
 ### `lynkeus fastsim start`
 
 ```bash
-lynkeus fastsim start <bundle> [--timeout <ms>]
+lynkeus fastsim start [bundle] [--platform <ios|android>] [--timeout <ms>]
 ```
 
-Starts a Lynkeus FastSim host on a bundle made with `fastsim-bundle` and attaches the session to it, so you can explore the app on FastSim before writing a case: [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` and the other commands drive it from then on. It is meant for an MCP client (`fastsim_start`) or a [`lynkeus session`](#lynkeus-session). It uses the newest installed FastSim for the bundle's platform and waits up to `--timeout` for the app to attach. A bundle older than the app's code is bundled again first, as [`lynkeus case run`](#lynkeus-case-run) does; when that fails, no host starts and the answer gives the command to run. The answer gives the host's log (`<bundle>/hosts/<port>.err`).
+Starts a Lynkeus FastSim host on a bundle made with `fastsim-bundle` and attaches the session to it, so you can explore the app on FastSim before writing a case: [`screen`](#lynkeus-screen), [`press`](#lynkeus-press), `type`, `screenshot` and the other commands drive it from then on. It is meant for an MCP client (`fastsim_start`) or a [`lynkeus session`](#lynkeus-session). With no bundle folder it takes the last bundle under `.lynkeus` for the platform. It uses the newest installed FastSim for the bundle's platform and waits up to `--timeout` for the app to attach. A folder that holds no bundle yet (or no bundle under `.lynkeus` at all, then `.lynkeus/fastsim-<platform>`) is made first, and a bundle older than the app's code is bundled again first, as [`lynkeus case run`](#lynkeus-case-run) does; when that fails, no host starts and the answer gives the command to run. The answer gives the host's log (`<bundle>/hosts/<port>.err`).
 
 | Flag | Default | Meaning |
 |---|---|---|
+| `--platform <ios\|android>` | the one the folder's name says, else the platform installed | The bundle to take or make. |
 | `--timeout <ms>` | `60000` | How long to wait for the app to attach. |
 
 ### `lynkeus fastsim stop`

@@ -240,6 +240,62 @@ test('an import that is neither a file nor a package (a Babel alias) falls back 
   assert.equal(staleBundle(RUN, root)?.newest, path.join('components', 'X.js'));
 });
 
+test('a URL imported inside a string (a WebView page) is no input and does not stop the walk', () => {
+  const root = app({
+    'index.js': "import './App'\n",
+    'App.js': 'const html = `<script type="module">import \'https://cdn.example.com/widget.js\';</script>`\n',
+    'other.js': '',
+  });
+  at(path.join(root, 'other.js'), 3000, 'x');
+  assert.equal(staleBundle(RUN, root), undefined);
+  assert.ok(fs.existsSync(path.join(root, '.lynkeus', 'fastsim-ios', 'inputs.json')));
+});
+
+test('when dates decide, root files of tools no bundle reads (jest, eslint, a danger file) do not make it old; the bundler’s own still do', () => {
+  const root = app({ 'index.js': "import x from 'components/X'\n", 'components/X.js': '' });
+  for (const file of ['jest.config.js', 'jest.setup.js', 'react-native.config.js', 'dangerfile.js', 'eslint.config.mjs']) at(path.join(root, file), 3000, 'x');
+  assert.equal(staleBundle(RUN, root), undefined);
+  at(path.join(root, 'babel.config.js'), 3000, 'x');
+  assert.equal(staleBundle(RUN, root)?.newest, 'babel.config.js');
+});
+
+test('a bundle folder with no bundle yet is made with the kit, for the platform the kit draws, and the run goes on', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-missing-'));
+  at(path.join(root, 'index.js'), 1000, '');
+  const k = kit();
+  fs.mkdirSync(path.join(k, 'share'));
+  fs.writeFileSync(path.join(k, 'share', 'platform'), 'android\n');
+  const lines: string[] = [];
+  const seen: string[][] = [];
+  const bundle: Bundle = async (_bundler, args) => {
+    seen.push(args);
+    at(path.join(args[1]!, 'app.hbc'), Date.now() / 1000);
+    return { code: 0, output: '' };
+  };
+  const command = `${k}/bin/fastsim-run .lynkeus/fastsim-android {port}`;
+  const fresh = await freshBundle(command, root, { bundle, log: (l) => lines.push(l) });
+  assert.equal(fresh.ok, true, fresh.ok ? '' : fresh.text);
+  assert.deepEqual(seen, [[root, path.join(root, '.lynkeus', 'fastsim-android'), 'android']]);
+  assert.match(lines[0] ?? '', /there is no FastSim bundle at .*fastsim-android yet; making it for android: .*fastsim-bundle/);
+  assert.match(fresh.ok ? (fresh.note ?? '') : '', /made the android FastSim bundle at .*fastsim-android in .* s: there was none/);
+  // Made now, it runs as it is next time.
+  assert.deepEqual(await freshBundle(command, root, { bundle }), { ok: true });
+  assert.equal(seen.length, 1);
+});
+
+test('a bundle folder with no bundle is left to a host command with no fastsim-bundle beside it; a bundler that leaves none or fails refuses the run', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-missing-'));
+  assert.deepEqual(await freshBundle('/nowhere/bin/fastsim-run .lynkeus/fastsim-ios {port}', root, { envPath: '', platform: 'ios' }), { ok: true });
+  const k = kit();
+  const empty = await freshBundle(`${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`, root, { bundle: async () => ({ code: 0, output: '' }), platform: 'ios' });
+  assert.match(empty.ok ? '' : empty.text, /left no app\.hbc there/);
+  const failed = await freshBundle(`${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`, root, {
+    bundle: async () => ({ code: 1, output: 'no node_modules' }),
+    platform: 'ios',
+  });
+  assert.match(failed.ok ? '' : failed.text, /making it for ios failed \(exit 1\)[\s\S]*no node_modules/);
+});
+
 test('a stale bundle bundled again keeps the inputs it was made from, read before the bundler ran', async () => {
   const root = app({ 'index.js': "import './App'\n", 'App.js': 'a' });
   const k = kit();

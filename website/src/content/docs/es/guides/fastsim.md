@@ -29,22 +29,22 @@ Funciona en un Mac con Apple Silicon y en Linux. En Windows, ejecuta Lynkeus den
 
 ## Correr los casos
 
-La primera vez hay que empaquetar la app. `lynkeus case run --on targets` te muestra el comando exacto, y el `README.md` de la carpeta que instaló FastSim lo explica. Ejecútalo con el mismo entorno que usa tu build de desarrollo (las variables `EXPO_PUBLIC_`, la dirección del backend y el token de Lynkeus), porque esos valores quedan dentro del paquete.
+FastSim corre un paquete de la app por plataforma. No hace falta armarlo a mano: si no hay ninguno, la primera corrida lo crea en `.lynkeus/fastsim-ios` (o `fastsim-android`) con el `fastsim-bundle` de la carpeta que instaló FastSim, tarda uno o dos minutos y lo avisa. También encuentra un paquete que hayas hecho tú en cualquier carpeta dentro de `.lynkeus`, o le indicas cuál con `--bundle`. Arranca Lynkeus (o el servidor MCP) con el mismo entorno que usa tu build de desarrollo (las variables `EXPO_PUBLIC_`, la dirección del backend y el token de Lynkeus), porque esos valores quedan dentro del paquete.
 
-Después, corre los casos como siempre:
+Corre los casos como siempre:
 
 ```bash
 npx lynkeus case run --on fastsim:ios <casos>
 npx lynkeus case run --on fastsim:android --jobs 4 <casos>
 ```
 
-Con `--jobs <n>` corren `n` casos a la vez. Cada caso empieza de cero, sin el almacenamiento ni la navegación del anterior. Si cambiaste el código de la app desde el último empaquetado, `case run` vuelve a empaquetarla antes de empezar, así que nunca se prueba código viejo. `--seed`, `--locale`, `--time-zone` y `--epoch` también llegan a FastSim (mira los [datos de arranque](/es/reference/cli/#datos-de-arranque)).
+Con `--jobs <n>` corren `n` casos a la vez. Cada caso empieza de cero, sin el almacenamiento ni la navegación del anterior. Si cambió un archivo del que sale el paquete, `case run` vuelve a empaquetar antes de empezar, así que nunca se prueba código viejo. Tocar algo que el paquete no lee, como `jest.config.js` o un caso, no dispara otro empaquetado. `--seed`, `--locale`, `--time-zone` y `--epoch` también llegan a FastSim (mira los [datos de arranque](/es/reference/cli/#datos-de-arranque)).
 
 El paquete es de release, así que `__DEV__` vale `false`. Si registras comandos de la app (`reset`, un atajo para iniciar sesión) dentro de `if (__DEV__)`, en FastSim no existen: llama a `qa.register` fuera de esa condición. En producción no tiene efecto (mira la [API del agente](/es/reference/agent-api/#qa)).
 
 ## Desde un agente de IA
 
-El [servidor MCP](/es/guides/ai-agents/) ofrece lo mismo como herramientas: `fastsim_install` para instalarlo, `case_run` para correr casos y `fastsim_start` y `fastsim_stop` para recorrer la app en FastSim antes de escribir un caso. Cada respuesta empieza diciendo dónde corre la app, por ejemplo `[FastSim iOS]` o `[iOS Simulator]`.
+El [servidor MCP](/es/guides/ai-agents/) ofrece lo mismo como herramientas: `fastsim_install` para instalarlo, `case_run` para correr casos y `fastsim_start` y `fastsim_stop` para recorrer la app en FastSim antes de escribir un caso. Si `fastsim_start` recibe una carpeta vacía, o no hay paquete para esa plataforma, primero lo crea. Cada respuesta empieza diciendo dónde corre la app, por ejemplo `[FastSim iOS]` o `[iOS Simulator]`.
 
 El servidor nunca abre un navegador. Si no hay una sesión guardada ni una key, el agente te pide que ejecutes `lynkeus login` en una terminal.
 

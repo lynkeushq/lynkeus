@@ -87,34 +87,31 @@ export type StaleBundle = {
   newest: string;
 };
 
-/**
- * The FastSim bundle a host command runs, when it is older than the app's code: a run on it would test the app as it
- * was. Undefined when it is current, or when the command runs no bundle that can be checked.
- */
-/** The app and platform a bundle was made for, as fastsim-bundle recorded them (bundle.json, else host.args). */
-const bundleFacts = (bundle: string, appDir: string): Omit<StaleBundle, 'newest'> => {
+/** The app and platform a bundle was made for, as fastsim-bundle recorded them (bundle.json, else host.args), else `platform`. */
+const bundleFacts = (bundle: string, appDir: string, platform?: string): Omit<StaleBundle, 'newest'> => {
   let app = appDir;
-  let platform: string | undefined;
+  let recorded: string | undefined;
   try {
-    const recorded = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { app?: unknown; platform?: unknown };
-    if (typeof recorded.app === 'string' && fs.existsSync(recorded.app)) app = recorded.app;
-    if (recorded.platform === 'ios' || recorded.platform === 'android') platform = recorded.platform;
+    const kept = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { app?: unknown; platform?: unknown };
+    if (typeof kept.app === 'string' && fs.existsSync(kept.app)) app = kept.app;
+    if (kept.platform === 'ios' || kept.platform === 'android') recorded = kept.platform;
   } catch {
-    // made before fastsim-bundle recorded its app
+    // A bundle made before fastsim-bundle recorded its app (the project's folder is the app), or none made yet.
   }
-  if (!platform)
-    platform = /--platform (\w+)/.exec(
-      (() => {
-        try {
-          return fs.readFileSync(path.join(bundle, 'host.args'), 'utf8');
-        } catch {
-          return '';
-        }
-      })(),
-    )?.[1];
-  return { bundle, app, platform: platform ?? 'ios' };
+  if (!recorded) {
+    try {
+      recorded = /--platform (\w+)/.exec(fs.readFileSync(path.join(bundle, 'host.args'), 'utf8'))?.[1];
+    } catch {
+      // no host.args either: fastsim-bundle's own default
+    }
+  }
+  return { bundle, app, platform: recorded ?? platform ?? 'ios' };
 };
 
+/**
+ * The FastSim bundle a host command runs, when it is older than the app's code: a run on it would test the app as it
+ * was. Undefined when it is current, or when the command runs no bundle that can be checked (or none is made yet).
+ */
 export const staleBundle = (command: string, appDir: string, skip: string[] = []): StaleBundle | undefined => {
   const bundle = fastsimBundleDir(command, appDir);
   if (!bundle) return undefined;
@@ -124,30 +121,22 @@ export const staleBundle = (command: string, appDir: string, skip: string[] = []
   } catch {
     return undefined;
   }
-  let app = appDir;
-  let platform: string | undefined;
-  try {
-    const recorded = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { app?: unknown; platform?: unknown };
-    if (typeof recorded.app === 'string' && fs.existsSync(recorded.app)) app = recorded.app;
-    if (recorded.platform === 'ios' || recorded.platform === 'android') platform = recorded.platform;
-  } catch {
-    // A bundle made before fastsim-bundle recorded its app: the project's folder is the app.
-  }
-  if (!platform) {
-    try {
-      platform = /--platform (\w+)/.exec(fs.readFileSync(path.join(bundle, 'host.args'), 'utf8'))?.[1];
-    } catch {
-      // no host.args either: fastsim-bundle's own default
-    }
-  }
-  const found = { bundle, app, platform: platform ?? 'ios' };
+  const found = bundleFacts(bundle, appDir);
   // What the bundle was made from decides, by content; dates only when that cannot be told.
-  const changed = changedInput(bundle, app, built);
+  const changed = changedInput(bundle, found.app, built);
   if (changed !== undefined) return changed === null ? undefined : { ...found, newest: changed };
-  const newest = newestSource(app, skip, (file) => path.basename(file) === 'lynkeus.config.json');
+  const newest = newestSource(found.app, skip, (file) => notBundled(found.app, file));
   if (!newest || newest.mtimeMs <= built) return undefined;
-  return { ...found, newest: path.relative(app, newest.file) };
+  return { ...found, newest: path.relative(found.app, newest.file) };
 };
+
+// Files at the app's root that configure tools around it and that no bundle reads (a test runner, a linter, a danger
+// file, React Native's CLI): when the inputs cannot be told and dates decide, a change to one makes no bundle old. The
+// bundler's own (babel, metro, app.config, package.json) still count.
+const TOOL_ONLY =
+  /^(?:lynkeus\.config\.json|(?:jest|vitest|playwright|detox|eslint|prettier|stylelint|commitlint|lint-staged|husky|lefthook|knip|react-native)\.config\.[cm]?[jt]s|(?:jest\.setup|dangerfile)\.[cm]?[jt]s)$/;
+
+const notBundled = (app: string, file: string): boolean => path.dirname(file) === path.resolve(app) && TOOL_ONLY.test(path.basename(file));
 
 const shellWord = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`);
 
@@ -179,25 +168,31 @@ export const bundleToken = (bundle: string, token: string | undefined): 'present
   return found === false ? 'missing' : undefined;
 };
 
+/** A file in the share folder of the FastSim whose fastsim-run a host command starts; undefined when it has none. */
+const kitShare = (command: string | undefined, cwd: string, name: string): string | undefined => {
+  const run = command ? RUN.exec(command)?.[1] : undefined;
+  if (!run) return undefined;
+  try {
+    return fs.readFileSync(path.join(path.dirname(path.dirname(path.resolve(cwd, unquote(run)))), 'share', name), 'utf8');
+  } catch {
+    return undefined;
+  }
+};
+
+/** What the FastSim a host command runs says it supports (one word each); none for an older one. */
+export const kitCapabilities = (command: string | undefined, cwd: string): string[] =>
+  (kitShare(command, cwd, 'capabilities') ?? '').split(/\s+/).filter(Boolean);
+
+/** The platform the FastSim a host command runs draws, as its share/platform says. */
+export const kitPlatform = (command: string | undefined, cwd: string): 'ios' | 'android' | undefined => {
+  const said = kitShare(command, cwd, 'platform')?.trim();
+  return said === 'ios' || said === 'android' ? said : undefined;
+};
+
 /**
  * Whether the FastSim a host command runs hands the app's agent the token it is started with (LYNKEUS_TOKEN), so a
  * bundle need not carry it.
  */
-/** What the FastSim a host command runs says it supports (one word each); none for an older one. */
-export const kitCapabilities = (command: string | undefined, cwd: string): string[] => {
-  const run = command ? RUN.exec(command)?.[1] : undefined;
-  if (!run) return [];
-  try {
-    const kit = path.dirname(path.dirname(path.resolve(cwd, unquote(run))));
-    return fs
-      .readFileSync(path.join(kit, 'share', 'capabilities'), 'utf8')
-      .split(/\s+/)
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-};
-
 export const kitGivesToken = (command: string, cwd: string): boolean => kitCapabilities(command, cwd).includes('host-token');
 
 /** The environment a bundle is made in: the project's token where the app's bundler inlines it (Expo, and the babel plugin). */
@@ -229,28 +224,40 @@ const spawnBundle: Bundle = (bundler, args, o) =>
 export type FreshBundle = { ok: true; note?: string } | { ok: false; text: string };
 
 /**
- * Makes sure a FastSim host command runs the app's current code: a stale bundle is bundled again with the
- * fastsim-bundle beside the command's fastsim-run, and when that is not there or fails, the run is refused with the
- * command to run. A run never goes on to report on code older than the app's.
+ * Makes sure a FastSim host command runs the app's current code: a bundle folder with no bundle in it yet is made, and
+ * a stale bundle is bundled again, both with the fastsim-bundle beside the command's fastsim-run; when that is not
+ * there or fails, the run is refused with the command to run. A run never goes on to report on code older than the
+ * app's. `platform` is what a bundle not made yet draws (default: the platform of the command's FastSim).
  */
 export const freshBundle = async (
   command: string,
   appDir: string,
-  o: { skip?: string[]; log?: (line: string) => void; signal?: AbortSignal; bundle?: Bundle; envPath?: string; token?: string } = {},
+  o: { skip?: string[]; log?: (line: string) => void; signal?: AbortSignal; bundle?: Bundle; envPath?: string; token?: string; platform?: string } = {},
 ): Promise<FreshBundle> => {
   // A bundle with no token keeps its agent off, unless the host hands it the token: as stale as one on old code.
   const tokenless = (b: string) => !kitGivesToken(command, appDir) && bundleToken(b, o.token) === 'missing';
   const dir = fastsimBundleDir(command, appDir);
-  const stale = staleBundle(command, appDir, o.skip) ?? (dir && tokenless(dir) ? { ...bundleFacts(dir, appDir), newest: '' } : undefined);
-  if (!stale) return { ok: true };
   const bundler = fastsimBundler(command, appDir, o.envPath ?? process.env.PATH);
+  // With no fastsim-bundle at hand the command is not a FastSim kit's own (a wrapper of the project's): its host says
+  // what it lacks.
+  const missing = !!dir && !!bundler && !fs.existsSync(path.join(dir, 'app.hbc'));
+  const stale = missing
+    ? { ...bundleFacts(dir, appDir, o.platform ?? kitPlatform(command, appDir)), newest: '' }
+    : (staleBundle(command, appDir, o.skip) ?? (dir && tokenless(dir) ? { ...bundleFacts(dir, appDir), newest: '' } : undefined));
+  if (!stale) return { ok: true };
   const again = `${o.token ? 'EXPO_PUBLIC_LYNKEUS_TOKEN="$(cat .lynkeus/token)" ' : ''}${rebundleCommand(stale, bundler)}`;
-  const older = stale.newest
-    ? `the FastSim bundle at ${stale.bundle} is older than ${stale.newest}`
-    : `the FastSim bundle at ${stale.bundle} carries no Lynkeus token, so its app's agent stays off and never attaches (it was bundled without EXPO_PUBLIC_LYNKEUS_TOKEN)`;
+  const older = missing
+    ? `there is no FastSim bundle at ${stale.bundle} yet`
+    : stale.newest
+      ? `the FastSim bundle at ${stale.bundle} is older than ${stale.newest}`
+      : `the FastSim bundle at ${stale.bundle} carries no Lynkeus token, so its app's agent stays off and never attaches (it was bundled without EXPO_PUBLIC_LYNKEUS_TOKEN)`;
+  const doing = missing ? `making it for ${stale.platform}` : 'bundling it again';
   if (!bundler)
-    return { ok: false, text: `${older}, and no fastsim-bundle is beside the host command's fastsim-run; bundle it again, then run again:\n  ${again}` };
-  o.log?.(`${older}; bundling it again: ${again}`);
+    return {
+      ok: false,
+      text: `${older}, and no fastsim-bundle is beside the host command's fastsim-run; bundle it again, then run again:\n  ${again}`,
+    };
+  o.log?.(`${older}; ${doing}: ${again}`);
   const t0 = Date.now();
   // Read before the bundler starts: a file edited while it runs is then still a change next time.
   const inputs = bundleInputs(stale.bundle, stale.app);
@@ -268,9 +275,11 @@ export const freshBundle = async (
     const tail = done.output.trim().split('\n').slice(-15).join('\n');
     return {
       ok: false,
-      text: `${older}, and bundling it again failed (${done.code === null ? 'it did not finish' : `exit ${done.code}`}); fix that and run:\n  ${again}${tail ? `\n${tail}` : ''}`,
+      text: `${older}, and ${doing} failed (${done.code === null ? 'it did not finish' : `exit ${done.code}`}); fix that and run:\n  ${again}${tail ? `\n${tail}` : ''}`,
     };
   }
+  if (builtNow === undefined)
+    return { ok: false, text: `${older}, and fastsim-bundle ended without an error yet left no app.hbc there; run it yourself to see why:\n  ${again}` };
   const still = staleBundle(command, appDir, o.skip);
   if (!still && tokenless(stale.bundle))
     return {
@@ -282,9 +291,12 @@ export const freshBundle = async (
       ok: false,
       text: `the FastSim bundle at ${still.bundle} is still older than ${still.newest} after bundling it again (did it change while bundling, or is it dated in the future?); run again: this run would test old code`,
     };
+  const took = ((Date.now() - t0) / 1000).toFixed(1);
   return {
     ok: true,
-    note: `bundled ${stale.bundle} again in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${stale.newest ? `it was older than ${stale.newest}` : 'it carried no Lynkeus token'}`,
+    note: missing
+      ? `made the ${stale.platform} FastSim bundle at ${stale.bundle} in ${took} s: there was none`
+      : `bundled ${stale.bundle} again in ${took} s: ${stale.newest ? `it was older than ${stale.newest}` : 'it carried no Lynkeus token'}`,
   };
 };
 

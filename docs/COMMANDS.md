@@ -724,7 +724,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | Flag | |
 |---|---|
 | `--on <targets>` | run the cases on several targets at once: targets (each case's declared ones, cases.targets; a missing one makes the check incomplete), all (every one this machine has; a missing one is said, not failed), or names, comma-separated: headless, fastsim:ios, fastsim:android, ios (the app on the iOS Simulator or an iPhone), android (the app on the Android emulator or a phone), fastsim (the last bundle), simulator (whichever device app is attached; emulator and device are the same) |
-| `--bundle <dir>` | with --on and a FastSim target: the folder fastsim-bundle made (default: the last one under .lynkeus of the target's platform) |
+| `--bundle <dir>` | with --on and a FastSim target: the folder fastsim-bundle made, or the one to make it in (default: the last one under .lynkeus of the target's platform, else .lynkeus/fastsim-<platform>, made first) |
 | `--host` | start `headless start` for the run (one per job with --jobs), each on a free driver port of its own, and stop it after |
 | `--host-heap <percent>` | with --host or --keep-hosts: start a host again before a case when its heap is past this percent of its limit (default `60`) |
 | `--seed <text>` | make the random values of the cases repeatable, and tell a host the run starts (default: launch.seed, LYNKEUS_SEED) |
@@ -895,7 +895,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed or no bundle here fails the job as an incomplete check. --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
+Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed fails the job as an incomplete check, and one with no bundle yet gets one made first (in `.lynkeus/fastsim-<platform>`, in the job’s environment). --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -1105,18 +1105,19 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--print` | print the token even at a terminal (it is printed anyway when stdout is a pipe) |
 
-### `lynkeus fastsim start <bundle> [--kit <dir>] [--timeout <ms>]`
+### `lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <dir>] [--timeout <ms>]`
 
 Start a Lynkeus FastSim host on a bundle for this session, to explore the app with screen, press and type
 
-Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.
+Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. Without a folder it takes the last bundle under .lynkeus for --platform (default: the platform installed, iOS when both are); a folder with no bundle in it yet (or none under .lynkeus: .lynkeus/fastsim-<platform>) is made first with FastSim's bin/fastsim-bundle, for the platform its name says (`fastsim-android`) or --platform, as case run makes one, in about 1-2 min. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.
 
 | Argument | |
 |---|---|
-| `bundle` | the folder fastsim-bundle made |
+| `bundle` | the folder fastsim-bundle made, or the one to make it in (default: the last under .lynkeus for --platform, else .lynkeus/fastsim-<platform>) (optional) |
 
 | Flag | |
 |---|---|
+| `--platform <ios|android>` | ios or android: the bundle to take or make (default: the one its folder says, else the platform installed) |
 | `--kit <dir>` | the Lynkeus FastSim folder (default: the newest installed for the bundle's platform) |
 | `--timeout <ms>` | how long to wait for the app to attach (default `60000`) |
 

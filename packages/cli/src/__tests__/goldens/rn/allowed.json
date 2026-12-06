@@ -28,8 +28,8 @@
     "now": "a01d2b54dd777127"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered",
-    "now": "c7c4e4d4a77ca748"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform",
+    "now": "4170cd16638975a5"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -60,12 +60,12 @@
     "now": "20b08184bf675953"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn",
-    "now": "5947615415c90a64"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first",
+    "now": "5cc58af95e3dbd70"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.",
-    "now": "c4190ca839d71da9"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first",
+    "now": "52ff705db71e8da9"
   },
   "surface/help/evidence": {
     "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too.",
@@ -182,5 +182,17 @@
   "surface/mcp/tool/fastsim_install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
     "now": "86d2d8daac373e1f"
+  },
+  "surface/help/ci": {
+    "why": "a declared FastSim target with no bundle yet gets one made first instead of failing the job",
+    "now": "4c8f63a8011df59e"
+  },
+  "surface/help/fastsim start": {
+    "why": "fastsim start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes --platform",
+    "now": "4e4a1744bf37e407"
+  },
+  "surface/mcp/tool/fastsim_start": {
+    "why": "fastsim_start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes platform",
+    "now": "933ffb436ba21634"
   }
 }

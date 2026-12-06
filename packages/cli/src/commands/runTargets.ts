@@ -98,12 +98,11 @@ export type RunFacts = {
 export const targetGap = (t: TargetName, facts: RunFacts): string | undefined => {
   const kits = facts.targets?.kits ?? [];
   if (t.startsWith('fastsim') && facts.fastsimRefused) return facts.fastsimRefused;
+  // A platform with no bundle yet is still ready: the first run makes it.
   const fastsim = (p: Platform) =>
-    !kits.includes(p)
-      ? `Lynkeus FastSim for ${p} not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''} (\`lynkeus fastsim install --platform ${p}\`)`
-      : facts.targets?.bundles.includes(p)
-        ? undefined
-        : `no ${p} bundle under .lynkeus yet (\`case run --on targets\` says the fastsim-bundle command)`;
+    kits.includes(p)
+      ? undefined
+      : `Lynkeus FastSim for ${p} not installed${facts.fastsimCache ? ` in ${facts.fastsimCache}` : ''} (\`lynkeus fastsim install --platform ${p}\`)`;
   const devices = (list: DeviceInfo[] | undefined, none: string) => (list === undefined ? 'not asked (--offline)' : list.length ? undefined : none);
   switch (t) {
     case 'headless':
@@ -153,7 +152,13 @@ const declaredChecks = (facts: RunFacts): SetupCheck[] => {
   }
   return t.declared.map((target) => {
     const gap = targetGap(target, facts);
-    return gap ? { what: `${target}: not available here`, ok: false, group, fix: gap } : { what: `${target}: available here`, ok: true, group };
+    if (gap) return { what: `${target}: not available here`, ok: false, group, fix: gap };
+    const unbundled = (target === 'fastsim:ios' || target === 'fastsim:android') && !t.bundles.includes(target.slice(8));
+    return {
+      what: `${target}: available here${unbundled ? `, and the first run makes its bundle in .lynkeus/fastsim-${target.slice(8)} (about 1-2 min)` : ''}`,
+      ok: true,
+      group,
+    };
   });
 };
 

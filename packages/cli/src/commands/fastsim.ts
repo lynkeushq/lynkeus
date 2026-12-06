@@ -12,7 +12,7 @@ import { nativeValuesEnv } from '../cases/nativeValues.js';
 import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, savedLogin, signedInToken, type Credential, type LoginOptions } from './login.js';
-import { stopHost } from './cases.js';
+import { bundlePlatform, fastsimBundles, platformInName, stopHost } from './cases.js';
 import { serviceBase } from './report.js';
 
 export type FastsimRelease = { version: string; variant: string; sha256: string; bytes: number; signature?: string };
@@ -846,11 +846,21 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     group: 'runs',
     summary: 'Start a Lynkeus FastSim host on a bundle for this session, to explore the app with screen, press and type',
     details:
-      "Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.",
+      "Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the installed Lynkeus FastSim's bin/fastsim-run on a bundle fastsim-bundle made (--kit names the FastSim folder; by default the newest installed one that draws the bundle's platform), on a free driver port of its own, and waits for its app to attach. Without a folder it takes the last bundle under .lynkeus for --platform (default: the platform installed, iOS when both are); a folder with no bundle in it yet (or none under .lynkeus: .lynkeus/fastsim-<platform>) is made first with FastSim's bin/fastsim-bundle, for the platform its name says (`fastsim-android`) or --platform, as case run makes one, in about 1-2 min. From then on every command of the session drives only that app, as case run drives the host it starts, and each answer about the app starts with its lane (`[FastSim iOS]`); `fastsim stop` ends it, and so does the session ending. Apps attached on the session's port (a Simulator's, an emulator's) stay attached and are not driven until then: nothing of theirs reaches an answer. The host's log is in <bundle>/hosts/<port>.err. A bundle older than the app's code is bundled again first with FastSim's bin/fastsim-bundle (in this process's environment); when that fails, the host is not started and the answer gives the command to run.",
     mcpDetails:
-      "Starts a Lynkeus FastSim host on a bundle made with FastSim's bin/fastsim-bundle (pass that folder as bundle), on a port of its own, and attaches this server to it: screen, press, type, wait, screenshot and the rest then drive only the app on FastSim (each answer starts with [FastSim iOS] or [FastSim Android]), to explore it before writing a case; device apps stay attached and untouched. kit is the FastSim folder fastsim_install answered (default: the newest installed for the bundle's platform). fastsim_stop ends the host. A bundle older than the app's code is bundled again before the host starts (the answer says so); when that fails, nothing starts and the answer gives the fastsim-bundle command to run.",
-    positionals: [{ name: 'bundle', help: 'the folder fastsim-bundle made', required: true }],
+      "Starts a Lynkeus FastSim host on a bundle made with FastSim's bin/fastsim-bundle (pass that folder as bundle), on a port of its own, and attaches this server to it: screen, press, type, wait, screenshot and the rest then drive only the app on FastSim (each answer starts with [FastSim iOS] or [FastSim Android]), to explore it before writing a case; device apps stay attached and untouched. kit is the FastSim folder fastsim_install answered (default: the newest installed for the bundle's platform). fastsim_stop ends the host. Leave bundle out to take the last one under .lynkeus for platform. A folder with no bundle yet (or none under .lynkeus at all) is made first, about 1-2 min, and a bundle older than the app's code is bundled again, both before the host starts (the answer says so); when that fails, nothing starts and the answer gives the fastsim-bundle command to run.",
+    positionals: [
+      {
+        name: 'bundle',
+        help: 'the folder fastsim-bundle made, or the one to make it in (default: the last under .lynkeus for --platform, else .lynkeus/fastsim-<platform>)',
+      },
+    ],
     flags: {
+      platform: {
+        type: 'string',
+        help: 'ios or android: the bundle to take or make (default: the one its folder says, else the platform installed)',
+        value: 'ios|android',
+      },
       kit: { type: 'string', help: "the Lynkeus FastSim folder (default: the newest installed for the bundle's platform)", value: 'dir' },
       timeout: { type: 'number', help: 'how long to wait for the app to attach', default: 60000, value: 'ms' },
     },
@@ -863,14 +873,15 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
           text: 'fastsim start keeps its host for a session (lynkeus session) or an MCP server; from a shell, start <FastSim folder>/bin/fastsim-run <bundle> <port> yourself',
           code: 2,
         };
-      const bundle = path.resolve(ctx.root, ctx.args[0]!);
-      let args: string;
-      try {
-        args = fs.readFileSync(path.join(bundle, 'host.args'), 'utf8');
-      } catch {
-        return { text: `${bundle} has no host.args: make it with FastSim's bin/fastsim-bundle <app> ${bundle} <ios|android>`, code: 2 };
-      }
-      const platform = /--platform (\w+)/.exec(args)?.[1] ?? 'ios';
+      const asked = ctx.flags.platform;
+      if (asked !== undefined && asked !== 'ios' && asked !== 'android') return { text: `--platform is ios or android, not ${String(asked)}`, code: 2 };
+      const given = ctx.args[0] ? path.resolve(ctx.root, ctx.args[0]) : undefined;
+      const made = given ? bundlePlatform(given) : undefined;
+      if (made && asked && made !== asked) return { text: `${given} is a ${made} bundle, not ${asked}: leave --platform out, or name another folder`, code: 2 };
+      const installed = installedKit('ios') ? 'ios' : installedKit('android') ? 'android' : undefined;
+      const platform = made ?? asked ?? (given ? platformInName(given) : undefined) ?? installed ?? 'ios';
+      // A folder with no bundle yet is made below by freshBundle, as case run makes one.
+      const bundle = given ?? fastsimBundles(ctx.root).find((b) => bundlePlatform(b) === platform) ?? path.join(ctx.root, '.lynkeus', `fastsim-${platform}`);
       const kit = typeof ctx.flags.kit === 'string' ? path.resolve(ctx.root, ctx.flags.kit) : installedKit(platform);
       if (!kit)
         return { text: `no Lynkeus FastSim for ${platform} is installed in ${fastsimCacheNote()}: run fastsim install --platform ${platform}`, code: 2 };
@@ -887,6 +898,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         skip: [path.resolve(cases.base ?? ctx.root, cases.dir ?? 'cases')],
         log: ctx.err,
         token: readToken(ctx.root),
+        platform,
       });
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       const granted = await hostGrantEnv(ctx, command);
