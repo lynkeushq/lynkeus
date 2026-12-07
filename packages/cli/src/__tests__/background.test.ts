@@ -294,6 +294,31 @@ test('a crawl that starts with the app in the background brings it to the front 
   assert.deepEqual(launches[0], { appId: 'com.example.ignite', fresh: false });
 });
 
+test('a crawl never opens by name a route that needs params: it neither resumes there nor starts there', async () => {
+  const { device } = phoneApp({ opensWith: 'url' });
+  const jumped: string[] = [];
+  const logs: string[] = [];
+  const needsParams = (route: string) => (route === 'Pay.Request' ? 'its screen reads route.params.amount with no default' : undefined);
+  await crawl({
+    device,
+    outDir: outDir(),
+    depth: 1,
+    maxActions: 20,
+    nav: async (route) => {
+      jumped.push(route);
+    },
+    needsParams,
+    memory: { tried: () => [], record: () => undefined, unfinished: () => ['Pay.Request'] },
+    log: (line) => logs.push(line),
+  });
+  assert.ok(!jumped.includes('Pay.Request'), 'opened by name, the screen would throw for want of its params');
+  assert.ok(logs.includes('could not get back to Pay.Request'));
+  await assert.rejects(
+    crawl({ device, outDir: outDir(), depth: 1, maxActions: 1, from: 'Pay.Request', nav: async () => undefined, needsParams }),
+    /Pay\.Request is not opened by name: it needs params \(its screen reads route\.params\.amount with no default\); only a press leads there/,
+  );
+});
+
 test("a crawl's answer names what a press opened outside the app", () => {
   const text = describeCrawl({
     transitions: [

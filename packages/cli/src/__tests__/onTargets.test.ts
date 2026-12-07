@@ -306,6 +306,16 @@ test('cases that failed alike on a target are one line, with the first of them n
   assert.equal(text.split('\n').filter((l) => l.startsWith('❌')).length, 2);
 });
 
+test('with verbose, cases grouped as failing alike each show their own failure, so the fourth screen is there too', async () => {
+  const plans = { headless: host() };
+  const ids = ['pay-a', 'pay-b', 'pay-c', 'pay-d'];
+  const results = { headless: { code: 1, reports: ids.map((id) => failed(id, 'Timed out waiting for {"testId":"done"}')) } };
+  const { outcome } = await onTargets({ plans, results, cases: ids, verbose: true });
+  const text = outcome.text ?? '';
+  assert.match(text, /^❌ headless {2}4 cases — /m);
+  for (const id of ids) assert.match(text, new RegExp(`^ {2}${id}:\n {4}— failed at ${id}$`, 'm'));
+});
+
 test('a target whose run could not start fails the run and says why', async () => {
   const { outcome } = await onTargets({
     plans: { simulator: { flags: {}, jobs: 1 }, fastsim: host() },

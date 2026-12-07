@@ -469,6 +469,13 @@ test('why with no target explains the last failed case of the last run on its ow
   const after = await execute(['why'], attached);
   assert.equal(after.lane, undefined);
   assert.doesNotMatch(after.text ?? '', /article-list/);
+  // Named by its case, the failure is still that case's, whatever ran since (another agent on the same server).
+  const mine = await execute(['why', '--case', 'article-list'], attached);
+  assert.match(mine.text ?? '', /^the last failure of article-list on FastSim iOS failed at app\.see/);
+  assert.equal(mine.lane, 'FastSim iOS');
+  const never = await execute(['why', '--case', 'never-ran'], attached);
+  assert.equal(never.code, 1);
+  assert.match(never.text ?? '', /no run of never-ran is kept here/);
 });
 
 test('a call to a command the app never registered fails and lists what it has; a host command it lacks is unsupported', async () => {
@@ -1290,7 +1297,7 @@ test('a frame with a sheet another process draws over an active app is flagged a
 });
 
 test('a FastSim host that printed a fatal error before its runtime was ready, then exited, says that error', async () => {
-  const { fatalJsError } = await import('../commands/cases.js');
+  const { fatalJsError } = await import('../cases/hostCrash.js');
   // An Android host, as a kit that prints only the line and not React Native's report would leave it.
   assert.equal(fatalJsError('[stub] DeviceKit\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
   assert.equal(fatalJsError('[stub] DeviceKit\n'), undefined);

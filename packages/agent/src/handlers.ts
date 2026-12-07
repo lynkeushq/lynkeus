@@ -137,11 +137,11 @@ export const pick = (elements: Element[], target: Target): Element | undefined =
 const describeTarget = (target: Target): string => JSON.stringify(target);
 
 /**
- * A wait for a control is a wait to act on it: an inert one (under a view that takes no touches, on a pager page that
- * has not landed) is not there yet, as a press would refuse it. A text or a view is read, not pressed, so an inert
- * one still counts.
+ * A wait for what can be touched is a wait to act on it: an inert one (under a view that takes no touches, on a pager
+ * page that has not landed) is not there yet, as a press or a swipe would refuse it. That is anything but a text or an
+ * image, which are read: a slider drawn by a gesture handler is a plain view, and a swipe on it is refused all the same.
  */
-const actsOn = (element: Element): boolean => element.kind === 'button' || element.kind === 'input' || element.kind === 'switch';
+const actsOn = (element: Element): boolean => element.kind !== 'text' && element.kind !== 'image';
 
 /**
  * A target that was there while a press waited for it to hold still, and then was not: the list it is in kept
@@ -656,13 +656,23 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       }
       if (Date.now() > deadline) {
         const side = found ? centre(found).x : undefined;
+        const pager = found?.across?.pager ? found.across.frame : undefined;
+        // A drag across the pager's own frame, a page's width towards the target: a carousel has no tab to press.
+        const across =
+          pager && side !== undefined
+            ? {
+                y: Math.round(pager.y + pager.h / 2),
+                from: Math.round(pager.x + pager.w * (side > 0 ? 0.85 : 0.15)),
+                to: Math.round(pager.x + pager.w * (side > 0 ? 0.15 : 0.85)),
+              }
+            : undefined;
         const elsewhere =
-          params.scroll && found?.across?.pager && side !== undefined && (side < 0 || side > backend.window().w)
-            ? ': it is on another page of a pager (tabs swiped sideways), which a scroll does not change; open that page first (press its tab)'
+          params.scroll && pager && across && side !== undefined && (side < 0 || side > backend.window().w)
+            ? `: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), which a scroll does not change; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "${across.from},${across.y}", to: "${across.to},${across.y}" }) once per page`
             : '';
         const inert =
           !params.gone && found?.hidden === 'inert' && actsOn(found)
-            ? ': it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press would be refused'
+            ? ': it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press or a swipe on it would be refused'
             : '';
         throw new Error(
           `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}${inert}`,

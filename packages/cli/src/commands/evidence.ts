@@ -209,7 +209,7 @@ export const evidenceCommands = [
     group: 'runs',
     summary: 'Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong',
     details:
-      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
+      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Cases run one at a time unless `--jobs` (with `--on` or `--host`) runs them side by side, as `case run --jobs`. Filming and a frame per step load the host: a case whose waits are tight can fail under evidence and pass under `case run`. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
     positionals: [{ name: 'files', help: 'case files (default: every case in cases.dir)', rest: true }],
     flags: {
       on: { type: 'string', help: 'as case run --on (default: the attached app)', value: 'targets' },
@@ -219,18 +219,28 @@ export const evidenceCommands = [
       push: { type: 'boolean', help: 'upload to the reports service (by itself with report.push.evidence)' },
       'no-push': { type: 'boolean', help: 'do not upload, whatever report.push says' },
       budget: { type: 'number', help: 'as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none)', value: 's' },
+      jobs: {
+        type: 'number',
+        help: 'as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one)',
+        value: 'n',
+      },
     },
     needs: 'nothing',
     session: false,
     mcp: 'core',
     mcpDefaults: { budget: 1500 },
     mcpDetails:
-      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action whose screen and picture both stayed as before it, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames.',
+      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action whose screen and picture both stayed as before it, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames. One case at a time unless `jobs` (with `on` or `host`). Filming loads the host: a tight wait that passes in case_run can fail here.',
     run: async (ctx) => {
       const out = path.resolve(ctx.root, typeof ctx.flags.out === 'string' ? ctx.flags.out : path.join(runsDir(ctx.root), 'evidence', stamp()));
       const on = typeof ctx.flags.on === 'string' ? ctx.flags.on : undefined;
       if (on && ctx.flags.host) return { text: 'evidence: on starts each target itself; leave out host', code: 2 };
       if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
+      const jobs = ctx.flags.jobs !== undefined ? Math.floor(Number(ctx.flags.jobs)) : undefined;
+      if (jobs !== undefined && !(jobs >= 1)) return { text: 'evidence: jobs is a whole number of 1 or more', code: 2 };
+      // The attached app is one app: cases side by side need a host each, which on or host starts.
+      if (jobs !== undefined && jobs > 1 && !on && !ctx.flags.host)
+        return { text: 'evidence: jobs needs on (a FastSim or headless target) or host: the attached app runs one case at a time', code: 2 };
       const push = !ctx.flags['no-push'] && (!!ctx.flags.push || pushes(ctx.config, 'evidence'));
       const argv = [
         'case',
@@ -245,6 +255,7 @@ export const evidenceCommands = [
         // Said either way when case runs push by themselves, so evidence's own setting is the one followed.
         ...(push ? ['--push'] : ctx.flags['no-push'] || pushes(ctx.config, 'caseRun') ? ['--no-push'] : []),
         ...(ctx.flags.budget !== undefined ? ['--budget', String(ctx.flags.budget)] : []),
+        ...(jobs !== undefined ? ['--jobs', String(jobs)] : []),
       ];
       const r = await execute(argv, ctx);
       fs.mkdirSync(out, { recursive: true });

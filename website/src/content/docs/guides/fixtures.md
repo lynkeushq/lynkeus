@@ -261,6 +261,47 @@ npx lynkeus fixtures check      # whether the server keeps the protocol
 | `env` | none | Extra environment variables for the command. |
 | `timeoutMs` | `120000` | How long to wait for one answer. |
 
+## Use a server that is already running
+
+`cases.fixtures` is always a command: Lynkeus does not dial a socket or a URL itself. When your fixtures live in a process that is already up (a warm daemon that keeps a database connection, an admin service on a port), the command is a small bridge: it reads each line Lynkeus writes, passes it to the server, and writes the server's answer back as one line. The server keeps its warm state; only the bridge starts with each run.
+
+```js title="cases/fixtures.mjs"
+#!/usr/bin/env node
+// Forwards each step to a fixtures server listening on a Unix socket.
+import net from 'node:net';
+import readline from 'node:readline';
+
+const SOCKET = process.env.FIXTURES_SOCKET ?? '/tmp/fixtures.sock';
+
+const ask = (line) =>
+  new Promise((resolve, reject) => {
+    const socket = net.createConnection(SOCKET);
+    let buffer = '';
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(`${line}\n`));
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      const end = buffer.indexOf('\n');
+      if (end >= 0) {
+        socket.destroy();
+        resolve(buffer.slice(0, end));
+      }
+    });
+    socket.on('error', reject);
+  });
+
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const answer = await ask(line).catch((error) => JSON.stringify({ ok: false, error: `fixtures server: ${error.message}` }));
+  process.stdout.write(`${answer}\n`);
+}
+```
+
+For a server on HTTP, post each line instead (`fetch(url, { method: 'POST', body: line })`) and write the response body back. Keep in mind:
+
+- The server gets Lynkeus's own `lynkeus.describe` too (see [the describe handshake](#the-describe-handshake)); one that does not know it can answer `{"commands": []}`.
+- With `--jobs`, each job starts the command once, so the server gets that many connections at a time.
+- A server that is down makes every step fail with the bridge's error. Say so in the answer (`fixtures server: connect ENOENT /tmp/fixtures.sock`), so a failure reads as the server being down, not as the case.
+
 ## Make setups ahead of time
 
 In a large suite, setup can take longer than the steps. `case run --ahead <n>` makes up to n setups ahead of their cases while other cases run, and only while enough of the CPU is idle (`--idle`, a share from 0 to 1, default `0.25`).

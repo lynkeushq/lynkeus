@@ -377,8 +377,17 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         lines.push(
           `${MARK.failed} ${lane.label.padEnd(width)}  ${alike.length} cases${line.slice(line.indexOf(' — '))}: ${shown.join(', ')}${alike.length > shown.length ? ` and ${alike.length - shown.length} more` : ''}`,
         );
-        if (o.verbose) lines.push(indent(o.detail(report), '    '));
-        else if (screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
+        if (o.verbose) {
+          // Alike in their error is not alike on screen: verbose shows each case whose detail differs, under its id.
+          const reports = alike.map((id) => result.reports?.find((r) => r.id === id)).filter((r): r is SuiteReport => !!r);
+          const said = new Set<string>();
+          for (const one of reports) {
+            const detail = o.detail(one);
+            if (said.has(detail)) continue;
+            said.add(detail);
+            lines.push(...(reports.length > 1 ? [`  ${one.id}:`] : []), indent(detail, '    '));
+          }
+        } else if (screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
         continue;
       }
       lines.push(line);

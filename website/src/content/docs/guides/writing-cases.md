@@ -381,6 +381,8 @@ ios 1/1 passed · android 1/1 passed · headless 1/1 passed · fastsim:ios not a
 
 With `all` or a list of names, a target the machine does not have is listed with the reason and does not fail the run: no Simulator or emulator of that platform is running, or its app did not attach within 3 seconds, headless is not set up yet (`npx lynkeus headless init`), or FastSim is not installed, has no bundle, or is not enabled for your organization. Each FastSim target uses the bundle of its platform you made last under `.lynkeus`, or the one `--bundle` names. A case that fails on any target that ran fails the run, and its line names the step and the error. `--verbose` adds the screen and the requests, as a run on one target would.
 
+`all` never boots a Simulator or emulator, launches one, or installs the app: it uses the devices already running with the app open, and a device that is off is listed as not available. A run on a machine whose devices you must not touch can name `all` safely; to keep away from a running device too, name only the host targets (`--on headless,fastsim:ios,fastsim:android`). The one thing it may do on a running device is open the app again when it is running but not attached (stuck after a reload), as any attach does; `--launch` is not implied.
+
 ### Several cases at once: jobs
 
 `--jobs <n>` runs n cases at the same time, each on its own host. Each job needs its own driver port, given with `--ports`.

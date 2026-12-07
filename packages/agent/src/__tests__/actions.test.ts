@@ -183,8 +183,25 @@ describe('waiting for an enabled control', () => {
   it('times out on a control that stays inert, and says why', async () => {
     const { backend } = fakeBackend([element({ testId: 'continue-button', hidden: 'inert' })]);
     const handlers = createHandlers(noNavigation, backend);
-    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'continue-button' }, timeoutMs: 100 })).rejects.toThrow(/inert .*a press would be refused/);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'continue-button' }, timeoutMs: 100 })).rejects.toThrow(
+      /inert .*a press or a swipe on it would be refused/,
+    );
   });
+
+  for (const scroll of [false, true]) {
+    it(`an inert view a gesture handler draws (a slider) is not there yet${scroll ? ', with scroll too' : ''}: the swipe after the wait would refuse it`, async () => {
+      const slider = element({ kind: 'view', testId: 'slide-to-confirm' });
+      const { backend } = fakeBackend([slider]);
+      let inert = true;
+      backend.snapshot = () => ({ elements: [{ ...slider, ...(inert ? { hidden: 'inert' as const } : {}) }] });
+      setTimeout(() => {
+        inert = false;
+      }, 120);
+      const handlers = createHandlers(noNavigation, backend);
+      await dispatch(handlers, 'waitFor', { target: { testId: 'slide-to-confirm' }, scroll, timeoutMs: 500 });
+      expect(inert).toBe(false);
+    });
+  }
 
   it('an inert text still counts as there: it is read, not pressed', async () => {
     const { backend } = fakeBackend([element({ kind: 'text', testId: 'balance', text: '$ 10', hidden: 'inert' })]);
@@ -621,7 +638,7 @@ describe('a scroll wait on a screen with things that scroll sideways', () => {
     const swipe = jest.fn(async () => undefined);
     const handlers = createHandlers(noNavigation, { ...backend, swipe });
     await expect(dispatch(handlers, 'waitFor', { target: { testId: 'pay' }, scroll: true, timeoutMs: 400 })).rejects.toThrow(
-      /on another page of a pager \(tabs swiped sideways\).*press its tab/,
+      /on another page of a pager \(tabs or a carousel swiped sideways a page at a time\).*press its tab, or drag across the pager itself \(app\.swipe: \{ from: "\d+,\d+", to: "\d+,\d+" \}\)/,
     );
     for (const [from, to] of swipe.mock.calls as unknown as [{ x: number }, { x: number }][]) expect(from.x).toBe(to.x);
   });

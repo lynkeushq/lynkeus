@@ -4,4 +4,6 @@ On FastSim and headless, each run says in one line which native constants the ap
 
 Find the real value in the library's native code under `node_modules` (`constantsToExport`, the iOS or Android source that defines it), then put `{ "value": … }`, `{ "ios": …, "android": … }` or `{ "absent": true }` in `cases.nativeMocks` and run again. Tell the person: it is their call.
 
+Own restart module: `"AppRestart.restart": { "restart": true }` restarts its JS on FastSim, storage kept (DevSettings.reload, react-native-restart, expo-updates need no entry).
+
 A value also answers the module's `getConstants()`. A call is `{ "result": … }`, a Promise of it; one returning its value directly takes `"sync": true` (set from the TurboModule spec when it can, always for getConstants).

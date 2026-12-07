@@ -201,6 +201,34 @@ const closestText = (sought: string, els: Element[]): { text: string; testId?: s
   return best && { text: best.text, ...(best.testId ? { testId: best.testId } : {}) };
 };
 
+// An amount as a text shows it: a sign or currency before or after, digits with their separators.
+const AMOUNT = /^([^\d\s-]*)\s*(-?\d[\d.,]*)\s*([^\d\s]*)$/;
+const amountOf = (t: string): { unit: string; value: number } | undefined => {
+  const m = AMOUNT.exec(t.trim());
+  if (!m) return undefined;
+  const value = Number(m[2]!.replace(/,/g, ''));
+  return Number.isFinite(value) ? { unit: `${m[1]}|${m[3]}`, value } : undefined;
+};
+
+/**
+ * For a sought amount ("$500"), the amount on screen in the same unit nearest to it in value ("$50.00001729"): two
+ * amounts are too many edits apart to read as a reworded text, yet a balance that changed is exactly that.
+ */
+const closestAmount = (sought: string, els: Element[]): { text: string; testId?: string } | undefined => {
+  const want = amountOf(sought);
+  if (!want) return undefined;
+  const best = els
+    .filter((el) => !el.hidden || el.hidden === 'inert')
+    .flatMap((el) => {
+      const text = el.text ?? el.accessibilityLabel;
+      const have = text ? amountOf(text) : undefined;
+      if (!text || !have || have.unit !== want.unit || text === sought) return [];
+      return [{ text, testId: el.testId, off: Math.abs(Math.log10(Math.abs(have.value) + 1) - Math.log10(Math.abs(want.value) + 1)) }];
+    })
+    .sort((a, b) => a.off - b.off)[0];
+  return best && { text: best.text, ...(best.testId ? { testId: best.testId } : {}) };
+};
+
 const clip = (line: string) => {
   const t = line.trim();
   return t.length > 80 ? `${t.slice(0, 77)}…` : t;
@@ -295,7 +323,7 @@ const isTarget = (el: Element, { testId, text, contains }: NonNullable<Evidence[
 const refusedByHost = (r: RequestRecord) => r.status === 0 && !!r.error && /networkHosts|is off/.test(r.error);
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '10.0.2.2']);
-const isLocal = (url: string): boolean => {
+export const isLocal = (url: string): boolean => {
   try {
     return LOCAL_HOSTS.has(new URL(url).hostname);
   } catch {
@@ -483,11 +511,12 @@ export const explain = (e: Evidence): Finding[] => {
           );
       // Only a list is of items to pick among: one text of its kind is the same one reworded.
       const alike = kin.length >= 2 ? kin : [];
-      const reworded = near ?? (kin.length === 1 ? { text: kin[0]! } : undefined);
+      const amount = near || kin.length ? undefined : closestAmount(text, els);
+      const reworded = near ?? (kin.length === 1 ? { text: kin[0]! } : amount);
       if (reworded && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded.text)}${reworded.testId ? ` (#${reworded.testId})` : ''} is (the text may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded.text)}${reworded.testId ? ` (#${reworded.testId})` : ''} is (the ${amount ? 'amount' : 'text'} may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)
@@ -519,7 +548,10 @@ export const explain = (e: Evidence): Finding[] => {
     }
     // What the app itself reported going wrong while this ran (it threw, its error tracker caught something) beats any
     // request: a screen that gave up on a response field it expected says so here, and a 4xx it ignores says nothing.
-    if (missing && target && appErrors.length)
+    // A screen that shows the sought text's look-alike (a balance with another amount) did not give up: its data came.
+    const shown = out.some((f) => f.rule === 'near-match' || f.rule === 'same-kind');
+    const blamed = missing && target && appErrors.length > 0 && !shown;
+    if (blamed)
       out.push({
         rule: 'app-error',
         message: `${target} is not on screen, and the app reported ${appErrors
@@ -547,11 +579,11 @@ export const explain = (e: Evidence): Finding[] => {
             .join(', ')}: what the screen shows comes from that answer, not from the failure`,
         });
       // Beside an error the app reported, a refusal (4xx) is one it may well ignore: said as such, after the error.
-      const refusals = appErrors.length > 0 && failed.length > 0 && failed.every((r) => (r.status ?? 0) >= 400 && (r.status ?? 0) < 500);
+      const refusals = (blamed || shown) && failed.length > 0 && failed.every((r) => (r.status ?? 0) >= 400 && (r.status ?? 0) < 500);
       if (refusals)
         out.push({
           rule: 'request-refused',
-          message: `${failed.slice(-3).map(describeRequest).join(', ')} answered with a refusal too: it explains ${target} only if this screen sends that request; the app's own error above is the likelier cause`,
+          message: `${failed.slice(-3).map(describeRequest).join(', ')} answered with a refusal${blamed ? ' too' : ''}: it explains ${target} only if this screen sends that request${blamed ? "; the app's own error above is the likelier cause" : ''}`,
         });
       else if (failed.length)
         out.push({

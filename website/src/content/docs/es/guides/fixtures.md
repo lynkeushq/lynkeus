@@ -252,6 +252,46 @@ steps:
 
 Si la salida no es JSON, queda como `{ out: "<texto>" }`.
 
+## Usar un servidor que ya está corriendo
+
+Lynkeus siempre arranca un comando para los fixtures: no se conecta por su cuenta a un socket ni a una URL. Si tus fixtures ya viven en un proceso levantado, por ejemplo un daemon que mantiene abierta la conexión a la base o un servicio de administración en un puerto, el comando es un puente chico. Lee cada línea que escribe Lynkeus, se la pasa al servidor y devuelve su respuesta en una línea. El servidor conserva su estado; lo único que arranca en cada ejecución es el puente.
+
+Este puente le habla a un servidor que escucha en un socket Unix:
+
+```js title="cases/fixtures.mjs"
+#!/usr/bin/env node
+import net from 'node:net';
+import readline from 'node:readline';
+
+const SOCKET = process.env.FIXTURES_SOCKET ?? '/tmp/fixtures.sock';
+
+const preguntar = (linea) =>
+  new Promise((resolve, reject) => {
+    const socket = net.createConnection(SOCKET);
+    let recibido = '';
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(`${linea}\n`));
+    socket.on('data', (parte) => {
+      recibido += parte;
+      const fin = recibido.indexOf('\n');
+      if (fin >= 0) {
+        socket.destroy();
+        resolve(recibido.slice(0, fin));
+      }
+    });
+    socket.on('error', reject);
+  });
+
+for await (const linea of readline.createInterface({ input: process.stdin })) {
+  const respuesta = await preguntar(linea).catch((error) => JSON.stringify({ ok: false, error: `fixtures server: ${error.message}` }));
+  process.stdout.write(`${respuesta}\n`);
+}
+```
+
+Si el servidor atiende por HTTP, el puente manda cada línea en un POST (`fetch(url, { method: 'POST', body: linea })`) y escribe el cuerpo de la respuesta.
+
+Tu servidor también recibe `lynkeus.describe`, el pedido con el que Lynkeus averigua qué fixtures hay; si no lo conoce, conviene que el puente conteste `{"commands": []}`. Con `--jobs`, cada trabajo arranca su propio puente, así que el servidor recibe varias conexiones a la vez. Y si el servidor está caído, todos los pasos fallan con el error del puente: que ese error diga que el servidor no responde (`fixtures server: connect ENOENT /tmp/fixtures.sock`), para que nadie lo confunda con una falla del caso.
+
 ## Preparar los setups por adelantado
 
 En una suite grande, buena parte del tiempo se va en crear datos. `--ahead <n>` prepara hasta `n` setups de los casos siguientes mientras corren los actuales, y solo cuando sobra CPU (`--idle`, por defecto 0,25):

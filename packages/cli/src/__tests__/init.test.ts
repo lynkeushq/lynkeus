@@ -132,6 +132,17 @@ test('a bare React Native app gets the plugin that carries the token into the bu
   assert.ok(notes.some((n) => n.includes('added lynkeus-agent/babel to babel.config.js')));
   assert.ok(notes.some((n) => n.includes('--reset-cache')));
 
+  // A list of one entry per line gets the plugin on a line of its own, with no space left at a line's end.
+  const multiline = tmpApp();
+  fs.writeFileSync(
+    path.join(multiline, 'babel.config.js'),
+    "module.exports = {\n  plugins: [\n    [\n      'babel-plugin-react-compiler',\n      {},\n    ],\n  ],\n};\n",
+  );
+  mountAgent(multiline);
+  const written = fs.readFileSync(path.join(multiline, 'babel.config.js'), 'utf8');
+  assert.match(written, /^ {2}plugins: \[\n {4}'lynkeus-agent\/babel',\n {4}\[\n/m);
+  assert.doesNotMatch(written, /[ \t]$/m);
+
   const presetsOnly = tmpApp();
   fs.writeFileSync(path.join(presetsOnly, 'babel.config.js'), "module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n};\n");
   mountAgent(presetsOnly);

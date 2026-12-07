@@ -5,6 +5,7 @@
  * logs in or what a user is belongs to the project, as macros and fixtures.
  */
 import { browsersOpened, isBrowser, logMark } from './browsers.js';
+import { appCrashed } from './hostCrash.js';
 import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,7 +38,7 @@ import { load as loadEdges } from '../knowledge/edges.js';
 import { leafOf } from '../knowledge/nesting.js';
 import { type Base, type Command, find } from '../registry.js';
 import { parseFor } from '../registry.js';
-import { coverName } from '../knowledge/why.js';
+import { coverName, isLocal } from '../knowledge/why.js';
 import { execute, laneLabel, markLogs, noteCaseEnd, notePrinted, onPhone, platformOf, scopeWhy, targetOf, unreachable, whyFor } from '../runtime.js';
 import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
@@ -66,6 +67,12 @@ export type NativeMock = {
    * spec when left out (a method declared to return no Promise); set it where there is no spec.
    */
   sync?: boolean;
+  /**
+   * A call that restarts the app (its own updater's or restart module's `restart`): on Lynkeus FastSim the call starts
+   * the app's JavaScript over in the same host, keeping its storage, and answers `result` when one is given. FastSim
+   * does this by itself for React Native's DevSettings.reload, react-native-restart and expo-updates' reloadAsync.
+   */
+  restart?: boolean;
 };
 
 export type CasesConfig = {
@@ -529,7 +536,8 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
     if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);
-    else if (Array.isArray(v))
+    // Only a repeatable flag takes a list as one value each: anywhere else a list is data (a mock's body), sent as JSON.
+    else if (Array.isArray(v) && command.flags?.[flag]?.type === 'list')
       // A capitalized word in a list is a route the app has, else a text, as a single target is.
       for (const item of v)
         argv.push(
@@ -737,6 +745,8 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
 
 /** How long an optional press waits for a target the app's tree does not hold before calling it absent. */
 const OPTIONAL_ABSENT_MS = 1000;
+// How long a press that found nothing looks once more before it fails: a control a loaded host draws a moment late.
+const LATE_TARGET_MS = 2000;
 
 /** Whether the app's tree holds the target in any state: hidden, outside the window, or under something. */
 const treeHolds = async (d: Device, target: Target): Promise<boolean> => {
@@ -803,8 +813,22 @@ const requestMatches = (event: RequestRecord, wanted: string, status?: number): 
   if (method !== '*' && event.method.toUpperCase() !== method!.toUpperCase()) return false;
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
   const normalizedRoute = route!.replace(/\/+$/, '') || '/';
-  if (!normalizedPath.endsWith(normalizedRoute)) return false;
+  if (!pathMatches(normalizedPath, normalizedRoute)) return false;
   return status === undefined ? true : event.status === status;
+};
+
+/**
+ * A request's path against what a step names, as its end: `*` stands for one path segment or part of one, `**` for
+ * any number of them, and a route that starts with `^` is a regular expression, as `app.mock` reads it.
+ */
+export const pathMatches = (path: string, route: string): boolean => {
+  if (route.startsWith('^')) return new RegExp(route).test(path);
+  if (!route.includes('*')) return path.endsWith(route);
+  const pattern = route
+    .split(/(\*\*|\*)/)
+    .map((part) => (part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+    .join('');
+  return new RegExp(`${pattern}$`).test(path);
 };
 
 /**
@@ -1151,7 +1175,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const started = Date.now();
   const steps: StepReport[] = [];
   const warnings: string[] = [];
+  // Said once per case: a press on part of a label inside a macro every step calls would say it at each call.
   const warn = (line: string) => {
+    if (warnings.includes(line)) return;
     warnings.push(line);
     log(`  ⚠ ${line}`);
   };
@@ -1640,6 +1666,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
+  /**
+   * For an absent `text` that only a longer text holds (a banner that says it in a sentence while the sheet with it as
+   * its title has closed): which element holds it, and what to check instead. Nothing otherwise.
+   */
+  const insideLonger = async (params: Record<string, unknown>): Promise<string> => {
+    const text = typeof params.text === 'string' ? params.text : undefined;
+    if (text === undefined || targetIn(params)) return '';
+    const holders = presented(await (await device()).screen()).filter((e) => says(e, text));
+    if (!holders.length || holders.some((e) => saysAll(e, text))) return '';
+    const holder = holders[0]!;
+    const whole = textOf(holder);
+    const shown = `${holder.testId ? `#${holder.testId} ` : ''}${JSON.stringify(whole.length > 80 ? `${whole.slice(0, 80)}…` : whole)}`;
+    return ` (inside ${shown}: \`text\` looks inside every text, so a longer one that holds it counts; check what went away by its testId instead)`;
+  };
+
   const see = async (value: StepValue): Promise<void> => {
     if (value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Record<string, unknown>).browser === 'string')
       return seeBrowser(value as Record<string, unknown>);
@@ -1701,7 +1742,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           why = `  • headless has no window to leave: a list item a device would leave below it is still there. If that is what this checks, check it on a device or FastSim (\`on: device\`), or give the list a testID so headless reports it as unsupported.`;
           throw new Error(`still on screen: ${named} (headless moves no row out of a list: see why)`);
         }
-        throw new Error(`still on screen: ${named}`);
+        throw new Error(`still on screen: ${named}${await insideLonger(params)}`);
       }
       await sleep(150);
     }
@@ -1719,11 +1760,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       ? ''
       : ` — the app sent requests to localhost:${port}, which on Android is the device itself unless forwarded: add ${port} to build.android.reverse in lynkeus.config.json (setup and every attach then run adb reverse tcp:${port} tcp:${port})`;
   };
-  const waitForRequest = async (params: Record<string, unknown>): Promise<void> => {
+  /** `between` runs before each look: what the app raises meanwhile (a passcode prompt) is cleared while it waits. */
+  const waitForRequest = async (params: Record<string, unknown>, between?: () => Promise<void>): Promise<void> => {
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
     const deadline = Date.now() + timeoutMs;
     const status = typeof params.status === 'number' ? params.status : undefined;
     while (true) {
+      await between?.();
       const events = await requestsSinceMark();
       const hit = events.some((e) => requestMatches(e, String(params.request), status) && (status !== undefined || String(e.status).startsWith('2')));
       if (hit) {
@@ -1815,8 +1858,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     await timed('target', () => pressable(d, target, params));
     const { optional: _optional, timeoutMs: _timeout, scroll: _scroll, ...rest } = params;
+    const pressNow = () => timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
     try {
-      const outcome = await timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
+      let outcome: Awaited<ReturnType<typeof pressNow>>;
+      try {
+        outcome = await pressNow();
+      } catch (error) {
+        // Under load the control can arrive just after the press gave up, and the failure frame then shows it: a step
+        // that named no timeout looks once more, and presses what is there now rather than fail beside it.
+        const gone = error instanceof Error && error.message.startsWith('No element matches') && !/while the press waited/.test(error.message);
+        if (!gone || params.optional === true || typeof params.timeoutMs === 'number') throw error;
+        const late = await d.waitFor({ target, timeoutMs: LATE_TARGET_MS }).then(
+          () => true,
+          () => false,
+        );
+        if (!late) throw error;
+        warn(`app.press ${shownAs} arrived only after the press's wait ran out (a loaded machine): pressed then; give the step a longer timeoutMs`);
+        outcome = await pressNow();
+        why = undefined;
+      }
       const { part, moved, commit } = (outcome.json ?? {}) as { part?: unknown; moved?: Parameters<typeof movedNote>[0]; commit?: unknown };
       if (typeof commit === 'number') pressedCommit = commit;
       if (typeof part === 'string') warn(`app.press ${part}: if that is not the one, write its whole label or its testID`);
@@ -2144,7 +2204,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       case 'wait': {
         startTrail();
         if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
-        else if (params?.request) await timed('wait', () => waitForRequest(params));
+        // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
+        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
         else {
           const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
@@ -3334,7 +3395,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {
-      const raw = error instanceof Error ? error.message : String(error);
+      const left = error instanceof Error ? error.message : String(error);
+      // The app leaving says nothing of why: its host's log does (a fatal error, a native module FastSim cannot answer).
+      const crash = /App disconnected mid-call|the app is gone/.test(left) ? appCrashed(options.hostLog, base.root, browserMark) : undefined;
+      const raw = crash ? `${left}: ${crash}` : left;
       const within = (error as { macroSteps?: string[] } | undefined)?.macroSteps;
       const message = within?.length ? `in ${within.join(', in ')}: ${raw}` : raw;
       const missing = error instanceof HostLacks ? error.missing : lacking(raw);
@@ -3565,11 +3629,27 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (logbox && !why?.includes("React Native's LogBox")) why = [`  • ${logbox}`, why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
       const events = await d.trace(mark).catch(() => undefined);
+      const made = events?.events.flatMap((e) => (e.kind === 'request' ? [e] : [])) ?? [];
+      // A host with no network (FastSim reaches only this machine) leaves every third-party call unanswered: listed
+      // under every failure, they push out the requests that say something. Their hosts go in one line.
+      const hello = helloOf(d);
+      const offline = hello?.native && hello.commands?.includes('clock') ? made.filter((e) => !e.mocked && !e.status && !isLocal(e.url)) : [];
+      const offHosts = [...new Set(offline.map((e) => /^\w+:\/\/([^/]+)/.exec(e.url)?.[1] ?? e.url))];
       report.evidence = {
         screen: screen ? describeScreen(screen, { limit: 40 }) : undefined,
-        requests: events?.events
-          .flatMap((e) => (e.kind === 'request' ? [`${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`] : []))
-          .slice(-8),
+        requests: events
+          ? [
+              ...made
+                .filter((e) => !offline.includes(e))
+                .map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`)
+                .slice(-8),
+              ...(offline.length
+                ? [
+                    `${offline.length} request(s) off this machine got no answer, as this host has no network: ${offHosts.slice(0, 4).join(', ')}${offHosts.length > 4 ? ', …' : ''}`,
+                  ]
+                : []),
+            ]
+          : undefined,
         why,
       };
     } else if (away) report.evidence = { why };

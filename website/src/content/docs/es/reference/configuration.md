@@ -383,6 +383,7 @@ Cada clave tiene la forma `Módulo.método`, con el nombre del módulo nativo ta
 | `result` | El valor con el que se resuelve la llamada. |
 | `sync` | Opcional, junto con `result`. La llamada devuelve `result` directamente en lugar de una Promise. Si no lo pones, Lynkeus lo deduce del spec TurboModule del módulo: un método que no devuelve una Promise (`getWindowDimensions: () => WindowDimensions`) responde en el momento, y `getConstants` responde así siempre. En Lynkeus FastSim y en el host sin pantalla, las entradas con `result` le llegan al host cuando arranca, así que también se responde una llamada que la app hace mientras carga. |
 | `screen` | Muestra una página sustituta, con `title`, y opcionalmente `subtitle`, `image` (una URI) y `buttons`. |
+| `restart` | Con `true`, en Lynkeus FastSim la llamada vuelve a arrancar el JavaScript de la app dentro del mismo host y conserva lo que guardó. Puede ir con `result`, si la llamada además tiene que devolver algo. |
 
 `buttons` es un objeto que va de la etiqueta de cada botón al resultado que devuelve. Cada botón se puede pulsar como `#native-mock-<etiqueta>`.
 
@@ -404,6 +405,20 @@ La configuración se envía a la app al comienzo de cada caso, así que un caso 
     command: nativeMocks
     params: { set: { "IdentitySdk.start": { result: { status: "rejected" } } } }
 ```
+
+#### Apps que se reinician solas
+
+Hay apps que se reinician después de cambiar el idioma, el tema o la cuenta, y lo hacen con un módulo nativo propio, por ejemplo `AppRestart.restart()`. Ese módulo no existe en FastSim: la llamada no hace nada y el caso se queda esperando una pantalla que no llega. La solución es declarar que ese método reinicia:
+
+```json
+"nativeMocks": {
+  "AppRestart.restart": { "restart": true }
+}
+```
+
+Con eso, la app arranca de nuevo desde su entrada, con el almacenamiento, MMKV y el llavero intactos, y el caso sigue desde la pantalla que abra. No hace falta declarar nada para `DevSettings.reload()` de React Native, `RNRestart.restart()` de `react-native-restart` ni `reloadAsync()` de `expo-updates`: FastSim ya los reinicia por su cuenta.
+
+La corrida no arranca, y el error nombra la entrada, si `restart` no es `true` ni `false`, si la clave no tiene la forma `Módulo.método`, o si la entrada mezcla `restart` con campos de constante (`value`, `ios`, `android`, `absent`) o con `screen`. Junto a `restart` solo caben `result` y `sync`. El host sin pantalla no reinicia la app.
 
 #### Constantes nativas
 

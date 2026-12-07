@@ -42,6 +42,22 @@ test('the host gets the constants and call results of nativeMocks, and none of t
   assert.equal(nativeValuesEnv(undefined), undefined);
 });
 
+test('a restart entry goes to the host as a call, with its result when it has one; a wrong one is refused', () => {
+  assert.deepEqual(
+    JSON.parse(nativeValuesEnv({ 'AppUpdater.restart': { restart: true }, 'AppUpdater.reload': { restart: true, result: null, sync: true } }) ?? ''),
+    {
+      'AppUpdater.restart': { restart: true },
+      'AppUpdater.reload': { result: null, sync: true, restart: true },
+    },
+  );
+  assert.throws(() => nativeValuesEnv({ 'AppUpdater.restart': { restart: 'yes' } }), /nativeMocks AppUpdater\.restart: restart is true or false, not "yes"/);
+  assert.throws(
+    () => nativeValuesEnv({ AppUpdater: { restart: true } }),
+    /restart marks a call, named Module\.method; write "AppUpdater\.restart": \{ "restart": true \}/,
+  );
+  assert.throws(() => nativeValuesEnv({ 'AppUpdater.restart': { restart: true, value: 1 } }), /value is not a call's/);
+});
+
 test('a getConstants entry gives each of its constants by name too, under the entries a constant has of its own', () => {
   const env = JSON.parse(
     nativeValuesEnv({

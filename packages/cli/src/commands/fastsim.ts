@@ -14,7 +14,8 @@ import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { appBuildEnv } from './appEnv.js';
 import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, savedLogin, signedInToken, type Credential, type LoginOptions } from './login.js';
-import { bundlePlatform, fastsimBundles, fatalJsError, platformInName, stopHost } from './cases.js';
+import { fatalJsError } from '../cases/hostCrash.js';
+import { bundlePlatform, fastsimBundles, platformInName, stopHost } from './cases.js';
 import { serviceBase } from './report.js';
 
 export type FastsimRelease = { version: string; variant: string; sha256: string; bytes: number; signature?: string };

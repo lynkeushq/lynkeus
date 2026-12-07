@@ -69,6 +69,12 @@
 - A notice that repeats unchanged across runs (a native HTTP client, an event a case stopped sending) is said in full once and in one line after; `--verbose` repeats it. Kept in `.lynkeus/notices.json`.
 - `smoke` opens a screen no navigation reaches (a tab of a tab bar that is not open) the way runs reached it: on the screen a recorded press led there from, that press.
 - `fastsim start` (`fastsim_start`) launches the app with the config's `launch` locale, time zone, seed and epoch, as case runs do, and says which it applied, or that this FastSim cannot set the language.
+- `cases.nativeMocks` takes `{ "restart": true }` for an app's own restart module (`"AppRestart.restart": { "restart": true }`): on FastSim the call restarts the app's JavaScript in the same host and keeps its storage, as a device does. FastSim already restarts on React Native's `DevSettings.reload`, `react-native-restart` and `expo-updates`' `reloadAsync` without a mock. `restart` is a boolean on a `Module.method` key, and an entry with it takes no constant keys or `screen`.
+- `why --case <id>` (`case` over MCP) explains the last failure of that case, from any run the process kept. On an MCP server several agents share, `why` with nothing given explains the last run, which may be another agent's.
+- `{{random.letters.<name>}}` and `{{random.digits.<name>}}` give one value for the whole case under that name: type it, then check for it. A bare `{{random.letters}}` is still new at each use.
+- `app.wait: { request }` and `app.see: { request }` take `*` in a path for one segment or part of one and `**` for any number of segments (`GET /api/v3/*/status`); a path that starts with `^` is a regular expression, as in `app.mock`.
+- `report list` shows the runs of `report.project` unless given `--all` (or `--project`); `--events` lists each run's event changes, which are otherwise one count. `report push` takes the folder a `case run --on` wrote and pushes each target's run in it.
+- `evidence --jobs <n>` (`jobs`), with `--on` or `--host`, runs cases side by side as `case run --jobs` does. Evidence still runs one case at a time by default; filming loads the host, so a tight wait that passes in `case run` can fail under evidence.
 
 ### Changed
 
@@ -88,6 +94,22 @@
 
 ### Fixed
 
+- `crawl` no longer reopens a remembered screen by name when it needs route params (smoke and the route map know which ones do). It goes back by pressing or leaves the screen, and says so, instead of opening it without params and crashing the app (`Cannot read property 'amount' of undefined`).
+- `app.wait { target, scroll: true }` and the plain wait now wait until a slider or a slide-to-confirm view takes touches, as for a button. Only texts and images are exempt. A swipe on `#slide-to-confirm` right after the wait no longer goes nowhere.
+- `report push` retries the run's finish call once when the service answers 500. The first push of a run failed with `finishing the run: the service answered 500`, and a second push succeeded.
+- A press whose target arrives up to 2 s after the press's wait ran out (a loaded machine) is pressed then, with a warning to give the step a longer `timeoutMs`. It used to fail with `No element matches` while the failure screen showed the element.
+- An `app.mock` `body` written as a YAML list or map is sent as that data. It used to be read as a list of targets and refused.
+- `app.see { text, absent: true }` that fails because a longer text still holds the words (`text` matches part of a text) says which text holds them, and to check by testId.
+- A FastSim case that fails with `App disconnected mid-call` or `the app is gone` names the host's last JavaScript error, a native module's missing `getConstants` with the `nativeMocks` entry to add, or the FastSim call left unanswered, and the host log's path.
+- `why` on a missing amount (`$500`) names the closest amount on screen (`$50.00001738`, "the amount may have changed"). When the screen shows a look-alike of what was sought (another amount, a reworded text), the data came, so the app's own errors (a tracking SDK, a push token) are no longer named as the likelier cause.
+- `case run --verbose` gives every failed case its own detail when several fail alike, instead of one detail for the group.
+- Interruptions (`cases.interruptions`) now fire during `app.wait { request }`, so a passcode prompt no longer stalls a request wait until it times out.
+- `smoke` on FastSim, which has no outside network, no longer counts a remote image that got no answer as a screen problem, and says each problem once.
+- `init` puts `lynkeus-agent/babel` on a line of its own in a `plugins` list written one entry per line, with no trailing space.
+- `headless doctor --fix` answers with what it changed and points at a new `headless doctor` for what is left. It used to print the whole report it read before the change, which repeated the run without `--fix`.
+- A warning a case gives twice in the same words (a press on part of a label inside a macro) is said once. In one `case run` answer, a warning or a `why` reason already given for an earlier case is not repeated under each later one; `--verbose` repeats them.
+- A failure on FastSim lists third-party requests that got no answer (no network on the host) in one line naming their hosts, instead of among the last requests, where they pushed out the app's own.
+- A target on another page of a pager or a paged carousel says how to reach it: press its tab, or drag across the pager with the `app.swipe` coordinates given.
 - `app.wait` on a control (button, field, switch) waits until it takes touches, as `app.press` needs, instead of passing on one under a view that takes none (a pager page still landing) and leaving the press to fail. A control that stays inert times out saying so.
 - `case run --on targets` says how many cases each target skipped (`3 skipped (not among their targets, out of the count)`), and `run.json` keeps them under `totals.skipped` and `skipped`. They were already out of the count, but nothing said so.
 - `case impact` no longer counts a case as naming a changed text through a setup fixture's arguments (`card_type: virtual` matched a title containing "virtual"). Only `app.*` and macro steps count, and each case listed for a string table names the text, the file and the step that names it.

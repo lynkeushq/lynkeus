@@ -55,6 +55,9 @@ test('doctor tells a package built on Nitro, --fix mocks Nitro so its objects an
 
   const fixed = doctor(root, 'cases/headless.tsx', { fix: true }).join('\n');
   assert.match(fixed, /--fix: wrote 1 stub\(s\) \(react-native-nitro-modules, for nitro-timer\) and 0 TODO\(s\)/);
+  // Only what it changed: the report it read before the change is the one a run without --fix printed.
+  assert.doesNotMatch(fixed, /Native dependencies, and how the host answers each/);
+  assert.match(fixed, /says what is left/);
   const entry = fs.readFileSync(path.join(root, 'cases/headless.tsx'), 'utf8');
   assert.ok(entry.indexOf("jest.mock('react-native-nitro-modules'") < entry.indexOf('const App = '), entry);
   // The stub is TypeScript the entry can hold, and its hybrid objects answer every method with undefined.

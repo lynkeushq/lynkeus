@@ -356,6 +356,19 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 | `screen.subtitle` | string | Optional. A second line. |
 | `screen.image` | string | Optional. An image URI. |
 | `screen.buttons` | object | Buttons, as label to result. Each one can be pressed as `#native-mock-<label>`. |
+| `restart` | boolean | On Lynkeus FastSim, `true` makes the call restart the app's JavaScript in the same host, keeping its storage, as the app's own restart module does on a device. `result` may go with it, for what the call answers. |
+
+#### An app's own restart module
+
+Some apps restart themselves after a change of language, theme or account, through a native module of their own (`AppRestart.restart()`). FastSim has no such module, so the call goes nowhere and the case waits for a screen that never comes. Map it to a restart:
+
+```json
+"nativeMocks": {
+  "AppRestart.restart": { "restart": true }
+}
+```
+
+The app then starts again from its entry with what it saved (storage, MMKV, keychain), and the case goes on with the screen it opens on. FastSim already restarts by itself on React Native's `DevSettings.reload()`, `react-native-restart`'s `RNRestart.restart()` and `expo-updates`' `reloadAsync()`; those need no entry. `restart` is `true` or `false`, its key is `Module.method`, and beside it an entry takes only `result` and `sync`: a constant's keys (`value`, `ios`, `android`, `absent`) or a `screen` stop the run before it starts, naming the entry. The headless host does not restart.
 
 The mocks are sent to the app at the start of every case, so one case cannot leak its changes into the next. A step changes them during a case with `app.call: { command: nativeMocks, params: { set: { … } } }`; a value of `null` takes a key's mock away.
 

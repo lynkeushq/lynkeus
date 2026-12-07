@@ -272,9 +272,15 @@ const random = (kind: string, scope: Scope): string | undefined => {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  if (kind === 'letters') return Array.from({ length: 6 }, () => LETTERS[Math.floor(next() * 26)]).join('');
-  if (kind === 'digits') return Array.from({ length: 6 }, () => Math.floor(next() * 10)).join('');
-  return undefined;
+  // A name after the kind (`letters.title`) is one value for the whole case: typed in one step, checked in another.
+  const [base, name] = kind.split(/\.(.+)/);
+  const kept = name === undefined ? undefined : `~random.${kind}`;
+  if (kept && typeof scope[kept] === 'string') return scope[kept] as string;
+  let drawn: string | undefined;
+  if (base === 'letters') drawn = Array.from({ length: 6 }, () => LETTERS[Math.floor(next() * 26)]).join('');
+  else if (base === 'digits') drawn = Array.from({ length: 6 }, () => Math.floor(next() * 10)).join('');
+  if (kept && drawn !== undefined) scope[kept] = drawn;
+  return drawn;
 };
 
 /** `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. */

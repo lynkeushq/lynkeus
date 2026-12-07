@@ -16,20 +16,45 @@ import { type NativeSpecs, readSyncMethods } from './nativeSpecs.js';
 const isConstant = (entry: unknown): boolean =>
   typeof entry === 'object' && entry !== null && ['value', 'ios', 'android', 'absent'].some((key) => Object.hasOwn(entry, key));
 
-/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"DeviceKit.isSplitScreen": { "result": … }`). */
-const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
-  typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'result') && !Object.hasOwn(entry, 'screen');
+/**
+ * Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"DeviceKit.isSplitScreen": { "result": … }`),
+ * or that the call restarts the app (`"AppUpdater.restart": { "restart": true }`).
+ */
+const isCall = (entry: unknown): entry is { result?: unknown; sync?: unknown; restart?: unknown } =>
+  typeof entry === 'object' &&
+  entry !== null &&
+  (Object.hasOwn(entry, 'result') || (entry as { restart?: unknown }).restart === true) &&
+  !Object.hasOwn(entry, 'screen');
+
+/**
+ * What is wrong with the `restart` of `nativeMocks` entries: it is `true` or `false`, on a call (`Module.method`), and
+ * never beside a constant's keys or a stand-in screen. Thrown, as a host given it could not apply it.
+ */
+export const restartProblems = (mocks: Record<string, unknown> | undefined): void => {
+  for (const [key, entry] of Object.entries(mocks ?? {})) {
+    if (typeof entry !== 'object' || entry === null || !Object.hasOwn(entry, 'restart')) continue;
+    const { restart } = entry as { restart: unknown };
+    const form = `write "${key.includes('.') ? key : `${key}.restart`}": { "restart": true }, with "result" for what the call answers`;
+    if (typeof restart !== 'boolean') throw new Error(`nativeMocks ${key}: restart is true or false, not ${JSON.stringify(restart)}; ${form}`);
+    if (!key.includes('.')) throw new Error(`nativeMocks ${key}: restart marks a call, named Module.method; ${form}`);
+    const beside = ['value', 'ios', 'android', 'absent', 'screen'].filter((k) => Object.hasOwn(entry, k));
+    if (beside.length)
+      throw new Error(`nativeMocks ${key}: restart marks a call, and ${beside.join(', ')} ${beside.length === 1 ? 'is' : 'are'} not a call's; ${form}`);
+  }
+};
 
 /**
  * The constants and call results of the cases config's `nativeMocks`, as JSON for the host's environment
  * (`LYNKEUS_NATIVE_VALUES`): a host reads them when it starts, before the app's first read of a native module. A call
  * result goes as `{ "result": r }`, which a FastSim host answers as a Promise, or with `"sync": true` as the value
  * itself: what the module's TurboModule spec declares under `root` (a method that returns no Promise, such as
- * an app module's isSplitScreen), unless the entry sets `sync`. Undefined when there are none.
+ * an app module's isSplitScreen), unless the entry sets `sync`. `"restart": true` goes along: FastSim restarts the
+ * app's JavaScript when the call is made. Undefined when there are none.
  */
 export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root?: string): string | undefined => {
+  restartProblems(mocks);
   const entries = Object.entries(mocks ?? {});
-  const calls = entries.filter((pair): pair is [string, { result: unknown; sync?: unknown }] => isCall(pair[1]));
+  const calls = entries.filter((pair): pair is [string, { result?: unknown; sync?: unknown; restart?: unknown }] => isCall(pair[1]));
   const unsaid = calls.filter(([, e]) => typeof e.sync !== 'boolean').map(([key]) => key.slice(0, Math.max(0, key.indexOf('.'))));
   const declared = root && unsaid.length ? readSyncMethods(root, unsaid.filter(Boolean)) : new Map<string, Set<string>>();
   // getConstants is synchronous on every module, spec or not.
@@ -40,7 +65,12 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
   const out: Record<string, unknown> = {};
   for (const [key, entry] of entries) {
     if (isConstant(entry)) out[key] = entry;
-    else if (isCall(entry) && key.includes('.')) out[key] = { result: entry.result, ...(syncOf(key, entry) ? { sync: true } : {}) };
+    else if (isCall(entry) && key.includes('.'))
+      out[key] = {
+        ...(Object.hasOwn(entry, 'result') ? { result: entry.result } : {}),
+        ...(syncOf(key, entry) ? { sync: true } : {}),
+        ...(entry.restart === true ? { restart: true } : {}),
+      };
   }
   // Each constant of a getConstants entry also goes as its own entry: a FastSim kit up to 2026.12.07 applies constants
   // only by name and left the module's getConstants() and properties without them.

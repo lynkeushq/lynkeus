@@ -18,6 +18,7 @@ import {
   fetchFilm,
   missingFixtures,
   newSince,
+  pathMatches,
   phaseNote,
   slowTargetNote,
   type Prepared,
@@ -579,6 +580,15 @@ test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', 'Home']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
+  // A body written as a YAML list is data, not a list of targets.
+  assert.deepEqual(argvFor(find('mock')!, { route: 'GET /cards', status: 200, body: [{ id: 1 }, { id: 2 }] }), [
+    'mock',
+    'GET /cards',
+    '--status',
+    '200',
+    '--body',
+    '[{"id":1},{"id":2}]',
+  ]);
   assert.deepEqual(argvFor(find('swipe')!, { from: '10,20', to: '10,300', durationMs: 300 }), [
     'swipe',
     '--from',
@@ -688,6 +698,14 @@ test('what shows up during or right after any wait is dealt with before the next
   });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
+test('a request wait clears what the app puts in the way while it waits: the request comes only once that is answered', async () => {
+  const { base, calls } = fakeApp();
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { request: "GET /api/points", timeoutMs: 1500 }\n', 't.md');
+  const report = await runCase(c, { base, config: { ...config, interruptions: [{ see: '#refresh', do: [{ 'app.press': '#refresh' }] }] }, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.ok(calls.some((call) => call.method === 'press'));
 });
 
 test('a dry run names the step nobody answers and the argument a command does not take', async () => {
@@ -1995,6 +2013,23 @@ test('a wait for a request says it wants a 2xx, and what the request answered in
   assert.match(report.steps[0]?.error ?? '', /^no 2xx GET \/api\/orders within 100 ms; it answered 500 — .*pass status/);
 });
 
+test('an absent text that only a longer text holds names that text, and says text looks inside every text', async () => {
+  const c = parseCase('---\nid: held\n---\nsteps:\n  - app.see: { text: "ELL", absent: true, timeoutMs: 50 }\n', 'held.md');
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(
+    report.steps[0]!.error ?? '',
+    /still on screen: text: ELL, timeoutMs: 50 \(inside "Hello": `text` looks inside every text, so a longer one that holds it counts/,
+  );
+  const whole = await runCase(parseCase('---\nid: whole\n---\nsteps:\n  - app.see: { text: "HELLO", absent: true, timeoutMs: 50 }\n', 'whole.md'), {
+    base: fakeApp().base,
+    config,
+    fixtures,
+  });
+  assert.doesNotMatch(whole.steps[0]!.error ?? '', /inside/);
+});
+
 test('a text check finds a text drawn in capitals by the words the source writes', async () => {
   const c = parseCase('---\nid: caps\n---\nsteps:\n  - app.see: { text: "hello" }\n  - app.see: { text: "HELLO", absent: true, timeoutMs: 50 }\n', 'caps.md');
   const { base } = fakeApp();
@@ -2691,6 +2726,69 @@ test('a route wait on a screen that stays, or followed by a wait for the next sc
   assert.equal((await runCase(splash, { base: second.base, config, fixtures })).warnings, undefined);
 });
 
+test('an app that leaves mid-case names the crash its host logged and what FastSim needs in nativeMocks', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-crash-'));
+  const hostLog = path.join(dir, '9100.err');
+  fs.writeFileSync(hostLog, '[js] an earlier case\n');
+  const { base } = fakeApp();
+  const device = await base.device();
+  device.press = async () => {
+    fs.appendFileSync(
+      hostLog,
+      '[FastSim: CameraDevices.getConstants() answered nothing]\nProcessedError {\n  .message = "TypeError: Cannot read property \'back\' of undefined"\n  .methodName = "useCameraDevice"\n  .isFatal 1\n}\n',
+    );
+    throw new Error('App disconnected mid-call: the app is gone (crashed or closed)');
+  };
+  const report = await runCase(parseCase('---\nid: camera\n---\nsteps:\n  - app.press: "#refresh"\n', 'camera.md'), { base, config, fixtures, hostLog });
+  assert.equal(report.result, 'failed');
+  const error = report.steps.find((s) => s.status === 'failed')?.error ?? '';
+  assert.match(error, /the app's JavaScript crashed: TypeError: Cannot read property 'back' of undefined \(at useCameraDevice\)/);
+  assert.match(error, /FastSim had no constants for CameraDevices: give them in cases\.nativeMocks, as "CameraDevices\.NAME"/);
+  assert.match(error, /9100\.err/);
+});
+
+test('a press whose control arrives just after its wait ran out looks once more and presses it, said; one given a timeoutMs fails', async () => {
+  const run = async (step: string) => {
+    const { base } = fakeApp();
+    const device = await base.device();
+    let presses = 0;
+    // A loaded host draws the control a moment after the press gave up on it.
+    device.press = async (target) => {
+      presses += 1;
+      if (presses === 1) throw new Error('No element matches {"testId":"refresh"}');
+      return { x: 1, y: 1, mode: 'native', target } as never;
+    };
+    const result = await runCase(parseCase(`---\nid: late\n---\nsteps:\n  - app.press: ${step}\n`, 'late.md'), { base, config, fixtures });
+    return { result, presses };
+  };
+  const late = await run('"#refresh"');
+  assert.equal(late.result.result, 'passed', JSON.stringify(late.result.steps));
+  assert.equal(late.presses, 2);
+  assert.match((late.result.warnings ?? []).join('\n'), /app\.press #refresh arrived only after the press's wait ran out/);
+  const bounded = await run('{ testId: refresh, timeoutMs: 1000 }');
+  assert.equal(bounded.result.result, 'failed');
+  assert.equal(bounded.presses, 1);
+});
+
+test('a warning a case gives twice in the same words is said once', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  let presses = 0;
+  device.press = async (target) => {
+    presses += 1;
+    if (presses % 2 === 1) throw new Error('No element matches {"testId":"refresh"}');
+    return { x: 1, y: 1, mode: 'native', target } as never;
+  };
+  const report = await runCase(parseCase('---\nid: twice\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n', 'twice.md'), {
+    base,
+    config,
+    fixtures,
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(presses, 4);
+  assert.equal(report.warnings?.filter((w) => w.includes("arrived only after the press's wait")).length, 1);
+});
+
 test('a press whose target left because the app already reached where it leads passes, said; otherwise it says where the app went', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-press-left-'));
   fs.mkdirSync(path.join(dir, '.lynkeus'));
@@ -2723,4 +2821,41 @@ test('a press whose target left because the app already reached where it leads p
     elsewhere.steps[0]!.error ?? '',
     /No element matches \{"testId":"refresh"\}: the app went to Home\.Main during this step, before the press touched it/,
   );
+});
+
+test('a request wait reads * as one path segment, ** as any number, and ^ as a regular expression', () => {
+  assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/cards/*/limits'), true);
+  assert.equal(pathMatches('/api/v3/cards/42', '/api/v3/cards/*'), true);
+  assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/cards/*'), false);
+  assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/**'), true);
+  assert.equal(pathMatches('/api/v3/users/7/follows', '^/api/v3/users/\\d+/follows$'), true);
+  assert.equal(pathMatches('/api/v3/user', '/v3/user'), true);
+  assert.equal(pathMatches('/api/v3/user.json', '/v3/user*json'), true);
+});
+
+test('a failure on a host with no network names the unanswered third-party calls in one line, not among the requests', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['clock'] };
+  device.trace = async () =>
+    ({
+      last: 4,
+      events: [
+        { seq: 1, t: 0, kind: 'request', method: 'GET', url: 'http://localhost:3000/api/points', status: 200 },
+        { seq: 2, t: 0, kind: 'request', method: 'GET', url: 'https://auth.sdk.example/api/v1/apps/1' },
+        { seq: 3, t: 0, kind: 'request', method: 'POST', url: 'https://events.sdk.example/batch' },
+        { seq: 4, t: 0, kind: 'request', method: 'GET', url: 'http://localhost:3000/api/me' },
+      ],
+    }) as never;
+  const report = await runCase(parseCase('---\nid: offline\n---\nsteps:\n  - app.see: { text: "Nowhere", timeoutMs: 50 }\n', 'offline.md'), {
+    base,
+    config,
+    fixtures,
+  });
+  assert.equal(report.result, 'failed');
+  assert.deepEqual(report.evidence?.requests, [
+    '200 GET http://localhost:3000/api/points',
+    '… GET http://localhost:3000/api/me',
+    '2 request(s) off this machine got no answer, as this host has no network: auth.sdk.example, events.sdk.example',
+  ]);
 });

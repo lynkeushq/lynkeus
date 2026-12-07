@@ -174,6 +174,17 @@ const stillShot = async (device: Device, file: string): Promise<void> => {
   }
 };
 
+/**
+ * Routes that cannot be opened by name: their params type requires one, their screen reads `route.params` with no
+ * default, or an earlier smoke run in `smokeDir` saw them throw or crash the app without params. Each with why.
+ */
+export const routesNeedingParams = (read: RouteParamsInfo[], smokeDir: string): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const p of read) if (!p.free) out.set(p.route, p.why ?? `its params type requires one: ${p.shape}`);
+  for (const [route, why] of earlierSkips(path.join(smokeDir, 'none'))) if (!out.has(route)) out.set(route, why);
+  return out;
+};
+
 export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   const { device, graph } = options;
   const read = options.routeParams ?? readRouteParams(options.appRoot, options.paramsFile, graph);
@@ -499,7 +510,9 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       if (screen.route !== route && !screen.path.includes(route))
         result.problems.push(screen.route === from ? `could not open it: still on ${from ?? '?'}` : `landed on ${screen.route ?? '?'}`);
       if (screen.elements.length && screen.elements.every((e) => e.kind === 'text' || !e.enabled)) result.problems.push('nothing to interact with');
-      result.problems.push(...problemsOf(screen, requests, options.errorCopy));
+      // FastSim reaches only this machine: a remote image it could not load is no problem of the screen.
+      const noNetwork = !!device.server.hello?.native && !!device.server.hello.commands?.includes('clock');
+      result.problems.push(...problemsOf(screen, requests, options.errorCopy, { noNetwork }));
       const slug = route.replace(/[^\w.]+/g, '_');
       result.screen = path.join(options.outDir, `${slug}.json`);
       writeJson(result.screen, { screen, requests });

@@ -491,3 +491,23 @@ test('a control covered by nothing the app drew while a field has the focus is u
   assert.match(coverName([field, row], row), /software keyboard is up \(#search-input has the focus\).*app\.call: \{ command: dismissKeyboard \}/);
   assert.equal(coverName([{ ...field, focused: undefined }, row], row), 'covered: something is over it');
 });
+
+test('an amount not on screen names the amount there in the same unit, and an app error then is not blamed', () => {
+  const s = screen(
+    [el({ testId: 'balance', text: '$50.00001729' }, 0), el({ testId: 'apy-button', text: '2%' }, 1), el({ kind: 'text', text: 'Balance' }, 2)],
+    'Home.Main',
+  );
+  const found = explain({
+    screen: s,
+    requests: [req(404, 'http://x/api/membership/enrollment')],
+    inFlight: 0,
+    target: { text: '$500' },
+    logs: [{ level: 'error', text: '[Tracking] Error: TypeError: undefined is not a function {"Type":"FCM"}' }],
+  });
+  assert.match(
+    found.find((f) => f.rule === 'near-match')?.message ?? '',
+    /^"\$500" is not on screen; "\$50\.00001729" \(#balance\) is \(the amount may have changed\)/,
+  );
+  assert.ok(!rules(found).includes('app-error'), rules(found).join(', '));
+  assert.doesNotMatch(found.find((f) => f.rule === 'request-refused')?.message ?? '', /likelier cause/);
+});

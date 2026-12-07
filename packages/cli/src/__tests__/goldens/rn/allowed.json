@@ -28,8 +28,8 @@
     "now": "a01d2b54dd777127"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to.",
-    "now": "0e5da158dc75e57e"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case.",
+    "now": "baa3d75de6a9b6e6"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -68,12 +68,12 @@
     "now": "52ff705db71e8da9"
   },
   "surface/help/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too.",
-    "now": "cba0715926790f94"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.",
+    "now": "b90b41257bcdcb9f"
   },
   "surface/mcp/tool/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before.",
-    "now": "6b3d9bfc7efa868f"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.",
+    "now": "e752ffc8c45f95f6"
   },
   "surface/help/map show": {
     "why": "map show says a screen crawl stood on counts as read",
@@ -212,11 +212,35 @@
     "now": "add7101de8b9cf9e"
   },
   "wire/failure-stops-and-tears-down": {
-    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached)",
-    "now": "d467250f1b01dc15"
+    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again.",
+    "now": "fed9aaaa73637dee"
   },
   "devices/reverse/phones only": {
     "why": "adb reverse runs only on the device named (--device, LYNKEUS_DEVICE, device in the config), else on the emulators: Lynkeus leaves alone a phone nobody asked it to use",
     "now": "6bac0c1929618558"
+  },
+  "surface/help/report list": {
+    "why": "report list shows this project's runs unless --all, dates each by when it ran where the service says, and counts event changes unless --events lists them.",
+    "now": "d55ae978a58b042d"
+  },
+  "surface/help/report push": {
+    "why": "report push takes the folder a run on several targets wrote and pushes each target's run.",
+    "now": "f36177bbfc4676fb"
+  },
+  "surface/help/reports": {
+    "why": "reports gains all and events for list, as report list.",
+    "now": "6e38145b70c00072"
+  },
+  "surface/mcp/tool/reports": {
+    "why": "reports gains all and events for list, as report list; push takes a folder per target.",
+    "now": "c34099bb676df69f"
+  },
+  "surface/help/why": {
+    "why": "why takes --case, to explain one case's last failure on a server several agents share.",
+    "now": "a24411c4aa28e5c0"
+  },
+  "surface/mcp/tool/why": {
+    "why": "why takes case, to explain one case's last failure on a server several agents share.",
+    "now": "c5aa4a65144fea5f"
   }
 }

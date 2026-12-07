@@ -65,6 +65,8 @@ The FastSim software keyboard stays open after typing, as on a phone, and covers
 - JavaScript-only libraries, React Native's core components and the most common native libraries work.
 - A native module FastSim does not support reads as absent, as on a phone without it. If your app reads constants from its own native modules while it loads, give them values in [`cases.nativeMocks`](/reference/configuration/).
 - Native views such as maps, web views and camera previews take their place and size but show nothing.
+- A restart the app asks for through React Native's `DevSettings.reload()`, `react-native-restart` or `expo-updates`' `reloadAsync()` restarts its JavaScript in the same host, keeping storage. One through the app's own native module goes nowhere until you map it: `"AppRestart.restart": { "restart": true }` in [`cases.nativeMocks`](/reference/configuration/#an-apps-own-restart-module).
+- FastSim reaches only this machine. A call to a third-party service (an auth SDK, analytics, a remote image) gets no answer; a failed case names those hosts in one line and does not count them among its requests.
 
 Test each platform on its own: an iOS run tells you nothing about Android.
 

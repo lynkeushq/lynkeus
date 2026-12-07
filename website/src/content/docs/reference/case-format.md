@@ -270,6 +270,8 @@ On a simulator or emulator, a wait for a route also lets the new screen finish a
 
 A trailing slash does not matter when a request is matched: `GET /api/items` meets a call to `/api/items/`.
 
+A path that changes with each run (an id in the middle) takes wildcards: `*` stands for one segment or part of one, `**` for any number of segments. `GET /api/v3/orders/*/status` meets `/api/v3/orders/8812/status`, and `GET /api/v3/**/receipt` meets any receipt under `/api/v3/`. A path that starts with `^` is a regular expression on the whole path, as in [`app.mock`](#mocked-answers). The same holds for `app.see: { request }`.
+
 A `request` counts only the requests the app started after the previous acting step began, so an earlier screen's request to the same path does not pass for the one you mean. See [`app.requests`](#apprequests) to mark further back.
 
 :::caution
@@ -313,7 +315,7 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. |
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser, so this step checks the URL the app asked to open. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
-| `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. |
+| `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. With `text`, any text that contains the words keeps the step failing, so `{ text: "Card", absent: true }` fails while "Card settings" is on screen; the failure names that text. To check that one element went away, name it by `testId`. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. A step that gives it is held to it, `absent` included: `timeoutMs: 150` gives up after 150 ms. Without it, a step that runs out while the app reports that it is busy keeps waiting, up to 12 seconds in total. `timeout`, the command flag's spelling, means the same. |
 
 On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. Inside a bottom sheet or a modal it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
@@ -646,6 +648,7 @@ A value can refer to something that is only known when the case runs, written be
 | `{{alias.path}}` | A path into what the step with `as: alias` answered. `{{u.user_id}}`, `{{order.items.0.sku}}`. |
 | `{{random.letters}}` | Six random lowercase letters. |
 | `{{random.digits}}` | Six random digits. |
+| `{{random.letters.name}}`, `{{random.digits.name}}` | The same, drawn once per case under `name`: every use in the case gives the same value. |
 | `{{env.NAME}}` | The environment variable `NAME` of the process running the case. |
 | `{{matrix.key}}` | This run's value of a [matrix](#matrix) input. |
 | `{{param.x}}` | Inside a [macro](#macros): what the case passed as `x`. |
@@ -664,7 +667,18 @@ Three rules apply:
 - A reference to nothing fails the step: `{{u.email}} is empty`.
 - A reference to an alias no step created fails with ``no alias 'u' (add `as: u` to the step that creates it)``.
 
-`{{random.letters}}` and `{{random.digits}}` are new on every run. With the environment variable `LYNKEUS_SEED` set to anything, each case draws the same values every time, and different ones from the case beside it. That is what comparing two runs' screens needs.
+Each `{{random.letters}}` or `{{random.digits}}` draws a new value where it is written, so two uses in one case differ. To type a value and check for it later, give it a name after the kind:
+
+```yaml
+steps:
+  - app.type: { text: "Trip {{random.letters.title}}", target: "#title-input" }
+  - app.press: "#save"
+  - app.see: { text: "Trip {{random.letters.title}}" }
+```
+
+The name holds for the whole case, macros included, and a new case draws again. `{{random.letters.title}}` and `{{random.digits.title}}` are two values.
+
+Random values are new on every run. With the environment variable `LYNKEUS_SEED` set to anything, each case draws the same values every time, and different ones from the case beside it. That is what comparing two runs' screens needs.
 
 :::note[Since 0.3.0]
 `LYNKEUS_SEED` arrived in version 0.3.0.

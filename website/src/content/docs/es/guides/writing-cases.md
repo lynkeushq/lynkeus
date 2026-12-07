@@ -379,6 +379,8 @@ Si tienes abiertos un simulador de iOS y un emulador de Android, las dos apps se
 
 Con `all` o con una lista de nombres, si en esta máquina falta un destino la respuesta lo dice una vez y explica por qué, sin dar la ejecución por fallida: no hay un simulador o emulador de esa plataforma encendido, o su app no se conectó en 3 segundos, el modo headless no está preparado (`npx lynkeus headless init`), o FastSim no está instalado, no tiene un bundle o el servicio no da acceso. Cada destino de FastSim usa el último bundle de su plataforma dentro de `.lynkeus`, o el que indiques con `--bundle`. Basta con que el caso falle en un destino que corrió para que el comando termine con código 1; la línea dice el paso y el error, y `--verbose` agrega la pantalla y las peticiones.
 
+`all` nunca enciende un simulador o un emulador, ni instala la app: usa los dispositivos que ya están encendidos con la app abierta, y uno apagado aparece como no disponible. Así que en una máquina donde no hay que encender nada, `--on all` no enciende nada. Si además no quieres tocar un dispositivo que ya está corriendo, nombra solo los hosts: `--on headless,fastsim:ios,fastsim:android`. Lo único que puede hacer en un dispositivo encendido es volver a abrir la app cuando está abierta pero no se conecta (trabada después de recargar), igual que cualquier conexión.
+
 ### Varios casos a la vez
 
 Cada trabajo en paralelo necesita su propio host, y cada host marca a su propio puerto. Arranca un host por puerto y dile a `case run` cuáles son:

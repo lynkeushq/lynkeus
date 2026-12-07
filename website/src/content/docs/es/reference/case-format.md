@@ -254,9 +254,11 @@ Con una petición:
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin la cadena de consulta y sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. |
+| `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin la cadena de consulta y sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Admite comodines (ver abajo). |
 | `status` | número | cualquier `2xx` | El estado HTTP esperado. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
+
+Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. `app.see` con `request` funciona igual.
 
 Una petición solo cuenta si empezó después de que comenzara el paso de acción anterior. La sección [Qué peticiones cuentan](#qué-peticiones-cuentan) lo explica.
 
@@ -292,7 +294,7 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 | `layer` | booleano o texto | ninguno | `true`: hay una capa abierta sobre la pantalla (un modal, una hoja). `false`: no hay ninguna. Un texto: hay una capa abierta cuyo `testID` lo contiene. |
 | `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
 | `browser` | texto | ninguno | Solo en Lynkeus FastSim: desde que empezó el caso, la app abrió un navegador dentro de la app (SFSafariViewController, una sesión de autenticación, expo-web-browser) en una URL que contiene este texto, por ejemplo `auth.example.com/login`. FastSim no dibuja el navegador: escribe `fastsim: browser opened <url>` en el log del host, y el paso lee eso. En otros destinos el paso queda como no soportado, porque en un dispositivo el navegador se ve en pantalla y en las capturas. Lo compruebe o no el caso, los navegadores que se abrieron aparecen al terminar, y si el caso falla el diagnóstico los menciona. Si se inicia sesión en ese navegador, la URL de vuelta sale de `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, ver [la configuración](/es/reference/configuration/#la-vuelta-del-inicio-de-sesión-en-un-navegador-dentro-de-la-app)). |
-| `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. |
+| `absent` | booleano | `false` | Invierte la comprobación: pasa cuando lo nombrado **no** se cumple. Ojo con `text`: alcanza con que un texto más largo contenga esas palabras para que el paso falle. `{ text: "Tarjeta", absent: true }` falla si queda en pantalla "Tarjeta virtual", y el error dice qué texto las contiene. Para comprobar que se fue un elemento concreto, búscalo por `testId`. |
 | `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que se cumpla. Si el paso lo indica, se respeta tal cual, también con `absent`: con `timeoutMs: 150` el paso se rinde a los 150 ms. Si no lo indica y el tiempo se acaba mientras la app dice estar ocupada, sigue esperando hasta 12 segundos en total. También se acepta `timeout`, como se llama la opción del comando. |
 
 Dos comportamientos que conviene conocer:
@@ -586,6 +588,7 @@ En cualquier valor de un paso puedes escribir una referencia entre llaves dobles
 | `{{alias.campo}}` | Un campo de lo que respondió un paso anterior con `as: alias`. La ruta admite puntos, posiciones y `*`, igual que en `assert`. |
 | `{{random.letters}}` | Seis letras minúsculas al azar. |
 | `{{random.digits}}` | Seis dígitos al azar. |
+| `{{random.letters.nombre}}`, `{{random.digits.nombre}}` | Lo mismo, pero sorteado una sola vez por caso: todas las veces que aparece `nombre` en el caso vale lo mismo. |
 | `{{env.NOMBRE}}` | La variable de entorno `NOMBRE`. |
 | `{{matrix.clave}}` | El valor de esa clave en la combinación que se está ejecutando. |
 | `{{param.nombre}}` | Dentro de un macro: lo que el caso le pasó. |
@@ -604,6 +607,19 @@ Dos errores frecuentes:
 
 - `no alias 'u' (add 'as: u' to the step that creates it)`: nombraste un alias que ningún paso anterior guardó.
 - `{{u.email}} is empty`: el alias existe, pero ese campo no está en la respuesta o es `null`.
+
+### Un mismo valor al azar en varios pasos
+
+Cada vez que escribes `{{random.letters}}` sale un valor nuevo, así que no sirve para escribir algo en un paso y buscarlo en otro. Para eso, ponle un nombre después del tipo. El primer uso lo sortea y los siguientes lo repiten:
+
+```yaml
+steps:
+  - app.type: { text: "Viaje {{random.letters.titulo}}", target: "#title-input" }
+  - app.press: "#save"
+  - app.see: { text: "Viaje {{random.letters.titulo}}" }
+```
+
+El nombre vale para todo el caso, también dentro de sus macros, y el caso siguiente sortea otro. `{{random.letters.titulo}}` y `{{random.digits.titulo}}` son valores distintos.
 
 ### Valores al azar repetibles
 

@@ -347,6 +347,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
   const uncovered = refs.filter((r) => !covered(r));
 
   const lines: string[] = [];
+  const changed: string[] = [];
   lines.push(`lynkeus headless doctor — headless readiness for ${packageName(root)}\n`);
 
   const rntl = rntlLine(root);
@@ -397,7 +398,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
       const fixed = options.fix ? allowLynkeus(text) : undefined;
       if (fixed) {
         fs.writeFileSync(jestConfig, fixed);
-        lines.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
+        changed.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
       } else {
         lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
         lines.push(
@@ -449,7 +450,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
       const at = text.search(/^(\/\/ The app's own entry runs|\/\/ Whatever the app's entry|const \{[^}]*\bApp\b[^}]*\} = require|const App = )/m);
       fs.writeFileSync(entryPath, at >= 0 ? `${text.slice(0, at) + block.trimStart()}\n${text.slice(at)}` : text + block);
       const stubs = packages.length + (nitroStub ? 1 : 0);
-      lines.push(
+      changed.push(
         `--fix: wrote ${stubs} stub(s)${nitroStub ? ` (${NITRO}, for ${nitroThrows.map((a) => a.name).join(', ')})` : ''} and ${local.length} TODO(s) into ${entry}`,
       );
     } else {
@@ -457,5 +458,8 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
     }
   }
 
+  // What --fix changed, without the report it read before changing it (that report is the one a run without --fix
+  // printed, and it no longer holds); what is left is the next run's to say.
+  if (changed.length) return [lines[0]!, ...changed, '', '`lynkeus headless doctor` (headless_doctor) says what is left.'];
   return lines;
 };

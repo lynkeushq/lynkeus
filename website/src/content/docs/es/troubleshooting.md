@@ -158,6 +158,14 @@ Con `--host-command`, `case run` revisa los puertos de `--ports` antes de arranc
 
 Si con el agente más nuevo sigue fallando, escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io) con ese primer error y lo que imprime `npx react-native --version`. Un parche local al agente (con `patch-package`, por ejemplo) sirve para salir del paso, pero quítalo cuando una versión traiga el arreglo.
 
+### `init` no pudo instalar `lynkeus-agent` porque la versión está en cuarentena
+
+**Qué ves.** `could not install lynkeus-agent with \`yarn add lynkeus-agent@…\`: … are quarantined; the project's package manager holds back releases newer than its minimum age`.
+
+**Por qué pasa.** El proyecto le pide a su gestor de paquetes que no instale versiones más nuevas que cierta antigüedad (`npmMinimalAgeGate` en Yarn, `minimumReleaseAge` en pnpm y Bun, `min-release-age` en npm), y la versión de Lynkeus que usas es más reciente. Con una prerelease pasa siempre.
+
+**Qué hacer.** El mensaje dice qué excepción acepta tu gestor. En Yarn, agrega `npmPreapprovedPackages: ["lynkeus-agent", "lynkeus-headless"]` a `.yarnrc.yml`, o instala una sola vez salteando el control: `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@<versión>`. Después corre `lynkeus init` otra vez, porque el agente no se monta hasta que está instalado. La otra salida es usar una versión de Lynkeus más vieja que ese límite, con la CLI y el agente en la misma versión. `headless init` se topa con lo mismo al instalar `lynkeus-headless`.
+
 ### Las comprobaciones de requests y los mocks no ven nada en una app con un cliente HTTP nativo
 
 **Qué ves.** `app.see { request: … }` falla con `not requested since the step before began`, `why` dice que no vio ningún request y `status` nombra un cliente HTTP nativo del que depende la app.
@@ -195,6 +203,21 @@ Los errores correspondientes son:
 - `{"testId":"…"} is not presented (behind-overlay)`: existe, pero no se está mostrando. Entre paréntesis va el motivo.
 
 **Una comparación útil.** `--js` llama al `onPress` de React en lugar de sintetizar un toque. Si con `--js` funciona y sin él no, el control existe y algo se interpone entre el dedo y él. Es un diagnóstico, no un arreglo: un test que solo pasa con `--js` no está probando lo que haría un usuario.
+
+### No se llega a un elemento que está en otra página de un pager o un carrusel
+
+**Qué ves.** Un error que termina así: `it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), which a scroll does not change; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+
+**Por qué pasa.** El elemento está montado en una página de un pager horizontal (`pagingEnabled`, un `ViewPager`) que quedó a un costado. Desplazar mueve la pantalla hacia arriba o hacia abajo, nunca el pager, y un toque no se manda a algo que está fuera de la ventana. Un `app.swipe` con `target` o con `direction` arranca sobre ese objetivo o en el centro de la pantalla, que puede ser otra vista desplazable (el pager de las pestañas, por ejemplo), y termina en otra pantalla.
+
+**Qué hacer.** Si el pager tiene pestañas, toca la pestaña. Si no las tiene, como un carrusel de tarjetas, arrastra sobre el propio pager con las coordenadas que da el mensaje, una vez por página, y después toca:
+
+```yaml
+- app.swipe: { from: "340,212", to: "60,212" }
+- app.press: "#card-offers-slide"
+```
+
+Las coordenadas van por la fila del medio del pager, de cerca de un borde a cerca del otro, y valen para el tamaño de pantalla de esa corrida. En otro tamaño, `lynkeus screen` muestra dónde queda el pager.
 
 ### `the app is gone (crashed or closed)` justo después de reiniciar o recargar la app
 

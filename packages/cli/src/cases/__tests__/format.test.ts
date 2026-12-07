@@ -63,6 +63,17 @@ test('a reference alone keeps its type; inside text it is text; a missing one sa
   assert.throws(() => interpolate('{{u.phone}}', scope), /\{\{u\.phone\}\} is empty/);
 });
 
+test('a named random value is one value for the whole case; an unnamed one is drawn at each use', () => {
+  const scope = {};
+  const typed = interpolate('{{random.letters.title}}', scope);
+  assert.match(typed, /^[a-z]{6}$/);
+  assert.equal(interpolate('Title {{random.letters.title}}', scope), `Title ${typed}`);
+  assert.notEqual(interpolate('{{random.digits.code}}', scope), undefined);
+  assert.equal(interpolate('{{random.digits.code}}', scope), interpolate('{{random.digits.code}}', scope));
+  const draws = new Set(Array.from({ length: 5 }, () => interpolate('{{random.letters}}', scope)));
+  assert.ok(draws.size > 1);
+});
+
 test('matchers compare numbers as numbers and lists by any element', () => {
   assert.equal(matches('25.0', { equals: 25 }), true);
   assert.equal(matches('abc', { equals: 'abc' }), true);

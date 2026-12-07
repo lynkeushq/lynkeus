@@ -1,6 +1,7 @@
 import { nativeViewHints, nativeViewsEnv, nativeViewsProblem } from '../cases/nativeViews.js';
 import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
+import { fatalJsError, unansweredCall } from '../cases/hostCrash.js';
 import { nativeModuleOwner } from '../cases/nativeSpecs.js';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -344,7 +345,7 @@ const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mo
  * keeps all of it; otherwise the screen is cut to what a check can name and only requests worth a look are listed.
  * `headline: false` leaves out the result line, for a summary that already names the case.
  */
-export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean } = {}): string => {
+export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean; saidWhy?: Set<string> } = {}): string => {
   const counts = { passed: 0, failed: 0, skipped: 0, unsupported: 0 };
   for (const s of report.steps) counts[s.status] += 1;
   const headline = { passed: '✅ PASSED', failed: '❌ FAILED', unsupported: '🚫 NOT ON THIS HOST' }[report.result];
@@ -369,7 +370,24 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   if (screen) lines.push('— screen at the failure:', ...(o.verbose ? screen.split('\n') : screenGist(screen)).map((l) => `    ${l}`));
   const requests = o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable);
   if (requests?.length) lines.push(o.verbose ? '— requests:' : '— requests that failed or were mocked:', ...requests.map((l) => `    ${l}`));
-  if (report.evidence?.why) lines.push('— why:', ...report.evidence.why.split('\n').map((l) => `    ${l}`));
+  if (report.evidence?.why) {
+    // A reason an earlier case of the same answer already gave in the same words (the host has no network for a
+    // third-party SDK, a native HTTP client the app has) is left out: said under every failure, it buries the rest.
+    const bullets: string[][] = [];
+    for (const l of report.evidence.why.split('\n')) {
+      if (/^\s*•/.test(l) || !bullets.length) bullets.push([l]);
+      else bullets.at(-1)!.push(l);
+    }
+    const fresh = o.verbose || !o.saidWhy ? bullets : bullets.filter((b) => !o.saidWhy!.has(b.join('\n')));
+    for (const b of bullets) o.saidWhy?.add(b.join('\n'));
+    const left = bullets.length - fresh.length;
+    if (fresh.length || left)
+      lines.push(
+        '— why:',
+        ...fresh.flat().map((l) => `    ${l}`),
+        ...(left ? [`    (${left} reason(s) given for a case above, in the same words, left out; verbose repeats them)`] : []),
+      );
+  }
   if (report.warnings?.length) lines.push(...report.warnings.map((w) => `⚠ ${w}`));
   return lines.join('\n');
 };
@@ -1782,18 +1800,37 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     const steps = listed.filter((l) => /^\s+\d+\. /.test(l)).length;
     return verbose || listed.some((l) => l.includes('✗')) ? `\n${listed.join('\n')}` : ` (${steps} step${steps === 1 ? '' : 's'}; verbose lists them)`;
   };
+  // A warning several passing cases give word for word (a press on part of a label in a shared login) is said under
+  // the first; the others are named once at the end.
+  const warnedBy = new Map<string, string>();
+  const warnedAgain = new Set<string>();
+  const ownWarnings = (r: (typeof reports)[number]): string[] =>
+    (r.warnings ?? []).filter((w) => {
+      const first = warnedBy.get(w);
+      if (first === undefined) warnedBy.set(w, r.id);
+      else if (!verbose && first !== r.id) warnedAgain.add(r.id);
+      return verbose || first === undefined || first === r.id;
+    });
+  const saidWhy = new Set<string>();
   const summary = [
-    ...reports.map(
-      (r) =>
+    ...reports.map((r) => {
+      const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
+      return (
         `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
         (ctx.attached && r.result !== 'passed'
-          ? `\n${describe(r, { verbose, headline: false })}`
-          : r.warnings?.length
-            ? `\n${r.warnings.map((w) => `  ⚠ ${w}`).join('\n')}`
+          ? `\n${describe(r, { verbose, headline: false, saidWhy })}`
+          : warned.length
+            ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
-        (dry ? dryLines(r.id) : ''),
-    ),
+        (dry ? dryLines(r.id) : '')
+      );
+    }),
+    ...(warnedAgain.size
+      ? [
+          `⚠ ${[...warnedAgain].slice(0, 8).join(', ')}${warnedAgain.size > 8 ? ` and ${warnedAgain.size - 8} more` : ''} gave a warning said above in the same words (verbose repeats it under each)`,
+        ]
+      : []),
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
@@ -1811,34 +1848,6 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     return { code, reports, notes: told };
   }
   return { text: summary, json: reports, code, reports, notes: told };
-};
-
-// Frames of Metro's module loader, which every error at module init passes through: they name nothing of the app's.
-const LOADER_FRAMES = new Set(['anonymous', 'loadModuleImplementation', 'guardedLoadModule', 'metroRequire', 'global']);
-
-/**
- * The fatal JavaScript error React Native's error handler logged (`[onJsError called]: ProcessedError { .message …
- * .stack … .isFatal 1 }`), as its message and the first frames that are not Metro's loader; undefined when none.
- * A library that throws at module init may leave nothing else in the log (no "has not been registered").
- */
-export const fatalJsError = (said: string): string | undefined => {
-  const fatal = /\.isFatal\s+(?:1|true)\b/.exec(said);
-  // A host that prints the error before React Native's handler does (or without it): Hermes throws before the
-  // runtime is ready, so nothing of the app runs after it.
-  const early = /\[runtime not ready\]:\s*([^\n]+)/.exec(said)?.[1]?.trim();
-  if (!fatal) return early ? early.slice(0, 300) : undefined;
-  const start = said.lastIndexOf('ProcessedError {', fatal.index);
-  if (start < 0) return undefined;
-  const block = said.slice(start, fatal.index);
-  const message = /\.message = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1]?.replace(/^\[runtime not ready\]:\s*/, '');
-  if (!message) return undefined;
-  const frames: string[] = [];
-  for (const [, name] of block.matchAll(/\.methodName = "([^"]*)"/g)) {
-    if (!name || LOADER_FRAMES.has(name) || frames.at(-1) === name) continue;
-    frames.push(name);
-    if (frames.length === 3) break;
-  }
-  return `${message.slice(0, 300)}${frames.length ? ` (at ${frames.join(' ← ')})` : ''}`;
 };
 
 /**
@@ -1870,22 +1879,6 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
     ? `; ${unanswered} is ${owner.pkg}'s native module (spec ${owner.spec}${owner.constants.length ? `; its constants: ${owner.constants.join(', ')}` : ''}): give FastSim their values in cases.nativeMocks, as "${unanswered}.${owner.constants[0] ?? 'name'}": { "value": … }`
     : '';
   return `${call.line(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}${call.hint}; the host's log: ${log})`;
-};
-
-/**
- * A native call FastSim named as answering nothing (a config library's getConfig() at import), and how to answer it.
- * FastSim up to 2026.12.06 suggests `{ "value": … }` for it, which makes the method a value the app cannot call: that
- * suggestion is taken out of the line.
- */
-const unansweredCall = (said: string): { line: (text: string) => string; hint: string } => {
-  const found = /\[FastSim: ([\w$]+)\.([\w$]+)\(\) answered nothing/.exec(said);
-  const key = found ? `${found[1]}.${found[2]}` : '';
-  // A FastSim that suggests the result form itself needs nothing added.
-  if (!found || found[2] === 'getConstants' || said.includes(`"${key}": { "result"`)) return { line: (text) => text, hint: '' };
-  return {
-    line: (text) => text.replace(/: give its values in lynkeus\.config\.json's cases\.nativeMocks, e\.g\. "[\w$.<>]+": \{ "value": \.\.\. \}/, ''),
-    hint: `; ${key}() is a call: answer it in cases.nativeMocks with "${key}": { "result": …, "sync": true } (without "sync" when it returns a Promise), not "value", which leaves nothing to call; a FastSim from 2026.12.06 on has that answer before the bundle's first module runs`,
-  };
 };
 
 /**

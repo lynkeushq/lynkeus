@@ -351,12 +351,16 @@ Relaunches the app and waits for the agent.
 ### `lynkeus why`
 
 ```bash
-lynkeus why [target] [--route <Route>] [--on <lane>]
+lynkeus why [target] [--route <Route>] [--on <lane>] [--case <id>]
 ```
 
 Explains why the last thing failed, by reading the screen, the requests and the trace as rules. It runs by itself after a failed `press`, `wait`, `type`, `swipe` or `nav`. Give it what you were looking for to sharpen the answer.
 
 With no target, `why` explains the last failed case of the most recent `case run`, whichever lane it ran on: a FastSim host, the headless host, a Simulator, an emulator or a phone. The answer names the lane (`[FastSim iOS] the last failed case of the last run (sign-in, on FastSim iOS) failed at …`) and gives what the run read at the failure, because a host the run started is gone by then. After a command of your own (`press`, `wait`), `why` is about that command and the attached app again. When the last run failed nothing, it says so instead of explaining an older failure. A target is looked for on a live app; `--on ios` or `android` with the other platform's app attached reads that platform's app, heads the answer with that app's lane rather than the attached one's, and says so when none is attached; with `--on` a host the run has stopped, the answer says so and gives that kept failure.
+
+`--case <id>` explains the last failure of that case, from any run this process has kept (the MCP server keeps them for its life), and `--on` narrows it to a lane. An MCP server is shared by every agent of a session, subagents included, so "the last run" may be another agent's: an agent explaining its own failure passes its case (`case` over MCP). When the case last passed, the answer says so.
+
+When a missing text is an amount (`$500`) and the screen shows another amount in the same currency, `why` names the closest one (`"$500" is not on screen; "$50.00001738" (#balance) is (the amount may have changed)`). A screen that shows such a look-alike got its data, so the app's own errors are not offered as the likelier cause there.
 
 When a text is gone and nothing on screen is close to it (`"Log Out"` became `"Sign Out"`), `why` offers the controls of the same kind that are new on the screen, nearest first to where the old one was when Lynkeus kept its frame (`.lynkeus/screens`): `maybe it is now: "Sign Out" (button, same place)`.
 
@@ -373,6 +377,7 @@ For the last failed case of a run, the answer starts with what changed in the ca
 | Flag | Meaning |
 |---|---|
 | `--route <Route>` | The route that was expected. |
+| `--case <id>` | Explain the last failure of this case, from any run kept here, instead of the last run's. |
 | `--on <lane>` | The lane to explain: `ios`, `android`, `fastsim:ios`, `fastsim:android` or `headless`. Useful when a run covered several lanes, or two apps share the port. |
 
 ```bash
@@ -1073,6 +1078,8 @@ In a development build, React Native's LogBox can come up after a press (a rende
 
 A press that signs out (a Log Out button) leaves the way back behind the sign-in: the app's root then holds only the sign-in screens, and the screen the crawl came from is not mounted. With `crawl.login` in `lynkeus.config.json`, a macro from `cases.macros` that signs in (such as `app.signIn`), the crawl runs that macro there, goes back and carries on; it also signs in first when it starts on the screen the macro waits for. A screen that only a signed-out app shows (Login itself) is pressed through once and then left, since the crawl never signs out to return to it. Without `crawl.login`, the crawl stops at the sign-in and its summary says so, naming the key to set.
 
+A screen that needs route params (one whose code reads `route.params` with no default, as `smoke` finds) is never opened by name, even to go back to it: opened without its params, it would crash the app (`Cannot read property 'amount' of undefined`). The crawl reaches such a screen only by a press; where it would have opened it by name (to start there, resume there or come back to it), it leaves it and says so (`PaySummary is not opened by name: it needs params (amount); only a press leads there`).
+
 Not every screen that fails to open by name is behind a sign-in. A screen inside a navigator that is not open at the moment, such as a tab of another tab bar, cannot be opened by name either. When that happens and the screen the crawl started from still opens, nothing signed out: the crawl leaves that one screen and carries on with the rest. Its summary lists such screens and suggests `crawl --from` one of them to finish what lies behind it.
 
 After every relaunch it makes (to close an in-app browser, or to bring back an app that did not come to the front), the crawl first runs each of `cases.interruptions` whose `see` is on screen, then `crawl.login` when the screen or control it starts from is up. An app that shows a lock screen or a passcode on launch is let back in this way instead of reading as a press that signed out. When the crawl still stops at a sign-in after a relaunch, its summary says the cause may be such a screen and names both keys.
@@ -1261,7 +1268,7 @@ lynkeus case run --host --out run --seed 1 --locale fr-FR --time-zone Europe/Par
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push]
+lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--jobs <n>]
 ```
 
 Runs cases with everything a person reviews (a frame after every step, a film of each case and `report.html`) and answers only what points at it:
@@ -1272,6 +1279,8 @@ Runs cases with everything a person reviews (a frame after every step, a film of
 
 It is `case run --out <dir> --screenshots --video` underneath, on the targets `--on` names (as in [`case run`](#lynkeus-case-run)), on the attached app, or headless with `--host`. The run goes to `.lynkeus/runs/evidence/<time>` unless `--out` says otherwise, and the run's whole answer is kept as `answer.txt` there. Each case also gets a contact sheet, `<case>/contact.jpg`: its frames downscaled and numbered by step, small enough for an agent to read instead of the frames (needs `sharp`, installed by default where it builds).
 
+Cases run one at a time unless `--jobs <n>` runs them side by side, as `case run --jobs` does: each on a host of its own, so it needs `--on` with a FastSim or headless target, or `--host`. A Simulator or emulator in `--on` still runs one case at a time. A frame after every step and a film load the host more than a plain `case run`: a step whose wait barely passes there (a press right after a sign-in, a backend call close to its `timeoutMs`) can fail under evidence. Give such a step room (a longer `timeoutMs`, an `app.wait` for what it needs) rather than reading the failure as the app's.
+
 | Flag | Meaning |
 |---|---|
 | `--on <targets>` | As `case run --on`. Without it, the attached app. |
@@ -1280,6 +1289,7 @@ It is `case run --out <dir> --screenshots --video` underneath, on the targets `-
 | `--no-video` | Frames only, no film. |
 | `--push` | Upload the run to the reports service and print its address. On by itself with `report.push.evidence`. |
 | `--no-push` | Do not upload, whatever `report.push` says. |
+| `--jobs <n>` | Cases at once, each on its own host. With `--on` or `--host`. |
 
 ### `lynkeus case status`
 
@@ -1548,7 +1558,7 @@ The service's address comes from `LYNKEUS_REPORTS_URL`, and the organization's k
 
 | Argument | Meaning |
 |---|---|
-| `dir` | The run directory that `case run --out` wrote. |
+| `dir` | The run directory that `case run --out` wrote. A run on several targets (`--on`) wrote a folder per target in it: each goes up as a report of its own, its lines prefixed with the folder's name. |
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -1557,15 +1567,17 @@ The service's address comes from `LYNKEUS_REPORTS_URL`, and the organization's k
 ### `lynkeus report list`
 
 ```bash
-lynkeus report list [--limit <n>] [--project <name>]
+lynkeus report list [--limit <n>] [--project <name>] [--all] [--events]
 ```
 
-Lists the organization's reports, newest first. Each line shows when the run started, its project and target, how many cases passed, and the report's address.
+Lists this project's reports, newest first. Each line shows when the run started (a service that does not keep that date gives when it was pushed), its project and target, how many cases passed, the report's address, and how many passing cases changed the events they send.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--limit <n>` | `20` | How many runs to list. At most 100. |
-| `--project <name>` | all | Only this project's runs. |
+| `--project <name>` | `report.project`, else the app's folder name | Whose runs to list. |
+| `--all` | off | Every project of the organization. |
+| `--events` | off | Under each run, the passing cases that stopped sending an event or met new errors. |
 
 ### `lynkeus report plan`
 

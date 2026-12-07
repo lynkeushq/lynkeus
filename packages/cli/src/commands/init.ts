@@ -181,8 +181,13 @@ const addTokenPlugin = (root: string): string => {
   // A config written on one line has its presets after the brace, not at the start of a line.
   const inline = plugins || presets ? null : /\bpresets\s*:/.exec(text);
   if (!plugins && !presets && !inline) return byHand;
+  const after = plugins ? plugins.index + plugins[0].length : 0;
+  // A list written one entry per line gets the plugin on a line of its own, indented as the entry after it.
+  const ownLine = plugins ? /^[ \t]*\r?\n([ \t]*)/.exec(text.slice(after)) : null;
   const next = plugins
-    ? `${text.slice(0, plugins.index + plugins[0].length)}'${TOKEN_PLUGIN}', ${text.slice(plugins.index + plugins[0].length)}`
+    ? ownLine
+      ? `${text.slice(0, after)}\n${ownLine[1]}'${TOKEN_PLUGIN}',${text.slice(after).replace(/^[ \t]*/, '')}`
+      : `${text.slice(0, after)}'${TOKEN_PLUGIN}', ${text.slice(after)}`
     : presets
       ? `${text.slice(0, presets.index)}${presets[1]}plugins: ['${TOKEN_PLUGIN}'],\n${text.slice(presets.index)}`
       : `${text.slice(0, inline!.index)}plugins: ['${TOKEN_PLUGIN}'], ${text.slice(inline!.index)}`;

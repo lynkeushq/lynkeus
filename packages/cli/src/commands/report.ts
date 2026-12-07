@@ -174,9 +174,14 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
   const call = o.fetch ?? fetch;
   const auth = { authorization: `Bearer ${o.key}` };
   const base = serviceBase(o.url);
-  const sendWithRetries = async (target: string, body: Uint8Array, doing: string): Promise<Response> => {
+  const sendWithRetries = async (
+    target: string,
+    body: Uint8Array | string | undefined,
+    doing: string,
+    init: { method: string; headers: Record<string, string> } = { method: 'PUT', headers: auth },
+  ): Promise<Response> => {
     for (let attempt = 1; ; attempt++) {
-      const response = await call(target, { method: 'PUT', headers: auth, body, redirect: 'manual' }).catch((error: unknown) => {
+      const response = await call(target, { ...init, ...(body === undefined ? {} : { body }), redirect: 'manual' }).catch((error: unknown) => {
         if (attempt >= UPLOAD_ATTEMPTS) throw new Error(`${doing}: ${error instanceof Error ? error.message : String(error)}`);
         return undefined;
       });
@@ -270,14 +275,15 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
   };
   const sendWhole = async (text: string) =>
     answer(await call(`${base}/v1/runs/${id}/cases`, { method: 'PUT', headers: auth, body: text, redirect: 'manual' }), 'sending its cases');
-  /** The run closed, with its manifest as it ended (a service from before reads none and keeps the first). */
+  /**
+   * The run closed, with its manifest as it ended (a service from before reads none and keeps the first). Tried again
+   * on a 5xx as the files are: finishing a run already finished only answers its address again.
+   */
   const finish = async (manifest?: unknown) =>
     answer(
-      await call(`${base}/v1/runs/${id}/finish`, {
+      await sendWithRetries(`${base}/v1/runs/${id}/finish`, manifest ? JSON.stringify({ run: manifest }) : undefined, 'finishing the run', {
         method: 'POST',
-        redirect: 'manual',
         headers: manifest ? { ...auth, 'content-type': 'application/json' } : auth,
-        ...(manifest ? { body: JSON.stringify({ run: manifest }) } : {}),
       }),
       'finishing the run',
     );
@@ -534,8 +540,24 @@ export type ListedRun = {
   target?: string | null;
   changes?: Pushed['changes'];
   totals: Record<string, number>;
+  /** When the run was pushed. */
   createdAt: string;
+  /** When the run itself started, from its manifest, where the service says it. */
+  startedAt?: string;
   url: string;
+};
+
+/** The folders under a run directory that each hold a run (`case run --on targets --out` writes one per target). */
+const targetRuns = (dir: string): string[] => {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'cases.jsonl')))
+      .map((e) => path.join(dir, e.name))
+      .sort();
+  } catch {
+    return [];
+  }
 };
 
 type CloudTool = { name: string; description?: string; inputSchema?: { properties?: Record<string, { type?: string; description?: string }> } };
@@ -750,7 +772,9 @@ export const reportCommands = [
       { name: 'what', help: 'history: the case id; push: the run directory' },
     ],
     flags: {
-      project: { type: 'string', help: 'the project (default: report.project, else the app’s folder name; list: every project)', value: 'name' },
+      project: { type: 'string', help: 'the project (default: report.project, else the app’s folder name)', value: 'name' },
+      all: { type: 'boolean', help: 'list: every project of the organization' },
+      events: { type: 'boolean', help: 'list: the passing cases that stopped sending an event or met new errors' },
       'push-on': {
         type: 'string',
         help: 'setup: which runs push by themselves: case-run, evidence, ci (comma-separated) or none (default evidence,ci)',
@@ -762,7 +786,7 @@ export const reportCommands = [
     session: false,
     mcp: 'core',
     mcpDetails:
-      'The organization’s test reports (lynkeus.io). setup: writes the config and an empty key file and says what the person must do; ask them which runs should push (push_on). The key is the person’s: never ask for it, never read or print .lynkeus/reports.env. list (each run says what its passing cases stopped sending, and new errors), history (what: case id), flaky, push (what: a run folder `case_run` with `out` wrote). status says whether the key works.',
+      'The organization’s test reports (lynkeus.io). setup: writes the config and an empty key file and says what the person must do; ask them which runs should push (push_on). The key is the person’s: never ask for it, never read or print .lynkeus/reports.env. list (this project’s runs, newest first, dated by when they ran; all: every project; events: what passing cases stopped sending, and new errors), history (what: case id), flaky, push (what: a run folder `case_run` with `out` wrote; one with a folder per target pushes each). status says whether the key works.',
     run: async (ctx) => {
       const [action, what] = ctx.args;
       if (!ACTIONS.includes(action ?? '')) return { text: `reports takes ${ACTIONS.join(', ')}`, code: 2 };
@@ -779,7 +803,7 @@ export const reportCommands = [
         return { text: action === 'history' ? 'reports history needs the case id' : 'reports push needs the run directory `case run --out` wrote', code: 2 };
       const argv =
         action === 'list'
-          ? ['report', 'list', ...project, ...(runs ? ['--limit', runs] : [])]
+          ? ['report', 'list', ...project, ...(runs ? ['--limit', runs] : []), ...(ctx.flags.all ? ['--all'] : []), ...(ctx.flags.events ? ['--events'] : [])]
           : action === 'history'
             ? ['report', 'history', what!, ...project, ...(runs ? ['--runs', runs] : [])]
             : action === 'flaky'
@@ -860,8 +884,8 @@ export const reportCommands = [
     group: 'runs',
     summary: 'Upload a run to the reports service and print the report’s address',
     details:
-      'Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame and film they name. The report shows the film in step with the steps, the events each step sent, and why a case failed. The service and the organization’s key come from LYNKEUS_REPORTS_URL and LYNKEUS_REPORTS_KEY; a film the organization’s plan does not keep is left out and said so.',
-    positionals: [{ name: 'dir', help: 'the run directory `case run --out` wrote', required: true }],
+      'Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame and film they name. A run on several targets wrote one folder per target under `<dir>`: each goes up as its own report. The report shows the film in step with the steps, the events each step sent, and why a case failed. The service and the organization’s key come from LYNKEUS_REPORTS_URL and LYNKEUS_REPORTS_KEY; a film the organization’s plan does not keep is left out and said so.',
+    positionals: [{ name: 'dir', help: 'the run directory `case run --out` wrote (with one folder per target, each is pushed)', required: true }],
     flags: {
       project: { type: 'string', help: 'the project the run is filed under (default: the app’s folder name)', value: 'name' },
     },
@@ -870,22 +894,35 @@ export const reportCommands = [
     mcp: false,
     run: async (ctx) => {
       const dir = path.resolve(ctx.args[0]!);
-      if (!fs.existsSync(path.join(dir, 'cases.jsonl')))
-        return { text: `${ctx.args[0]}: no cases.jsonl; pass the directory \`case run --out\` wrote`, code: 2 };
+      // A run on several targets (`--on targets`) writes one folder per target under the one given: each is a run.
+      const dirs = fs.existsSync(path.join(dir, 'cases.jsonl')) ? [dir] : targetRuns(dir);
+      if (!dirs.length) return { text: `${ctx.args[0]}: no cases.jsonl, here or in a folder under it; pass the directory \`case run --out\` wrote`, code: 2 };
       const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
       const project = reportProject(ctx.root, ctx.config, ctx.flags.project);
-      try {
-        const pushed = await pushRun(dir, { ...to, project, onReady: (url) => ctx.err(`report: ${url} (its frames are on their way)`), onProgress: ctx.err });
-        const notes = [
-          ...describeChanges(pushed.changes),
-          ...(describeLeftOut(pushed) ? [describeLeftOut(pushed)!] : []),
-          keptOrDeleted(dir, ctx.config.report?.afterPush === 'delete' ? 'delete' : 'keep', pushed.refused.length + pushed.skipped.length === 0),
-        ];
-        return { text: [pushed.url, ...notes].join('\n'), json: pushed };
-      } catch (error) {
-        return { text: redact((error as Error).message, to.key), code: 1 };
+      const texts: string[] = [];
+      const json: Pushed[] = [];
+      for (const one of dirs) {
+        const named = dirs.length > 1 ? `${path.basename(one)}: ` : '';
+        try {
+          const pushed = await pushRun(one, {
+            ...to,
+            project,
+            onReady: (url) => ctx.err(`${named}report: ${url} (its frames are on their way)`),
+            onProgress: ctx.err,
+          });
+          const notes = [
+            ...describeChanges(pushed.changes),
+            ...(describeLeftOut(pushed) ? [describeLeftOut(pushed)!] : []),
+            keptOrDeleted(one, ctx.config.report?.afterPush === 'delete' ? 'delete' : 'keep', pushed.refused.length + pushed.skipped.length === 0),
+          ];
+          texts.push([`${named}${pushed.url}`, ...notes].join('\n'));
+          json.push(pushed);
+        } catch (error) {
+          return { text: [...texts, `${named}${redact((error as Error).message, to.key)}`].join('\n'), code: 1 };
+        }
       }
+      return { text: texts.join('\n'), json: dirs.length > 1 ? json : json[0] };
     },
   }),
   define({
@@ -893,10 +930,12 @@ export const reportCommands = [
     group: 'runs',
     summary: 'List the organization’s reports, newest first',
     details:
-      'Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address; under it, the passing cases that stopped sending an event or met new errors.',
+      'Each line is when the run started (when it was pushed, from a service that does not say), its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address. Only this project’s runs (report.project, else the app’s folder name) unless --project names another or --all asks for every project. How many passing cases changed the events they send is counted on the line; --events lists them.',
     flags: {
       limit: { type: 'string', help: 'how many runs (default 20, at most 100)', value: 'n' },
-      project: { type: 'string', help: 'only this project’s runs', value: 'name' },
+      project: { type: 'string', help: 'this project’s runs (default: report.project, else the app’s folder name)', value: 'name' },
+      all: { type: 'boolean', help: 'every project of the organization' },
+      events: { type: 'boolean', help: 'list the passing cases that stopped sending an event or met new errors' },
     },
     needs: 'nothing',
     session: false,
@@ -905,18 +944,20 @@ export const reportCommands = [
       const to = service(ctx.root);
       if (typeof to === 'string') return { text: to, code: 2 };
       try {
-        const runs = await listRuns({
-          ...to,
-          limit: Number(ctx.flags.limit) || 20,
-          ...(typeof ctx.flags.project === 'string' ? { project: ctx.flags.project } : {}),
+        const project = ctx.flags.all ? undefined : reportProject(ctx.root, ctx.config, ctx.flags.project);
+        const runs = await listRuns({ ...to, limit: Number(ctx.flags.limit) || 20, ...(project ? { project } : {}) });
+        if (runs.length === 0)
+          return {
+            text: `no reports yet${project ? ` for ${project} (--all lists every project)` : ''}: \`lynkeus report push <dir>\` uploads one`,
+            json: runs,
+          };
+        const lines = runs.map((r) => {
+          const events = r.changes?.events ?? [];
+          return [
+            `${(r.startedAt ?? r.createdAt).slice(0, 16).replace('T', ' ')}  ${r.project}${r.target || r.platform ? ` ${r.target || r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}${!ctx.flags.events && events.length ? `  · ${events.length} event change(s)` : ''}`,
+            ...(ctx.flags.events ? describeEventChanges(events, 3).map((l) => `    ${l}`) : []),
+          ].join('\n');
         });
-        if (runs.length === 0) return { text: 'no reports yet: `lynkeus report push <dir>` uploads one', json: runs };
-        const lines = runs.map((r) =>
-          [
-            `${r.createdAt.slice(0, 16).replace('T', ' ')}  ${r.project}${r.target || r.platform ? ` ${r.target || r.platform}` : ''}  ${r.totals.passed ?? 0}/${r.totals.cases ?? 0} passed  ${r.url}`,
-            ...describeEventChanges(r.changes?.events ?? [], 3).map((l) => `    ${l}`),
-          ].join('\n'),
-        );
         return { text: lines.join('\n'), json: runs };
       } catch (error) {
         return { text: redact((error as Error).message, to.key), code: 1 };

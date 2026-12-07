@@ -32,7 +32,7 @@ import { describeFlake, summarizeRuns } from './flake.js';
 import type { Overlay } from './overlay.js';
 import { describeEvent, draftFlow } from './record.js';
 import { exploringCrash, restartExploring } from './fastsim.js';
-import { smoke } from './smoke.js';
+import { routesNeedingParams, smoke } from './smoke.js';
 import { baselinePath, describeSnapshot, snapshot } from './snapshot.js';
 
 const VAR_FLAG = { var: { type: 'list' as const, help: 'a flow variable (repeatable)', value: 'k=v' } };
@@ -509,6 +509,10 @@ export const runsCommands = [
       const memory = ctx.flags.fresh ? undefined : frontier.open(frontierFile(ctx.root));
       const graph = loadGraph(ctx.root);
       const rules = ctx.config.crawl;
+      const needsParams = routesNeedingParams(
+        graph ? (await runtimeAt(ctx.root)).routeParams(ctx.root, undefined, graph) : [],
+        path.join(runsDir(ctx.root), 'smoke'),
+      );
       // One app for the whole walk: with two dialing the port, the other's screens would be recorded as where a press
       // led (an Android crawl would go on, on iOS, after a press opened the browser).
       const unpin = device.server.pin?.();
@@ -537,6 +541,7 @@ export const runsCommands = [
               const r = await execute(['nav', route], ctx);
               if (r.error) throw new Error(r.error);
             },
+            ...(needsParams.size ? { needsParams: (route: string) => needsParams.get(route) } : {}),
             overlay: overlayOf(ctx.flags),
             ...(ctx.config.logbox ? { logbox: ctx.config.logbox } : {}),
             ...(ctx.flags.toggles || rules?.toggles ? { toggles: true } : {}),

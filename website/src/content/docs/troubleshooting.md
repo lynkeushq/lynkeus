@@ -162,6 +162,14 @@ Lynkeus native module unavailable: debug builds only, and the app must be rebuil
 
 If the newest agent still fails, open an issue with that first error and the output of `npx react-native --version`. Patching the agent locally (for example with `patch-package`) gets a build through, but drop the patch once a release has the fix.
 
+### `init` could not install `lynkeus-agent`: the versions are quarantined
+
+**What you see.** `could not install lynkeus-agent with \`yarn add lynkeus-agent@…\`: … are quarantined; the project's package manager holds back releases newer than its minimum age`.
+
+**Why.** The project tells its package manager to skip releases younger than some age (Yarn's `npmMinimalAgeGate`, pnpm's and Bun's `minimumReleaseAge`, npm's `min-release-age`), and the Lynkeus release you run is younger. A pre-release always is.
+
+**Fix.** The line names the exception that package manager takes. For Yarn, add `npmPreapprovedPackages: ["lynkeus-agent", "lynkeus-headless"]` to `.yarnrc.yml`, or install once past the gate with `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@<version>`. Then run `lynkeus init` again: the agent is not mounted until it is installed. Or use a Lynkeus release older than the gate, the CLI and the agent at the same version. `headless init` meets the same gate for `lynkeus-headless`.
+
 ### Request checks and mocks see nothing in an app with a native HTTP client
 
 **What you see.** `app.see { request: … }` fails with `not requested since the step before began`, `why` says no request was seen, and `status` names a native HTTP client the app depends on.
@@ -188,6 +196,21 @@ lynkeus screen
 | `3 hidden: 3 behind-overlay` in the header | The element is mounted but belongs to a screen the app is not showing. | Close what is open, or target something inside it. `lynkeus screen --all` lists the hidden elements. |
 
 `lynkeus press <target> --js` presses through the React handler instead of the OS. If that works where a normal press does not, something is over the element. It is a useful comparison, not a fix.
+
+### A target on another page of a pager or carousel cannot be reached
+
+**What you see.** `Timed out waiting for {"testId":"…"}: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), which a scroll does not change; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+
+**Why.** The element is mounted on a page of a horizontal pager (`pagingEnabled`, a `ViewPager`) that is off to the side. A scroll moves the screen up and down, never the pager, and a press refuses a target outside the window. An `app.swipe` with a `target` or a `direction` starts on that target or in the middle of the screen, which may be another scroll view (the screen's own, a tab bar's pager) and leave the screen.
+
+**Fix.** With tabs above the pager, press the tab. Without them (a carousel of cards), drag across the pager's own frame with the coordinates the message gives, once per page, then press:
+
+```yaml
+- app.swipe: { from: "340,212", to: "60,212" }
+- app.press: "#card-offers-slide"
+```
+
+The coordinates are the pager's middle row, from near one edge to near the other. They hold for the screen size the run used; `lynkeus screen` shows the pager's frame on another.
 
 ### A system alert or prompt is in front of the app
 

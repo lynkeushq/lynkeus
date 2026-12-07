@@ -149,6 +149,11 @@ export type KeptFailure = {
 type Unrun = { case: string; target?: string; stopped: string };
 type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
 let lastRun: KeptRun | undefined;
+// Each case's last outcome on each lane, across runs: on a server several agents share, the last run may be another
+// agent's, and `why` with a case names whose failure to explain. A pass drops the case's failure on that lane.
+const byCase = new Map<string, KeptFailure | 'passed'>();
+const CASES_KEPT = 500;
+const caseKey = (id: string, target: string | undefined) => `${id}\n${target ?? ''}`;
 
 /** A `case run` begins: what `why` keeps of the run before it is dropped. Call the function it returns when the run ends. */
 export const noteRunStart = (at = Date.now()): (() => void) => {
@@ -175,6 +180,21 @@ export const noteCaseEnd = (
   if (c.lane) lastRun.lanes.add(c.lane);
   lastRun.failed = lastRun.failed.filter((f) => f.case !== c.case || f.target !== c.target);
   if (failure) lastRun.failed.push({ ...failure, ...c });
+  const key = caseKey(c.case, c.target);
+  byCase.delete(key);
+  byCase.set(key, failure ? { ...failure, ...c } : 'passed');
+  if (byCase.size > CASES_KEPT) byCase.delete(byCase.keys().next().value!);
+};
+
+/**
+ * The last failure of one case, on `on` when given (else on whichever lane failed last), from any run on this server;
+ * `passed` when it last passed everywhere it ran, undefined when it never ran here.
+ */
+export const keptCaseFailure = (id: string, on?: string): KeptFailure | 'passed' | undefined => {
+  const outcomes = [...byCase.entries()].filter(([key]) => key.split('\n')[0] === id && (!on || key.split('\n')[1] === on)).map(([, o]) => o);
+  if (!outcomes.length) return undefined;
+  const failures = outcomes.filter((o): o is KeptFailure => o !== 'passed');
+  return failures.reduce<KeptFailure | undefined>((a, f) => (!a || f.at >= a.at ? f : a), undefined) ?? 'passed';
 };
 
 /**
@@ -190,8 +210,8 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
   return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes], unrun: lastRun.unrun.filter((u) => !on || u.target === on) } };
 };
 
-export const describeKept = (kept: KeptFailure): string => {
-  const head = `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''}) failed at ${kept.failed}`;
+export const describeKept = (kept: KeptFailure, asked?: boolean): string => {
+  const head = `${asked ? `the last failure of ${kept.case}${kept.lane ? ` on ${kept.lane}` : ''}` : `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''})`} failed at ${kept.failed}`;
   const why = kept.why?.trim() ? kept.why : describeWhy([]);
   const requests = kept.requests?.length ? `  requests: ${kept.requests.join(', ')}` : undefined;
   return [head, why, requests, '  (as the run read it at the failure)'].filter(Boolean).join('\n');

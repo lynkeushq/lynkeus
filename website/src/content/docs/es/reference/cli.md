@@ -306,7 +306,7 @@ Vuelve a abrir la app y espera a que el agente se conecte.
 ### `lynkeus why`
 
 ```bash
-lynkeus why [target] [--route <Route>] [--on <lane>]
+lynkeus why [target] [--route <Route>] [--on <lane>] [--case <id>]
 ```
 
 Explica por qué falló lo último que intentaste. Lee la pantalla, las últimas peticiones y la traza, y les aplica una serie de reglas: el objetivo está tapado, la sesión venció, el backend respondió 500. Las reglas sobre el backend (5xx, 401, 403, 429) leen solo lo que el servidor respondió: una respuesta que dio un mock tuyo no se le atribuye al backend.
@@ -314,6 +314,10 @@ Explica por qué falló lo último que intentaste. Lee la pantalla, las últimas
 Se ejecuta solo después de un `press`, `wait`, `type`, `swipe` o `nav` que falla. Si le dices qué buscabas, la respuesta es más precisa. Lo que buscas se lee en una app viva (con `--on ios` o `android` y la app de la otra plataforma conectada, se lee la de la plataforma pedida y la respuesta va encabezada con el carril de esa app, no con el de la conectada; si no hay ninguna conectada, lo dice); con `--on` un host que la corrida ya apagó, la respuesta lo dice y da la falla que esa corrida guardó.
 
 Sin argumentos, `why` se ocupa del último caso que falló en el `case run` más reciente, sin importar dónde corrió: en un host de FastSim, en el host headless o en un simulador, emulador o teléfono. La respuesta empieza por ese carril (`[FastSim iOS]`) y muestra lo que la corrida leyó en el momento del fallo; el host que levantó la corrida ya no existe cuando preguntas. Si después de la corrida diste un comando tú (`press`, `wait`), `why` vuelve a hablar de ese comando y de la app conectada. Si la última corrida no tuvo fallos, lo dice, en vez de rescatar un fallo anterior.
+
+Un servidor MCP lo comparten todos los agentes de una sesión, subagentes incluidos. Por eso "la última corrida" puede ser la de otro agente. Con `--case <id>` (`case` por MCP), `why` explica la última falla de ese caso en cualquier corrida que el proceso tenga guardada, y `--on` la limita a un carril. Si el caso pasó la última vez que corrió, la respuesta lo dice.
+
+Si lo que falta es un importe (`$500`) y en pantalla hay otro en la misma moneda, `why` nombra el más cercano: `"$500" is not on screen; "$50.00001738" (#balance) is (the amount may have changed)`. Una pantalla que muestra algo así recibió sus datos, de modo que ahí no se proponen los errores propios de la app como causa más probable.
 
 Cuando un texto desapareció y nada en pantalla se le parece (`"Log Out"` pasó a `"Sign Out"`), `why` ofrece los controles del mismo tipo que son nuevos en la pantalla, primero el más cercano a donde estaba el anterior si Lynkeus guardó su marco (`.lynkeus/screens`): `maybe it is now: "Sign Out" (button, same place)`.
 
@@ -330,6 +334,7 @@ Si el caso que falló cambió desde la última vez que pasó en ese carril, la r
 | Opción | Qué hace |
 |---|---|
 | `--route <Route>` | La ruta que esperabas. |
+| `--case <id>` | Explica la última falla de ese caso, de cualquier corrida guardada, en lugar de la de la última corrida. |
 | `--on <lane>` | Qué carril explicar: `ios`, `android`, `fastsim:ios`, `fastsim:android` o `headless`. Sirve cuando la corrida pasó por varios, o cuando dos apps comparten el puerto. |
 
 Las reglas que aplica están en [Solución de problemas](/es/troubleshooting/).
@@ -1010,6 +1015,8 @@ Por MCP es una de las herramientas que se sirven por defecto, y cada llamada es 
 
 Un toque que cierra la sesión (un botón Log Out) deja el camino de vuelta detrás del inicio de sesión: la raíz de la app pasa a tener solo las pantallas de entrada, y la pantalla de la que venía el recorrido ya no está montada. Si en `lynkeus.config.json` declaras `crawl.login`, una macro de `cases.macros` que inicia sesión (por ejemplo `app.signIn`), el recorrido la ejecuta en ese punto, vuelve y sigue. También la ejecuta al empezar si arranca en la pantalla que esa macro espera. Una pantalla que solo existe sin sesión (el propio Login) se recorre una vez y después se deja, porque `crawl` nunca cierra la sesión para volver a ella. Sin `crawl.login`, el recorrido se detiene en el inicio de sesión y el resumen lo dice, con la clave que hay que declarar.
 
+Hay pantallas que necesitan parámetros de ruta: su código lee `route.params` sin un valor por defecto, y `smoke` las detecta. El recorrido nunca las abre por nombre, ni siquiera para volver a ellas, porque sin esos parámetros la app se cae (`Cannot read property 'amount' of undefined`). A esas pantallas solo llega pulsando el control que lleva ahí. Cuando tendría que abrirla por nombre (para empezar, retomar o volver), la deja y lo dice: `PaySummary is not opened by name: it needs params (amount); only a press leads there`.
+
 No toda pantalla que no abre por su nombre está detrás de un inicio de sesión. Una que vive en un navegador cerrado en ese momento, como una pestaña de otra barra, tampoco se puede abrir por nombre. Si pasa eso y la pantalla donde empezó el recorrido sigue abriendo, la sesión no se cerró: el recorrido deja esa pantalla y sigue con las demás. El resumen las lista y sugiere correr `crawl --from` desde una de ellas para terminar lo que queda detrás.
 
 Cada vez que relanza la app (para cerrar un navegador dentro de la app, o porque la app no volvió al frente), el recorrido ejecuta primero las `cases.interruptions` cuyo `see` está en pantalla, y después `crawl.login` si está a la vista la pantalla o el control con el que empieza. Así, una app que al abrirse muestra una pantalla de bloqueo o pide un código vuelve a quedar usable, en lugar de parecer un toque que cerró la sesión. Si aun así el recorrido se detiene en un inicio de sesión después de relanzar, el resumen avisa que la causa puede ser una pantalla así y nombra las dos claves.
@@ -1265,7 +1272,7 @@ Con `--jobs` y `--host-command` sin `--keep-hosts`, cada caso ya tiene un host n
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push]
+lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push] [--jobs <n>]
 ```
 
 Corre los casos guardando todo lo que una persona revisa (una captura después de cada paso, un video por caso y `report.html`) y en la respuesta pone solo lo necesario para encontrarlo:
@@ -1278,6 +1285,10 @@ Por debajo es `case run --out <carpeta> --screenshots --video`, en los destinos 
 
 Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas reducidas y numeradas por paso, lo bastante liviana para que un agente la lea en lugar de las capturas (requiere `sharp`, que se instala por defecto donde compila).
 
+Los casos corren de a uno. Con `--jobs <n>` corren varios a la vez, como en `case run --jobs`, cada uno en su propio host; por eso hace falta `--on` con un destino de FastSim o headless, o `--host`. Un simulador o emulador incluido en `--on` sigue corriendo de a un caso.
+
+Grabar video y sacar una captura por paso le agrega carga al host. Un paso que en `case run` pasa justo (un toque apenas después de iniciar sesión, una llamada al backend que tarda casi todo su `timeoutMs`) puede fallar en `evidence`. Antes de culpar a la app, dale margen a ese paso: más `timeoutMs`, o un `app.wait` por lo que necesita.
+
 | Opción | Qué hace |
 |---|---|
 | `--on <destinos>` | Como en `case run --on`. Sin ella, la app conectada. |
@@ -1286,6 +1297,7 @@ Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas
 | `--no-video` | Solo capturas, sin video. |
 | `--push` | Sube la corrida al servicio de reportes y muestra su dirección. Se activa solo con `report.push.evidence`. |
 | `--no-push` | No sube nada, diga lo que diga `report.push`. |
+| `--jobs <n>` | Cuántos casos a la vez, cada uno en su host. Con `--on` o `--host`. |
 
 ### `lynkeus case status`
 
@@ -1577,7 +1589,7 @@ Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada ca
 
 | Argumento | Qué es |
 |---|---|
-| `dir` | El directorio que escribió `case run --out`. |
+| `dir` | El directorio que escribió `case run --out`. Si la corrida fue en varios destinos (`--on`), ahí hay una carpeta por destino: cada una se sube como un reporte aparte y sus líneas empiezan con el nombre de la carpeta. |
 
 | Opción | Qué hace |
 |---|---|
@@ -1586,15 +1598,17 @@ Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada ca
 ### `lynkeus report list`
 
 ```bash
-lynkeus report list [--limit <n>] [--project <name>]
+lynkeus report list [--limit <n>] [--project <name>] [--all] [--events]
 ```
 
-Lista los reportes de la organización, del más nuevo al más viejo. Cada línea muestra cuándo empezó la ejecución, su proyecto y destino, cuántos casos pasaron y la dirección del reporte.
+Lista los reportes del proyecto, del más nuevo al más viejo. Cada línea muestra cuándo corrió la ejecución, su proyecto y destino, cuántos casos pasaron, la dirección del reporte y cuántos casos que pasaron cambiaron los eventos que envían. Si el servicio no guarda la fecha de la corrida, la línea muestra cuándo se subió.
 
 | Opción | Qué hace |
 |---|---|
 | `--limit <n>` | Cuántas ejecuciones. Por defecto `20`, como máximo `100`. |
-| `--project <name>` | Solo las de un proyecto. Por defecto, todas. |
+| `--project <name>` | De qué proyecto. Por defecto, `report.project` y, si no, el nombre de la carpeta de la app. |
+| `--all` | Las de todos los proyectos de la organización. |
+| `--events` | Debajo de cada ejecución, los casos que pasaron pero dejaron de enviar un evento o tuvieron errores nuevos. |
 
 ### `lynkeus report plan`
 

@@ -157,6 +157,11 @@ export type CrawlOptions = {
   signInShows?: Record<string, unknown>;
   /** Goes to a route the way `nav` does, through the navigators that hold it; default the app's own navigate. */
   nav?: (route: string) => Promise<void>;
+  /**
+   * Why a route cannot be opened by name (it reads params it is only given by the press that leads there), or
+   * undefined: such a route is reached by pressing only, never jumped to, resumed at or returned to by name.
+   */
+  needsParams?: (route: string) => string | undefined;
   /** Where to start, reached through a sign-in when it is behind one; default the screen the app is on. */
   from?: string;
   /** Press what the directions say leads here first, and stop on arrival. */
@@ -227,7 +232,12 @@ export const crawl = async (
     await device.idle({ quietMs: 200, timeoutMs: 2000 }).catch(() => undefined);
     return failed;
   };
-  const go = (route: string) => (options.nav ? options.nav(route) : device.navigate(route));
+  const go = async (route: string) => {
+    // Opened by name, it would get none of the params the press that leads there passes, and throw or crash the app.
+    const needs = options.needsParams?.(route);
+    if (needs) throw new Error(`${route} is not opened by name: it needs params (${needs}); only a press leads there`);
+    return options.nav ? options.nav(route) : device.navigate(route);
+  };
   /**
    * Whether the sign-in is what stands in the way: its first screen in the app's root, or what it waits for first on
    * screen. A route the root does not hold for another reason (a nested navigator not open yet) is no sign-in.

@@ -185,11 +185,11 @@ Relaunch the app and wait for the agent
 |---|---|
 | `--clean` | run the app's reset command first, if it is attached |
 
-### `lynkeus why [target] [--route <Route>] [--on <lane>]`
+### `lynkeus why [target] [--route <Route>] [--case <id>] [--on <lane>]`
 
 Why the last thing failed: screen, requests and trace read as rules
 
-Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. Give it what you were looking for to read the app now and sharpen the answer.
+Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. `--case <id>` explains the last failure of that case instead, from any run this process kept: on an MCP server several agents share, the last run may be another agent's. Give it what you were looking for to read the app now and sharpen the answer.
 
 | Argument | |
 |---|---|
@@ -198,6 +198,7 @@ Runs by itself after a failed press, wait, type, swipe or nav. With no target it
 | Flag | |
 |---|---|
 | `--route <Route>` | the route that was expected |
+| `--case <id>` | explain the last failure of this case (its id), from any run kept here |
 | `--on <lane>` | the lane to explain: ios, android, fastsim:ios, fastsim:android, headless (default: the last run's last failed case, else the attached app) |
 
 ### `lynkeus lint [--strict] [--no-contrast] [--save <file>] [--baseline <file>]`
@@ -814,11 +815,11 @@ Write an example case, the reference of the format and a fixtures server to star
 |---|---|
 | `--force` | overwrite what is there |
 
-### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--budget <s>]`
+### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--budget <s>] [--jobs <n>]`
 
 Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong
 
-The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.
+The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Cases run one at a time unless `--jobs` (with `--on` or `--host`) runs them side by side, as `case run --jobs`. Filming and a frame per step load the host: a case whose waits are tight can fail under evidence and pass under `case run`. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.
 
 | Argument | |
 |---|---|
@@ -833,6 +834,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 | `--push` | upload to the reports service (by itself with report.push.evidence) |
 | `--no-push` | do not upload, whatever report.push says |
 | `--budget <s>` | as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none) |
+| `--jobs <n>` | as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one) |
 
 ### `lynkeus case coverage [--route <Route>] [--seen <dir>]`
 
@@ -952,7 +954,7 @@ With no tool, lists what the reports service offers (its MCP tools: pass_rate_tr
 |---|---|
 | `--args <json>` | the tool’s arguments, a JSON object |
 
-### `lynkeus reports <action> [what] [--project <name>] [--push-on <list>] [--runs <n>]`
+### `lynkeus reports <action> [what] [--project <name>] [--all] [--events] [--push-on <list>] [--runs <n>]`
 
 Set up pushing runs to the reports service, push one, and read reports: list, one case’s history, flaky cases
 
@@ -965,7 +967,9 @@ Set up pushing runs to the reports service, push one, and read reports: list, on
 
 | Flag | |
 |---|---|
-| `--project <name>` | the project (default: report.project, else the app’s folder name; list: every project) |
+| `--project <name>` | the project (default: report.project, else the app’s folder name) |
+| `--all` | list: every project of the organization |
+| `--events` | list: the passing cases that stopped sending an event or met new errors |
 | `--push-on <list>` | setup: which runs push by themselves: case-run, evidence, ci (comma-separated) or none (default evidence,ci) |
 | `--runs <n>` | list, history, flaky: how many runs to read |
 
@@ -1004,26 +1008,28 @@ Looks at the folder given, or each folder right under it, and deletes the ones t
 
 Upload a run to the reports service and print the report’s address
 
-Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame and film they name. The report shows the film in step with the steps, the events each step sent, and why a case failed. The service and the organization’s key come from LYNKEUS_REPORTS_URL and LYNKEUS_REPORTS_KEY; a film the organization’s plan does not keep is left out and said so.
+Uploads what `case run --out <dir>` wrote: the run, its cases, and every frame and film they name. A run on several targets wrote one folder per target under `<dir>`: each goes up as its own report. The report shows the film in step with the steps, the events each step sent, and why a case failed. The service and the organization’s key come from LYNKEUS_REPORTS_URL and LYNKEUS_REPORTS_KEY; a film the organization’s plan does not keep is left out and said so.
 
 | Argument | |
 |---|---|
-| `dir` | the run directory `case run --out` wrote |
+| `dir` | the run directory `case run --out` wrote (with one folder per target, each is pushed) |
 
 | Flag | |
 |---|---|
 | `--project <name>` | the project the run is filed under (default: the app’s folder name) |
 
-### `lynkeus report list [--limit <n>] [--project <name>]`
+### `lynkeus report list [--limit <n>] [--project <name>] [--all] [--events]`
 
 List the organization’s reports, newest first
 
-Each line is when the run started, its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address; under it, the passing cases that stopped sending an event or met new errors.
+Each line is when the run started (when it was pushed, from a service that does not say), its project and target (ios, android, fastsim-ios, fastsim-android, headless), how many cases passed, and the report’s address. Only this project’s runs (report.project, else the app’s folder name) unless --project names another or --all asks for every project. How many passing cases changed the events they send is counted on the line; --events lists them.
 
 | Flag | |
 |---|---|
 | `--limit <n>` | how many runs (default 20, at most 100) |
-| `--project <name>` | only this project’s runs |
+| `--project <name>` | this project’s runs (default: report.project, else the app’s folder name) |
+| `--all` | every project of the organization |
+| `--events` | list the passing cases that stopped sending an event or met new errors |
 
 ### `lynkeus report plan [--upgrade] [--manage]`
 

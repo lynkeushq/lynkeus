@@ -738,3 +738,21 @@ test('a route an earlier smoke run found throwing without params is not opened a
   const after = await smoke({ device, graph: graph as never, appRoot: parent, outDir: path.join(parent, '2026-01-04T00-00-00-000Z'), routeParams: [] });
   assert.deepEqual(after.skipped, []);
 });
+
+test('on a host with no network a remote image that got no answer is no problem of the screen; a local one or an API call is', async () => {
+  const { problemsOf } = await import('../knowledge/problems.js');
+  const screen = {
+    route: 'Feeds.Main',
+    path: ['Feeds.Main'],
+    elements: [{ i: 0, kind: 'button', testId: 'go', frame: { x: 0, y: 0, w: 1, h: 1 }, enabled: true, depth: 0 }],
+  } as never;
+  const lost = (url: string) => ({ id: 1, method: 'GET', url, status: 0, startedAt: 0, error: 'network error' });
+  const requests = [
+    lost('https://cdn.example.com/coins/BTC.svg?v=2'),
+    lost('https://cdn.example.com/coins/BTC.svg?v=2'),
+    lost('https://api.example.com/feed'),
+    lost('http://localhost:3000/a.png'),
+  ];
+  assert.deepEqual(problemsOf(screen, requests, undefined, { noNetwork: true }), ['0 GET /feed', '0 GET /a.png']);
+  assert.deepEqual(problemsOf(screen, requests), ['0 GET /coins/BTC.svg?v=2', '0 GET /feed', '0 GET /a.png']);
+});
