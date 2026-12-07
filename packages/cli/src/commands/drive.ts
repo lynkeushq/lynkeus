@@ -17,7 +17,7 @@ import { foldWhy } from '../knowledge/whyNoise.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, runFailure, whyFor, whyScope } from '../runtime.js';
+import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, runFailure, targetLane, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -669,7 +669,11 @@ export const driveCommands = [
       if (run !== undefined) {
         const read = runFailure(ctx.root, run, caseId, on);
         if (typeof read === 'string') return { text: read, code: 1 };
-        return { text: describeKept(read, true, ctx.config.cases?.knownNoise).replace('(as the run read it at the failure)', `(as ${run} kept it)`) };
+        // Headed by the run's own lane: the app attached here may run on another one.
+        return {
+          text: describeKept(read, true, ctx.config.cases?.knownNoise).replace('(as the run read it at the failure)', `(as ${run} kept it)`),
+          lane: read.target ? targetLane(read.target) : (read.lane ?? run),
+        };
       }
       if (caseId !== undefined) {
         const kept = keptCaseFailure(caseId, on);

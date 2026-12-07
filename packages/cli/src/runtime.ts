@@ -221,6 +221,8 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
 };
 
 const SLUG_LANES: Record<string, string> = { 'fastsim-ios': 'FastSim iOS', 'fastsim-android': 'FastSim Android', headless: 'headless' };
+/** How an answer is headed for a run's target (`fastsim:android` → `FastSim Android`). */
+export const targetLane = (target: string): string => SLUG_LANES[target.replace(':', '-')] ?? target;
 
 /**
  * A failure read back from a run's folder (`why --run`): the process keeps only each case's latest outcome, so a
@@ -231,8 +233,18 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
   const dir = [path.resolve(root, run), path.join(lynkeusDir(root), 'runs', run)].find((d) => fs.existsSync(d) && fs.statSync(d).isDirectory());
   if (!dir) return `no run folder ${run}: give a folder (an evidence or case run --out) or a name under ${path.join(lynkeusDir(root), 'runs')}`;
   const slug = on?.replace(':', '-');
+  // A target's own folder (`<run>/fastsim-android`) says its target in run.json, so its failure is named by that lane.
+  const ownTarget = (): string | undefined => {
+    const named = SLUG_LANES[path.basename(dir)] ? path.basename(dir) : undefined;
+    try {
+      const t = (JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as { target?: unknown }).target;
+      return typeof t === 'string' && t ? t : named;
+    } catch {
+      return named;
+    }
+  };
   const files = [
-    ...(fs.existsSync(path.join(dir, 'cases.jsonl')) ? [{ file: path.join(dir, 'cases.jsonl'), target: undefined as string | undefined }] : []),
+    ...(fs.existsSync(path.join(dir, 'cases.jsonl')) ? [{ file: path.join(dir, 'cases.jsonl'), target: ownTarget() }] : []),
     ...fs
       .readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'cases.jsonl')))
@@ -263,6 +275,9 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
   const last = failed.reduce<(typeof failed)[number] | undefined>((a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a), undefined);
   if (!last) return `${id ? `${id} did not fail` : 'no case failed'} in ${dir}${on ? ` on ${on}` : ''}: there is no failure there to explain`;
   const { c, target } = last;
+  const rel = path.relative(root, dir);
+  // A folder outside the project (`/tmp/…`) reads better whole than as a climb of `../`.
+  const where = !rel ? dir : rel.startsWith('..') ? dir : rel;
   const broke = c.steps?.find((s) => s.status === 'failed');
   const why = c.evidence?.why ?? (c.diagnosis?.length ? c.diagnosis.map((d) => `  • ${d}`).join('\n') : undefined);
   return {
@@ -270,8 +285,8 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
     case: c.id,
     failed: broke ? `${broke.step}: ${(broke.error ?? '').split('\n')[0]}` : 'a step (the run kept no failed step)',
     ...(target
-      ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${path.relative(root, dir) || dir}` }
-      : { lane: path.relative(root, dir) || dir }),
+      ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${where}` }
+      : { lane: where }),
     ...(broke?.error ? { error: broke.error } : {}),
     ...(c.evidence?.screen ? { screen: c.evidence.screen } : {}),
     ...(why ? { why } : {}),

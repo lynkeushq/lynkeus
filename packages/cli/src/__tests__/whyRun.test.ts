@@ -50,3 +50,20 @@ test('why --run explains a failure an earlier run kept in its folder, by case an
   const missing = await execute(['why', '--run', 'nope'], base);
   assert.match(missing.text ?? '', /^no run folder nope/);
 });
+
+test("why --run on a target's own folder heads the answer with that run's lane, not the attached app's", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-why-run-lane-'));
+  const run = path.join(root, 'broken', 'fastsim-android');
+  fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, 'run.json'), JSON.stringify({ schema: 1, target: 'fastsim-android', platform: 'android' }));
+  fs.writeFileSync(path.join(run, 'cases.jsonl'), line('card-limits', 'failed', '2026-12-07T16:59:30Z', 'No element matches #card-limits-button'));
+  const base = { root, config: {}, err: () => undefined } as unknown as Base;
+  const read = await execute(['why', '--run', run], base);
+  assert.equal(read.code ?? 0, 0, read.text);
+  assert.equal(read.lane, 'FastSim Android');
+  assert.match(read.text ?? '', /^the last failure of card-limits on FastSim Android in broken\/fastsim-android failed at/);
+  const on = await execute(['why', '--run', run, '--on', 'fastsim:android'], base);
+  assert.equal(on.lane, 'FastSim Android');
+  const elsewhere = await execute(['why', '--run', run, '--on', 'fastsim:ios'], base);
+  assert.equal(elsewhere.code, 1);
+});
