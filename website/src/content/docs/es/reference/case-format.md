@@ -510,6 +510,19 @@ Si al terminar el caso una regla no coincidió con ninguna petición, el resulta
 
 Una clave que el comando no reconoce hace fallar el paso con `<comando> has no <clave>`. Un verbo que no corresponde a ningún comando ni a ningún macro falla con `app.<nombre> is not a step: Lynkeus has no command <nombre>, and the project declares no macro for it`.
 
+### Una sesión guardada en el keychain
+
+Hay apps que guardan su sesión en el keychain (`react-native-keychain`) y la recuperan al abrir: un SDK de login, por ejemplo, que vuelve a cargar al usuario a partir de los tokens que dejó ahí. Para que un caso empiece con esa sesión, carga los datos con el comando `keychain` del host y relanza la app para que los lea:
+
+```yaml
+- app.call: { command: keychain, params: { set: { session-token: "eyJhbGciOi…", session-refresh: "r-123" } } }
+- app.relaunch
+```
+
+`set` asocia cada servicio (la opción `service` que la app le pasa a `getGenericPassword`) con su contraseña, o con `{ username, password }`. Con `null` se borra ese servicio. La respuesta dice qué servicios quedaron. Si una librería arma el servicio a partir de una clave propia, usa el nombre que le llega al keychain, no la clave: `auth:token` puede terminar como `auth-token`, y el adaptador de almacenamiento de la app muestra cuál es.
+
+Esos datos son almacenamiento de la app, así que sobreviven a un relanzamiento y se borran en el reinicio entre casos. Lo tiene el host headless, y también un kit de Lynkeus FastSim que lo incluya. En un simulador, un emulador o un teléfono el keychain es del dispositivo, y el paso queda como `unsupported`. Las peticiones con las que la app recupera la sesión (renovar el token, cargar el usuario) necesitan sus propias reglas de `app.mock`, puestas antes del relanzamiento. Cuando el relanzamiento arranca un proceso nuevo, el runner vuelve a poner las reglas recién cuando la app se conecta; si una petición tiene que esperar a un paso posterior, retenla con `hold: true` y suéltala con `release: true`.
+
 ## Verbos que preparan y leen el backend
 
 ### Fixtures

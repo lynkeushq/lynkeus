@@ -152,8 +152,12 @@ export const mmkv: MockFactory = () => {
   };
 };
 
+// react-native-keychain's generic passwords, by service: one store for the process, which the `keychain` command
+// (controls.ts) fills before the app reads it.
+export const keychainItems = new Map<string, { username: string; password: string }>();
+
 export const keychain: MockFactory = () => {
-  const store = new Map<string, { username: string; password: string }>();
+  const store = keychainItems;
   onReset(() => store.clear(), { storage: true });
   const service = (o?: { service?: string }) => o?.service ?? 'default';
   return {

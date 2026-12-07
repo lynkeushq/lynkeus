@@ -1188,7 +1188,7 @@ export const lacking = (message: string): string | undefined =>
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
-  'analytics biometrics clock events exit heap logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot still stores traceContext'.split(
+  'analytics biometrics clock events exit heap keychain logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot still stores traceContext'.split(
     ' ',
   ),
 );

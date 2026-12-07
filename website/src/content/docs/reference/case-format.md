@@ -560,6 +560,19 @@ A request that a mock answered, or lost, is marked `mocked`. The app's request l
 
 A rule that no request matched by the end of the case is a warning in the case's result, with what the app asked the network for after the case's first mock: `mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network`. The path is usually a little off; `lynkeus requests` lists what the app really asks for. The warning names the part that differs: a request with the rule's path but another method, a rule that names a host (rules match the path and query only), or a request the rule fits that the app sent before the rule was set (`the app asked for GET /api/config before the rule was set`), typically at launch or after a relaunch, before a later step added the mock. A rule's path matches a request whose path contains it, and a trailing slash on either side is ignored: a route copied from a device as `/v1/eligibility/` still matches `/v1/eligibility?eligible=true` on the headless host. Since 0.7.7, a device records a request's URL as the app wrote it. React Native's URL polyfill used to add a slash and write the query twice.
 
+### What the keychain holds when the app starts
+
+An app that keeps a session in the keychain (`react-native-keychain`), such as a sign-in SDK that restores its user from the tokens it saved, reads it as it starts. To begin a case with that session already there, put the items in the keychain with the host's `keychain` command, then relaunch so the app reads them:
+
+```yaml
+- app.call: { command: keychain, params: { set: { session-token: "eyJhbGciOi…", session-refresh: "r-123" } } }
+- app.relaunch
+```
+
+`set` maps a service (the `service` option the app passes to `getGenericPassword`) to its password, or to `{ username, password }`. `null` takes a service out. The answer lists the services the keychain holds. A library that builds the service from a key of its own writes it its way (`auth:token` may become `auth-token`): use the service the app passes, which its storage adapter shows.
+
+The items are the app's storage: a relaunch keeps them and the reset between cases empties them. The headless host has the command, and so does a Lynkeus FastSim kit that lists it; on a Simulator, an emulator or a phone, whose keychain belongs to the device, the step is `unsupported`. What the app sends to restore the session (a token refresh, the user it loads) needs `app.mock` rules of its own, set before the relaunch. After a relaunch that starts a new process the runner sets them again once the app attaches, so hold the request that must wait for a later step (`hold: true`, then `release: true`).
+
 ## Steps that prepare and read the backend
 
 ### Fixtures

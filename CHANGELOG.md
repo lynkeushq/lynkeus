@@ -30,6 +30,7 @@
 
 ### Added
 
+- The headless host answers `keychain`: `app.call: { command: keychain, params: { set: { <service>: <password> } } }` puts items in the app's keychain (react-native-keychain) before it reads them, then `app.relaunch` starts it with a session an SDK restores from there. `null` takes a service out; the reset between cases empties the keychain.
 - `app.see: { target, enabled: false }` (or `true`) checks that a control is there and disabled (or enabled).
 - `lynkeus why --run <run>` (`run` over MCP) explains a failure of an earlier run from its folder: a name under `.lynkeus/runs` or an `--out` folder; with `--case`, that case's failure there. It works after the MCP server restarted.
 - `case_coverage` over MCP takes `json: true` and answers the whole result as JSON; a list the text cuts short says so.

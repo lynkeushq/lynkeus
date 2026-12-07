@@ -203,6 +203,20 @@ describe('a relaunch', () => {
     expect(new MMKV().getString('auth')).toBeUndefined();
     expect(await vault.getGenericPassword()).toBeFalsy();
   });
+
+  it('holds what the keychain command put there before the app reads it, until the reset between cases', async () => {
+    type Vault = { getGenericPassword: (o?: { service?: string }) => Promise<false | { username: string; password: string }> };
+    const vault = keychain() as Vault;
+    expect(command('keychain')({ set: { session: 'abc', login: { username: 'ana', password: 'pw' } } })).toEqual({ services: ['login', 'session'] });
+    expect(await vault.getGenericPassword({ service: 'session' })).toEqual({ username: 'session', password: 'abc' });
+    expect(await vault.getGenericPassword({ service: 'login' })).toEqual({ username: 'ana', password: 'pw' });
+    reset({ keepStorage: true });
+    expect(await vault.getGenericPassword({ service: 'session' })).toBeTruthy();
+    expect(command('keychain')({ set: { session: null } })).toEqual({ services: ['login'] });
+    expect(() => command('keychain')({ set: { other: {} } })).toThrow(/needs a password/);
+    reset();
+    expect(await vault.getGenericPassword({ service: 'login' })).toBe(false);
+  });
 });
 
 describe('react-native-device-info', () => {

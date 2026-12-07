@@ -5,7 +5,7 @@ import { countHeldFrom, qa } from 'lynkeus-agent';
 import { AppState, Linking } from 'react-native';
 
 import { log, onReset } from '../runtime.js';
-import { cameras, pickerQueue, sensor, webviews, type BiometricOutcome } from './factories.js';
+import { cameras, keychainItems, pickerQueue, sensor, webviews, type BiometricOutcome } from './factories.js';
 
 type Listener = (payload: unknown) => void;
 const listeners = { url: new Set<Listener>(), appState: new Set<Listener>() };
@@ -636,6 +636,19 @@ const installDevices = () => {
     scanner.onCodeScanned([{ value: p.value, type, frame: { x: 0, y: 0, width: 100, height: 100 } }], { width: 1080, height: 1920 });
     log(`scan: ${type} "${p.value.slice(0, 60)}" → codeScanner`);
     return { scanned: p.value, cameras: cameras.length };
+  });
+  // What the keychain holds before the app reads it, as on a phone that already has it (a session an SDK keeps there):
+  // `set` is service to password, or to `{ username, password }`, and `null` takes one out. Storage, so a relaunch
+  // keeps it and the reset between cases empties it.
+  qa.register('keychain', (params) => {
+    const p = (params ?? {}) as { set?: Record<string, string | { username?: string; password: string } | null> };
+    for (const [service, item] of Object.entries(p.set ?? {})) {
+      if (item === null) keychainItems.delete(service);
+      else if (typeof item === 'string') keychainItems.set(service, { username: service, password: item });
+      else if (item && typeof item.password === 'string') keychainItems.set(service, { username: item.username ?? service, password: item.password });
+      else throw new Error(`keychain: ${service} needs a password (a string, or { username?, password })`);
+    }
+    return { services: [...keychainItems.keys()].sort() };
   });
   qa.register('gallery', (params) => {
     const p = (params ?? {}) as { uri?: string; cancel?: boolean; fileName?: string; type?: string; width?: number; height?: number };

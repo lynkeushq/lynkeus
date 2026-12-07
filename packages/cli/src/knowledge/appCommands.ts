@@ -16,7 +16,7 @@ export const HOST_COMMANDS = new Set(
     // the agent
     'events stores profile traceContext networkBodies analytics logbox logs nativeHttp netmock',
     // headless
-    'notificationLaunch memory heap exit deeplink appstate clock network biometrics webview scan gallery nativeMocks nativeValues',
+    'notificationLaunch memory heap exit deeplink appstate clock network biometrics webview scan gallery keychain nativeMocks nativeValues',
     // FastSim and the rest a driver probes
     'alert busy record relaunch reset screenshot shared still stores profile',
   ]
