@@ -2048,6 +2048,23 @@ test('a dry run lists every step, each macro opened into its own', () => {
   ]);
 });
 
+test('a press the app answers with no render and no request is reported as changing nothing, and one it renders for is not', async () => {
+  const c = parseCase('---\nid: ignored\n---\nsteps:\n  - app.press: "#refresh"\n', 'ignored.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  // The agent read commit 1 as it touched, and the screen is still at commit 1 after: nothing rendered.
+  device.press = (async () => ({ x: 0, y: 0, mode: 'native', commit: 1 })) as unknown as Device['press'];
+  const ignored = await runCase(c, { base, config, fixtures });
+  assert.equal(ignored.result, 'passed');
+  assert.ok(
+    ignored.warnings?.some((w) => /^app\.press #refresh changed nothing: the app rendered nothing and sent no request/.test(w)),
+    JSON.stringify(ignored.warnings),
+  );
+  device.press = (async () => ({ x: 0, y: 0, mode: 'native', commit: 0 })) as unknown as Device['press'];
+  const rendered = await runCase(c, { base, config, fixtures });
+  assert.ok(!rendered.warnings?.some((w) => /changed nothing/.test(w)), JSON.stringify(rendered.warnings));
+});
+
 test('a frame after a press waits for the commit the press caused, not only for a quiet app', async () => {
   const c = parseCase('---\nid: frame\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { text: "25 points" }\n', 'frame.md');
   const { base } = fakeApp();

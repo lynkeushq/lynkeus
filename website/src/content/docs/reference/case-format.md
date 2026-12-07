@@ -187,7 +187,7 @@ A point (`app.press: "390,450"`) is pressed where it is: the step does not look 
 
 A step that names nothing to press fails with `app.press needs a target`.
 
-While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first.
+While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first. Any other press the app did not answer at all, with no render and no request in the second after it, is a warning too (`app.press #withdraw changed nothing: …`): the app may have ignored a touch that came mid-transition, or the control does nothing yet. The step still passes, since a press whose effect is native only (a haptic, a share sheet) renders nothing either, but a failure in the next step names that press first.
 
 ### `app.type`
 

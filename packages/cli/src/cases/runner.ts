@@ -654,6 +654,8 @@ type Before = { commit: number; content?: Content };
 const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink|notification)\b/;
 // How long an action's frame waits for the app's screen to read differently from before the step.
 const EFFECT_WAIT_MS = 1000;
+// How long a press is given to make the app render or send a request before it is said to have changed nothing.
+const IGNORED_PRESS_MS = 1000;
 const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
 const EFFECT_POLL_MS = 100;
 // Reads after an action across which a changed text stood still: then the action changed it, not a ticker.
@@ -2012,6 +2014,23 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const stayedBusy = new Set<string>();
   // A press that came while the screen still loaded: what it showed and the last request then, to tell whether it did anything.
   let pressedBusy: { content: string; route?: string; lastRequest: number; inFlight: number } | undefined;
+  // The last request the app had sent when a press came, to tell whether the press sent one.
+  let requestBeforePress: number | undefined;
+  /**
+   * A press the app's JavaScript never answered: no render since the touch (the agent's commit count then) and no
+   * request after the last one before it, given a moment for an effect that comes late. A system view or a link it
+   * opened in front is an answer of its own.
+   */
+  const pressIgnored = async (d: Device, commit: number, lastRequest: number): Promise<boolean> => {
+    const until = Date.now() + IGNORED_PRESS_MS;
+    for (;;) {
+      const [after, sent] = await Promise.all([d.screen().catch(() => undefined), d.requests(lastRequest).catch(() => undefined)]);
+      if (!after || !sent || after.commit !== commit || after.system || d.inBackground) return false;
+      if (sent.requests.some((r) => r.id > lastRequest) || sent.inFlight > 0) return false;
+      if (Date.now() >= until) return true;
+      await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+    }
+  };
   /** Whether the screen was loading when the press came to it: only then is it read again at the press. */
   const quietBeforePress = async (d: Device): Promise<boolean> => {
     // The request log first: it is light, and a screen with nothing in flight (or an app that is gone) is not read.
@@ -2123,15 +2142,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     await timed('target', () => pressable(d, target, params));
     pressedBusy = undefined;
     const atPress = loading ? await d.screen().catch(() => undefined) : undefined;
-    if (atPress?.busy) {
-      const sent = await d.requests().catch(() => undefined);
+    const sentBefore = await d.requests().catch(() => undefined);
+    requestBeforePress = sentBefore ? Math.max(0, ...sentBefore.requests.map((r) => r.id)) : undefined;
+    if (atPress?.busy)
       pressedBusy = {
         content: contentOf(atPress),
         route: atPress.route,
-        lastRequest: Math.max(0, ...(sent?.requests ?? []).map((r) => r.id)),
-        inFlight: sent?.inFlight ?? 0,
+        lastRequest: requestBeforePress ?? 0,
+        inFlight: sentBefore?.inFlight ?? 0,
       };
-    }
     const { optional: _optional, timeoutMs: _timeout, scroll: _scroll, ...rest } = params;
     const pressNow = () => timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
     try {
@@ -2470,6 +2489,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             noEffect = { n: steps.length + 1, step: said };
             warn(
               `${said} came while the screen still loaded (${before.inFlight || 'its'} request${before.inFlight === 1 ? '' : 's'} in flight) and changed nothing: no new screen, request or text. If the next step fails, wait for what the screen loads first (app.wait for its last element, or app.idle) and press then`,
+            );
+          }
+        } else if (outcome !== 'skipped' && !away && pressedCommit !== undefined && requestBeforePress !== undefined) {
+          const ignored = await pressIgnored(d, pressedCommit, requestBeforePress);
+          if (ignored) {
+            const said = label({ verb: 'app.press', value });
+            noEffect = { n: steps.length + 1, step: said };
+            warn(
+              `${said} changed nothing: the app rendered nothing and sent no request in the ${IGNORED_PRESS_MS / 1000} s after it (a touch it ignored mid-transition, a control that does nothing yet, or one whose effect is native only). If the next step fails, this press is the likely cause: wait for what the screen is doing first (app.wait, app.idle) and press then`,
             );
           }
         }
