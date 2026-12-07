@@ -387,7 +387,19 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
             said.add(detail);
             lines.push(...(reports.length > 1 ? [`  ${one.id}:`] : []), indent(detail, '    '));
           }
-        } else if (screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
+        } else {
+          // Alike in their error, not always on the same screen: each screen once, with the cases that failed on it.
+          const screens = new Map<string, string[]>();
+          for (const id of alike) {
+            const one = result.reports?.find((r) => r.id === id);
+            const at = one ? screenLine(one) : undefined;
+            if (at) screens.set(at, [...(screens.get(at) ?? []), id]);
+          }
+          if (screens.size === 1) lines.push(`    screen: ${[...screens.keys()][0]}`);
+          else
+            for (const [at, ids] of screens)
+              lines.push(`    screen: ${at} (${ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : ids.join(', ')})`);
+        }
         continue;
       }
       lines.push(line);

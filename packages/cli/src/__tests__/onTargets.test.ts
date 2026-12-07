@@ -891,3 +891,17 @@ test('a case that passed on its retry says how its first try failed, and that it
   assert.equal(caseLine({ ...again, retried: true, firstTry: note }, 'fastsim:ios'), `✅ fastsim:ios  article-list  ⚠ passed on retry (${note})`);
   assert.equal(retryNote(failed('x'), passed('x')), 'the first try failed at step 2 app.see: "#welcome": no element matches #welcome');
 });
+
+test('cases grouped as failing alike name each screen they failed on, not the first one for all', async () => {
+  const plans = { headless: host() };
+  const on = (id: string, screen: string): SuiteReport => ({
+    ...failed(id, 'Timed out waiting for {"testId":"done"}'),
+    evidence: { screen: `${screen}\nbutton #x` },
+  });
+  const results = { headless: { code: 1, reports: [on('a', 'Home.Main'), on('b', 'Home.Main'), on('c', 'Card.Main'), on('d', 'Home.Main')] } };
+  const text = (await onTargets({ plans, results, cases: ['a', 'b', 'c', 'd'], brief: true })).outcome.text ?? '';
+  assert.match(text, /^ {4}screen: Home\.Main \(a, b, d\)$/m);
+  assert.match(text, /^ {4}screen: Card\.Main \(c\)$/m);
+  const same = { headless: { code: 1, reports: ['a', 'b', 'c'].map((id) => on(id, 'Home.Main')) } };
+  assert.match((await onTargets({ plans, results: same, cases: ['a', 'b', 'c'] })).outcome.text ?? '', /^ {4}screen: Home\.Main$/m);
+});
