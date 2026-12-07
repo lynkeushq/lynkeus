@@ -948,7 +948,7 @@ Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows a
 
 List what the project’s fixtures server can do: each command, what it makes or reads, its parameters
 
-Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints each command with its summary, parameters, the states it produces and an example, for whoever writes a case. A server that answers names only shows names (its `catalog` describes each command: docs/FIXTURES.md). --search keeps the commands whose name, summary, params or produces share a word with it (`--search loan`). What it answered last (here or before a run) is kept in .lynkeus and shown for a day without starting it; --fresh asks again.
+Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints each command with its summary, parameters, the states it produces and an example, for whoever writes a case. A server that answers names only shows names (its `catalog` describes each command: docs/FIXTURES.md). --search keeps the commands whose name, summary, params or produces share a word with it (`--search loan`), best first: the name of a command finds that command, and a word most commands hold (a param nearly all take) counts only when nothing rarer is asked for. What it answered last (here or before a run) is kept in .lynkeus and shown for a day without starting it; --fresh asks again.
 
 | Flag | |
 |---|---|
