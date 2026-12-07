@@ -3,7 +3,7 @@
  * hosted in Node (lynkeus stands in for the OS) or runs on a simulator (simctl
  * and adb do it); each command's summary says which it supports.
  */
-import { fullUrlRoute } from '../cases/format.js';
+import { fullUrlRoute, mockTimesProblem } from '../cases/format.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { startAppAgain } from '../device/driver.js';
@@ -227,7 +227,7 @@ export const osCommands = [
       status: { type: 'number', help: 'HTTP status to answer', default: 200, value: 'code' },
       body: { type: 'string', help: 'JSON body', value: 'json' },
       delay: { type: 'number', help: 'answer after', value: 'ms' },
-      times: { type: 'number', help: 'only this many times', value: 'n' },
+      times: { type: 'number', help: 'only this many times (1 or more; leave it out for no limit)', value: 'n' },
       sticky: { type: 'boolean', help: 'keep the rule across an app reset' },
       lost: { type: 'boolean', help: 'let the request reach the server and fail it on the way back' },
       hold: { type: 'boolean', help: 'hold matching requests where they are until --release (the route is required; --times holds only the first n)' },
@@ -251,6 +251,8 @@ export const osCommands = [
       if (alone.length) return { text: `--${held[0]} takes no answer to shape: --${alone.join(', --')} would be dropped`, code: 2 };
       const url = fullUrlRoute(ctx.args[0]);
       if (url) return { text: url, code: 2 };
+      const times = mockTimesProblem(ctx.flags.times);
+      if (times) return { text: times.replace("the mock's times", '--times').replace('Leave times out', 'Leave --times out'), code: 2 };
       const device = await ctx.device();
       if (ctx.flags.clear) return { json: await device.command('netmock', { action: 'clear' }) };
       const gate = (): { method: string; path: string } | undefined => {

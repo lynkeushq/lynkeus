@@ -30,7 +30,7 @@ import { declaredTargets, TARGETS } from '../cases/onTargets.js';
 import { bundlePlatform, casesIn, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
-import { detectApiEnv, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
+import { describeShadow, detectApiEnv, nativeMockShadows, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
 
 const ENTRY_FLAG = { entry: { type: 'string' as const, help: 'the headless entry (or `entry` in lynkeus.config.json)', value: 'file' } };
 const entryOf = (ctx: Ctx): string => headlessEntryOf(ctx.root, ctx.config, ctx.flags.entry as string | undefined);
@@ -39,7 +39,14 @@ const entryOf = (ctx: Ctx): string => headlessEntryOf(ctx.root, ctx.config, ctx.
 const apiEnvOf = (ctx: Ctx): string | undefined => ctx.config.apiEnv ?? detectApiEnv(ctx.root);
 
 /** The jest test that hosts the app. The port is written in, not read from the environment there: babel would inline the first run's value into jest's transform cache. */
-const hostTest = (entryImport: string, port: number | undefined, config: LynkeusConfig, appName: string, unmock: string[] = []) => {
+const hostTest = (
+  entryImport: string,
+  port: number | undefined,
+  config: LynkeusConfig,
+  appName: string,
+  unmock: string[] = [],
+  restore: { request: string; real: string }[] = [],
+) => {
   const live = config.live?.join('|');
   const options = [
     'navigation: entry.navigation',
@@ -54,8 +61,13 @@ const hostTest = (entryImport: string, port: number | undefined, config: Lynkeus
   const taken = unmock.length
     ? `// What the app's jest setup mocks for its unit tests: the host runs the real code (the entry has its own mocks).\n${unmock.map((m) => `jest.unmock(${JSON.stringify(m)});`).join('\n')}\n`
     : '';
+  // The mapper sends the request to the app's unit-test mock; the factory registered there hands out the real file, whose
+  // absolute path (with its extension) no mapper pattern takes.
+  const restored = restore.length
+    ? `// The app's own modules over a native module nativeMocks sets, which its jest config maps to unit-test mocks.\n${restore.map((r) => `jest.mock(${JSON.stringify(r.request)}, () => jest.requireActual(${JSON.stringify(r.real)}));`).join('\n')}\n`
+    : '';
   return `// Written by \`lynkeus headless start\`; runs the app under jest as a host for the agent.
-${taken}import { hostApp } from 'lynkeus-headless';
+${taken}${restored}import { hostApp } from 'lynkeus-headless';
 import * as entry from '${entryImport}';
 
 hostApp(() => <entry.App />, { ${options.join(', ')} });
@@ -532,12 +544,24 @@ export const headlessCommands = [
         .replace(/\\/g, '/')
         .replace(/\.tsx?$/, '');
       fs.mkdirSync(testDir, { recursive: true });
-      const unmock = setupMocks(ctx.root, jestConfigText(ctx.root));
+      const jestText = jestConfigText(ctx.root);
+      const unmock = setupMocks(ctx.root, jestText);
       if (unmock.length)
         process.stderr.write(
           `lynkeus: the host takes back what the app's jest setup mocks for unit tests (${unmock.map((m) => (path.isAbsolute(m) ? path.relative(ctx.root, m) : m)).join(', ')}); mocks the app needs hosted go in ${entry}\n`,
         );
-      fs.writeFileSync(testFile, hostTest(rel.startsWith('.') ? rel : `./${rel}`, port, ctx.config, path.basename(ctx.root), unmock));
+      const shadows = nativeMockShadows(ctx.root, jestText, ctx.config.cases?.nativeMocks);
+      for (const s of shadows) process.stderr.write(`lynkeus: ${describeShadow(s)}\n`);
+      const restore = shadows.flatMap((s) => {
+        if (s.kind !== 'mapper' || !s.real) return [];
+        const request = path
+          .relative(testDir, path.join(ctx.root, s.real))
+          .replace(/\\/g, '/')
+          .replace(/\.[cm]?[jt]sx?$/, '');
+        return [{ request: request.startsWith('.') ? request : `./${request}`, real: path.join(ctx.root, s.real) }];
+      });
+      const taken = [...unmock, ...shadows.flatMap((s) => (s.kind === 'package' && !unmock.includes(s.name) ? [s.name] : []))];
+      fs.writeFileSync(testFile, hostTest(rel.startsWith('.') ? rel : `./${rel}`, port, ctx.config, path.basename(ctx.root), [...new Set(taken)], restore));
       // Node resolves `localhost` to ::1 first; local backends usually listen on IPv4 only.
       const nodeOptions = [process.env.NODE_OPTIONS, '--dns-result-order=ipv4first', ...requireContextPreload()].filter(Boolean).join(' ');
       // LYNKEUS_HEADLESS tells the app's jest setup a host is starting, not its unit tests: a setup that stubs a native
@@ -640,7 +664,7 @@ export const headlessCommands = [
           json: found,
         };
       }
-      return doctor(ctx.root, entryOf(ctx), { fix: !!ctx.flags.fix }).join('\n');
+      return doctor(ctx.root, entryOf(ctx), { fix: !!ctx.flags.fix, nativeMocks: ctx.config.cases?.nativeMocks }).join('\n');
     },
   }),
 ];

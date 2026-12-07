@@ -26,11 +26,26 @@ test('a request the rule fits that came before the rule is said as such, also af
   );
 });
 
-test('a request the rule fits that went to the network after it was set is said as passing by the rules', () => {
+test('a request the rule fits that went through fetch after it was set says the rule was not in place, not a native client', () => {
   const said = describeMockMiss('mock rule GET /a/', { method: 'GET', path: '/a/' }, [sent(9, 'GET', 'http://x/a?b=1')], { from: 6 });
+  assert.match(said, /^mock rule GET \/a\/ never matched, though GET \/a went to the network after it was set, through fetch, and fits it by method and path/);
+  assert.match(said, /not in place when it was sent/);
+  assert.doesNotMatch(said, /native HTTP client/);
+});
+
+test('a request a native client sent is said as such, with the client', () => {
+  const native = { ...sent(9, 'GET', 'http://x/a'), via: 'BlobClient.fetch' };
   assert.match(
+    describeMockMiss('mock rule GET /a', { method: 'GET', path: '/a' }, [native], { from: 6 }),
+    /through a native HTTP client \(BlobClient\.fetch\)/,
+  );
+});
+
+test('a rule with times 0 is said to allow no answer, and how to make it unlimited', () => {
+  const said = describeMockMiss('mock rule GET /a', { method: 'GET', path: '/a', times: 0 }, [sent(9, 'GET', 'http://x/a')], { from: 6 });
+  assert.equal(
     said,
-    /^mock rule GET \/a\/ never matched, though GET \/a went to the network after it was set and fits it by method and path: the request did not pass through the rules/,
+    'mock rule GET /a never matched: its times is 0, so it may answer no request; GET /a fits it and went to the network. Leave times out for a rule that answers every matching request',
   );
 });
 

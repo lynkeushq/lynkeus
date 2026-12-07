@@ -52,9 +52,11 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
     return inner.flatMap((s, j) => blockSteps(s, `${where}.do[${j}]`, on));
   }
   const step = stepOf(item, where);
-  const url =
-    step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : (step.value as { route?: unknown } | null)?.route) : undefined;
+  const mock = step.verb === 'app.mock' && step.value && typeof step.value === 'object' ? (step.value as { route?: unknown; times?: unknown }) : undefined;
+  const url = step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : mock?.route) : undefined;
   if (url) throw new Error(`${where}: ${url}`);
+  const times = mockTimesProblem(mock?.times);
+  if (times) throw new Error(`${where}: ${times}`);
   return [{ ...step, ...(outer ? { on: outer } : {}) }];
 };
 
@@ -72,6 +74,18 @@ export const fullUrlRoute = (route: unknown): string | undefined => {
   if (!url) return undefined;
   const path = url[1]!.startsWith('/') ? url[1]! : `/${url[1]}`;
   return `the mock route ${JSON.stringify(route)} is a full URL, and a rule matches a request by its path and query, never its address, so it would match nothing: write ${JSON.stringify(`${method ? `${method} ` : ''}${path}`)} (it matches that path on any host)`;
+};
+
+/**
+ * Why a mock's `times` is refused: it counts the requests the rule answers, so 0 (or less, or a fraction) would let it
+ * answer none and the request would go to the server without a word. Undefined when it is absent or a whole number from 1.
+ */
+export const mockTimesProblem = (times: unknown): string | undefined => {
+  if (times === undefined || times === null) return undefined;
+  // A value filled in at run time (`{{count}}`) is checked when the step runs.
+  if (typeof times === 'string' && times.includes('{{')) return undefined;
+  if (typeof times === 'number' && Number.isInteger(times) && times >= 1) return undefined;
+  return `the mock's times is ${JSON.stringify(times)}: it counts the requests the rule answers, so it must be a whole number from 1. Leave times out for a rule that answers every matching request`;
 };
 
 const stepsOf = (list: unknown, file: string, section: string): Step[] => {

@@ -158,7 +158,7 @@ the app's folder:
 
 ```json
 {
-  "entry": "cases/headless.tsx",
+  "entry": "lynkeus.headless.tsx",
   "apiEnv": "EXPO_PUBLIC_API_URL",
   "port": 8123,
   "device": "iPhone 16",

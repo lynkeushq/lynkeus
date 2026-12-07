@@ -4,6 +4,8 @@
 
 ### Breaking
 
+- `app.mock` with `times: 0` (and `lynkeus mock --times 0`) is refused, in a run and in `--dry-run`: such a rule answered no request. Leave `times` out for a rule with no limit.
+- A case that calls, through `app.call` or a macro, a command the app's source never registers with `qa.register` fails before its first step (`the app registers no command X (its source registers a, b, …)`), in a run and in `--dry-run`. It used to run until that step. Register the command or drop the step; a source that builds names at run time is not checked.
 - `lynkeus relay` forwards every path and every request header except hop-by-hop ones by default; pass `--prefix <path>` to limit the paths and `--headers <list>` to limit the headers.
 - `on: headless` now matches only the headless host, not FastSim. Write `on: host` for either host, or `on: fastsim`.
 - `--on all` now means `ios`, `android`, `fastsim:ios`, `fastsim:android` and `headless`. `simulator`, `emulator` and `device` still mean whichever device app is attached.
@@ -27,6 +29,10 @@
 
 ### Added
 
+- `app.see: { value }` checks what a text field holds: the target's field, or any field on screen (`contains: true` for a part). On the headless host a field reads its `value` prop, so an uncontrolled one may not show what was typed.
+- `record` runs on Lynkeus FastSim when its kit traces touches (`touch-trace` among its capabilities); other FastSim kits are still refused with the same message.
+- A run on FastSim or headless that stops on a `417` or `426` after launch names the values the app likely sends as its version (its own native constants, react-native-device-info, expo-application), which the host guessed, and the `nativeMocks` entry that sets them.
+- The headless host takes back the app's jest unit-test mocks that hide a native module `nativeMocks` sets: a package mock in the root `__mocks__` folder, and a `moduleNameMapper` entry that sends the app's own wrapper of the module to a mock file (the host runs the wrapper). It says so as it starts, and `headless doctor` lists them; such a mock kept the version `nativeMocks` set from reaching headless, where an "update required" gate then stopped the app.
 - `cases.coverage` in `lynkeus.config.json`: `include` counts routes back that Lynkeus found no way into (one the app opens from a push payload or a server answer), `exclude` leaves routes out of the coverage figure, each with its reason. An entry without a reason is still counted, and the output says so.
 - `case coverage` names the backend state a screen no case reaches seems to need: the request of the last runs (smoke, or a case's steps) that answered an error or nothing to show (`[]`, `{}`, an object whose lists are all empty), on the screen or one that leads to it, with the fixture commands whose name, summary or `produces` share its words. `--json` has them under `needs`. `case new` puts the same note and the likely fixtures, with what each does, in the draft.
 - The fixtures protocol's `lynkeus.describe` answer takes a `catalog` beside `commands`: one entry per command with `summary`, `params` (each a one-line description or a param object), `produces` (the backend states it leaves) and `example`. `commands` can stay a list of names. `fixtures describe` prints every field, and `--search <words>` keeps the commands that mention them.
@@ -84,6 +90,9 @@
 
 ### Changed
 
+- `headless init` writes the entry to `lynkeus.headless.tsx` at the app's root, outside the cases folder. An entry an earlier version wrote (`qa/headless.tsx`, `<cases.dir>/headless.tsx`) is still found and used.
+- `case coverage` adds one line under its figure that says why it can differ from a team's own count: walked screens only, of the reachable ones, in this branch's route graph.
+- On the headless host a request to a host outside `networkHosts` fails as an offline request does on a device, a `TypeError` that starts `Network request failed`, so SDKs that handle having no network go on.
 - `app.see` on a device or FastSim scrolls to its target and fails when it is covered or under a tab bar.
 - Each case on FastSim gets a host of its own; a headless host is kept per job and reset between cases (storage, mocks, clock, the app's `reset`).
 - A case's `app.mock` rules last the whole case, through an app `reset` or `app.relaunch`; a relaunch on a kept headless host remounts in place, about 10× faster.
@@ -100,6 +109,11 @@
 
 ### Fixed
 
+- A mock rule that never matched names the real reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request. It no longer blames a native client or a relaunch by default.
+- `app.wait: { anyOf: [...] }` treats a dotted name (`Welcome.Main`) as a route, and reads the screen on show before deciding a capitalized word is a text, so route names work before a crawl writes the route map.
+- `case impact` counts the screens of the cases a string-table change reaches (the route each is on where it checks the text), not 0.
+- `why` after a text that is on no screen and in no file of the app's source says the text was likely renamed, with the texts that stand in its place, before anything else; a background app error is then listed as likely noise, and the native-HTTP notice is left out.
+- On FastSim and headless, a command that times out while the case has put the app in the background no longer says another app is in front; after a long `app.clock` advance it says the host was still running the timers due in that span.
 - `crawl` no longer reopens a remembered screen by name when it needs route params (smoke and the route map know which ones do). It goes back by pressing or leaves the screen, and says so, instead of opening it without params and crashing the app (`Cannot read property 'amount' of undefined`).
 - `app.wait { target, scroll: true }` and the plain wait now wait until a slider or a slide-to-confirm view takes touches, as for a button. Only texts and images are exempt. A swipe on `#slide-to-confirm` right after the wait no longer goes nowhere.
 - `report push` retries the run's finish call once when the service answers 500. The first push of a run failed with `finishing the run: the service answered 500`, and a second push succeeded.

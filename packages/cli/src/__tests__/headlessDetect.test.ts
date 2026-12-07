@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { appEntryFiles, changedAppEntry, exactCase, findAppComponent, headlessEntryOf } from '../commands/appEntry.js';
-import { detectApiEnv, setupMocks, transformPackages } from '../commands/appEnv.js';
+import { detectApiEnv, moduleNameMappings, nativeMockShadows, setupMocks, transformPackages } from '../commands/appEnv.js';
 import { doctor, satisfies } from '../commands/doctor.js';
 import { hostTestFlag, jestCommand } from '../commands/headless.js';
 
@@ -46,10 +46,13 @@ test('the root component is the one the entry registers, named or default, in th
   assert.equal(findAppComponent(project({ 'index.js': "import 'expo-router/entry'\n" })), undefined);
 });
 
-test('the headless entry defaults to an existing one, else to the cases folder', () => {
+test('the headless entry defaults to an existing one, else to lynkeus.headless.tsx at the app root', () => {
   assert.equal(headlessEntryOf(project({ 'qa/headless.tsx': '' }), {}), 'qa/headless.tsx');
-  assert.equal(headlessEntryOf(project({}), {}), 'cases/headless.tsx');
-  assert.equal(headlessEntryOf(project({}), { cases: { dir: 'e2e' } }), 'e2e/headless.tsx');
+  // A new entry goes beside lynkeus.config.json, out of the cases folder; one written there before stays where it is.
+  assert.equal(headlessEntryOf(project({}), {}), 'lynkeus.headless.tsx');
+  assert.equal(headlessEntryOf(project({}), { cases: { dir: 'e2e' } }), 'lynkeus.headless.tsx');
+  assert.equal(headlessEntryOf(project({ 'e2e/headless.tsx': '' }), { cases: { dir: 'e2e' } }), 'e2e/headless.tsx');
+  assert.equal(headlessEntryOf(project({ 'cases/headless.tsx': '' }), {}), 'cases/headless.tsx');
   assert.equal(headlessEntryOf(project({}), { entry: 'x/y.tsx' }), 'x/y.tsx');
 });
 
@@ -88,6 +91,40 @@ test('the host takes back what the app’s jest setup mocks, unless the setup de
     path.join(root, 'app/i18n/index.ts'),
   ]);
   assert.deepEqual(setupMocks(root, 'module.exports = { setupFilesAfterEnv: ["./test/headless-aware.ts"] }'), []);
+});
+
+test("the app's unit-test mocks that would answer for a module nativeMocks sets are named, with the real code the host runs instead", () => {
+  const config = `module.exports = {
+  moduleNameMapper: {
+    // the updater reads native constants
+    '(^|/)Updater$': '<rootDir>/__mocks__/Updater',
+    '\\\\.svg$': '<rootDir>/test/fileStub.js',
+  },
+}`;
+  assert.deepEqual(moduleNameMappings(config), [
+    ['(^|/)Updater$', '<rootDir>/__mocks__/Updater'],
+    ['\\.svg$', '<rootDir>/test/fileStub.js'],
+  ]);
+  const root = project({
+    'jest.config.js': config,
+    '__mocks__/Updater.ts': 'export const BUNDLE_VERSION = 1\n',
+    '__mocks__/native-config.ts': "export default { ENV: 'dev' }\n",
+    '__mocks__/left-alone.ts': 'export default {}\n',
+    'node_modules/native-config/package.json': '{"name":"native-config"}',
+    'node_modules/native-config/src/index.ts': "export const Config = TurboModuleRegistry.get('ConfigModule').getConfig().config\n",
+    'node_modules/left-alone/package.json': '{"name":"left-alone"}',
+    'node_modules/left-alone/index.js': 'module.exports = NativeModules.Other\n',
+    'app/services/Updater.ts': "import { NativeModules } from 'react-native'\nexport const { BUNDLE_VERSION } = NativeModules.UpdaterModule.getConstants()\n",
+  });
+  const nativeMocks = { 'UpdaterModule.BUNDLE_VERSION': { value: 9999 }, 'ConfigModule.getConfig': { result: { config: { ENV: 'dev' } }, sync: true } };
+  assert.deepEqual(nativeMockShadows(root, config, nativeMocks), [
+    { module: 'ConfigModule', kind: 'package', name: 'native-config', mock: path.join('__mocks__', 'native-config.ts') },
+    { module: 'UpdaterModule', kind: 'mapper', pattern: '(^|/)Updater$', mock: '__mocks__/Updater', real: 'app/services/Updater.ts' },
+  ]);
+  assert.deepEqual(nativeMockShadows(root, config, undefined), []);
+  const said = doctor(root, 'lynkeus.headless.tsx', { nativeMocks }).join('\n');
+  assert.match(said, /the host runs app\/services\/Updater\.ts instead/);
+  assert.match(said, /__mocks__\/native-config\.ts stands in for native-config/);
 });
 
 test('the host file is outside every default testMatch, and matched by the flag the app’s config allows, whatever the port', () => {

@@ -722,7 +722,7 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 | `--status <code>` | `200` | The HTTP status to answer. |
 | `--body <json>` | | The JSON body to answer. |
 | `--delay <ms>` | | Answer after this long. |
-| `--times <n>` | | Apply the rule only this many times. |
+| `--times <n>` | no limit | Apply the rule only this many times: 1 or more. `0` is refused (exit 2); leave the flag out for a rule with no limit. |
 | `--sticky` | | Keep the rule across an app reset. The headless host honors it; on a device the agent keeps no sticky rules. |
 | `--lost` | | Send the request to the server and lose only its answer: the app sees a failed request, and the server has acted on it, as after a dropped connection. A lost request gets no answer to shape, so `--status`, `--body` and `--delay` with it are refused (exit 2). |
 | `--hold` | | Hold the requests that match the route (required) where they are, until `--release`. Takes no answer to shape: `--status`, `--body`, `--delay` and `--lost` with it are refused (exit 2). With `--times n` only the first `n` are held. With `--sticky` the gate survives an app reset on the headless host. |
@@ -1773,7 +1773,7 @@ It needs the project's token and refuses to start without it: the one `lynkeus i
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--entry <file>` | `entry` in `lynkeus.config.json`, else an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry file. |
+| `--entry <file>` | `entry` in `lynkeus.config.json`, else an entry an earlier version wrote (`qa/headless.tsx`, `<cases.dir>/headless.tsx`), else `lynkeus.headless.tsx` | The headless entry file. |
 
 ```bash
 lynkeus headless start
@@ -1792,7 +1792,7 @@ It stops with `no App component found` when it finds no root component and `--co
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--entry <file>` | `entry` in `lynkeus.config.json`, else an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry file. |
+| `--entry <file>` | `entry` in `lynkeus.config.json`, else an entry an earlier version wrote (`qa/headless.tsx`, `<cases.dir>/headless.tsx`), else `lynkeus.headless.tsx` | The headless entry file. |
 | `--component <App.tsx>` | | The file of the `App` component. It is found through the app's own entry when it can be. |
 | `--api-env <NAME>` | `apiEnv` in `lynkeus.config.json`, else the variable the app's source reads | The environment variable the app reads its API base from. With none found, none is assumed. |
 | `--auto` | | Also mount the agent from `index.js` with `auto()`, as [`lynkeus init`](#lynkeus-init) does. |
@@ -1809,7 +1809,7 @@ Lists what Lynkeus mocks, which native modules of the app nobody provides (they 
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--entry <file>` | `entry` in `lynkeus.config.json`, else an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry file. |
+| `--entry <file>` | `entry` in `lynkeus.config.json`, else an entry an earlier version wrote (`qa/headless.tsx`, `<cases.dir>/headless.tsx`), else `lynkeus.headless.tsx` | The headless entry file. |
 | `--fix` | | Write stubs for the uncovered modules into the entry. |
 | `--explain <text>` | | Turn a jest error into its usual cause and fix. Paste the first line of the error, not the stack. |
 

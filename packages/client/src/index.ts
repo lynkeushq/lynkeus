@@ -436,7 +436,7 @@ export class AgentServer extends EventEmitter {
         if (!pending) return;
         // Silent (the JavaScript thread blocked) or still beating (the command still waiting): the answer may be on its way.
         const busy = this.#heard === heardBefore || this.#beats > beatsBefore;
-        if (!graced && busy && this.#appState !== 'background') {
+        if (!graced && busy && !this.#awayForReal()) {
           graced = Math.min(BUSY_GRACE_MS, Math.ceil(timeoutMs / 2));
           pending.timer = setTimeout(expire, graced);
           return;
@@ -458,7 +458,7 @@ export class AgentServer extends EventEmitter {
 
   #goneError(since: number, running = false): AgentError {
     const left = `it disconnected ${((Date.now() - since) / 1000).toFixed(1)} s ago and has not dialed back in`;
-    if (this.#appState === 'background') return new AgentError(`${BACKGROUND} and let go of the driver: ${left}`, 'background');
+    if (this.#awayForReal()) return new AgentError(`${BACKGROUND} and let go of the driver: ${left}`, 'background');
     if (running)
       return new AgentError(
         `the app is still running but its JavaScript has not attached again: ${left} (Metro still bundling, a red screen, or a reload that left the agent out)`,
@@ -476,14 +476,28 @@ export class AgentServer extends EventEmitter {
   // Why a call got no answer, when the app says or its silence does. An agent that beats while it works tells a thread
   // blocked (no beat) from a command still waiting (beats); one that does not leaves the two alike.
   #silenceNote(heardBefore: number, beatsBefore: number, method: string): string {
-    if (this.#appState === 'background') return `: ${BACKGROUND}`;
+    if (this.#awayForReal()) return `: ${BACKGROUND}`;
     const landed = method === 'press' ? ' (a press may have landed)' : '';
+    // A host's clock moves every timer and animation due in the advance before it answers: a long one takes its time.
+    if (method === 'clock')
+      return `: the host was still advancing its clock (every timer and animation due in that span runs before it answers, and a busy machine slows that); a shorter app.clock advance, or a longer timeout, gets the answer${this.#appState === 'background' ? ' (the app was in the background because the case put it there, and still answers there)' : ''}`;
     if (this.#beats > beatsBefore)
       return `: the app's JavaScript was free the whole time (its heartbeats came), so ${method} itself was still waiting: for the screen to settle, a request or the host; it may still have done its work${landed}`;
     if (this.#heard !== heardBefore) return '';
     if (this.#hello?.heartbeatMs)
       return `: nothing came from the app meanwhile, not even its heartbeat, so its JavaScript thread was blocked the whole time: a long render on a busy machine (many hosts, or a slow backend's data arriving at once), or another app in front; ${method} may still have done its work${landed}`;
     return `: nothing at all came from the app meanwhile: its JavaScript thread was busy or stuck (a long render on a busy machine), or another app was in front; ${method} may still have done its work${landed}`;
+  }
+
+  /**
+   * The app is in the background because another app is in front: on a phone, a Simulator or an emulator. A host that
+   * draws the app itself (FastSim, headless) has no other app; its background is the one a case asked for
+   * (`app.appstate: background`), and the app still answers there.
+   */
+  #awayForReal(): boolean {
+    if (this.#appState !== 'background') return false;
+    const hello = this.#hello ?? this.#lastHello;
+    return !(hello?.native === false || hello?.commands?.includes('clock'));
   }
 
   #cancelGrace(): void {

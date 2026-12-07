@@ -178,12 +178,15 @@ export const changedAppEntry = (root: string, changed: string[]): string | undef
 
 export const entryReason = (file: string | undefined): string | undefined => file && `${file} starts the app, so every screen runs through it`;
 
-// Where entries were written before they went next to the cases: a project that has one keeps it.
-const LEGACY_ENTRY = 'qa/headless.tsx';
+/** Where a new headless entry goes: beside lynkeus.config.json, named as Lynkeus's, not among the cases it runs. */
+export const HEADLESS_ENTRY = 'lynkeus.headless.tsx';
 
-/** The headless entry: the one given, one already written, else beside the project's cases (a folder Lynkeus owns). */
+/**
+ * The headless entry: the one given, one already written (where Lynkeus wrote them before: `qa/headless.tsx`, then
+ * `headless.tsx` in the cases folder, so a project set up then keeps it), else `lynkeus.headless.tsx` at the app's root.
+ */
 export const headlessEntryOf = (root: string, config: { entry?: string; cases?: { dir?: string } }, given?: string): string => {
   if (given ?? config.entry) return (given ?? config.entry)!;
-  if (fs.existsSync(path.join(root, LEGACY_ENTRY))) return LEGACY_ENTRY;
-  return path.join(config.cases?.dir ?? 'cases', 'headless.tsx').replace(/\\/g, '/');
+  const earlier = ['qa/headless.tsx', path.join(config.cases?.dir ?? 'cases', 'headless.tsx').replace(/\\/g, '/')];
+  return [HEADLESS_ENTRY, ...earlier].find((f) => fs.existsSync(path.join(root, f))) ?? HEADLESS_ENTRY;
 };

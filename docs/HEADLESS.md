@@ -73,8 +73,9 @@ same for an error you paste.
 ## The entry
 
 Your entry exports `App` and, optionally, a `navigation` adapter. It is the one
-place that knows your app. An existing `qa/headless.tsx` is kept; otherwise the
-entry goes next to the cases, in `<cases.dir>/headless.tsx`. `entry` in
+place that knows your app. It is `lynkeus.headless.tsx` at the app's root, out of
+the cases folder; one an earlier version wrote (`qa/headless.tsx` or
+`<cases.dir>/headless.tsx`) is still found and kept. `entry` in
 `lynkeus.config.json` or `--entry` choose it explicitly. The generated one runs
 the app's own entry (`registerRootComponent` or `AppRegistry`) and finds React
 Navigation by itself. It does not check the API address: the network fence

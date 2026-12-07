@@ -157,7 +157,27 @@ test('a host that traces no touches says so, and start/stop need a process that 
   assert.equal(refused.code, 1);
   assert.match(refused.text ?? '', /^the headless host traces no touches/);
   const fastsim = app([{ screen: login('') }], { platform: 'ios', native: true, commands: ['clock'] });
-  assert.match((await execute(['record', 'start'], project(fastsim.device).base)).text ?? '', /^Lynkeus FastSim traces no touches/);
+  const kits = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-record-kits-'));
+  const was = process.env.LYNKEUS_FASTSIM_DIR;
+  process.env.LYNKEUS_FASTSIM_DIR = kits;
+  try {
+    assert.match((await execute(['record', 'start'], project(fastsim.device).base)).text ?? '', /^Lynkeus FastSim traces no touches/);
+    // A FastSim that says it traces touches records as a Simulator does.
+    const kit = path.join(kits, '2026.12.20', 'darwin-arm64-ios');
+    fs.mkdirSync(path.join(kit, 'share'), { recursive: true });
+    fs.mkdirSync(path.join(kit, 'bin'));
+    fs.writeFileSync(path.join(kit, '.sha256'), '');
+    fs.writeFileSync(path.join(kit, 'bin', 'fastsim-run'), '');
+    fs.writeFileSync(path.join(kit, 'share', 'platform'), 'ios\n');
+    fs.writeFileSync(path.join(kit, 'share', 'capabilities'), 'host-token touch-trace\n');
+    const tracing = project(fastsim.device).base;
+    assert.match((await execute(['record', 'start'], tracing)).text ?? '', /^recording on ios/);
+    await execute(['record', 'stop'], tracing);
+  } finally {
+    if (was === undefined) delete process.env.LYNKEUS_FASTSIM_DIR;
+    else process.env.LYNKEUS_FASTSIM_DIR = was;
+    fs.rmSync(kits, { recursive: true, force: true });
+  }
   assert.equal((await execute(['record', 'start'], project(fastsim.device, false).base)).code, 2);
 
   const idle = app([{ screen: login('') }, { screen: login('') }]);

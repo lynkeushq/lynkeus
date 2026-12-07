@@ -280,6 +280,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     const branch = diffBase();
     const sourceDiff = expected?.text ? changesSinceBase(base.root, branch) : undefined;
     const lastSeen = expected?.text && screen.route ? screens.lastRead(lynkeusDir(base.root), screen.route) : undefined;
+    const textInSource = expected?.text && !expected.contains ? sourceHolds(base.root, expected.text) : undefined;
     const during = duringCommand(requests.requests, startedAt);
     const logs = await printedSince(device, startedAt).catch(() => []);
     // Read, not taken: a run takes them after the step, for the step's report.
@@ -303,6 +304,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
+        ...(textInSource === undefined ? {} : { textInSource }),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
         ...(sdkEvents.length ? { sdkEvents: sdkEvents.slice(-40) } : {}),
         ...(nativeHttpClients(base.root).length ? { nativeHttp: nativeHttpNote(nativeHttpClients(base.root)) } : {}),
@@ -310,6 +312,32 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     );
   } catch {
     return '';
+  }
+};
+
+/**
+ * Whether a tracked file of the app holds the longest word of `text` (letter case aside), so a text the source no
+ * longer has is told from one the screen failed to show. Undefined when it cannot be told: no word long enough to mean
+ * something, a word that reads as data (digits), outside a git checkout, or git too slow.
+ */
+export const sourceHolds = (root: string, text: string): boolean | undefined => {
+  const word = text
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4 && !/\d/.test(w))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!word) return undefined;
+  try {
+    // Cases, their config and tests quote the old text themselves: only what the app ships counts.
+    const quoting = [':!*.lock', ':!.lynkeus', ':!*.md', ':!*.snap', ':!*.test.*', ':!*.spec.*', ':!**/__tests__/**', ':!lynkeus.config.json'];
+    execFileSync('git', ['grep', '-q', '-I', '-i', '-F', '--untracked', '-e', word, '--', '.', ...quoting], {
+      cwd: root,
+      timeout: 3000,
+      stdio: 'ignore',
+    });
+    return true;
+  } catch (error) {
+    // 1: no match. Anything else (not a checkout, a timeout) says nothing.
+    return (error as { status?: number }).status === 1 ? false : undefined;
   }
 };
 

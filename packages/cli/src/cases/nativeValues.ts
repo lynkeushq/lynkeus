@@ -3,10 +3,11 @@
  * RunNativeValue), and the `nativeMocks` that set them. The host reports them; here they are kept per run, told to
  * the person and handed to the host as configuration.
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { RunNativeValue } from 'lynkeus-protocol';
+import type { RequestRecord, RunNativeValue } from 'lynkeus-protocol';
 
 import { appIdsOf } from '../device/devMenu.js';
 
@@ -334,4 +335,92 @@ export const appFacts = (root: string, configured?: string): Parameters<typeof d
     ...((text(expo.version) ?? pkg.version) ? { version: text(expo.version) ?? pkg.version } : {}),
     ...(ios || android ? { build: { ...(ios ? { ios } : {}), ...(android ? { android } : {}) } } : {}),
   };
+};
+
+/** The statuses a backend answers when it wants a newer app: expectation failed (417) and upgrade required (426). */
+const VERSION_GATE = new Set([417, 426]);
+const VERSIONISH = /version|build|bundle|release/i;
+
+/** Where libraries keep the app's version, as a host's stand-in answers it rather than the app's own build. */
+const LIBRARY_VERSIONS: Record<string, string[]> = {
+  'react-native-device-info': ['RNDeviceInfo.appVersion', 'RNDeviceInfo.buildNumber'],
+  'expo-application': ['ExpoApplication.nativeApplicationVersion', 'ExpoApplication.nativeBuildVersion'],
+};
+
+const MODULE_REF =
+  /NativeModules\.(\w+)|NativeModules\[['"](\w+)['"]\]|TurboModuleRegistry\.get(?:Enforcing)?\s*(?:<[^>]*>)?\(\s*['"](\w+)['"]|\{\s*(\w+)\s*\}\s*=\s*NativeModules(?!\s*[.[\w])/g;
+const VERSION_CONSTANT = /\b([A-Z][A-Z0-9_]*VERSION[A-Z0-9_]*)\b/g;
+
+/**
+ * The version constants the app's own native modules hold (`NativeModules.AppUpdater` beside `BUNDLE_VERSION`), as
+ * `Module.CONSTANT`: no host knows them, so they read as nothing there. From a file that names one native module and
+ * such a constant; none outside a git checkout.
+ */
+export const ownVersionConstants = (root: string): string[] => {
+  let files: string[];
+  try {
+    files = execFileSync('git', ['grep', '-l', '-I', '-E', 'NativeModules|TurboModuleRegistry', '--', '*.ts', '*.tsx', '*.js', '*.jsx'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 3000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\n')
+      .filter(Boolean)
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+  const found = new Set<string>();
+  for (const file of files) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(root, file), 'utf8');
+    } catch {
+      continue;
+    }
+    const modules = [...new Set([...text.matchAll(MODULE_REF)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]).filter((n): n is string => !!n))];
+    if (modules.length !== 1) continue;
+    for (const m of text.matchAll(VERSION_CONSTANT)) found.add(`${modules[0]}.${m[1]}`);
+  }
+  return [...found].sort();
+};
+
+/**
+ * For a failed case whose requests a backend refused as from an app too old (417, 426), on a host that answers native
+ * values itself (FastSim, headless): the values the app may have read its version from, which the host answered with a
+ * stand-in or nothing, and the `nativeMocks` that set them. `reads` are what the host reported it could not answer;
+ * `own` the app's native version constants (`ownVersionConstants`); `dependencies` the app's packages. Undefined when no
+ * request was refused so, or every candidate is set in `nativeMocks` already.
+ */
+export const versionGateNote = (
+  requests: Pick<RequestRecord, 'status' | 'method' | 'url'>[],
+  o: { reads?: RunNativeValue[]; own?: string[]; dependencies?: string[]; nativeMocks?: Record<string, unknown>; host: 'fastsim' | 'headless' },
+): string | undefined => {
+  const gated = requests.filter((r) => r.status !== undefined && VERSION_GATE.has(r.status));
+  if (!gated.length) return undefined;
+  const set = (key: string) => o.nativeMocks?.[key] !== undefined;
+  const unanswered = [
+    ...new Set(
+      (o.reads ?? [])
+        .filter((r) => r.property !== undefined && !r.called && VERSIONISH.test(`${r.module}.${r.property}`))
+        .map((r) => `${r.module}.${r.property}`),
+    ),
+  ];
+  const nothing = [...new Set([...unanswered, ...(o.own ?? [])])].filter((k) => !set(k));
+  const standIn = Object.entries(LIBRARY_VERSIONS)
+    .filter(([pkg]) => o.dependencies?.includes(pkg))
+    .flatMap(([, keys]) => keys)
+    .filter((k) => !set(k));
+  if (!nothing.length && !standIn.length) return undefined;
+  const asked = [...new Set(gated.map((r) => `${r.status} ${r.method.toUpperCase()} ${r.url.replace(/^\w+:\/\/[^/]+/, '').split('?')[0]}`))].slice(0, 2);
+  const parts = [
+    ...(nothing.length ? [`${list(nothing, 4)} (no value: the host does not know ${nothing.length === 1 ? 'it' : 'them'})`] : []),
+    ...(standIn.length ? [`${list(standIn, 4)} (a stand-in's guess, not your build's)`] : []),
+  ];
+  const mocks = JSON.stringify({
+    nativeMocks: Object.fromEntries([...nothing, ...standIn].slice(0, 4).map((k) => [k, { value: '<a version the backend accepts>' }])),
+  });
+  const where = o.host === 'headless' ? ' (or mock the module in the headless entry)' : '';
+  return `${asked.join(', ')} refused the app as too old (an "update required" gate), and ${HOST[o.host]} guessed the values the app may send as its version: ${parts.join('; ')}. Set them in the cases config${where}: ${mocks}`;
 };

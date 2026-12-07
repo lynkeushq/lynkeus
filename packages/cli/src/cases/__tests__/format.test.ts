@@ -48,6 +48,16 @@ test('a mock route that is a full URL is refused when the case is read, with the
   assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: "POST /login"\n', 'x.md').steps.length, 1);
 });
 
+test('a mock times of 0 is refused when the case is read, saying to leave it out for no limit', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /cards", times: 0, body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock's times is 0: .*whole number from 1\. Leave times out for a rule that answers every matching request/,
+  );
+  assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: 1.5 }\n', 'x.md'), /times is 1\.5/);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: 2 }\n', 'x.md').steps.length, 1);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: "{{n}}" }\n', 'x.md').steps.length, 1);
+});
+
 test('a path reads into lists, and a star collects from every element', () => {
   const json = { accounts: [{ code: 'usd' }, { code: 'eur' }], user: { id: 7 } };
   assert.equal(dig(json, 'accounts.1.code'), 'eur');

@@ -200,16 +200,16 @@
     "now": "be535e5caa001a2e"
   },
   "surface/help/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
-    "now": "9ff0f2cdcb8eba9c"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing)",
+    "now": "82b96f602dc9ee64"
   },
   "surface/mcp/tool/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request",
-    "now": "9139181c7a406bdc"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing)",
+    "now": "d06185d41b546bb0"
   },
   "wire/every-wait": {
-    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on",
-    "now": "add7101de8b9cf9e"
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did)",
+    "now": "bf84922ad6150025"
   },
   "wire/failure-stops-and-tears-down": {
     "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again.",

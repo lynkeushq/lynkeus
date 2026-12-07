@@ -28,6 +28,7 @@ import { stepOf } from '../cases/format.js';
 import { type CasesConfig, runCase } from '../cases/runner.js';
 import { isRoute, routeOf } from '../targets.js';
 import { crawl, describeCrawl, describeGate, rememberScreens } from './crawl.js';
+import { fastsimCapabilities } from './fastsim.js';
 import { describeFlake, summarizeRuns } from './flake.js';
 import type { Overlay } from './overlay.js';
 import { describeEvent, draftFlow } from './record.js';
@@ -153,7 +154,9 @@ const startRecording = async (ctx: Ctx): Promise<Result> => {
     };
   if (recording) return { text: `already recording on ${recording.lane}: \`record stop\` ends it`, code: 1 };
   const device = await ctx.device();
-  if (!onPhone(device.server)) {
+  // A FastSim that traces touches in the Recorder's shape says so (`touch-trace`); an older one, and headless, trace none.
+  const traced = device.server.hello?.native && fastsimCapabilities(device.server.port, device.server.hello.platform, ctx.root).includes('touch-trace');
+  if (!onPhone(device.server) && !traced) {
     const host = device.server.hello?.native ? 'Lynkeus FastSim' : 'the headless host';
     return {
       text: `${host} traces no touches, so nothing a person does there can be recorded. Record on a Simulator or emulator development build mounted with auto() (\`lynkeus init\` does that), or drive with press and type and draft with case_here.`,

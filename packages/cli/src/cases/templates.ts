@@ -71,8 +71,8 @@ who never opened the file knows what they are looking at.
 | \`app.press\` | target, or \`{ target, within?, nth?, optional?, hold?, timeoutMs? }\` | Waits for the control to be there and enabled. \`optional\` presses only if it is on screen. |
 | \`app.type\` | \`{ text, target?, submit?, clear?, timeoutMs? }\` | \`target\` is tapped first, once it is there (\`timeoutMs\` is how long that may take); \`submit\` ends with the return key. |
 | \`app.swipe\` | \`{ direction, target?, distance? }\` or \`{ from, to }\` | |
-| \`app.wait\` | route, target, ms, \`{ target, scroll? }\`, \`{ anyOf: [target, ...] }\` or \`{ request, status? }\` | \`scroll\` swipes until the target is in the window. \`anyOf\` accepts the first target present. A \`request\` is \`METHOD /path\`, and is waited for until it answers 2xx unless \`status\` names another (\`status: 500\`). |
-| \`app.see\` | target, or \`{ testId?, text?, contains?, route?, request?, event?, layer?, absent?, timeoutMs? }\` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (\`textTransform\`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it); \`contains: true\` finds it inside a longer text, a paragraph say. \`{ text }\` on its own finds it inside any text. |
+| \`app.wait\` | route, target, ms, \`{ target, scroll? }\`, \`{ anyOf: [target, ...] }\` or \`{ request, status? }\` | \`scroll\` swipes until the target is in the window. \`anyOf\` accepts the first target present; a dotted name (\`Welcome.Main\`) in it is a route. A \`request\` is \`METHOD /path\`, and is waited for until it answers 2xx unless \`status\` names another (\`status: 500\`). |
+| \`app.see\` | target, or \`{ testId?, text?, contains?, value?, route?, request?, event?, layer?, absent?, timeoutMs? }\` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (\`textTransform\`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it); \`contains: true\` finds it inside a longer text, a paragraph say. \`{ text }\` on its own finds it inside any text. \`value\` is what a text field holds (the target's, or any field's). |
 | \`app.nav\` | route, or \`{ route, params }\` | A teleport, for getting to where the case starts. |
 | \`app.back\` | | |
 | \`app.requests\` | \`mark\` | A \`request\` counts only what the app asked for after the step before it began; this marks further back, until a step has looked for a request. |
@@ -96,7 +96,8 @@ what must be true, so a reader can match one to the other.
 
 \`app.mock: { route: "GET /path", status, body }\` answers a request in place of
 the server; with \`lost: true\` the request reaches the server and its answer is
-lost, as a dropped connection would. A request a mock answered is marked
+lost, as a dropped connection would. \`times\` (1 or more) limits how many requests
+it answers; leave it out for no limit. A request a mock answered is marked
 \`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result
 with what the app asked the network for instead

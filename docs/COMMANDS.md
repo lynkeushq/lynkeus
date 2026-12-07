@@ -415,7 +415,7 @@ With a route and no other flag, the matching requests are answered by a rule (`-
 | `--status <code>` | HTTP status to answer (default `200`) |
 | `--body <json>` | JSON body |
 | `--delay <ms>` | answer after |
-| `--times <n>` | only this many times |
+| `--times <n>` | only this many times (1 or more; leave it out for no limit) |
 | `--sticky` | keep the rule across an app reset |
 | `--lost` | let the request reach the server and fail it on the way back |
 | `--hold` | hold matching requests where they are until --release (the route is required; --times holds only the first n) |

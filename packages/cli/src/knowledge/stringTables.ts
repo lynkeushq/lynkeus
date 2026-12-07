@@ -324,25 +324,25 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
   texts: StringNarrowing['texts'],
   macros: Record<string, unknown[]> = {},
   routes: ReadonlySet<string> = new Set(),
-): { case: C; text: string; file: SourcePath; step: string; named: string }[] => {
-  const out: { case: C; text: string; file: SourcePath; step: string; named: string }[] = [];
+): { case: C; text: string; file: SourcePath; step: string; named: string; at: number }[] => {
+  const out: { case: C; text: string; file: SourcePath; step: string; named: string; at: number }[] = [];
   // A route the app has (`app.wait: Orders`) or a testID is not a text on screen: "Orders" is no check of "Orders are
   // unavailable", or a changed title would reach every case that waits for the Orders route.
   const shown = (s: string) => !routes.has(s) && !s.startsWith('route:') && !s.startsWith('#');
   for (const c of cases) {
     // The text a macro names counts for the case that calls it.
-    const named = [...c.setup, ...c.steps]
-      .filter((s) => s.verb !== undefined && (s.verb.startsWith('app.') || macros[s.verb] !== undefined))
-      .flatMap((s) =>
-        [...stringsIn(s.value), ...(macros[s.verb!] ? stringsOf(macros[s.verb!], macros, new Set([s.verb!])) : [])]
-          .filter(shown)
-          .map((string) => ({ string, step: s.verb! })),
-      );
+    const named = [...c.setup, ...c.steps].flatMap((s, at) =>
+      s.verb !== undefined && (s.verb.startsWith('app.') || macros[s.verb] !== undefined)
+        ? [...stringsIn(s.value), ...(macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : [])]
+            .filter(shown)
+            .map((string) => ({ string, step: s.verb!, at }))
+        : [],
+    );
     const exact = texts
       .map((t) => ({ t, by: named.find(({ string }) => icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
       .find((h) => h.by);
     const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string }) => mentionsText(string, t.text)) })).find((h) => h.by);
-    if (hit?.by) out.push({ case: c, text: hit.t.text, file: hit.t.file, step: hit.by.step, named: hit.by.string });
+    if (hit?.by) out.push({ case: c, text: hit.t.text, file: hit.t.file, step: hit.by.step, named: hit.by.string, at: hit.by.at });
   }
   return out;
 };

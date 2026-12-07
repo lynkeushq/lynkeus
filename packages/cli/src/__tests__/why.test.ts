@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { Device } from '../device/driver.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import type { Base } from '../registry.js';
-import { duringCommand } from '../runtime.js';
+import { duringCommand, sourceHolds } from '../runtime.js';
 
 test("a failure's evidence is the requests made while the command ran, not minutes before", () => {
   const now = 1_800_000_000_000;
@@ -211,4 +211,24 @@ test('why names what a step looked for with its references filled, not the templ
   assert.equal(report.result, 'failed');
   assert.match(report.evidence?.why ?? '', /"ana_lopez" is not on screen/);
   assert.doesNotMatch(report.evidence?.why ?? '', /\{\{/);
+});
+
+test("whether the app's source holds a text: its longest word, case aside, never in the cases or tests that quote it", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-holds-'));
+  try {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+    fs.mkdirSync(path.join(root, 'i18n'));
+    fs.mkdirSync(path.join(root, 'qa'));
+    fs.writeFileSync(path.join(root, 'i18n', 'es.json'), '{ "status": { "sending": "Enviando" } }\n');
+    fs.writeFileSync(path.join(root, 'qa', 'withdraw.md'), '---\nid: w\n---\nsteps:\n  - app.see: { text: Procesando }\n');
+    git('init', '-q');
+    git('add', '.');
+    assert.equal(sourceHolds(root, 'enviando'), true);
+    assert.equal(sourceHolds(root, 'Procesando'), false);
+    // Nothing long enough to say: not told.
+    assert.equal(sourceHolds(root, 'OK $40'), undefined);
+    assert.equal(sourceHolds(os.tmpdir(), 'Procesando'), undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

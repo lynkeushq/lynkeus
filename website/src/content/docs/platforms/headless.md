@@ -43,7 +43,7 @@ You should see what it did and what to do next:
 
 ```text
 installed jest, @testing-library/react-native, lynkeus-headless (npm install --save-dev …)
-wrote cases/headless.tsx (runs index.js, which registers the default export of src/App.tsx)
+wrote lynkeus.headless.tsx (runs index.js, which registers the default export of src/App.tsx)
 made a token for this project in .lynkeus/token; the CLI and the MCP server read it
 git: .lynkeus/.gitignore keeps the token out, with runs, caches and the route map, so `git status` showing .lynkeus/ as new is expected; nothing to add to the root .gitignore
      commit: .lynkeus/.gitignore now, and lynkeus.config.json, the cases folder and .lynkeus/snapshots, funnels and lint as they appear
@@ -54,13 +54,13 @@ next: lynkeus headless start  (the app reads its API address from API_URL: set i
 
 `init` also makes the project's token in `.lynkeus/token` when there is none, because `headless start` refuses to run without one and an app tested only headless never runs `lynkeus init`.
 
-The entry goes next to your cases, in `<cases.dir>/headless.tsx`. If the project already has a `qa/headless.tsx`, that one is kept. `--entry` or `entry` in `lynkeus.config.json` choose another place.
+The entry is `lynkeus.headless.tsx` at the app's root, outside the cases folder, so nothing that reads cases mistakes it for one. A project set up by an earlier version keeps its `qa/headless.tsx` or `<cases.dir>/headless.tsx`. `--entry` or `entry` in `lynkeus.config.json` choose another place.
 
 Lynkeus finds the environment variable your app reads its API address from, by reading the source. There is no default: an app that reads none gets none. `--api-env <NAME>` (or `apiEnv` in the configuration) overrides what it found. `init` finds the root component through the app's own entry, the one that calls `registerRootComponent` or `AppRegistry.registerComponent`; otherwise pass `--component <path>`. When it finds none, it stops with `no App component found`. Add `--auto` to also insert the `auto()` call into `index.js` if you have not mounted the agent yet. `--force` overwrites an existing entry.
 
 The generated file looks like this:
 
-```tsx title="cases/headless.tsx"
+```tsx title="lynkeus.headless.tsx"
 import { installDefaultMocks, registeredApp } from 'lynkeus-headless/mocks'
 
 installDefaultMocks({
@@ -114,7 +114,7 @@ Auto-mocked by Lynkeus (installDefaultMocks):
   ✓ react-native-mmkv
   ✓ react-native-safe-area-context
 
-Mocked in cases/headless.tsx (app-specific):
+Mocked in lynkeus.headless.tsx (app-specific):
   (none beyond the Lynkeus defaults)
   network: real
 
@@ -122,7 +122,7 @@ Native modules your app's source references:
   ⚠ Updater                      src/native/Updater.ts:4  (NativeModules)
 
 1 native module(s) look unmocked. Under jest they do not exist, so
-the app can crash when it touches them. Add a mock for each in cases/headless.tsx:
+the app can crash when it touches them. Add a mock for each in lynkeus.headless.tsx:
   jest.mock('...Updater...', () => ({ /* the methods your app calls */ }))
 ```
 
@@ -231,7 +231,7 @@ Its options:
 
 Mocks for your own native modules are ordinary `jest.mock` calls in the entry, placed before the app is required:
 
-```tsx title="cases/headless.tsx"
+```tsx title="lynkeus.headless.tsx"
 jest.mock('../src/native/Updater', () => ({
   checkForUpdate: async () => ({ available: false }),
 }));
@@ -241,7 +241,7 @@ The entry's path and the API variable can live in the configuration, so you do n
 
 ```json title="lynkeus.config.json"
 {
-  "entry": "cases/headless.tsx",
+  "entry": "lynkeus.headless.tsx",
   "apiEnv": "API_URL"
 }
 ```
@@ -327,7 +327,7 @@ For those, run the same cases on a simulator or emulator. Only the way the app i
 
 Since 0.4.0, an Expo Router app runs on the headless host. It has no root component to import, since its screens are files the router loads, so the entry renders the router itself over the route files. `lynkeus headless init` writes that entry when it finds `expo-router` and an `app/` or `src/app/` folder:
 
-```tsx title="cases/headless.tsx (the end of it)"
+```tsx title="lynkeus.headless.tsx (the end of it)"
 process.env.EXPO_ROUTER_IMPORT_MODE = 'sync'
 const { getMockContext } = require('expo-router/testing-library')
 const React = require('react')

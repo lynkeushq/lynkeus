@@ -323,7 +323,7 @@ test('after expectBack (a relaunch Lynkeus made), calls wait for the app past th
 
 test('a call to an app that said it went to the background times out saying so', async () => {
   const server = await serve();
-  const app = await fakeApp(server, () => undefined);
+  const app = await fakeApp(server, () => undefined, 'secret', 'ios', { native: true });
   await server.waitForApp(2000);
   app.socket.send(JSON.stringify({ event: 'appstate', state: 'background' }));
   await new Promise((r) => setTimeout(r, 30));
@@ -334,6 +334,25 @@ test('a call to an app that said it went to the background times out saying so',
     return true;
   });
   app.socket.close();
+});
+
+test('on FastSim or headless, a background the case asked for is not another app in front: the cause is named instead', async () => {
+  for (const said of [{ native: true, commands: ['clock'] }, { native: false }]) {
+    const server = await serve();
+    const app = await fakeApp(server, () => undefined, 'secret', 'ios', said);
+    await server.waitForApp(2000);
+    app.socket.send(JSON.stringify({ event: 'appstate', state: 'background' }));
+    await new Promise((r) => setTimeout(r, 30));
+    await assert.rejects(server.call('clock', undefined, 100), (e: unknown) => {
+      assert.ok(e instanceof AgentError);
+      assert.doesNotMatch(e.message, /another app is in front/);
+      assert.match(e.message, /^clock timed out after 100ms and 50ms more: the host was still advancing its clock .*the case put it there/);
+      return true;
+    });
+    await assert.rejects(server.call('screen', undefined, 100), (e: unknown) => e instanceof AgentError && !/another app is in front/.test(e.message));
+    app.socket.close();
+    await server.close();
+  }
 });
 
 test('a call that hears nothing at all from the app waits half its timeout more, then says the JS thread was busy or stuck', async () => {

@@ -4,7 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { coverageOf, impactOf, pruneSeen, readSeen, routesNamed, UNRECORDED, walkedAndJumped, withTextScreens, withUnrecorded } from '../coverage.js';
+import {
+  coverageOf,
+  impactOf,
+  pruneSeen,
+  readSeen,
+  routesNamed,
+  UNRECORDED,
+  walkedAndJumped,
+  withTextCases,
+  withTextScreens,
+  withUnrecorded,
+} from '../coverage.js';
 import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
@@ -221,4 +232,17 @@ test('a sign-in macro or the app starting is walking; the screens of the last ru
     [...walkedAndJumped(plain, {}, undefined, { routes: ['Home', 'Detail'], steps: [{ step: 'app.press #a', route: 'Detail' }] }).walked].sort(),
     ['Detail', 'Home'],
   );
+});
+
+test('a case a changed string reaches by its text counts the screen it checks that text on, else the screens it covers', () => {
+  const withdraw = c('withdraw', [
+    { verb: 'app.nav', value: 'Home.Main' },
+    { verb: 'app.wait', value: 'Withdraw.Selector' },
+    { verb: 'app.see', value: { text: 'Choose a destination' } },
+    { verb: 'app.wait', value: 'Withdraw.Done' },
+  ]);
+  const loose = c('loose', [{ verb: 'app.see', value: { text: 'Choose a destination' } }]);
+  const cov = coverageOf([withdraw, loose], ['Home.Main', 'Withdraw.Selector', 'Withdraw.Done'], { loose: ['Home.Main'] });
+  const impact = withTextCases(impactOf([], cov), [withdraw, loose], [{ text: 'Choose a destination', file: 'i18n/en.json' }], {}, cov);
+  assert.deepEqual(Object.fromEntries(impact.cases.map((k) => [k.id, k.routes])), { loose: ['Home.Main'], withdraw: ['Withdraw.Selector'] });
 });

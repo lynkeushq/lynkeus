@@ -2564,6 +2564,20 @@ test('a wait’s anyOf takes route names as routes, and a timeout names what it 
   assert.match(report.steps[0]!.error ?? '', /Timed out waiting for any of Login, Welcome \(on Profile\.Main\)/);
 });
 
+test('a wait’s anyOf takes dotted route names as routes before any route graph exists, and the screen on show counts as known', async () => {
+  const { base } = fakeApp();
+  base.graph = () => {
+    throw new Error('No graph');
+  };
+  const dotted = parseCase('---\nid: d\n---\nsteps:\n  - app.wait: { anyOf: [Welcome.Start, Profile.Main], timeoutMs: 300 }\n', 'd.md');
+  assert.equal((await runCase(dotted, { base, config, fixtures })).result, 'passed');
+  const wait = find('wait')!;
+  assert.deepEqual(
+    argvFor(wait, { anyOf: ['Welcome.Start', 'Continue'] }, () => false),
+    ['wait', '--anyOf', 'Welcome.Start', '--anyOf', '"Continue"'],
+  );
+});
+
 test('a system view that relaunches the app sets the case’s mocks once more, not twice, and a rule its requests used is not called unmatched', async () => {
   const c = parseCase(
     '---\nid: mocked-pw\n---\nsteps:\n  - app.mock: { route: "GET /subjects/fiction.json", body: {} }\n  - app.call: { command: reset }\n  - app.press: "#refresh"\n',
@@ -2912,4 +2926,64 @@ test('app.notification with cold is unsupported on a phone, which opens an app f
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'unsupported');
   assert.match(report.steps[0]!.error!, /launch from a notification \(a Simulator, emulator or phone/);
+});
+
+test('app.see value checks what a field holds: by its target, or any field, exactly or with contains, and empty', async () => {
+  const withFields = async () => {
+    const { base } = fakeApp();
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: { testId?: string }) => Promise<unknown> };
+      screen: () => Promise<{ elements: unknown[] }>;
+    };
+    const listed = device.screen;
+    const fields = [
+      { i: 5, kind: 'input', testId: 'email', value: 'ana@example.com', enabled: true, depth: 0, frame: { x: 0, y: 100, w: 300, h: 40 } },
+      { i: 6, kind: 'input', testId: 'message', placeholder: 'Write', enabled: true, depth: 0, frame: { x: 0, y: 150, w: 300, h: 40 } },
+    ];
+    device.screen = async () => {
+      const screen = await listed();
+      screen.elements.push(...fields);
+      return screen;
+    };
+    device.server.call = async (method, params) =>
+      method === 'find' ? ((await device.screen()).elements.find((e) => (e as { testId?: string }).testId === params.testId) ?? null) : null;
+    return base;
+  };
+  const run = async (step: string) => runCase(parseCase(`---\nid: v\n---\nsteps:\n  - ${step}\n`, 'v.md'), { base: await withFields(), config, fixtures });
+  assert.equal((await run('app.see: { testId: email, value: "ana@example.com" }')).result, 'passed');
+  assert.equal((await run('app.see: { testId: message, value: "" }')).result, 'passed');
+  assert.equal((await run('app.see: { value: "ana@example.com" }')).result, 'passed');
+  assert.equal((await run('app.see: { testId: email, value: "@example", contains: true }')).result, 'passed');
+  const wrong = await run('app.see: { testId: email, value: "bob@example.com", timeoutMs: 200 }');
+  assert.equal(wrong.result, 'failed');
+  assert.match(wrong.steps[0]!.error ?? '', /\{"testId":"email"\} holds "ana@example\.com", not "bob@example\.com"/);
+  const none = await run('app.see: { value: "zzz", timeoutMs: 200 }');
+  assert.match(none.steps[0]!.error ?? '', /no field holds "zzz" \(#email holds "ana@example\.com", #message holds nothing\)/);
+  const label = await run('app.see: { testId: refresh, value: "x", timeoutMs: 200 }');
+  assert.match(label.steps[0]!.error ?? '', /is no field \(it is a button\)/);
+});
+
+test('a case calling a command the app never registers fails in a dry run at that step, and in a run before its first step', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-unregistered-'));
+  try {
+    fs.writeFileSync(path.join(app, 'qa.ts'), "qa.register('seedUser', async () => ({}))\n");
+    execFileSync('git', ['init', '-q'], { cwd: app });
+    execFileSync('git', ['add', '.'], { cwd: app });
+    const { base, calls } = fakeApp();
+    const here = { ...base, root: app };
+    const c = parseCase('---\nid: u\n---\nsteps:\n  - app.press: "#refresh"\n  - app.call: { command: storage }\n', 'u.md');
+    const dry = await runCase(c, { base: here, config, fixtures, dry: true });
+    assert.deepEqual(
+      dry.steps.map((st) => st.status),
+      ['passed', 'failed'],
+    );
+    assert.match(dry.steps[1]!.error ?? '', /^the app registers no command storage \(its source registers seedUser/);
+    const ran = await runCase(c, { base: here, config, fixtures });
+    assert.equal(ran.result, 'failed');
+    assert.match(ran.steps[0]!.error ?? '', /the app registers no command storage/);
+    assert.ok(!calls.some((call) => call.method === 'press'), 'no step ran');
+  } finally {
+    fs.rmSync(app, { recursive: true, force: true });
+  }
 });

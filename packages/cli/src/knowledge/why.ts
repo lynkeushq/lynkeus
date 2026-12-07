@@ -36,6 +36,11 @@ export type Evidence = {
   noNetwork?: boolean;
   /** The names of what the app's SDKs were told while the command ran (`error: …` when its error tracker caught one). */
   sdkEvents?: string[];
+  /**
+   * Whether a file of the app's source holds the sought text's longest word (`git grep`): false says the text is not the
+   * app's own copy now (it was renamed, or it comes from the backend). Undefined when it could not be told.
+   */
+  textInSource?: boolean;
   /** The route's screen as Lynkeus last kept it (before this failure), where a text that is gone used to stand. */
   lastSeen?: { elements: Element[]; frames: Record<string, { x: number; y: number; w: number; h: number }> };
 };
@@ -199,6 +204,34 @@ const closestText = (sought: string, els: Element[]): { text: string; testId?: s
     .sort((a, b) => b.score - a.score || b.named - a.named || b.control - a.control || a.edits - b.edits);
   const best = ranked[0];
   return best && { text: best.text, ...(best.testId ? { testId: best.testId } : {}) };
+};
+
+/**
+ * Texts the screen draws that could stand where the sought one did, for a text no file of the app holds: of its word
+ * count, letters alike, nearest in ending or beginning first ("Enviando" for "Procesando"). Texts merged into a row's
+ * label for accessibility are drawn too, so they count.
+ */
+const inItsPlace = (sought: string, els: Element[]): string[] => {
+  const want = fold(sought);
+  const count = words(want).size;
+  const digits = /\d/.test(want);
+  const shared = (a: string, b: string, from: 'start' | 'end') => {
+    let n = 0;
+    while (n < Math.min(a.length, b.length) && (from === 'start' ? a[n] === b[n] : a[a.length - 1 - n] === b[b.length - 1 - n])) n++;
+    return n;
+  };
+  return [
+    ...new Map(
+      els
+        .filter((el) => (!el.hidden || el.hidden === 'inert' || el.hidden === 'a11y') && el.kind === 'text' && el.text)
+        .map((el) => el.text!.trim())
+        .filter((t) => t !== sought && words(fold(t)).size === count && /\d/.test(t) === digits && t.length <= sought.length * 2)
+        .map((t) => [t, Math.max(shared(fold(t), want, 'end'), shared(fold(t), want, 'start'))] as const),
+    ),
+  ]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([t]) => t);
 };
 
 // An amount as a text shows it: a sign or currency before or after, digits with their separators.
@@ -389,6 +422,8 @@ const screenSince = (trace: TraceEvent[] | undefined): number | undefined => {
 
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
+  // Said after the rest: what the app reported meanwhile, when something on screen explains the failure better.
+  const asides: Finding[] = [];
   const els = e.screen.elements;
   const replied = e.requests.filter((r) => r.status !== undefined || r.error);
   // A route is judged by its latest answer alone, whatever that answer is: what came before it says nothing about the
@@ -529,9 +564,16 @@ export const explain = (e: Evidence): Finding[] => {
               ', ',
             )}${alike.length > 2 ? `, ${alike.length - 2} more` : ''}): the data came and the screen shows it; the case points at another item than the one there (which one it picks: nth, within, a filter, the order)`,
         });
-      else if (e.lastSeen) {
-        const now = replacements(text, els, e.lastSeen);
-        if (now.length) out.push({ rule: 'renamed', message: `${JSON.stringify(text)} is not on screen; ${now.join('; ')}` });
+      else if (e.lastSeen && replacements(text, els, e.lastSeen).length)
+        out.push({ rule: 'renamed', message: `${JSON.stringify(text)} is not on screen; ${replacements(text, els, e.lastSeen).join('; ')}` });
+      else if (e.textInSource === false) {
+        // No file of the app says it: the copy changed (or comes from the backend). That outranks anything the app
+        // logged meanwhile, which a screen that shows its rows did not die of.
+        const there = inItsPlace(text, els);
+        out.push({
+          rule: 'text-absent',
+          message: `${JSON.stringify(text)} is not on screen, and no file of the app's source holds it: the text was likely renamed (or comes from the backend)${there.length ? `; the screen shows ${there.map((t) => JSON.stringify(t)).join(', ')} where it may have stood` : ''}. Check the case's text against the app's copy`,
+        });
       }
       const listed = els.filter((el) => el.testId && /-\d+-item$/.test(el.testId));
       const prefix = want.slice(0, 4);
@@ -541,7 +583,11 @@ export const explain = (e: Evidence): Finding[] => {
           message: `the list shows ${listed.length} near matches and yours is not among them: the data has accumulated look-alikes and the list is capped. Search by something unique, or reset the data.`,
         });
     }
-    if (!sought && (text ?? testId) && !out.some((f) => ['near-match', 'text-changed', 'renamed', 'same-kind', 'capped-list'].includes(f.rule))) {
+    if (
+      !sought &&
+      (text ?? testId) &&
+      !out.some((f) => ['near-match', 'text-changed', 'renamed', 'same-kind', 'capped-list', 'text-absent'].includes(f.rule))
+    ) {
       const near = nearestControls(text ?? testId!, els);
       if (near.named.length)
         out.push({ rule: 'on-screen', message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}` });
@@ -549,7 +595,7 @@ export const explain = (e: Evidence): Finding[] => {
     // What the app itself reported going wrong while this ran (it threw, its error tracker caught something) beats any
     // request: a screen that gave up on a response field it expected says so here, and a 4xx it ignores says nothing.
     // A screen that shows the sought text's look-alike (a balance with another amount) did not give up: its data came.
-    const shown = out.some((f) => f.rule === 'near-match' || f.rule === 'same-kind');
+    const shown = out.some((f) => f.rule === 'near-match' || f.rule === 'same-kind' || f.rule === 'renamed' || f.rule === 'text-absent');
     const blamed = missing && target && appErrors.length > 0 && !shown;
     if (blamed)
       out.push({
@@ -560,6 +606,14 @@ export const explain = (e: Evidence): Finding[] => {
           .join(
             ', ',
           )} while this ran: the screen likely gave up and shows its error state, a toast, or went back.${READS_MISSING.test(appErrors.join(' ')) ? ' A field it reads was missing: compare the answers just before it with what the code reads.' : ''}`,
+      });
+    else if (missing && target && appErrors.length > 0 && out.some((f) => f.rule === 'text-absent' || f.rule === 'renamed'))
+      asides.push({
+        rule: 'app-error-aside',
+        message: `the app also reported ${appErrors
+          .slice(-2)
+          .map((t) => JSON.stringify(t))
+          .join(', ')} while this ran: likely background noise, as the screen shows its content`,
       });
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
@@ -708,10 +762,14 @@ export const explain = (e: Evidence): Finding[] => {
         )}${came.length > 3 ? `, ${came.length - 3} more` : ''}): the data came, so look at what the screen made of it (an empty list, a body of another shape than the app reads, a filter, a wording).${came.some((r) => r.mocked) ? ' A mocked body is the case’s own (app.mock): check it has the fields the app reads.' : ''}`,
     });
 
-  // Said whatever else is found: every request reasoning above rests on requests it may not see.
-  if (e.nativeHttp && !out.some((f) => f.rule === 'no-requests'))
+  out.push(...asides);
+  // Said whatever else is found, but for a text the app's source no longer holds: every request reasoning above rests
+  // on requests it may not see, and a renamed text owes nothing to requests.
+  if (e.nativeHttp && !out.some((f) => f.rule === 'no-requests' || f.rule === 'text-absent' || f.rule === 'renamed'))
     out.push({ rule: 'native-http', message: `${e.nativeHttp}; what is said of requests here covers only those` });
-  return out;
+  // A text no file of the app holds is the likeliest reason of all: said first, whatever else came up.
+  const absent = out.filter((f) => f.rule === 'text-absent');
+  return absent.length ? [...absent, ...out.filter((f) => f.rule !== 'text-absent')] : out;
 };
 
 export const describeWhy = (findings: Finding[]): string =>

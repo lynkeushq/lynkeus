@@ -53,7 +53,7 @@ Un FlatList o SectionList largo se desplaza hasta mostrar lo que se busca, como 
 npx lynkeus headless init --auto
 ```
 
-Esto escribe el archivo de entrada del host. Es el único lugar que conoce tu app: instala los mocks por defecto y ejecuta la entrada propia de tu app (`registerRootComponent` o `AppRegistry`). React Navigation lo encuentra solo. El archivo queda junto a tus casos, en `<cases.dir>/headless.tsx`; si ya tienes un `qa/headless.tsx`, se respeta. `entry` en la configuración o `--entry` eligen otra ruta. Con `--auto` monta además el agente como lo hace `lynkeus init`: agrega el plugin `lynkeus-agent/babel` a `babel.config.js` y la llamada a `auto()` en `index.js`, si todavía no estaba.
+Esto escribe el archivo de entrada del host. Es el único lugar que conoce tu app: instala los mocks por defecto y ejecuta la entrada propia de tu app (`registerRootComponent` o `AppRegistry`). React Navigation lo encuentra solo. El archivo es `lynkeus.headless.tsx`, en la raíz de la app y fuera de la carpeta de casos: así nada que lea casos lo confunde con uno. Si una versión anterior lo escribió en `qa/headless.tsx` o en `<cases.dir>/headless.tsx`, se queda donde está. `entry` en la configuración o `--entry` eligen otra ruta. Con `--auto` monta además el agente como lo hace `lynkeus init`: agrega el plugin `lynkeus-agent/babel` a `babel.config.js` y la llamada a `auto()` en `index.js`, si todavía no estaba.
 
 El comando encuentra tu componente `App` leyendo la entrada de la app, la que lo registra. Si no lo logra, indícalo con `--component <archivo>`.
 
@@ -126,7 +126,7 @@ En un host así, `app.relaunch` (y cualquier macro que lo use, como un `app.fres
 
 El archivo exporta `App` y, opcionalmente, un adaptador `navigation`. Su forma es esta:
 
-```tsx title="cases/headless.tsx"
+```tsx title="lynkeus.headless.tsx"
 import { installDefaultMocks } from 'lynkeus-headless/mocks';
 
 // Solo lo que lynkeus no puede adivinar: tus propios módulos nativos.

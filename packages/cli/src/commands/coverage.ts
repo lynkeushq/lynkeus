@@ -341,6 +341,8 @@ export const coverageCommands = [
         reachable === coverage.routes
           ? `${walked.length} of ${coverage.routes} screens walked to by a case (${pct}%): reached through presses, swipes, typing or back, from ${cases.length} case${cases.length === 1 ? '' : 's'}`
           : `${walked.length} of ${reachable} reachable screens walked to by a case (${pct}%): reached through presses, swipes, typing or back, from ${cases.length} case${cases.length === 1 ? '' : 's'}; ${coverage.routes - reachable} of the app's ${coverage.routes} left out, listed below`,
+        // A team's own count rarely matches: said once, so nobody reconciles the two by hand.
+        `why it can differ from a count of your own: only screens walked to count (not those a case only opens or names), out of the screens a person can reach, in this branch's route graph (${coverage.routes} routes)`,
         ...(jumped.length
           ? [
               `${jumped.length} more only jumped to (the target of an app.nav, which skips the way a person gets there), not counted as walked${next ? '' : ':'}`,
@@ -422,18 +424,13 @@ export const coverageCommands = [
         runtime,
         relative: runtime.sources.relative,
       });
-      const impact = withIdCases(
-        withTextCases(
-          impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed))),
-          read.cases,
-          texts,
-          ctx.config.cases?.macros,
-          read.coverage,
-        ),
-        read.cases,
-        ids,
-        ctx.config.cases?.macros,
-      );
+      const byCode = impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed)));
+      const byText = withTextCases(byCode, read.cases, texts, ctx.config.cases?.macros, read.coverage);
+      const impact = withIdCases(byText, read.cases, ids, ctx.config.cases?.macros);
+      // A changed string no screen imports (a translations file the app loads at start) still reaches the screens
+      // where the cases that name its text check it.
+      const codeCases = new Set(byCode.cases.map((c) => c.id));
+      const textRoutes = byText.cases.filter((c) => !codeCases.has(c.id)).flatMap((c) => c.routes);
       const own = changedCases(ctx.root, base, ctx.config, read.cases, headlessEntryOf(ctx.root, ctx.config));
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
       const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
@@ -445,7 +442,7 @@ export const coverageCommands = [
           ? ` (diffed from ${from.at.slice(0, 9)}, where this branch left ${base}; a file the working tree holds as ${base} has it is not counted)`
           : '';
       const lines = [
-        `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}${fromNote}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
+        `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}${fromNote}; they reach ${new Set([...affected.map((a) => a.route), ...textRoutes].filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
         ...(setupOnly.length ? [setupOnlyNote(setupOnly)] : []),
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
         ...(blind

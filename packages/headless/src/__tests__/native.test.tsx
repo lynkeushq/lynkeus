@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { NativeModules } from 'react-native';
 
 import { installNativeMocks, NativeMockScreen } from '../mocks/native.js';
+import { installNativeValues } from '../mocks/nativeValues.js';
 import { reset } from '../runtime.js';
 
 type Launch = () => Promise<unknown>;
@@ -20,6 +21,7 @@ const SUMSUB = {
 
 beforeAll(() => {
   installNativeMocks();
+  installNativeValues();
 });
 
 describe('nativeMocks', () => {
@@ -45,6 +47,13 @@ describe('nativeMocks', () => {
   it('answers a configured result at once', async () => {
     nativeMocks({ set: { 'SNSMobileSDKModule.launch': { result: { success: false, status: 'Failed' } } } });
     await expect((NativeModules.SNSMobileSDKModule!.launch as Launch)()).resolves.toEqual({ success: false, status: 'Failed' });
+    reset();
+  });
+
+  it('answers a library that asks TurboModuleRegistry for the module, as react-native-config does', () => {
+    nativeMocks({ set: { 'RNCConfigModule.getConfig': { result: { config: { ENV: 'dev' } }, sync: true } } });
+    const { TurboModuleRegistry } = require('react-native') as { TurboModuleRegistry: { get: (n: string) => { getConfig: () => { config: object } } | null } };
+    expect(TurboModuleRegistry.get('RNCConfigModule')?.getConfig().config).toEqual({ ENV: 'dev' });
     reset();
   });
 });

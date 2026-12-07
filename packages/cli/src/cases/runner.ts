@@ -49,7 +49,8 @@ import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, movedOnlyByItself, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
-import { readsOf } from './nativeValues.js';
+import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
+import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
 import { type Case, dig, fillParams, interpolate, matcherOf, matches, type Scope, seeded, type Step, stepOf, type StepValue } from './format.js';
@@ -504,6 +505,14 @@ const withinText = (value: unknown): void => {
  * `known` says whether a bare capitalized word is a route the app has: with an explicit `target:` key, one that is not
  * is a text (`app.wait: { target: TextField }`), where a bare scalar step value stays a route.
  */
+/**
+ * A capitalized word a case gives as a target is a route the app has, else a text ("Continue" is a button's label).
+ * A dotted name (`Welcome.Start`) is a route whether or not the route graph lists it yet, as a bare `app.wait Welcome.Start`
+ * is: no label reads like that, and a graph not built yet must not turn routes into texts.
+ */
+const readsAsText = (item: string, known?: (route: string) => boolean): boolean =>
+  !!known && isRoute(item) && !item.startsWith('route:') && !item.includes('.') && !known(item);
+
 export const argvFor = (command: Command, value: StepValue, known?: (route: string) => boolean): string[] => {
   const argv = command.name.split(' ');
   if (value === null || value === undefined) return argv;
@@ -511,8 +520,7 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   if (typeof value !== 'object' || Array.isArray(value)) return [...argv, ...(Array.isArray(value) ? value.map(String) : [String(value)])];
   const given = { ...(value as Record<string, unknown>) };
   const positionals = command.positionals ?? [];
-  if (known && typeof given.target === 'string' && isRoute(given.target) && !given.target.startsWith('route:') && !known(given.target))
-    given.target = `"${given.target}"`;
+  if (typeof given.target === 'string' && readsAsText(given.target, known)) given.target = `"${given.target}"`;
   // A case names a control by `testId` wherever a command takes a target (`wait` calls its own `what`).
   if ('testId' in given && !('target' in given) && !('testId' in (command.flags ?? {})) && positionals.some((p) => p.name === 'target' || p.name === 'what')) {
     given.target = `#${String(given.testId)}`;
@@ -547,11 +555,7 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
     // Only a repeatable flag takes a list as one value each: anywhere else a list is data (a mock's body), sent as JSON.
     else if (Array.isArray(v) && command.flags?.[flag]?.type === 'list')
       // A capitalized word in a list is a route the app has, else a text, as a single target is.
-      for (const item of v)
-        argv.push(
-          `--${flag}`,
-          typeof item === 'string' && known && isRoute(item) && !item.startsWith('route:') && !known(item) ? `"${item}"` : targetArg(item),
-        );
+      for (const item of v) argv.push(`--${flag}`, typeof item === 'string' && readsAsText(item, known) ? `"${item}"` : targetArg(item));
     else argv.push(`--${flag}`, typeof v === 'object' ? JSON.stringify(v) : String(v));
   }
   return argv;
@@ -663,6 +667,16 @@ export const settleOnWallClock = async (d: Pick<Device, 'idle' | 'screen'>, quie
     } else if (Date.now() - since >= quietMs) return;
   }
 };
+
+/**
+ * Whether a field holds `value`: all of it, exactly, or part of it with `contains`. An empty value is an empty field. A
+ * secure field is masked (`•`) on every target, so only its length can match.
+ */
+const holdsValue = (e: Element, value: string, contains: boolean) => {
+  const has = e.value ?? '';
+  return contains ? has.includes(value) : has === value;
+};
+const valueSaid = (e: Element) => (e.value ? JSON.stringify(e.value) : 'nothing');
 
 const says = (e: Element, text: string) => textOf(e).toLowerCase().includes(text.toLowerCase());
 // A text matches an element's whole text, case aside, as the agent's own targets do ("Enter your" does not pass
@@ -915,9 +929,10 @@ const SEE_KEYS = [
   'properties',
   'sdk',
   'browser',
+  'value',
 ];
 const EVENT_KEYS = ['name', 'props', 'properties', 'sdk', 'absent', 'timeoutMs', 'timeout'];
-const STATE_KEYS = /^(enabled|disabled|checked|selected|focused|editable|visible|hidden|value)$/;
+const STATE_KEYS = /^(enabled|disabled|checked|selected|focused|editable|visible|hidden)$/;
 
 /** What `app.see` or `app.event` would not read in a step's value; undefined when it reads every key. */
 export const lookProblem = (verb: 'app.see' | 'app.event', value: StepValue): string | undefined => {
@@ -1299,7 +1314,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let caseMocks: string[][] = [];
   const matchedBefore = new Set<string>();
   const ruleKey = (r: { method?: string; path?: string }) => `${r.method ?? '*'} ${r.path}`;
-  type NetList = { rules?: { method?: string; path?: string; hits?: number }[]; holds?: { method?: string; path?: string; hits?: number }[] };
+  type NetList = {
+    rules?: { method?: string; path?: string; hits?: number; times?: number }[];
+    holds?: { method?: string; path?: string; hits?: number; times?: number }[];
+  };
   // How the app's native HTTP clients answer, for the case's mocks to answer in their shape (an agent that knows them).
   const speaksNativeHttp = (d: Device | undefined) => !!d?.server.hello?.commands?.includes('nativeHttp');
   const sendShapes = async (): Promise<void> => {
@@ -1499,6 +1517,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     const target = targetIn(params);
     const text = typeof params.text === 'string' ? params.text : undefined;
+    // What a field holds (`value`), as written: a number is its digits.
+    const wanted = typeof params.value === 'string' || typeof params.value === 'number' ? String(params.value) : undefined;
     // An `absent` check is about what the app lists, or with `scroll: false` what is in the window; a positive one about
     // what a person sees, where the host draws.
     const unseen = (e: Element) => {
@@ -1532,6 +1552,23 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
         return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}`;
       }
+      if (wanted !== undefined) {
+        const field = found.kind === 'input' ? found : elements.find((e) => e.parent === found.i && e.kind === 'input');
+        if (!field)
+          return `${JSON.stringify(target)} is no field (it is a ${found.kind}): \`value\` reads what an input holds; check what it shows with \`text\``;
+        if (!holdsValue(field, wanted, params.contains === true)) return `${JSON.stringify(target)} holds ${valueSaid(field)}, not ${JSON.stringify(wanted)}`;
+      }
+    } else if (wanted !== undefined) {
+      const fields = elements.filter((e) => e.kind === 'input');
+      if (!fields.some((e) => holdsValue(e, wanted, params.contains === true)))
+        return `no field holds ${JSON.stringify(wanted)}${
+          fields.length
+            ? ` (${fields
+                .slice(0, 4)
+                .map((e) => `${e.testId ? `#${e.testId}` : (e.placeholder ?? 'a field')} holds ${valueSaid(e)}`)
+                .join(', ')})`
+            : ': the screen has no field'
+        }`;
     } else if (text !== undefined) {
       const said = elements.filter((e) => says(e, text));
       const why = said.length ? unseen(said[0]!) : undefined;
@@ -2219,7 +2256,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         else {
           const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
-          if (typeof params?.target === 'string' && isRoute(params.target) && !isKnownRoute(params.target)) await learnRoutes(d);
+          const named = [params?.target, ...(Array.isArray(params?.anyOf) ? params.anyOf : [])].filter((t): t is string => typeof t === 'string');
+          if (named.some((t) => isRoute(t) && !isKnownRoute(t))) await learnRoutes(d);
           if (config.interruptions?.length) {
             const asked: Record<string, unknown> = { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since };
             const deadline = Date.now() + (typeof asked.timeoutMs === 'number' ? asked.timeoutMs : 10_000);
@@ -3338,6 +3376,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (h.report.screenshot) for (const l of h.looks) l.screenshot = h.report.screenshot;
   };
   const firstRun = steps.length;
+  // A command the case calls that the app never registers fails the case before its first step, not at that step after
+  // the steps before it ran (and the wait for an app still registering). The source says it; an attached app's hello too.
+  const called = options.setupOnly ? [] : calledCommands(todo, config.macros).filter((n) => !HOST_COMMANDS.has(n));
+  const source = called.length ? sourceCommands(base.root) : undefined;
+  const callsMissing = async (): Promise<string | undefined> => {
+    if (!source) return undefined;
+    const registered = options.dry ? [] : ((await device().catch(() => undefined))?.server.hello?.commands ?? []);
+    return unregisteredCalls(called, source, registered);
+  };
+  const missingCall = todo.length && !failed && !setupFailed ? await callsMissing() : undefined;
   for (const [index, step] of todo.entries()) {
     if (!(held && step.verb === 'app.see')) await flush();
     stepAt = index;
@@ -3346,8 +3394,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       steps.push({ step: text, status: 'skipped', ms: 0 });
       continue;
     }
+    if (missingCall && !options.dry) {
+      steps.push({ step: text, status: 'failed', ms: 0, error: missingCall });
+      log(`  ❌ ${text}  — ${missingCall}`);
+      failed = true;
+      why = `  • ${missingCall}`;
+      continue;
+    }
     if (options.dry) {
-      const unknown = (step.on ? conditionProblem(step.on) : undefined) ?? unknownStep(step, config) ?? macroProblem(step.verb, config);
+      const unknown =
+        (step.on ? conditionProblem(step.on) : undefined) ??
+        unknownStep(step, config) ??
+        macroProblem(step.verb, config) ??
+        (missingCall && source ? unregisteredCalls(calledCommands([step], config.macros), source) : undefined);
       steps.push({ step: text, status: unknown ? 'failed' : 'passed', ms: 0, ...(unknown ? { error: unknown } : {}) });
       if (unknown) log(`  ❌ ${text}  — ${unknown}`);
       continue;
@@ -3657,6 +3716,22 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     const logbox = logboxNote(screen);
     if (logbox && !why?.includes("React Native's LogBox")) why = [`  • ${logbox}`, why].filter(Boolean).join('\n');
+    // A backend's version gate refuses every request after the first: said first, with the guessed values it read.
+    const hello = d ? helloOf(d) : undefined;
+    const answersNative = hello?.app?.runtime === 'headless' ? 'headless' : hello?.native && hello.commands?.includes('clock') ? 'fastsim' : undefined;
+    if (d?.server.connected && !away && answersNative) {
+      const requests = (await d.requests().catch(() => undefined))?.requests ?? [];
+      const gate = requests.some((r) => r.status === 417 || r.status === 426)
+        ? versionGateNote(requests, {
+            reads: report.nativeValues,
+            own: ownVersionConstants(base.root),
+            dependencies: appFacts(base.root, base.config.app).dependencies,
+            nativeMocks: config.nativeMocks,
+            host: answersNative,
+          })
+        : undefined;
+      if (gate) why = [`  • ${gate}`, why].filter(Boolean).join('\n');
+    }
     if (d?.server.connected && !away) {
       const events = await d.trace(mark).catch(() => undefined);
       const made = events?.events.flatMap((e) => (e.kind === 'request' ? [e] : [])) ?? [];

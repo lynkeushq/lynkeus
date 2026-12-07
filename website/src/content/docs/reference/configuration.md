@@ -25,7 +25,7 @@ For a value that can come from three places, flags win over the environment, and
 | App id | `--app` | `LYNKEUS_APP_ID` | `app` | none |
 | Attach timeout | `--attach-timeout` | `LYNKEUS_ATTACH_TIMEOUT_MS` | `attachTimeout` | `15000` |
 | Driver port | none | `LYNKEUS_PORT` | `port` | `8123` |
-| Headless entry | `--entry` | none | `entry` | an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` |
+| Headless entry | `--entry` | none | `entry` | `lynkeus.headless.tsx`, or an existing `qa/headless.tsx` or `<cases.dir>/headless.tsx` |
 | API variable | `--api-env` | none | `apiEnv` | the one the app's source reads, if any |
 | Lint baseline | `--baseline` | none | `lintBaseline` | none |
 
@@ -33,7 +33,7 @@ For a value that can come from three places, flags win over the environment, and
 
 ```json title="lynkeus.config.json"
 {
-  "entry": "cases/headless.tsx",
+  "entry": "lynkeus.headless.tsx",
   "apiEnv": "EXPO_PUBLIC_API_URL",
   "apiUrl": "http://127.0.0.1:3000/",
   "port": 8123,
@@ -147,7 +147,7 @@ With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `entry` | string | an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry: the file that exports your `App` for `lynkeus headless start`. |
+| `entry` | string | `lynkeus.headless.tsx`, or an existing `qa/headless.tsx` or `<cases.dir>/headless.tsx` | The headless entry: the file that exports your `App` for `lynkeus headless start`. |
 | `apiEnv` | string | detected | The environment variable your app reads its API base from. Lynkeus finds it by reading the app's source; set this only to override that. An app that reads none gets none. |
 | `apiUrl` | string | none | The local backend `headless start` gives the app under `apiEnv` when neither the environment nor `build.env` sets that variable. A FastSim bundle Lynkeus makes gets it the same way. Useful when an AI agent starts the host over MCP, since it cannot export a variable. Since 0.4.0. |
 | `live` | string[] | none | Regular expressions for the `testID`s of controls whose content changes on its own: a ticking clock, a countdown. Their text stops counting as a commit. Without this, `idle` waits out its whole timeout on every screen that shows one. |

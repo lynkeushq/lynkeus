@@ -734,7 +734,27 @@ export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'varian
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
 // input from this process, so it stops when this process does.
 // `spawn` starts it again on the same bundle and port; `mark` is how far its log reached when its app last attached.
-let exploring: { child: ChildProcess; bundle: string; port: number; release: () => Promise<void>; spawn: () => ChildProcess; mark: number } | undefined;
+let exploring:
+  | { child: ChildProcess; bundle: string; port: number; command: string; release: () => Promise<void>; spawn: () => ChildProcess; mark: number }
+  | undefined;
+
+/**
+ * What the FastSim on `port` says it supports: the one `fastsim start` keeps there, else the newest installed for
+ * `platform` (a host a case run or a person started from it). None for an older FastSim.
+ */
+export const fastsimCapabilities = (port: number | undefined, platform: string | undefined, root: string): string[] => {
+  if (exploring && exploring.port === port) return kitCapabilities(exploring.command, root);
+  const kit = platform ? installedKit(platform) : undefined;
+  if (!kit) return [];
+  try {
+    return fs
+      .readFileSync(path.join(kit, 'share', 'capabilities'), 'utf8')
+      .split(/\s+/)
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+};
 
 const exploringLog = (host: { bundle: string; port: number }) => path.join(host.bundle, 'hosts', `${host.port}.err`);
 
@@ -984,6 +1004,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         child,
         bundle,
         port,
+        command,
         spawn: start,
         mark,
         release: async () => {

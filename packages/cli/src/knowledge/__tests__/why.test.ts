@@ -511,3 +511,36 @@ test('an amount not on screen names the amount there in the same unit, and an ap
   assert.ok(!rules(found).includes('app-error'), rules(found).join(', '));
   assert.doesNotMatch(found.find((f) => f.rule === 'request-refused')?.message ?? '', /likelier cause/);
 });
+
+test('a text no file of the app holds is said first, with the texts in its place, and background errors come after it', () => {
+  const s = screen(
+    [
+      el({ testId: 'tab-Home.Main', text: 'HomeHome', hidden: 'inert' }, 0),
+      el({ kind: 'text', text: 'Activity' }, 1),
+      el({ testId: 'activity-1-item', text: 'Cash withdrawalEnviando$40' }, 2),
+      el({ kind: 'text', text: 'Cash withdrawal', hidden: 'a11y' }, 3),
+      el({ kind: 'text', text: 'Enviando', hidden: 'a11y' }, 4),
+      el({ kind: 'text', text: '$40', hidden: 'a11y' }, 5),
+      el({ testId: 'activity-2-item', text: 'Cash depositCompletado+$300' }, 6),
+      el({ kind: 'text', text: 'Completado', hidden: 'a11y' }, 7),
+    ],
+    'Home.ActivityList',
+  );
+  const found = explain({
+    screen: s,
+    requests: [{ ...req(403, 'http://x/api/account_application'), startedAt: 5 }],
+    inFlight: 0,
+    target: { text: 'Procesando' },
+    textInSource: false,
+    noNetwork: true,
+    nativeHttp: 'this app depends on some-blob-lib, a native HTTP client',
+    logs: [{ level: 'error', text: "[Tracking] Error: TypeError: Cannot read property 'line_1' of undefined" }],
+  });
+  assert.equal(found[0]?.rule, 'text-absent', rules(found).join(', '));
+  assert.match(found[0]!.message, /^"Procesando" is not on screen, and no file of the app's source holds it: .*the screen shows "Enviando", "Completado"/);
+  assert.ok(!rules(found).includes('app-error'), rules(found).join(', '));
+  assert.ok(!rules(found).includes('native-http'), rules(found).join(', '));
+  assert.ok(rules(found).indexOf('app-error-aside') > 0, rules(found).join(', '));
+  // Where the source still holds it, nothing changes.
+  assert.ok(!rules(explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Procesando' }, textInSource: true })).includes('text-absent'));
+});

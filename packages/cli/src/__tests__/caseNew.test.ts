@@ -333,6 +333,7 @@ test('case coverage lists the next screens in place of the plain list only when 
   const low = ((await coverage.run(ctx([]))) as Result).text ?? '';
   // Nothing opens DemoShowroom: left out of the figure with why, not ranked as a screen to walk to.
   assert.match(low, /^1 of 2 reachable screens walked to by a case \(50%\).*1 of the app's 3 left out, listed below$/m);
+  assert.match(low, /^why it can differ from a count of your own: only screens walked to count .*in this branch's route graph \(3 routes\)$/m);
   assert.match(low, /^1 screen no case touches$/m);
   assert.match(low, /^ {2}1 press from Welcome: About$/m);
   assert.match(low, /^1 left out of the figure, no way in: dead or dev-only/m);

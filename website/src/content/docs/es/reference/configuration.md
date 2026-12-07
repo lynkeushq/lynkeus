@@ -39,7 +39,7 @@ Este ejemplo usa todas las claves. En un proyecto real casi nunca hacen falta to
   "app": "com.example.myapp",
   "attachTimeout": 15000,
 
-  "entry": "cases/headless.tsx",
+  "entry": "lynkeus.headless.tsx",
   "apiEnv": "EXPO_PUBLIC_API_URL",
   "strictMode": false,
 
@@ -155,7 +155,7 @@ Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece mient
 
 | Clave | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `entry` | texto | un `qa/headless.tsx` que ya exista; si no, `<cases.dir>/headless.tsx` | El archivo de entrada del host sin pantalla. Lo reemplaza `--entry`. |
+| `entry` | texto | `lynkeus.headless.tsx`, salvo que ya exista `qa/headless.tsx` o `<cases.dir>/headless.tsx` | El archivo de entrada del host sin pantalla. Lo reemplaza `--entry`. |
 | `apiEnv` | texto | se detecta | La variable de entorno de la que la app lee la dirección de su API. Lynkeus la encuentra leyendo el código; fíjala solo para cambiar lo que encontró. Si la app no lee ninguna, no se supone ninguna. Lo reemplaza `--api-env`. |
 | `apiUrl` | texto | ninguno | El backend local que `headless start` le pasa a la app en la variable de `apiEnv` cuando ni el entorno ni `build.env` la definen. Los paquetes de FastSim que arma Lynkeus la reciben igual. Sirve cuando un agente de IA arranca el host por MCP, porque no puede exportar variables. Desde 0.4.0. |
 | `strictMode` | booleano | `false` | Conserva `React.StrictMode` en el host. Está apagado por defecto porque producción no lo tiene, y sus renders dobles duplican cada petición, cada commit y cada milisegundo que el host mide. |

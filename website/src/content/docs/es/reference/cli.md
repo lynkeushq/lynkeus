@@ -677,7 +677,7 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--status <code>` | El estado HTTP de la respuesta. Por defecto `200`. |
 | `--body <json>` | El cuerpo, en JSON. |
 | `--delay <ms>` | Responde después de ese tiempo. |
-| `--times <n>` | Aplica la regla solo esa cantidad de veces. |
+| `--times <n>` | Aplica la regla solo esa cantidad de veces, que va de 1 para arriba. Con `0` el comando termina con código `2`: si no quieres límite, no pases la opción. |
 | `--sticky` | Conserva la regla cuando la app se reinicia con `reset`. Sin esta opción, `reset` la borra. |
 | `--lost` | Pierde la respuesta, no la petición: la petición sale y el servidor la recibe y actúa, y a la app le llega un fallo de red. Así se prueba lo que pasa cuando la app cree que algo falló y en el servidor ya ocurrió. No se combina con `--status`, `--body` ni `--delay`: una petición perdida no tiene respuesta que moldear, y el comando termina con código `2` y lo dice. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
@@ -1797,7 +1797,7 @@ Cuando el host se cae, las últimas líneas dicen qué suele significar el error
 
 | Opción | Qué hace |
 |---|---|
-| `--entry <file>` | El archivo de entrada del host. Si no la das, se usa `entry` de la configuración; si tampoco está, un `qa/headless.tsx` que ya exista y, si no, `<cases.dir>/headless.tsx`. |
+| `--entry <file>` | El archivo de entrada del host. Si no la das, se usa `entry` de la configuración; si tampoco está, la que haya dejado una versión anterior (`qa/headless.tsx` o `<cases.dir>/headless.tsx`) y, si no hay ninguna, `lynkeus.headless.tsx`. |
 
 ```bash
 API_URL=http://127.0.0.1:3000/ npx lynkeus headless start
@@ -1813,7 +1813,7 @@ Escribe el archivo de entrada del host: los mocks por defecto y la entrada propi
 
 | Opción | Qué hace |
 |---|---|
-| `--entry <file>` | Dónde escribir la entrada. Por defecto, `entry` de la configuración; si no, un `qa/headless.tsx` que ya exista y, si no, `<cases.dir>/headless.tsx`. |
+| `--entry <file>` | Dónde escribir la entrada. Por defecto, `entry` de la configuración; si no, la que ya exista de una versión anterior (`qa/headless.tsx` o `<cases.dir>/headless.tsx`) y, si no, `lynkeus.headless.tsx` en la raíz. |
 | `--component <App.tsx>` | El archivo del componente `App`. Se encuentra solo a partir de la entrada de la app. |
 | `--api-env <NAME>` | La variable de entorno de la que la app lee la dirección de su API. Por defecto, `apiEnv` de la configuración o la variable que lee el código de la app; si no hay ninguna, no se supone ninguna. |
 | `--auto` | Además monta el agente como lo hace [`lynkeus init`](#lynkeus-init): agrega `auto()` al punto de entrada y, en una app de React Native, el plugin `lynkeus-agent/babel` a `babel.config.js`. |

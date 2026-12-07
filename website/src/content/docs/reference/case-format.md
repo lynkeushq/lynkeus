@@ -262,7 +262,7 @@ Waits for something. The value decides for what.
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `gone` | boolean | `false` | Wait until it leaves the screen. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
-| `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or an object: `{ testId }`, or `{ text, nth? }` with `nth` counted from 0. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. `gone` cannot be combined with it. |
+| `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or an object: `{ testId }`, or `{ text, nth? }` with `nth` counted from 0. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. A dotted name such as `Welcome.Main` is always a route, and the screen on show counts as a known route even before a crawl writes the route map. `gone` cannot be combined with it. |
 | `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. The swipe goes straight up or down the page and starts off any carousel. A target on another page of a horizontal pager (tabs swiped sideways, a carousel of slides) is looked for down this page first, since the same control may be further down it; then the pager is dragged a page at a time towards the target, up to 10 pages. When that does not bring it, the step fails with a note to open that page first. |
 | `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. |
 | `status` | number | any 2xx | With `request`: the status the answer must have. |
@@ -310,6 +310,7 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | `contains` | boolean | `false` | With a target that is a text: an element whose text contains it matches, inside `within` when given; `nth` counts among those. |
 | `route` | string | | The app must be on this route. |
 | `layer` | boolean or string | | `true`: a layer (a sheet, a dialog) is open over the screen. `false`: none is. A string: one is open and its `testID` contains the string. |
+| `value` | string | | What a text field holds. With a target: that field, or the field inside it. Alone: some field on screen. The whole value matches unless `contains: true`. It reads text fields only, never another component's props (a QR code's `value`). On the headless host a field reads what its `value` prop says, so an uncontrolled field may not show what was typed into it. |
 | `request` | string | | The app must have made this request, written `METHOD /path`, and it must have been answered: a request with status 0 (no network on the host, refused, aborted) fails the step and says so. |
 | `status` | number | any answer | With `request`: the status the answer must have. `status: 0` checks for a request that got no answer. |
 | `answered` | boolean | `true` | With `request`: `false` accepts a request that was only sent, answered or not. |
@@ -386,6 +387,8 @@ Runs a command the app registered with `qa.register`. See the [Agent API](/refer
 | `timeoutMs` | number (ms) | `3000` | How long `expect` has to become true. |
 
 An app registers its commands as it starts. Within 5 seconds of the app attaching (a launch, a relaunch), a command it has not registered yet is asked for again until it is there; after that, or in a release bundle that never registers it, the step fails at once and lists the commands the app did register. So a misspelled or removed command cannot pass a run. A command only one platform registers goes in an `on:` block (`has:<command>`).
+
+A case that calls a command the app's source never registers fails before its first step, in a run and in `--dry-run`: `the app registers no command X (its source registers a, b, …)`. Lynkeus reads the `qa.register` calls in the app's tracked files, and in a run also the commands the app said it has. When a name is built at run time (`qa.register(name, …)` in a loop), the source cannot say, so the check is skipped.
 
 The exception is a command of Lynkeus's own called through `app.call` (`clock`, `netmock`, `record`, `screenshot` and the like) on a host without it: that is `unsupported`.
 
@@ -507,6 +510,8 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 ### Mocked answers
 
 `app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`.
+
+`times` is how many requests the rule answers, a whole number from 1. Leave it out for a rule that answers every matching request. `times: 0` is refused, in a run and in `--dry-run`, because such a rule would answer nothing. A rule that never matched is named after the run with the likely reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request.
 
 A rule a case sets lasts until the case ends, on every target: an app reset inside the case, such as a sign-in macro that calls the app's `reset`, keeps it. Each case starts and ends with no rules. (A rule set by hand with `lynkeus mock` is still dropped by an app reset on a host unless it is `--sticky`.)
 

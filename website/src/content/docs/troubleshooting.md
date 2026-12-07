@@ -527,7 +527,7 @@ lynkeus headless needs a token (`lynkeus init` makes one in .lynkeus/token, or s
 
 ### `No … in …` (the headless entry is missing)
 
-**Why.** The host needs an entry file that exports your `App`. Without `entry` or `--entry`, Lynkeus uses `qa/headless.tsx` when it exists, and otherwise `<cases.dir>/headless.tsx` (`cases/headless.tsx` by default).
+**Why.** The host needs an entry file that exports your `App`. Without `entry` or `--entry`, Lynkeus uses `lynkeus.headless.tsx` at the app's root. An entry an earlier version wrote, `qa/headless.tsx` or `<cases.dir>/headless.tsx`, is still found and used.
 
 **Fix.** `lynkeus headless init` writes one. If yours lives elsewhere, pass `--entry` or set `entry` in `lynkeus.config.json`.
 
@@ -538,7 +538,19 @@ lynkeus headless needs a token (`lynkeus init` makes one in .lynkeus/token, or s
 - A native module that nothing provides. Lynkeus answers it empty, and each run and `lynkeus headless doctor` list it.
 - Node resolving `localhost` to IPv6 while your backend listens on IPv4 only.
 
+A request to a third-party host (an auth provider loading its settings, an analytics SDK) is refused by the network fence. It fails as a request with no network does on a device, a `TypeError` that starts `Network request failed`, so an SDK that handles being offline goes on. The host log names each refused host once.
+
 **Fix.** Run `lynkeus headless doctor` to list the native modules that still need a mock, and mock them in your entry (`--fix` writes stubs). Use `127.0.0.1` instead of `localhost` in the API address.
+
+### An "update required" gate on headless alone, with `nativeMocks` set
+
+**What you see.** The same case passes on Lynkeus FastSim, but on the headless host the app shows a forced-update sheet and the backend answered `417` or `426`.
+
+**Why.** The app's jest setup answers the module first with a unit-test mock: a file in the `__mocks__` folder beside `node_modules` (jest uses it for that package without any `jest.mock`), or a `moduleNameMapper` entry that sends the app's own wrapper of a native module to a mock file. Such a mock never reads the native module, so the version `nativeMocks` sets never reaches the app.
+
+**Fix.** Nothing, in most projects. When `nativeMocks` sets a module that such a mock hides, the host now takes the package mock back and runs the app's own wrapper in place of the mapped mock, and it says so as it starts. `lynkeus headless doctor` lists them under `nativeMocks the app's unit-test mocks answer first`. A line marked ⚠ means the host could not find the wrapper: mock that module in the headless entry with the same values.
+
+When a run on FastSim or headless stops on a `417` or `426`, its failure names the values the app likely sends as its version, which ones the host guessed (no value, or a stand-in's `9.9.9`), and the `nativeMocks` entry that sets them.
 
 ### The host crashed with a jest error
 
@@ -651,6 +663,7 @@ The errors it recognizes:
 | `… is on the screen but covered` | A sheet or an overlay is over it. | Close it, or press what covers it. |
 | `… is on the screen but disabled` | A form is not valid yet, or a request it depends on is in flight. | Wait for what it depends on. |
 | `"…" is not on screen; "…" is (the text may have changed)` | A wording, accent or case difference, or the copy changed. A second line names the uncommitted change that took the text out, when there is one. | Correct the text, or use a `testID`. |
+| `"…" is not on screen, and no file of the app's source holds it: the text was likely renamed` | The text is too far from anything on screen to read as a typo, and no tracked file of the app has it (translations included): it was renamed, or it comes from the backend. The line names the texts that stand where it may have been. An error the app logged in the background is then listed after it, as likely noise, not as the cause. | Check the case's text against the app's copy. |
 | `"…" is not on screen, but others of its kind are (…)` | Items like the one sought are on screen (product cards, list rows): the data came and is shown, and the case points at another item than the one there. Said before anything the app logged, and instead of blaming the body. | Check which item the case picks: `nth`, `within`, a filter, the order. |
 | `… is not on screen; nearest there: …` | Nothing closer explains a missing target of a press, wait, type or see, so the controls sharing words or letters with it are named; with none like it, the screen's first controls (`its controls are: …`). | Update the step to the control it means. |
 | `"…" is not on screen; file:line changed it in the working tree` | An uncommitted change took the text out, and nothing close to it is on screen. | Check the change, then update the case or the app. |
