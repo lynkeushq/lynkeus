@@ -181,12 +181,33 @@ Para que quien escribe un caso sepa qué pedirle al servidor, `commands` tambié
 | `example` | Los parámetros de una llamada que funciona, tal como un caso los escribiría. |
 | `answers` | Qué campos de la respuesta lee un paso posterior (`user_id`, `api_key`…). |
 | `changes` | `false` en un comando que solo lee. |
+| `produces` | Los estados del backend en que deja las cosas, dichos como los diría una pantalla o una petición: `["historial de préstamos", "membresía vencida"]`. |
 | `protocol` (en la respuesta) | La versión del protocolo de fixtures que habla el servidor, hoy `1`. Una versión que esta Lynkeus no conoce se rechaza. |
+
+Hay otra forma, pensada para servidores que ya responden una lista de nombres y no quieren cambiarla: dejar `commands` como está y agregar al lado un `catalog`, con una entrada por comando. Cada entrada se suma al comando del mismo nombre, y en `params` alcanza con una frase por parámetro:
+
+```json
+{
+  "commands": ["create_user", "set_subscription", "inspect"],
+  "catalog": [
+    {
+      "name": "set_subscription",
+      "summary": "Deja la suscripción del usuario en el estado pedido",
+      "params": { "user": "a qué usuario se aplica", "state": "active, expired o grace" },
+      "produces": ["suscripción vencida", "suscripción en período de gracia"],
+      "example": { "state": "expired" }
+    }
+  ]
+}
+```
+
+Conviene describirlos todos. Un agente que escribe casos solo sabe lo que el servidor le cuenta, y frente a cincuenta nombres sueltos no puede adivinar cuál arma el estado que una pantalla necesita. Con `summary` y `produces`, `lynkeus case coverage` puede sugerir un fixture para una pantalla que depende de un estado del backend (compara las palabras de la ruta, de los archivos que importa la pantalla y de la petición que volvió vacía), y `lynkeus case new` muestra los más probables con lo que hace cada uno. Son sugerencias: decide quien escribe el caso.
 
 Un servidor de antes de las descripciones, que responde solo nombres, sigue siendo válido. Dos comandos del CLI sacan partido de esto:
 
 ```bash
 npx lynkeus fixtures describe   # cada comando, qué hace y sus parámetros
+npx lynkeus fixtures describe --search préstamo   # solo los que mencionan esa palabra
 npx lynkeus fixtures check      # ¿cumple el servidor el protocolo?
 ```
 

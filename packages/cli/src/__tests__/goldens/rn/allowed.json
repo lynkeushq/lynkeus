@@ -28,8 +28,8 @@
     "now": "a01d2b54dd777127"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case.",
-    "now": "baa3d75de6a9b6e6"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search.",
+    "now": "f6878daa5870972e"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -100,12 +100,12 @@
     "now": "796d8ce8600838b4"
   },
   "surface/help/case coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each.",
-    "now": "912abd2520bbbe6f"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it.",
+    "now": "dd7a7257eb3d2bfd"
   },
   "surface/mcp/tool/case_coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each.",
-    "now": "2da1052d93404cbb"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it.",
+    "now": "a3549176255dbc45"
   },
   "surface/mcp/tool/record": {
     "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",
@@ -242,5 +242,13 @@
   "surface/mcp/tool/why": {
     "why": "why takes case, to explain one case's last failure on a server several agents share.",
     "now": "c5aa4a65144fea5f"
+  },
+  "surface/help/fixtures describe": {
+    "why": "fixtures describe prints each command's produces and example too, reads a server's catalog, and --search keeps the commands that mention given words",
+    "now": "d5274fde7ef44c8d"
+  },
+  "surface/mcp/tool/fixtures_describe": {
+    "why": "the fixtures_describe tool describes the catalog fields it prints and its search argument",
+    "now": "d41b9efaa72a350c"
   }
 }

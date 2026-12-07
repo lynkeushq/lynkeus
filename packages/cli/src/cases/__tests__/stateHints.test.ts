@@ -30,6 +30,7 @@ test('words are lower case and singular, common ones dropped', () => {
   assert.deepEqual(wordsOf('CashAdvance.Archive'), ['cash', 'advance', 'archive']);
   assert.deepEqual(wordsOf('/api/mobile/v3/cash_advances/offers'), ['cash', 'advance', 'offer']);
   assert.deepEqual(wordsOf('user list', true), ['user', 'list']);
+  assert.deepEqual(wordsOf('préstamos', true), ['prestamo']);
 });
 
 const commands = [

@@ -76,7 +76,8 @@ export const outcomeOf = (r: Pick<RequestRecord, 'method' | 'url' | 'status' | '
 };
 
 const ASSET = /\.(png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|mp4|json\.br)$/i;
-const blocks = (o: RequestOutcome): boolean => !ASSET.test(o.path) && (!!o.empty || (o.status !== undefined && o.status >= 400) || (!!o.error && o.status === undefined));
+const blocks = (o: RequestOutcome): boolean =>
+  !ASSET.test(o.path) && (!!o.empty || (o.status !== undefined && o.status >= 400) || (!!o.error && o.status === undefined));
 
 const newest = (dirs: string[]): string[] =>
   dirs
@@ -142,7 +143,10 @@ export const lastRequests = (root: string): Map<string, RequestOutcome[]> => {
   if (smoke)
     for (const f of fs.readdirSync(smoke).filter((x) => x.endsWith('.json') && x !== 'summary.json')) {
       try {
-        const d = JSON.parse(fs.readFileSync(path.join(smoke, f), 'utf8')) as { screen?: { route?: string }; requests?: (RequestRecord & { empty?: string })[] };
+        const d = JSON.parse(fs.readFileSync(path.join(smoke, f), 'utf8')) as {
+          screen?: { route?: string };
+          requests?: (RequestRecord & { empty?: string })[];
+        };
         for (const r of d.requests ?? []) add(d.screen?.route ?? f.replace(/\.json$/, ''), outcomeOf(r, 'smoke'));
       } catch {}
     }
@@ -168,6 +172,8 @@ const STOP = new Set(
 /** The words of a route, a path or a sentence, lower case and singular: `CashAdvance.Archive` → cash, advance, archive. `all` keeps common ones (api, user, list). */
 export const wordsOf = (text: string, all = false): string[] =>
   text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -209,7 +215,12 @@ export const screenWords = (graph: ScreenGraph, route: string): string[] => {
  * What a screen no case reaches seems to need: a request it made when smoke opened it, or one of a screen that leads to
  * it, that answered an error or nothing to show, newest record first; with the fixtures that may build that state.
  */
-export const stateNeed = (graph: ScreenGraph, route: string, requests: Map<string, RequestOutcome[]>, commands: FixtureCommand[] = []): StateNeed | undefined => {
+export const stateNeed = (
+  graph: ScreenGraph,
+  route: string,
+  requests: Map<string, RequestOutcome[]>,
+  commands: FixtureCommand[] = [],
+): StateNeed | undefined => {
   // A screen that leads there makes requests of its own: only one about this screen's words is taken as its state.
   const own = new Set([...wordsOf(route), ...screenWords(graph, route)]);
   const about = (o: RequestOutcome) => wordsOf(o.path).some((w) => own.has(w));

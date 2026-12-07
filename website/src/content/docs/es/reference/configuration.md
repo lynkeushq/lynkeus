@@ -265,6 +265,7 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.inspect` | texto | `inspect` | El nombre del fixture por el que `assert` lee el backend. |
 | `cases.refs` | objeto | ninguno | Qué parámetros apuntan a algo que creó un paso anterior. Ver abajo. |
 | `cases.macros` | objeto | ninguno | Pasos propios del proyecto: un nombre y la lista de pasos que representa. |
+| `cases.coverage` | objeto | ninguno | Qué pantallas entran en la cifra de `lynkeus case coverage` (`include` y `exclude`). Ver abajo. |
 | `cases.interruptions` | lista | ninguno | Lo que la app puede poner en medio de cualquier paso, y cómo quitarlo. |
 | `cases.ignoreErrorHosts` | lista de textos | ninguno | Servidores, con sus subdominios, cuyas peticiones fallidas nunca entran en la lista de errores nuevos de un caso que pasó: un servicio de geolocalización por IP, el endpoint de un SDK de analítica. Los fallos contra cualquier otro servidor que no sea el backend de la app (local, o el de `apiUrl`) recién se consideran nuevos cuando aparecen en dos pasadas seguidas. |
 | `cases.nativeHttp` | objeto | ninguno | La forma de la respuesta de un cliente HTTP nativo, para que `app.mock` responda sus llamadas. |
@@ -286,6 +287,29 @@ Los **fixtures** son los datos de prueba que un caso prepara en el backend. Lynk
 | `cwd` | texto | `.` | La carpeta desde la que se ejecuta. |
 | `env` | objeto de textos | ninguno | Variables de entorno adicionales para el comando. Se suman a las del proceso de Lynkeus. |
 | `timeoutMs` | número (ms) | `120000` | Cuánto esperar la respuesta de cada paso. |
+
+### `cases.coverage`
+
+La cifra de `lynkeus case coverage` se calcula sobre las pantallas a las que una persona puede llegar de verdad. Las que nada abre quedan fuera, en una lista aparte y con la prueba de por qué:
+
+- **dead** (muerta): ninguna llamada de navegación, enlace profundo, pestaña ni menú lateral la abre, y ninguna corrida pasó nunca por ella.
+- **dev-only** (solo desarrollo): el navegador la registra únicamente en una compilación de desarrollo (dentro de `__DEV__` o de una comprobación del entorno como `ENV !== 'production'`), o solo la abre código que corre en desarrollo.
+- **dev-menu**: solo se llega desde una opción del menú de desarrollo de React Native (`DevSettings.addMenuItem`).
+
+En la salida JSON están bajo `unreachable`. Ninguna pantalla desaparece sin decirlo, y la última palabra es tuya:
+
+```json
+{
+  "cases": {
+    "coverage": {
+      "include": ["Promo.Landing"],
+      "exclude": { "Legacy.Checkout": "solo existe para versiones de la app anteriores a la 4.0" }
+    }
+  }
+}
+```
+
+`include` vuelve a contar rutas en las que Lynkeus no encontró cómo entrar. Pasa, por ejemplo, con una pantalla que la app abre con un nombre que arma en tiempo de ejecución, como el que trae una notificación push o una respuesta del servidor; si la app navega así, la salida de la cobertura dice en qué archivos. `exclude` saca rutas de la cifra, cada una con su motivo, y las muestra junto a ese motivo. Una entrada sin motivo se sigue contando, y la salida lo avisa.
 
 ### `cases.stillIgnore`
 

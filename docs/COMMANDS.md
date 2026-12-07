@@ -840,7 +840,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 
 Which of the app’s screens the cases walk to, which they only jump to, which none touches, and which a case names that the app no longer has
 
-A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back, the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run. A screen every case reaches only as the target of `app.nav` (with only looks after it) is jumped to and counted apart (`jumped` in --json): it proves the screen renders, not that a person gets there. An `app.nav` to where a flow begins is fine: the screens the presses after it reach are walked. The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. Under 80 % walked it ends with what to walk next, cheapest first: the uncovered and jumped screens grouped under the walked screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; the presses that walk to each (`map plan --to <Route>` gives the same), or that no path is known yet and crawl finds it; and that `smoke` opens every screen in one run.
+A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back, the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run. A screen every case reaches only as the target of `app.nav` (with only looks after it) is jumped to and counted apart (`jumped` in --json): it proves the screen renders, not that a person gets there. An `app.nav` to where a flow begins is fine: the screens the presses after it reach are walked. The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. The figure is out of the screens a person can reach: one nothing opens is left out and listed with why (dead: no navigation, deep link, tab or run opens it; dev-only: registered only in a development build such as under `__DEV__` or an environment check, or opened only from React Native’s dev menu or a development-only branch); `cases.coverage.include` counts such a route back, and `cases.coverage.exclude` leaves others out, each with its reason (`unreachable`, `excluded` and `figure` in --json). Under 80 % walked it ends with what to walk next, cheapest first: the uncovered and jumped screens grouped under the walked screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; the presses that walk to each (`map plan --to <Route>` gives the same), or that no path is known yet and crawl finds it; and that `smoke` opens every screen in one run; then, for the screens behind a backend state, the request of the last runs (smoke or a case’s steps) that answered an error or nothing to show, on the screen or one that leads to it, with the fixture commands whose words match (a hint: `fixtures describe` says what each does).
 
 | Flag | |
 |---|---|
@@ -924,15 +924,16 @@ Detects the CI (GitHub Actions; GitLab CI, CircleCI, Bitrise and EAS Workflows a
 | `--force` | overwrite the workflow, or write it beside another that runs Lynkeus |
 | `--base-frames` | run the cases on pushes to the default branch too, to show a failure beside the step as it was there |
 
-### `lynkeus fixtures describe [--fresh]`
+### `lynkeus fixtures describe [--fresh] [--search <words>]`
 
 List what the project’s fixtures server can do: each command, what it makes or reads, its parameters
 
-Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints each command with its summary and parameters, for whoever writes a case. A server that answers names only shows names. What it answered last (here or before a run) is kept in .lynkeus and shown for a day without starting it; --fresh asks again.
+Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints each command with its summary, parameters, the states it produces and an example, for whoever writes a case. A server that answers names only shows names (its `catalog` describes each command: docs/FIXTURES.md). --search keeps the commands whose name, summary, params or produces share a word with it (`--search loan`). What it answered last (here or before a run) is kept in .lynkeus and shown for a day without starting it; --fresh asks again.
 
 | Flag | |
 |---|---|
 | `--fresh` | ask the server even when it described itself in the last day |
+| `--search <words>` | only the commands whose name, summary, params or produces have these words |
 
 ### `lynkeus fixtures check`
 

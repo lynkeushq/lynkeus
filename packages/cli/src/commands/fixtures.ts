@@ -102,7 +102,8 @@ export const fixturesCommands = [
       const text = shown.map(describeCommand).join('\n');
       const age = recent ? `\n(as the server described itself ${Math.round((Date.now() - recent.at) / 60_000)} min ago; --fresh asks it again)` : '';
       const bare = shown.filter((c) => !c.summary).length;
-      const nudge = bare === shown.length && shown.length > 1 ? '\n(names only: the server can describe each command in a `catalog`, see docs/FIXTURES.md)' : '';
+      const nudge =
+        bare === shown.length && shown.length > 1 ? '\n(names only: the server can describe each command in a `catalog`, see docs/FIXTURES.md)' : '';
       return {
         text: d.down ? `${text}\n(the server cannot serve now: ${d.down})` : `${text}${age}${nudge}`,
         json: search ? { ...d, details: shown, commands: shown.map((c) => c.name), search } : d,

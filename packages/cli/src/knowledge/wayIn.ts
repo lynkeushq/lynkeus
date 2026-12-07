@@ -170,10 +170,7 @@ const insideDevMenu = (node: Node): boolean => node.getAncestors().some((a) => N
 export const collectRouteMentions = (source: SourceFile, routes: ReadonlySet<string>, file: string): RouteMention[] => {
   const out: RouteMention[] = [];
   const seen = new Set<string>();
-  for (const literal of [
-    ...source.getDescendantsOfKind(SyntaxKind.StringLiteral),
-    ...source.getDescendantsOfKind(SyntaxKind.NoSubstitutionTemplateLiteral),
-  ]) {
+  for (const literal of [...source.getDescendantsOfKind(SyntaxKind.StringLiteral), ...source.getDescendantsOfKind(SyntaxKind.NoSubstitutionTemplateLiteral)]) {
     const to = literal.getLiteralValue();
     if (!routes.has(to)) continue;
     const how = howItOpens(literal);

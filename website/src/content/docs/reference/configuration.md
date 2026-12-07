@@ -259,6 +259,7 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.refs` | object of strings | none | Which step parameters point at what an earlier step made. See below. |
 | `cases.start` | string | none | The route a case begins on, such as the first screen a signed-in person sees. `lynkeus case new` draws its way to the case's screen from here when `--from` is not given. |
 | `cases.macros` | object | none | Steps of your own: a name, and the list of steps it stands for. |
+| `cases.coverage` | object | none | What `lynkeus case coverage` counts in its figure: `include` and `exclude`. See below. |
 | `cases.interruptions` | array | none | What the app may put in the way of any step, and the steps that get past it. |
 | `cases.ignoreErrorHosts` | array of strings | none | Hosts (subdomains included) whose failed requests a run does not list among a passing case's new errors, such as a geo-IP lookup or an analytics endpoint. A failure on any other host besides the app's backend (local, or `apiUrl`'s host) counts as new only once two passes in a row met it. |
 | `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
@@ -267,6 +268,26 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.stillIgnore` | array of strings | none | Elements that move on their own (`#testId` or text), left out when a host run checks that a step's frame is still. |
 | `cases.serverEvents` | object | none | A fixture that says what the backend told its own analytics during each step, for reports. |
 | `cases.appEvents` | object | none | The service the app's own event list feeds, so a report names it instead of "App". |
+
+### `cases.coverage`
+
+`lynkeus case coverage` gives its figure out of the screens a person can actually reach. A screen nothing opens is left out of it and listed with the evidence: **dead** when no navigation call, deep link, tab or drawer item opens it and no run has ever gone there, **dev-only** when the navigator registers it only in a development build (under `__DEV__`, or a check of the environment such as `ENV !== 'production'`) or only a development-only branch opens it, and **dev-menu** when only an item of React Native's dev menu (`DevSettings.addMenuItem`) does. The JSON output keeps them under `unreachable`.
+
+Nothing leaves the figure silently, and you decide in the end:
+
+```json
+{
+  "cases": {
+    "coverage": {
+      "include": ["Promo.Landing"],
+      "exclude": { "Legacy.Checkout": "kept only for app versions before 4.0; removed next quarter" }
+    }
+  }
+}
+```
+
+- `include` counts routes back that Lynkeus found no way into: one the app opens from a value computed at runtime, such as a push notification's payload or a server answer. When the app navigates to such computed routes, the coverage output says where.
+- `exclude` leaves routes out of the figure, each with a reason, and lists them with it. An entry without a reason is still counted, and the output says so.
 
 ### `cases.stillIgnore`
 

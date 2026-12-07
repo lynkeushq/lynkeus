@@ -1359,9 +1359,11 @@ A screen counts as touched when a case goes to it (`app.nav`), waits for it (`ap
 
 The figure it leads with is the screens walked to: reached after something a person does, such as a press, a swipe, typing, back, the app starting or a sign-in macro. It reads that from the steps and from the screen after each step of the last passing run. A screen that every case reaches only as the target of `app.nav`, with only looks after it, is jumped to. It gets a line of its own and `jumped` in `--json` (beside `walked`), because opening a screen directly shows that it renders, not that a person can get there. An `app.nav` to the screen where a flow begins is fine: the screens that the presses after it reach are walked.
 
+The figure is out of the screens a person can reach. A screen nothing opens is left out of it and listed with the evidence: dead when no navigation call, deep link, tab or drawer item opens it and no run went there; dev-only when the navigator registers it only in a development build (under `__DEV__` or an environment check) or only a development-only branch opens it; dev-menu when only an item of React Native's dev menu does. If the app also navigates to routes it computes at runtime (a push payload, say), the output says where, since one of those may open a screen listed as dead. [`cases.coverage`](/reference/configuration/#casescoverage) counts a route back (`include`) or leaves one out with a reason (`exclude`). `--json` has `figure`, `unreachable` and `excluded`. The route graph learned this in format 3, so an older one is rebuilt first.
+
 When three or more case files open their setup or their steps with the same app steps (two or more, the same but for key order, spacing and `timeoutMs`), it ends with one hint: the cases, how many steps, and the entry to put under `cases.macros` so each case calls them in one step. If a declared macro already has those steps, the hint names it. Without such a repetition there is no hint.
 
-Under 80 % walked, it ends with what to walk next, cheapest first, in place of the plain lists. Each line groups the untouched and jumped screens one, two or three presses from the same walked screen (with no case yet, from `cases.start` or the first screen), as the route graph and the edges `crawl` recorded know the way, and names the macro that lands on that screen. Then, under `walk it:`, it gives for each one the presses that walk there from a walked screen, as [`map plan --to <Route>`](#lynkeus-map-plan) gives them. It never writes a case. The screens no known way reaches come last: `crawl` from a covered screen finds their presses, and those that need data or a backend state you cannot produce are the ones to report. The last line says that `smoke` opens every screen in one run, when the only question is whether each one opens. `--json` has the same under `next`.
+Under 80 % walked, it ends with what to walk next, cheapest first, in place of the plain lists. Each line groups the untouched and jumped screens one, two or three presses from the same walked screen (with no case yet, from `cases.start` or the first screen), as the route graph and the edges `crawl` recorded know the way, and names the macro that lands on that screen. Then, under `walk it:`, it gives for each one the presses that walk there from a walked screen, as [`map plan --to <Route>`](#lynkeus-map-plan) gives them. It never writes a case. The screens no known way reaches come last: `crawl` from a covered screen finds their presses, and those that need data or a backend state you cannot produce are the ones to report. The last line says that `smoke` opens every screen in one run, when the only question is whether each one opens. `--json` has the same under `next`. After it, the screens that seem to sit behind a backend state: for each, the request of the last runs (the newest `smoke` run, or the steps of the newest case runs) that answered an error or nothing to show, such as `[]` or an object whose lists are all empty, on the screen itself or on a screen whose file opens it, and the fixture commands whose name, summary or `produces` share the rarer words of the screen, its files and that request. Those fixtures are a guess for you to check with `fixtures describe`; `--json` has them under `needs`.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -1495,16 +1497,17 @@ Proposes how CI runs the cases on each pull request: the CI found (GitHub Action
 ### `lynkeus fixtures describe`
 
 ```bash
-lynkeus fixtures describe [--fresh]
+lynkeus fixtures describe [--fresh] [--search <words>]
 ```
 
-Lists what the project's fixtures server can do: each command, what it makes or reads, and its parameters. It is for whoever writes a case.
+Lists what the project's fixtures server can do: each command, what it makes or reads, its parameters, the backend states it produces and an example. It is for whoever writes a case.
 
-It starts the command that `cases.fixtures` names and asks `lynkeus.describe`. A server that answers with names only shows names. What the server answered is kept in `.lynkeus` and shown for a day without starting the server again.
+It starts the command that `cases.fixtures` names and asks `lynkeus.describe`. A server that answers with names only shows names, and a note that a `catalog` would describe them (see [Fixtures](/guides/fixtures/#describe-what-each-fixture-does)). What the server answered is kept in `.lynkeus` and shown for a day without starting the server again.
 
 | Flag | Meaning |
 |---|---|
 | `--fresh` | Ask the server even when it described itself in the last day. |
+| `--search <words>` | Only the commands whose name, summary, params or `produces` have one of these words, plural or singular alike. |
 
 ### `lynkeus fixtures check`
 

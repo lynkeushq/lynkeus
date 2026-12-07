@@ -236,6 +236,26 @@ A server that is running but cannot serve, because its database is down for exam
 | `example` | The params of one call that works, as a case would write them. |
 | `answers` | What its answer carries that a later step reads, such as `user_id`. |
 | `changes` | `false` for a fixture that only reads. |
+| `produces` | The backend states it leaves behind, in the words a screen or a request would use: `["loan history", "expired membership"]`. |
+
+If you would rather keep `commands` a plain list of names, which every Lynkeus version reads, describe the commands in a `catalog` beside it. Each entry is merged into the command of the same name, and a param can be just a sentence:
+
+```json
+{
+  "commands": ["create_user", "set_subscription", "inspect"],
+  "catalog": [
+    {
+      "name": "set_subscription",
+      "summary": "Puts the user's subscription in a state",
+      "params": { "user": "the user it applies to", "state": "active, expired or grace" },
+      "produces": ["expired subscription", "subscription in grace"],
+      "example": { "state": "expired" }
+    }
+  ]
+}
+```
+
+Describe every command, not just a few. An agent that writes cases for you sees only what the server tells it: with fifty bare names it cannot tell which one builds the state a screen needs, so it guesses or gives up on fixtures. With a summary and `produces`, `lynkeus case coverage` can point at a fixture when a screen sits behind a backend state (it matches the words of the screen, the files it imports and the request that came back empty), and `lynkeus case new` lists the likely ones with what they do. Those are suggestions; whoever writes the case decides.
 
 `protocol` is the version of the fixtures protocol the server speaks, `1` today. A server that leaves it out is taken to speak this one.
 
@@ -243,6 +263,7 @@ Two commands read the description:
 
 ```bash
 npx lynkeus fixtures describe   # every fixture, with its summary and parameters
+npx lynkeus fixtures describe --search loan   # only the fixtures whose name, summary, params or produces mention it
 npx lynkeus fixtures check      # whether the server keeps the protocol
 ```
 

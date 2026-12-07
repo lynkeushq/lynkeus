@@ -1374,9 +1374,11 @@ Una pantalla cuenta como tocada cuando un caso va a ella (`app.nav`), la espera 
 
 La cifra con la que empieza son las pantallas a las que se llega caminando, es decir, después de algo que haría una persona: tocar, deslizar, escribir, volver atrás, abrir la app o pasar por una macro de inicio de sesión. Lo deduce de los pasos y de la pantalla en que quedó la app tras cada paso de la última ejecución aprobada. Si todos los casos llegan a una pantalla solo como destino de `app.nav`, y después solo miran, esa pantalla está alcanzada con un salto: va en una línea aparte y en `jumped` dentro de `--json` (junto a `walked`). Abrirla de golpe demuestra que se dibuja, no que alguien sepa llegar. Saltar con `app.nav` a la pantalla donde empieza un recorrido no es problema: las pantallas a las que llevan los toques siguientes cuentan como caminadas.
 
+La cifra se calcula sobre las pantallas a las que una persona puede llegar. Las que nada abre quedan fuera y se listan con la evidencia: muerta (dead) si ninguna navegación, enlace profundo, pestaña o menú lateral la abre y ninguna corrida pasó por ella; solo de desarrollo (dev-only) si el navegador la registra únicamente en compilaciones de desarrollo (bajo `__DEV__` o una comprobación del entorno) o solo la abre código de desarrollo; menú de desarrollo (dev-menu) si solo se llega desde una opción del menú de desarrollo de React Native. Cuando la app además navega a rutas cuyo nombre arma en tiempo de ejecución (con lo que trae una push, por ejemplo), la salida dice dónde, porque alguna de esas puede abrir una pantalla marcada como muerta. Con [`cases.coverage`](/es/reference/configuration/#casescoverage) vuelves a contar una ruta (`include`) o sacas otra explicando por qué (`exclude`). En `--json` están `figure`, `unreachable` y `excluded`. El grafo de rutas guarda esto desde el formato 3; uno anterior se rehace antes.
+
 Si tres o más archivos de casos abren su `setup` o sus pasos con los mismos pasos de la app (dos como mínimo; da igual el orden de las claves, los espacios y `timeoutMs`), termina con un aviso: qué casos, cuántos pasos y la entrada para `cases.macros` que los reúne en un paso. Si una macro declarada ya tiene esos pasos, el aviso la nombra. Sin repetición no hay aviso.
 
-Si menos del 80 % de las pantallas se alcanzan caminando, en lugar de las listas simples termina con qué recorrer después, empezando por lo más barato. Cada línea junta las pantallas sin tocar o alcanzadas con un salto que están a uno, dos o tres toques de una misma pantalla a la que ya se llega caminando (si todavía no hay casos, de `cases.start` o de la primera pantalla), según el grafo de rutas y los caminos que registró `crawl`, y nombra la macro que deja la app en esa pantalla. Debajo de `walk it:` da, para cada una, los toques que llevan hasta ella desde una pantalla caminada, los mismos que da [`map plan --to <Ruta>`](#lynkeus-map-plan). No escribe ningún caso. Al final van las pantallas a las que no se conoce camino: `crawl` desde una pantalla cubierta encuentra los toques, y las que necesitan datos o un estado del backend que no puedes generar son las que hay que informar. La última línea recuerda que `smoke` abre todas las pantallas en una sola ejecución, para cuando solo importa que cada una abra. Con `--json` lo mismo va en `next`.
+Si menos del 80 % de las pantallas se alcanzan caminando, en lugar de las listas simples termina con qué recorrer después, empezando por lo más barato. Cada línea junta las pantallas sin tocar o alcanzadas con un salto que están a uno, dos o tres toques de una misma pantalla a la que ya se llega caminando (si todavía no hay casos, de `cases.start` o de la primera pantalla), según el grafo de rutas y los caminos que registró `crawl`, y nombra la macro que deja la app en esa pantalla. Debajo de `walk it:` da, para cada una, los toques que llevan hasta ella desde una pantalla caminada, los mismos que da [`map plan --to <Ruta>`](#lynkeus-map-plan). No escribe ningún caso. Al final van las pantallas a las que no se conoce camino: `crawl` desde una pantalla cubierta encuentra los toques, y las que necesitan datos o un estado del backend que no puedes generar son las que hay que informar. La última línea recuerda que `smoke` abre todas las pantallas en una sola ejecución, para cuando solo importa que cada una abra. Con `--json` lo mismo va en `next`. Después vienen las pantallas que parecen depender de un estado del backend. Para cada una dice qué petición de las últimas corridas (la de `smoke` más reciente o los pasos de las corridas de casos más nuevas) respondió con error o sin nada que mostrar, como `[]` o un objeto con todas sus listas vacías, sea en esa pantalla o en una cuyo archivo la abre. También sugiere los fixtures cuyo nombre, resumen o `produces` comparten las palabras menos comunes de la pantalla, de sus archivos y de esa petición. Es una suposición que conviene revisar con `fixtures describe`; en `--json` va bajo `needs`.
 
 | Opción | Qué hace |
 |---|---|
@@ -1501,16 +1503,17 @@ Propone cómo ejecutar los casos en CI en cada pull request: qué CI encontró (
 ### `lynkeus fixtures describe`
 
 ```bash
-lynkeus fixtures describe [--fresh]
+lynkeus fixtures describe [--fresh] [--search <palabras>]
 ```
 
 Lista lo que sabe hacer el servidor de fixtures del proyecto: cada comando, qué crea o lee y sus parámetros. Es lo que hace falta mirar antes de escribir un caso.
 
-Arranca el comando que nombra `cases.fixtures`, le pregunta `lynkeus.describe` e imprime cada comando con su resumen y sus parámetros. Un servidor que solo responde nombres muestra solo nombres. Lo último que respondió (aquí o antes de una ejecución) se guarda en `.lynkeus` y se muestra durante un día sin arrancar el servidor.
+Arranca el comando que nombra `cases.fixtures`, le pregunta `lynkeus.describe` e imprime cada comando con su resumen, sus parámetros, los estados que deja (`produces`) y un ejemplo. Un servidor que solo responde nombres muestra solo nombres, con una nota de que un `catalog` los describiría (ver [Fixtures](/es/guides/fixtures/)). Lo último que respondió (aquí o antes de una ejecución) se guarda en `.lynkeus` y se muestra durante un día sin arrancar el servidor.
 
 | Opción | Qué hace |
 |---|---|
 | `--fresh` | Le pregunta al servidor aunque se haya descrito en el último día. |
+| `--search <palabras>` | Solo los comandos que tienen alguna de esas palabras en el nombre, el resumen, los parámetros o `produces`, en singular o plural. |
 
 ### `lynkeus fixtures check`
 
