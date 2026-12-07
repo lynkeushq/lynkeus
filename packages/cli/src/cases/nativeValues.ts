@@ -193,7 +193,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
           : 'its spec declares it a constant, and it read as true (a function)'
         : r.property === undefined
           ? 'the module is not there: it read as undefined'
-          : 'it read as undefined';
+          : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? ', a constant: one the app sends on (a version in a request header) reaches the backend as "undefined", which may refuse it' : ''}`;
     return `  • your app read ${what} on ${r.platform}, which ${HOST[r.host]} does not know; ${outcome}`;
   });
   const properties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];

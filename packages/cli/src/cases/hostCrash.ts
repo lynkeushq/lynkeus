@@ -94,3 +94,22 @@ export const hostNativeHints = (log: string | undefined, mark = 0, root?: string
 
 /** The native call a host hint names (`CameraDevices.getConstants()`), for a line that lists them. */
 export const hintedCall = (hint: string): string => /([\w$]+\.[\w$]+\(\))/.exec(hint)?.[1] ?? hint.split(' ')[0]!;
+
+const NATIVE_REQUEST = /\[native-values\] a request to (\S+) sends ([^:\n]+): ([^\n]*)/g;
+
+/**
+ * The requests a FastSim host's log says carry a native value it does not know (`X-BundleVersion: undefined`), one per
+ * header, each with the constants that may have put it there and the nativeMocks entry the host suggests. A backend
+ * that refuses such a request (a 417 on every call) gives no other sign that a guessed constant is the cause.
+ */
+export const nativeRequestHints = (log: string | undefined, mark = 0): string[] => {
+  const said = logSince(log, mark);
+  if (!said) return [];
+  const hints = new Map<string, string>();
+  for (const [, url, header, rest] of said.matchAll(NATIVE_REQUEST)) {
+    const name = header!.trim();
+    if (hints.has(name.toLowerCase())) continue;
+    hints.set(name.toLowerCase(), `${name}: ${rest!.trim()} (in a request to ${url})`.slice(0, 500));
+  }
+  return [...hints.values()];
+};

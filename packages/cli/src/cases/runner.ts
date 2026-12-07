@@ -5,7 +5,7 @@
  * logs in or what a user is belongs to the project, as macros and fixtures.
  */
 import { browsersOpened, isBrowser, logMark } from './browsers.js';
-import { appCrashed, hostNativeHints } from './hostCrash.js';
+import { appCrashed, hostNativeHints, nativeRequestHints } from './hostCrash.js';
 import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -221,6 +221,8 @@ export type CaseReport = {
   nativeValues?: RunNativeValue[];
   /** The native calls the host's own log says it answered nothing for, each with how to answer it in cases.nativeMocks. */
   hostHints?: string[];
+  /** The request headers the host's log says carry a native value it does not know, each with the nativeMocks entry. */
+  nativeRequests?: string[];
   /** A GIF of the seconds before the failure, an absolute path, cut from the film. */
   gif?: string;
   /** The case's film, an absolute path, where the host films. */
@@ -3940,6 +3942,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const browsers = options.dry ? [] : browsersOpened(options.hostLog, browserMark);
   const hostHints = options.dry ? [] : hostNativeHints(options.hostLog, browserMark, base.root);
   if (hostHints.length) report.hostHints = hostHints;
+  const nativeRequests = options.dry ? [] : nativeRequestHints(options.hostLog, browserMark);
+  if (nativeRequests.length) report.nativeRequests = nativeRequests;
   if (browsers.length) {
     report.browsers = browsers;
     log(`  ↪ the app opened an in-app browser: ${browsers.join(', ')}`);
@@ -4057,6 +4061,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             ...(broke.error ? { error: broke.error } : {}),
             ...(report.evidence?.screen ? { screen: report.evidence.screen } : {}),
             ...(report.hostHints ? { hostHints: report.hostHints } : {}),
+            ...(report.nativeRequests ? { nativeRequests: report.nativeRequests } : {}),
             ...(report.evidence?.why ? { why: report.evidence.why } : {}),
             ...(report.evidence?.requests?.length ? { requests: report.evidence.requests } : {}),
           }

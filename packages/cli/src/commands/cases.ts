@@ -345,6 +345,7 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   }
   // Said only in the host's own log, and often the cause of an error that names nothing native.
   if (report.hostHints?.length) lines.push('— the host answered nothing for (its log):', ...report.hostHints.map((h) => `    ${h}`));
+  if (report.nativeRequests?.length) lines.push(`— ${NATIVE_REQUESTS_HEAD}:`, ...report.nativeRequests.map((h) => `    ${h}`));
   if (report.warnings?.length) lines.push(...report.warnings.map((w) => `⚠ ${w}`));
   return lines.join('\n');
 };
@@ -1734,6 +1735,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
     ...hostHintsNote(reports),
+    ...nativeRequestsNote(reports),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
     ...infrastructureNote(reports),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
@@ -1815,6 +1817,33 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     return { code, reports, notes: told };
   }
   return { text: summary, json: reports, code, reports, notes: told };
+};
+
+export const NATIVE_REQUESTS_HEAD = 'a native value the host does not know reaches what the app sends (its log)';
+
+/**
+ * The request headers the hosts of a run said carry a native value they do not know, on one line (what `brief` keeps),
+ * then each with the cases it came up in. Such a request may be refused by the backend (a version gate's 417): the
+ * constant is the cause of every failure after it.
+ */
+export const nativeRequestsNote = (reports: Pick<CaseReport, 'id' | 'nativeRequests'>[]): string[] => {
+  const said = new Map<string, { hint: string; cases: string[] }>();
+  for (const r of reports)
+    for (const hint of r.nativeRequests ?? []) {
+      const header = hint.slice(0, hint.indexOf(':'));
+      const seen = said.get(header) ?? { hint, cases: [] };
+      seen.cases.push(r.id);
+      said.set(header, seen);
+    }
+  if (!said.size) return [];
+  return [
+    [
+      `⚠ ${[...said.keys()].join(', ')} carr${said.size === 1 ? 'ies' : 'y'} a native value the host does not know (said only in its log): give the constant in cases.nativeMocks, or the backend may refuse every request`,
+      ...[...said.values()].map(
+        ({ hint, cases }) => `  ${hint} (${cases.length > 3 ? `${cases.slice(0, 3).join(', ')} and ${cases.length - 3} more` : cases.join(', ')})`,
+      ),
+    ].join('\n'),
+  ];
 };
 
 /**

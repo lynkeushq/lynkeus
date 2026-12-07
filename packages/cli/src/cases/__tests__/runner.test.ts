@@ -3124,7 +3124,7 @@ test('app.press with a target and a text presses that text inside the target', a
   const c = parseCase('---\nid: scoped\n---\nsteps:\n  - app.press: { target: "#refresh", text: "Refresh" }\n', 'scoped.md');
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'passed', report.steps[0]!.error);
-  const { text, within } = calls.find((x) => x.method === 'press')?.params as { text?: string; within?: unknown };
+  const { text, within } = calls.find((x) => x.method === 'press')!.params as { text?: string; within?: unknown };
   assert.deepEqual({ text, within }, { text: 'Refresh', within: { testId: 'refresh' } });
 });
 

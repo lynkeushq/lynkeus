@@ -153,6 +153,8 @@ export type KeptFailure = {
   screen?: string;
   /** The native calls the host's log says it answered nothing for, with how to answer them. */
   hostHints?: string[];
+  /** The request headers the host's log says carry a native value it does not know. */
+  nativeRequests?: string[];
 };
 type Unrun = { case: string; target?: string; stopped: string };
 type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
@@ -296,6 +298,9 @@ export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonl
     ...screen,
     why,
     ...(kept.hostHints?.length ? ['  the host answered nothing for (its log):', ...kept.hostHints.map((h) => `    ${h}`)] : []),
+    ...(kept.nativeRequests?.length
+      ? ['  a native value the host does not know reaches what the app sends (its log):', ...kept.nativeRequests.map((h) => `    ${h}`)]
+      : []),
     requests,
     '  (as the run read it at the failure)',
   ]
