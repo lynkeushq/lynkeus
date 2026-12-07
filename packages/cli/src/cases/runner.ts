@@ -1000,7 +1000,10 @@ const SEE_KEYS = [
   'sdk',
   'browser',
   'value',
+  'enabled',
 ];
+// Read only with `event`: on their own they check nothing (`props: { disabled: true }` passed whatever the control was).
+const EVENT_ONLY_KEYS = ['props', 'properties', 'sdk'];
 const EVENT_KEYS = ['name', 'props', 'properties', 'sdk', 'absent', 'timeoutMs', 'timeout'];
 const STATE_KEYS = /^(enabled|disabled|checked|selected|focused|editable|visible|hidden)$/;
 
@@ -1008,11 +1011,22 @@ const STATE_KEYS = /^(enabled|disabled|checked|selected|focused|editable|visible
 export const lookProblem = (verb: 'app.see' | 'app.event', value: StepValue): string | undefined => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const known = verb === 'app.see' ? SEE_KEYS : EVENT_KEYS;
-  const unknown = Object.keys(value).filter((k) => !known.includes(k));
-  if (unknown.length === 0) return undefined;
-  const state = unknown.some((k) => STATE_KEYS.test(k))
-    ? `; it checks no state: \`app.wait: { target, enabled: true }\` waits until a control is present, enabled and taking touches`
-    : '';
+  const keys = Object.keys(value);
+  const unknown = keys.filter((k) => !known.includes(k));
+  const stateHint =
+    '`enabled: false` checks a control is there and disabled, `enabled: true` that it is enabled; `app.wait: { target, enabled: true }` waits until it is';
+  if (unknown.length === 0) {
+    const v = value as Record<string, unknown>;
+    if (verb === 'app.see' && 'enabled' in v && typeof v.target !== 'string' && v.testId === undefined)
+      return 'app.see enabled checks one control: name it with target or testId (app.see: { testId: submit, enabled: false })';
+    const loose = verb === 'app.see' && !('event' in value) ? keys.filter((k) => EVENT_ONLY_KEYS.includes(k)) : [];
+    if (!loose.length) return undefined;
+    const props = v.props ?? v.properties;
+    const state =
+      props && typeof props === 'object' && Object.keys(props).some((k) => STATE_KEYS.test(k)) ? `; a control's state is not a prop here: ${stateHint}` : '';
+    return `app.see ${loose.join(', ')} check${loose.length === 1 ? 's' : ''} an analytics event's properties and needs event (app.see: { event, props }); without it nothing is checked${state}`;
+  }
+  const state = unknown.some((k) => STATE_KEYS.test(k)) ? `; ${verb === 'app.see' ? stateHint : `it checks no state: ${stateHint}`}` : '';
   return `${verb} has no ${unknown.join(', ')} (it takes ${known.join(', ')})${state}`;
 };
 
@@ -1647,6 +1661,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const why = unseen(found);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (params.absent !== true && found.covered && found.coveredBy !== undefined) coveredSeen(target, found, screen.elements);
+      if (typeof params.enabled === 'boolean' && params.absent !== true && found.enabled !== params.enabled)
+        return `${JSON.stringify(target)} is ${found.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}`;
     } else if (target) {
       const found = (await d.server.call('find', target)) as Element | null;
       note(found ?? hiddenMatch(screen, target), screen.window, screen.elements);
@@ -1663,6 +1679,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
         return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}`;
       }
+      if (typeof params.enabled === 'boolean' && params.absent !== true && listed.enabled !== params.enabled)
+        return `${JSON.stringify(target)} is ${listed.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}`;
       if (wanted !== undefined) {
         const field = found.kind === 'input' ? found : elements.find((e) => e.parent === found.i && e.kind === 'input');
         if (!field)

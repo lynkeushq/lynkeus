@@ -5,7 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { CaseReport } from './runner.js';
+import type { StepReport } from './runner.js';
+
+type Steps = { steps: Pick<StepReport, 'screenshot' | 'status'>[] };
 
 export const CONTACT_SHEET = 'contact.jpg';
 
@@ -19,7 +21,7 @@ const GAP = 6;
 type Frame = { steps: number[]; file: string; failed: boolean };
 
 /** Each frame once, with the steps that share it (a look at an unchanged screen keeps the frame before). */
-export const framesFor = (report: Pick<CaseReport, 'steps'>): Frame[] => {
+export const framesFor = (report: Steps): Frame[] => {
   const out: Frame[] = [];
   report.steps.forEach((step, i) => {
     if (!step.screenshot || !fs.existsSync(step.screenshot)) return;
@@ -68,7 +70,7 @@ const svg = (width: number, text: string, failed: boolean) =>
   );
 
 /** Writes `<dir>/contact.jpg` for one case's frames; undefined when there are none or the image tools are missing. */
-export const contactSheet = async (report: Pick<CaseReport, 'steps'>, dir: string): Promise<{ file: string; frames: number; bytes: number } | undefined> => {
+export const contactSheet = async (report: Steps, dir: string): Promise<{ file: string; frames: number; bytes: number } | undefined> => {
   const frames = framesFor(report);
   const sharp = frames.length ? await load() : undefined;
   if (!sharp) return undefined;

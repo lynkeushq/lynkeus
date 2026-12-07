@@ -12,8 +12,9 @@ import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
-import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
+import { type CaseReport, type StepReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
 import { type SuiteReport, targetSlug, type TargetName } from '../cases/onTargets.js';
+import type { RunCase } from 'lynkeus-protocol';
 import { define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
 
@@ -183,13 +184,49 @@ export const caseResults = (runs: TargetRun[]): string[] => {
   });
 };
 
-/** A contact sheet per case beside its frames, and the line that points at them. */
+type AttemptFrames = { dir: string; failed: boolean; steps: Pick<StepReport, 'screenshot' | 'status'>[] };
+
+/**
+ * Every attempt of every case, each with its own folder (`<case>/`, then `<case>.2/` for a retry) and its frames, as
+ * the run's cases.jsonl lists them. The report keeps only a case's last attempt, so a sheet made from it alone put a
+ * retry's frames in the first attempt's folder, where whoever opened the failed attempt saw a passing run.
+ */
+export const attemptFrames = (run: Pick<TargetRun, 'dir' | 'reports'>): AttemptFrames[] => {
+  const folder = (id: string, attempt: number) => path.join(run.dir, `${caseArtifactId(id)}${attempt > 1 ? `.${attempt}` : ''}`);
+  let lines: string[] = [];
+  try {
+    lines = fs.readFileSync(path.join(run.dir, 'cases.jsonl'), 'utf8').split('\n');
+  } catch {
+    // A run without its line file (an older one) has only the reports.
+  }
+  const out: AttemptFrames[] = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const c = JSON.parse(line) as Pick<RunCase, 'id' | 'attempt' | 'result' | 'steps'>;
+      out.push({
+        dir: folder(c.id, c.attempt ?? 1),
+        failed: c.result === 'failed',
+        steps: c.steps.map((s) => ({ status: s.status, ...(s.screenshot ? { screenshot: path.resolve(run.dir, s.screenshot) } : {}) })),
+      });
+    } catch {
+      // A line cut short by a run that stopped mid-write leaves that attempt without a sheet.
+    }
+  }
+  if (out.length) return out;
+  return run.reports.map((report) => {
+    const shot = report.steps.find((s) => s.screenshot)?.screenshot;
+    return { dir: shot ? path.dirname(shot) : folder(report.id, 1), failed: report.result === 'failed', steps: report.steps };
+  });
+};
+
+/** A contact sheet per case attempt beside its frames, and the line that points at them. */
 const contactSheets = async (runs: TargetRun[]): Promise<{ files: string[]; line?: string }> => {
   const made: { file: string; bytes: number; failed: boolean }[] = [];
   for (const run of runs)
-    for (const report of run.reports) {
-      const sheet = await contactSheet(report, path.join(run.dir, caseArtifactId(report.id)));
-      if (sheet) made.push({ file: sheet.file, bytes: sheet.bytes, failed: report.result === 'failed' });
+    for (const attempt of attemptFrames(run)) {
+      const sheet = await contactSheet(attempt, attempt.dir);
+      if (sheet) made.push({ file: sheet.file, bytes: sheet.bytes, failed: attempt.failed });
     }
   if (!made.length) return { files: [] };
   const kb = Math.round(made.reduce((n, s) => n + s.bytes, 0) / made.length / 1024);

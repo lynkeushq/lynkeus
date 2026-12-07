@@ -3065,3 +3065,22 @@ test('a case calling a command the app never registers fails in a dry run at tha
     fs.rmSync(app, { recursive: true, force: true });
   }
 });
+
+test('app.see checks a control is enabled or disabled, and refuses props without an event instead of passing', async () => {
+  const loose = parseCase('---\nid: loose\n---\nsteps:\n  - app.see: { testId: refresh, props: { disabled: true } }\n', 'loose.md');
+  const { base } = fakeApp();
+  const refused = await runCase(loose, { base, config, fixtures });
+  assert.equal(refused.result, 'failed');
+  assert.match(refused.steps[0]!.error!, /^app\.see props checks an analytics event's properties and needs event/);
+  assert.match(refused.steps[0]!.error!, /enabled: false/);
+  const state = parseCase(
+    '---\nid: state\n---\nsteps:\n  - app.see: { testId: refresh, enabled: true }\n  - app.see: { testId: refresh, enabled: false, timeoutMs: 200 }\n',
+    'state.md',
+  );
+  const report = await runCase(state, { base, config, fixtures });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'failed'],
+  );
+  assert.match(report.steps[1]!.error!, /"#refresh"|refresh.* is enabled, not disabled/);
+});

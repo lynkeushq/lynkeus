@@ -44,3 +44,19 @@ test('a frame shared by looking steps is shown once with their numbers, and a ca
   assert.ok(sheet.bytes < 400_000, `${sheet.bytes} B`);
   assert.equal(await contactSheet({ steps: [] }, path.join(dir, 'none')), undefined);
 });
+
+test("each attempt of a retried case gets its frames in its own folder, not the last attempt's", async () => {
+  const { attemptFrames } = await import('../commands/evidence.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-attempts-'));
+  const line = (attempt: number, result: string, shot: string) =>
+    JSON.stringify({ id: 'card-request', attempt, result, steps: [{ step: 'x', status: result, ms: 1, screenshot: shot }] });
+  fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${line(1, 'failed', 'card-request/01.avif')}\n${line(2, 'passed', 'card-request.2/01.avif')}\n`);
+  const attempts = attemptFrames({ dir, reports: [] });
+  assert.deepEqual(
+    attempts.map((a) => [path.relative(dir, a.dir), a.failed, path.relative(dir, a.steps[0]!.screenshot!)]),
+    [
+      ['card-request', true, 'card-request/01.avif'],
+      ['card-request.2', false, 'card-request.2/01.avif'],
+    ],
+  );
+});
