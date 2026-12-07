@@ -1513,7 +1513,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (before)
       return `; ${before.method} ${urlPath(before.url)} answered ${before.status} before ${markedByHand ? 'the mark' : 'the action before this step began'}, and a request step counts only requests started after that (an \`app.requests: mark\` step earlier counts from there)`;
     if (all.some((e) => requestMatches(e, wanted))) return '';
-    // `*` stays inside one segment; a request under the path (`/cash_advances/12`) needs `**`. Said first, so an answer
+    // `*` stays inside one segment; a request under the path (`/loans/12`) needs `**`. Said first, so an answer
     // cut short still says it.
     const deeper = subpathsGlob(wanted);
     const under = deeper ? all.find((e) => requestMatches(e, deeper)) : undefined;
