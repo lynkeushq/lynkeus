@@ -212,7 +212,9 @@ export const dig = (json: unknown, dotted: string): unknown => {
   }
   let current: unknown = json;
   for (const key of dotted.split('.')) {
-    if (Array.isArray(current)) current = current[Number(key)];
+    // `accounts.length`: how many a list (or a text) holds, as in JavaScript.
+    if (key === 'length' && (Array.isArray(current) || typeof current === 'string')) current = current.length;
+    else if (Array.isArray(current)) current = current[Number(key)];
     else if (current && typeof current === 'object') current = (current as Record<string, unknown>)[key];
     else return undefined;
   }
@@ -374,6 +376,7 @@ export const matches = (got: unknown, m: Matcher): boolean => {
   if ('present' in m) return m.present ? got !== undefined && got !== null : got === undefined || got === null;
   if ('absent' in m) return m.absent ? got === undefined || got === null : got !== undefined && got !== null;
   if ('includes' in m) return Array.isArray(got) ? got.some((v) => holds(v, m.includes)) : holds(got, m.includes);
-  if ('matches' in m) return new RegExp(m.matches!).test(String(got ?? ''));
+  // A list or an object is matched as its JSON: as text it read "a,b" or "[object Object]".
+  if ('matches' in m) return new RegExp(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
   return false;
 };
