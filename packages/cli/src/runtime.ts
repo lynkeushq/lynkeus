@@ -17,6 +17,7 @@ import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
 import { describeWhy, explain } from './knowledge/why.js';
+import { foldWhy } from './knowledge/whyNoise.js';
 import { type Base, helpFor, parseFor, resolve } from './registry.js';
 import { runtimeAt } from './runtimes/index.js';
 import { type Expected, expectedOf } from './targets.js';
@@ -210,9 +211,9 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
   return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes], unrun: lastRun.unrun.filter((u) => !on || u.target === on) } };
 };
 
-export const describeKept = (kept: KeptFailure, asked?: boolean): string => {
+export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonly string[]): string => {
   const head = `${asked ? `the last failure of ${kept.case}${kept.lane ? ` on ${kept.lane}` : ''}` : `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''})`} failed at ${kept.failed}`;
-  const why = kept.why?.trim() ? kept.why : describeWhy([]);
+  const why = kept.why?.trim() ? foldWhy(kept.why, { noise }) : describeWhy([]);
   const requests = kept.requests?.length ? `  requests: ${kept.requests.join(', ')}` : undefined;
   return [head, why, requests, '  (as the run read it at the failure)'].filter(Boolean).join('\n');
 };

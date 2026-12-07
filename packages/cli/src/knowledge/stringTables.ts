@@ -85,7 +85,7 @@ export type StringNarrowing = {
   /** The changed files to trace through imports instead: each narrowed table replaced by the files that name its changed keys. */
   files: SourcePath[];
   /** The old and new text of every changed string, for the cases that check one. */
-  texts: { text: string; file: SourcePath }[];
+  texts: { text: string; file: SourcePath; alsoShownBy?: string[] }[];
   /** The files reached only because they show a changed string: their screens' cases count only if they name it. */
   showing: SourcePath[];
   /** testIDs on the elements that show a changed key, for the cases that find them by id. */
@@ -247,6 +247,30 @@ export const narrowStringTables = async (
     const json = file.endsWith('.json');
     const importers = json ? Object.keys(graph.files) : [...importersOf(graph, file)];
     const users = new Set<SourcePath>();
+    const changedKeys = new Set(changes.map((c) => shown(c.key)));
+    const naming_ = (key: string[]) =>
+      importers.filter((f) => {
+        const source = contentOf(f);
+        return !!source?.includes(key[0]!) && namesKey(source, key);
+      });
+    // Another key of the same table (one locale) holding the same text: a case checking that text still finds it where
+    // that key is named in a file that also shows the changed key (the screen), else in any file when no file shows it.
+    const alsoShown = (text: string): string[] | undefined => {
+      const others = after.filter((e) => e.value === text && !changedKeys.has(shown(e.key)));
+      const found = others.flatMap((e) => {
+        const files = naming_(e.key);
+        return files.length && (!users.size || files.some((f) => users.has(f))) ? [shown(e.key)] : [];
+      });
+      return found.length ? found : undefined;
+    };
+    const pushTexts = () => {
+      for (const c of changes)
+        for (const t of [c.before, c.after]) {
+          if (!t?.trim()) continue;
+          const also = alsoShown(t);
+          texts.push({ text: t, file, ...(also ? { alsoShownBy: also } : {}) });
+        }
+    };
     let unnamed: StringChange | undefined;
     for (const change of changes) {
       const naming = importers.filter((f) => {
@@ -260,7 +284,7 @@ export const narrowStringTables = async (
       if (!naming.length && change.before !== undefined) unnamed ??= change;
     }
     if (unnamed && json) {
-      for (const c of changes) for (const t of [c.before, c.after]) if (t?.trim()) texts.push({ text: t, file });
+      pushTexts();
       notes.push(
         `${file}: a string table, and no file names \`${shown(unnamed.key)}\` by its whole key, nor by the rest of it under a namespace it binds: only the cases naming an old or new text of it count`,
       );
@@ -278,7 +302,7 @@ export const narrowStringTables = async (
       if (!changed.includes(f)) showing.add(f);
       for (const id of idsBeside(contentOf(f) ?? '', changes)) ids.push({ id, file: f });
     }
-    for (const c of changes) for (const t of [c.before, c.after]) if (t?.trim()) texts.push({ text: t, file });
+    pushTexts();
     const keys = changes.map((c) => shown(c.key));
     notes.push(
       `${file}: only strings changed (${keys.slice(0, 3).join(', ')}${keys.length > 3 ? `, ${keys.length - 3} more` : ''}), shown by ${users.size} file(s): it reaches the cases whose steps name an old or new text, or a testID on the element showing it, not every case on those screens`,
@@ -324,8 +348,8 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
   texts: StringNarrowing['texts'],
   macros: Record<string, unknown[]> = {},
   routes: ReadonlySet<string> = new Set(),
-): { case: C; text: string; file: SourcePath; step: string; named: string; at: number }[] => {
-  const out: { case: C; text: string; file: SourcePath; step: string; named: string; at: number }[] = [];
+): { case: C; text: string; file: SourcePath; step: string; named: string; at: number; alsoShownBy?: string[] }[] => {
+  const out: { case: C; text: string; file: SourcePath; step: string; named: string; at: number; alsoShownBy?: string[] }[] = [];
   // A route the app has (`app.wait: Orders`) or a testID is not a text on screen: "Orders" is no check of "Orders are
   // unavailable", or a changed title would reach every case that waits for the Orders route.
   const shown = (s: string) => !routes.has(s) && !s.startsWith('route:') && !s.startsWith('#');
@@ -342,7 +366,16 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
       .map((t) => ({ t, by: named.find(({ string }) => icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
       .find((h) => h.by);
     const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string }) => mentionsText(string, t.text)) })).find((h) => h.by);
-    if (hit?.by) out.push({ case: c, text: hit.t.text, file: hit.t.file, step: hit.by.step, named: hit.by.string, at: hit.by.at });
+    if (hit?.by)
+      out.push({
+        case: c,
+        text: hit.t.text,
+        file: hit.t.file,
+        step: hit.by.step,
+        named: hit.by.string,
+        at: hit.by.at,
+        ...(hit.t.alsoShownBy ? { alsoShownBy: hit.t.alsoShownBy } : {}),
+      });
   }
   return out;
 };

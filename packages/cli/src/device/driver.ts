@@ -66,6 +66,7 @@ const OBSERVING = new Set([
   'still',
   'nativeValues',
   'netmock',
+  'netpatch',
   'nativeMocks',
   'nativeHttp',
 ]);

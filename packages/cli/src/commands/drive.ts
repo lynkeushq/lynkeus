@@ -13,6 +13,7 @@ import { describeFindings, lintScreen } from '../knowledge/lint.js';
 import { leafOf, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { describePerf, summarize, visitsFrom } from '../knowledge/perf.js';
 import { coverName } from '../knowledge/why.js';
+import { foldWhy } from '../knowledge/whyNoise.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
@@ -661,7 +662,7 @@ export const driveCommands = [
       const caseId = ctx.flags.case as string | undefined;
       if (caseId !== undefined) {
         const kept = keptCaseFailure(caseId, on);
-        if (kept && kept !== 'passed') return { text: describeKept(kept, true), ...(kept.lane ? { lane: kept.lane } : {}) };
+        if (kept && kept !== 'passed') return { text: describeKept(kept, true, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
         return {
           text: kept
             ? `${caseId} passed when it last ran${on ? ` on ${on}` : ''}: there is no failure of it to explain`
@@ -674,7 +675,7 @@ export const driveCommands = [
       const withLane = (text: string) => (on ? { text, lane: HOST_LANE_NAMES[on] ?? on } : text);
       // A FastSim or headless host a run started is gone: what the run read at its last failure is the answer.
       const kept = asked ? undefined : keptFailure(on);
-      if (kept && 'case' in kept) return { text: describeKept(kept), ...(kept.lane ? { lane: kept.lane } : {}) };
+      if (kept && 'case' in kept) return { text: describeKept(kept, false, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
       if (kept) {
         const { cases, lanes, unrun } = kept.passed;
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;
@@ -696,7 +697,7 @@ export const driveCommands = [
         const failed = asked ? keptFailure(on) : undefined;
         if (failed && 'case' in failed)
           return {
-            text: `only a host still running can be read for ${ctx.args[0] ?? `route ${String(ctx.flags.route)}`}; what the run kept of its failure there:\n${describeKept(failed)}`,
+            text: `only a host still running can be read for ${ctx.args[0] ?? `route ${String(ctx.flags.route)}`}; what the run kept of its failure there:\n${describeKept(failed, false, ctx.config.cases?.knownNoise)}`,
             lane: failed.lane ?? HOST_LANE_NAMES[on]!,
           };
         return {
@@ -729,7 +730,9 @@ export const driveCommands = [
         const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
         const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
         const word = ctx.args[0] ? await bareWordOnScreen(base, device, ctx.args[0]) : undefined;
-        const text = [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+        const text =
+          [failed, word && `  • ${word}`, read && foldWhy(read, { noise: ctx.config.cases?.knownNoise })].filter(Boolean).join('\n') ||
+          '(no evidence available)';
         // Named by the app it read: with --on that may not be the app the session drives, whose lane heads answers.
         const lane = on ? laneLabel(device.server.hello, device.info?.type) : undefined;
         return lane ? { text, lane } : text;

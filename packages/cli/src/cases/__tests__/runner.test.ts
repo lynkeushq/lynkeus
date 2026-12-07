@@ -688,7 +688,7 @@ test('what shows up during or right after any wait is dealt with before the next
     assert.equal(report.result, 'passed', JSON.stringify(report.steps));
     assert.equal(calls.filter((call) => call.method === 'press').length, 1, wait);
   }
-  // A wait for the interruption itself: cleared by the wait's own looks as before, not again after it.
+  // A wait for the interruption itself is about it: left alone at every look, however long it took to come up.
   const { base, calls } = fakeApp();
   const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { target: "#refresh", timeoutMs: 500 }\n', 't.md');
   const report = await runCase(c, {
@@ -697,7 +697,46 @@ test('what shows up during or right after any wait is dealt with before the next
     fixtures,
   });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
-  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+  assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+});
+
+test('a failing step says what the interruptions did during it: one that ran, one left alone by its unless', async () => {
+  const interruptions = [{ see: '#refresh', unless: 'points', do: [{ 'app.press': '#refresh' }] }];
+  {
+    const { base } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.see: { text: "Gone", timeoutMs: 50 }\n', 't.md');
+    const report = await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.match(report.steps[0]?.error ?? '', /\(cases\.interruptions\[0\] \(#refresh\) came up during this step and ran app\.press\)/);
+  }
+  {
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.see: { text: "no points", timeoutMs: 50 }\n', 't.md');
+    const report = await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+    assert.match(report.steps[0]?.error ?? '', /left alone: this step's words match its unless \/points\//);
+  }
+});
+
+test("a flow's failing step is named in the case's failure, as a macro's is", async () => {
+  const { runsCommands } = await import('../../commands/runs.js');
+  register(runsCommands);
+  const { base } = fakeApp();
+  const flows = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flow-'));
+  fs.writeFileSync(
+    path.join(flows, 'keypad.json'),
+    JSON.stringify({ name: 'keypad', steps: [{ press: { testId: 'refresh' } }, { waitFor: { target: { testId: 'refresh' }, gone: true } }] }),
+  );
+  const device = await base.device();
+  (device as unknown as { waitFor: () => Promise<never> }).waitFor = async () => {
+    throw new Error('still there after 10000 ms');
+  };
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.pin: {}\n', 't.md');
+  const report = await runCase(c, {
+    base,
+    config: { ...config, flows, macros: { 'app.pin': [{ 'app.run': { flow: 'keypad.json' } }] } },
+    fixtures,
+  });
+  assert.match(report.steps[0]?.error ?? '', /^in app\.pin step 1\/1 app\.run .*, in keypad\.json step 2\/2 waitFor \{.*\}: still there after 10000 ms/);
 });
 
 test('a request wait clears what the app puts in the way while it waits: the request comes only once that is answered', async () => {
@@ -706,6 +745,22 @@ test('a request wait clears what the app puts in the way while it waits: the req
   const report = await runCase(c, { base, config: { ...config, interruptions: [{ see: '#refresh', do: [{ 'app.press': '#refresh' }] }] }, fixtures });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.ok(calls.some((call) => call.method === 'press'));
+});
+
+test('contains finds a testID by part with testId, and a text that only a testID holds points there', async () => {
+  const { base, calls } = fakeApp();
+  const c = parseCase(
+    '---\nid: t\n---\nsteps:\n  - app.see: { testId: efres, contains: true }\n  - app.press: { testId: efres, contains: true }\n  - app.see: { text: efres, contains: true, timeoutMs: 50 }\n',
+    't.md',
+  );
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'passed', 'failed'],
+    JSON.stringify(report.steps),
+  );
+  assert.deepEqual((calls.find((call) => call.method === 'press')?.params as { testId?: string })?.testId, 'refresh');
+  assert.match(report.steps[2]!.error!, /a text matches text only, and #refresh holds it in a testID: `\{ testId: "efres", contains: true \}`/);
 });
 
 test('a dry run names the step nobody answers and the argument a command does not take', async () => {
@@ -1176,7 +1231,30 @@ test('a request the press before did not cause is not waited for', async () => {
   (device as unknown as { type: () => Promise<unknown> }).type = async () => ({});
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.steps[1]!.status, 'failed');
-  assert.match(report.steps[1]!.error!, /no 2xx GET \/api\/points within 300 ms/);
+  assert.match(
+    report.steps[1]!.error!,
+    /no 2xx GET \/api\/points within 300 ms; GET \/api\/points answered 200 before the action before this step began, and a request step counts only requests started after that/,
+  );
+});
+
+test('a request wait no request matches names the closest the app made; a whole-line regex takes its method', async () => {
+  const { splitRoute, closestRequests } = await import('../runner.js');
+  assert.deepEqual(splitRoute('^GET .*/v3/cards(\\?.*)?$'), ['GET', '^.*/v3/cards(\\?.*)?$']);
+  assert.deepEqual(splitRoute('post /api/x'), ['POST', '/api/x']);
+  assert.deepEqual(splitRoute('^/api/x$'), ['*', '^/api/x$']);
+  const made = [
+    { id: 1, method: 'GET', url: 'http://x/api/v3/card/42', status: 200, startedAt: 0 },
+    { id: 2, method: 'GET', url: 'http://x/api/points', status: 200, startedAt: 0 },
+  ];
+  assert.deepEqual(closestRequests('GET /api/v3/cards', made), ['GET /api/v3/card/42', 'GET /api/points']);
+  const c = parseCase(
+    '---\nid: t\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "^GET .*/api/point(s)?$", timeoutMs: 100 }\n  - app.wait: { request: "GET /api/cards", timeoutMs: 100 }\n',
+    't.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.equal(report.steps[1]!.status, 'passed', report.steps[1]!.error);
+  assert.match(report.steps[2]!.error!, /^no 2xx GET \/api\/cards within 100 ms; no request the app made matches it, the closest: GET \/api\/points$/);
 });
 
 test('a mark made by hand holds across the actions after it until a step has looked for a request', async () => {

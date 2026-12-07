@@ -71,14 +71,14 @@ who never opened the file knows what they are looking at.
 | \`app.press\` | target, or \`{ target, within?, nth?, optional?, hold?, timeoutMs? }\` | Waits for the control to be there and enabled. \`optional\` presses only if it is on screen. |
 | \`app.type\` | \`{ text, target?, submit?, clear?, timeoutMs? }\` | \`target\` is tapped first, once it is there (\`timeoutMs\` is how long that may take); \`submit\` ends with the return key. |
 | \`app.swipe\` | \`{ direction, target?, distance? }\` or \`{ from, to }\` | |
-| \`app.wait\` | route, target, ms, \`{ target, scroll? }\`, \`{ anyOf: [target, ...] }\` or \`{ request, status? }\` | \`scroll\` swipes until the target is in the window. \`anyOf\` accepts the first target present; a dotted name (\`Welcome.Main\`) in it is a route. A \`request\` is \`METHOD /path\`, and is waited for until it answers 2xx unless \`status\` names another (\`status: 500\`). |
-| \`app.see\` | target, or \`{ testId?, text?, contains?, value?, route?, request?, event?, layer?, absent?, timeoutMs? }\` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (\`textTransform\`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it); \`contains: true\` finds it inside a longer text, a paragraph say. \`{ text }\` on its own finds it inside any text. \`value\` is what a text field holds (the target's, or any field's). |
+| \`app.wait\` | route, target, ms, \`{ target, scroll? }\`, \`{ anyOf: [target, ...] }\` or \`{ request, status? }\` | \`scroll\` swipes until the target is in the window. \`anyOf\` accepts the first target present; a dotted name (\`Welcome.Main\`) in it is a route. A \`request\` is \`METHOD /path\` (\`*\`, \`**\` or a \`^regex\` path; a whole line as one regex, \`^GET .+/cards$\`, is a method and a path regex), and is waited for until it answers 2xx unless \`status\` names another (\`status: 500\`). Only requests started after the step before it began count: one answered before that does not, and the failure says so; when no request the app made matches, it names the closest ones. |
+| \`app.see\` | target, or \`{ testId?, text?, contains?, value?, route?, request?, event?, layer?, absent?, timeoutMs? }\` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (\`textTransform\`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it); \`contains: true\` finds it inside a longer text, a paragraph say, and with \`testId\` an element whose testID holds it (\`{ testId: "-account-0", contains: true }\`); a text never matches a testID. \`{ text }\` on its own finds it inside any text. \`value\` is what a text field holds (the target's, or any field's). |
 | \`app.nav\` | route, or \`{ route, params }\` | A teleport, for getting to where the case starts. |
 | \`app.back\` | | |
 | \`app.requests\` | \`mark\` | A \`request\` counts only what the app asked for after the step before it began; this marks further back, until a step has looked for a request. |
 | \`app.call\` | \`{ command, params?, expect?, as? }\` | A command the app registered: \`qa.register('reset', async (params) => { … })\`, with \`qa\` from \`lynkeus-agent\`. What the function returns is what \`expect\` and \`as\` read. Right after the app attached (a launch, a relaunch) a command it has not registered yet is asked for again for up to 5 s; then it fails, naming those it did. |
 | \`app.relaunch\` | | Starts the app again: on a Simulator or emulator the app is terminated and launched, a host the run started for the case (\`host_command\`) is started again, and a headless host the run keeps for its cases (\`--host\`, \`keep_hosts\`) or any other host mounts the app again. What the app stored survives (a headless host started again starts with none), and so do the case's mocks: a new process is given them again. |
-| \`app.run\` | \`{ flow, vars? }\` | A Lynkeus flow, from the flows folder. |
+| \`app.run\` | \`{ flow, vars? }\` | A Lynkeus flow, from the flows folder. A step of it that fails is named in the case's failure (\`in keypad.json step 2/3 waitFor …\`). |
 | \`app.events\` / \`app.event\` | \`clear\` / \`{ name, props?, absent? }\` | What the app told its analytics. |
 | \`app.<command>\` | its arguments by name | Any other Lynkeus command: \`app.mock\`, \`app.network\`, \`app.appstate\`, \`app.deeplink\`… |
 
@@ -96,7 +96,9 @@ what must be true, so a reader can match one to the other.
 
 \`app.mock: { route: "GET /path", status, body }\` answers a request in place of
 the server; with \`lost: true\` the request reaches the server and its answer is
-lost, as a dropped connection would. \`times\` (1 or more) limits how many requests
+lost, as a dropped connection would. \`patch: { "can_serve": "no" }\` lets the
+request reach the server and merges that object into the JSON body of its
+answer. \`times\` (1 or more) limits how many requests
 it answers; leave it out for no limit. A request a mock answered is marked
 \`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result
@@ -151,6 +153,21 @@ the \`inspect\` fixture and checks one path of its answer with \`equals\`,
 \`includes\`, \`gte\`, \`lte\`, \`near\`, \`matches\`, \`present\` or \`absent\`.
 \`exec: { run: "…", as? }\` runs a shell command and keeps its JSON output.
 
+A fixture, an \`assert\` or an \`exec\` goes anywhere in \`steps\`, not only
+in \`setup\`: between two app steps it changes or checks the backend at that
+point (an application approved while the app shows it pending), and the steps
+after it see the change once the app asks the backend again (a refresh, the
+screen opened again, \`app.relaunch\`).
+
+\`\`\`yaml
+steps:
+  - app.wait: Application.Pending
+  - approve_application: { user: u }
+  - app.press: "#refresh"
+  - app.wait: Application.Approved
+  - assert: { user: u, path: application.status, equals: approved }
+\`\`\`
+
 ## Steps of your own
 
 \`cases.macros\` names a step and the steps it stands for. Inside,
@@ -174,8 +191,12 @@ or passed that value (\`"when": "method=phone"\`); \`unless\` is the opposite.
 \`cases.interruptions\` names what the app may put in the way of any step — a
 lock screen, a consent sheet — and the steps that get past it:
 \`{ "see": "#unlock-keypad", "do": ["app.unlock"], "unless": "keypad" }\`. It
-runs before a press, a type, a swipe or a see finds it there; a step whose own
-words match \`unless\` is about it, and is left alone.
+is looked for before each press, type, swipe and see, at every look of a wait
+and once after the wait, never inside its own steps. A step that names its
+\`see\` (a wait for it, a press on it) or whose words match \`unless\` is about
+it, and leaves it alone at every look, so whether it runs never depends on
+when it came up. Each time one runs the case's output says so, and a step that
+fails says which ran during it or was left alone and why.
 
 Cases and fixtures often live in a repository of their own: \`LYNKEUS_CONFIG\`
 names a second configuration file, read over the app's, and the paths under

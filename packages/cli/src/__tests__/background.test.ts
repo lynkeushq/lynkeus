@@ -139,6 +139,8 @@ const phoneApp = (options: {
             // A settings row whose own switch is what it flips.
             button(4, 'notifications-row', 500),
             { i: 5, kind: 'switch' as const, frame: { x: 250, y: 505, w: 40, h: 30 }, enabled: true, depth: 2, parent: 4 },
+            // An app's own checkbox an older agent does not mark: its testID says what it is.
+            button(8, 'toggle-debug-button', 560),
           ]
         : []),
       ...(options.withEye
@@ -628,7 +630,7 @@ test('a crawl leaves switches and checkboxes alone and lists them; with toggles 
   const out = outDir();
   const { transitions, toggles } = await crawl({ device: kept.device, outDir: out, depth: 1, maxActions: 20 });
   assert.ok(!kept.calls.includes('press hide-balance') && !kept.calls.includes('press notifications-row'), kept.calls.join(', '));
-  assert.deepEqual(toggles, ['Demo.Community #hide-balance', 'Demo.Community #notifications-row']);
+  assert.deepEqual(toggles, ['Demo.Community #hide-balance', 'Demo.Community #notifications-row', 'Demo.Community #toggle-debug-button']);
   const text = describeCrawl({ transitions, learned: [], reinforced: 0, seconds: 1, spent: false, outDir: out, ...(toggles ? { toggles } : {}) });
   assert.match(text, /not pressed: switches and checkboxes .*--toggles presses them, each flipped back right after\n {4}Demo\.Community #hide-balance/);
 

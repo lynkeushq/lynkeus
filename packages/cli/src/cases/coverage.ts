@@ -208,7 +208,7 @@ export const coverageOf = (
 
 export type Impact = {
   /** Each case to run, with the reached routes it touches, nearest first. */
-  cases: { id: string; file: string; routes: string[]; distance: number; via: string }[];
+  cases: { id: string; file: string; routes: string[]; distance: number; via: string; note?: string }[];
   /** Routes the change reaches that no case touches. */
   untested: string[];
   /** Routes a changed string reaches that cases touch, none of them checking that string: none of them runs. */
@@ -348,6 +348,9 @@ export const withTextCases = (
       routes: screenAtStep(hit.case, hit.at, macros, routes, coverage),
       distance: 0,
       via: `${JSON.stringify(hit.text)} in ${hit.file}, named by its step ${hit.step}: ${JSON.stringify(hit.named)}`,
+      ...(hit.alsoShownBy
+        ? { note: `another key on this screen shows the same text: ${hit.alsoShownBy.slice(0, 3).join(', ')}${hit.alsoShownBy.length > 3 ? ', …' : ''}` }
+        : {}),
     }));
   return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };
 };

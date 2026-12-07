@@ -115,6 +115,30 @@ test('a table holding a list still narrows a changed string; one it cannot read 
   assert.deepEqual(counted.notes, ['src/strings.ts: not read as a string table (strings.max is a number), so every importer counts']);
 });
 
+test('a changed text another key of the table also holds is said, for the key used on the same screen', async () => {
+  const strings = (retry: string) => `export const strings = {\n  books: { retry: '${retry}', again: 'Retry', other: 'Retry' },\n};\n`;
+  const app = graph(
+    { 'src/strings.ts': [], 'src/Books.tsx': ['src/strings.ts'], 'src/Tips.tsx': ['src/strings.ts'] },
+    { Books: 'src/Books.tsx', Tips: 'src/Tips.tsx' },
+  );
+  const screens = {
+    'src/Books.tsx': '<Button title={strings.books.retry} /><Button title={strings.books.again} />',
+    'src/Tips.tsx': '<Text>{strings.books.other}</Text>',
+  };
+  const narrowed = await narrowStringTables(
+    ['src/strings.ts'],
+    app,
+    reading({ ...screens, 'src/strings.ts': strings('Try again') }, { 'src/strings.ts': strings('Retry') }),
+  );
+  const before = narrowed.texts.find((t) => t.text === 'Retry');
+  // books.other is named only on another screen: not the one showing the changed key.
+  assert.deepEqual(before?.alsoShownBy, ['books.again']);
+  assert.equal(narrowed.texts.find((t) => t.text === 'Try again')?.alsoShownBy, undefined);
+  const cases = [kase('retry', [{ verb: 'app.see', value: 'Retry' }])];
+  const impact = withTextCases(impactOf([], coverageOf(cases, ['Books'])), cases, narrowed.texts);
+  assert.equal(impact.cases[0]!.note, 'another key on this screen shows the same text: books.again');
+});
+
 test('a diff of two readings names the strings added, removed and rewritten', () => {
   const e = (key: string, value: string) => ({ table: 'en', key: key.split('.'), value });
   assert.deepEqual(diffStringTables([e('a.b', 'One'), e('a.c', 'Two'), e('d', 'Gone')], [e('a.b', 'One'), e('a.c', 'Deux'), e('n', 'New')]), [

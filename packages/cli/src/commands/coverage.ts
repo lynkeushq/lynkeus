@@ -453,7 +453,7 @@ export const coverageCommands = [
         ...(told.cases.length
           ? [
               `cases to run (${told.cases.length}):`,
-              ...told.cases.map((c) => `  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`),
+              ...told.cases.flatMap((c) => [`  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`, ...(c.note ? [`    ${c.note}`] : [])]),
               ...(told.unrecorded.length ? [unrecordedNote(told.unrecorded.length)] : []),
             ]
           : ['no case touches them, and no case, macro or setting of theirs changed']),

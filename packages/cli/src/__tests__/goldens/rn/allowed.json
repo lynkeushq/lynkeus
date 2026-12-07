@@ -16,20 +16,20 @@
     "now": "7eff205bb7eb11db"
   },
   "surface/help/crawl": {
-    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges.",
-    "now": "d54d3315be93eeaa"
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges. A control named as a toggle (its component, a testID word) is left alone too.",
+    "now": "9c720e0d544069cc"
   },
   "surface/mcp/instructions": {
     "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs.",
     "now": "d4a9622eaac9ded4"
   },
   "surface/mcp/tool/crawl": {
-    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles It says in-place presses are restored and interruption screens are not learned.",
-    "now": "a01d2b54dd777127"
+    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles, known also by a toggle component's name or a testID word. It says in-place presses are restored and interruption screens are not learned.",
+    "now": "94d025072022a332"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification).",
-    "now": "0125e0a760ac9a11"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer.",
+    "now": "f95b4dd73bac0e5d"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -112,12 +112,12 @@
     "now": "35630147e7358493"
   },
   "surface/mcp/tool/smoke": {
-    "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator.",
-    "now": "8f53918d44230012"
+    "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator. Smoke also says its screens run their own requests, writes included, and takes a read-only mode that answers writes with a 403.",
+    "now": "6453ef7f0f217ef0"
   },
   "surface/help/smoke": {
-    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator; on FastSim and the headless host it restarts the app through the agent, with no app id; a route that threw or crashed without params stays out of later runs until named. A FastSim host fastsim start started is started again when a crash took the agent with it, and the route names the JavaScript error from the host log.",
-    "now": "4b45e73fe1247a52"
+    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator; on FastSim and the headless host it restarts the app through the agent, with no app id; a route that threw or crashed without params stays out of later runs until named. A FastSim host fastsim start started is started again when a crash took the agent with it, and the route names the JavaScript error from the host log. Smoke also says its screens run their own requests, writes included, and takes --read-only, which answers writes with a 403.",
+    "now": "37255c9ad7ea7d6b"
   },
   "wire/native-window-scrolls": {
     "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down.",
@@ -200,12 +200,12 @@
     "now": "be535e5caa001a2e"
   },
   "surface/help/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing)",
-    "now": "82b96f602dc9ee64"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag",
+    "now": "87e402a16f482104"
   },
   "surface/mcp/tool/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing)",
-    "now": "d06185d41b546bb0"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag",
+    "now": "cf606d7eba40149c"
   },
   "wire/every-wait": {
     "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did)",

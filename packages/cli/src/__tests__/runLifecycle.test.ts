@@ -615,6 +615,14 @@ test('a case its targets leave out of a host run is listed as skipped and counte
   }
 });
 
+test('a dry run with jobs needs no ports: it starts no host', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'cases', 'one.md'), '---\nid: one\n---\nsteps:\n  - app.press: "#x"\n');
+  const run = await execute(['case', 'run', '--dry-run', '--jobs', '4', '--host-command', 'fastsim-run ./bundle {port}'], p.base);
+  assert.doesNotMatch(run.text ?? '', /need a driver port per job/);
+  assert.match(run.text ?? '', /cases parsed, nothing run/);
+});
+
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
   const sharp = await import('sharp').then((m) => m.default).catch(() => undefined);
   if (!sharp) return t.skip('sharp is not installed');

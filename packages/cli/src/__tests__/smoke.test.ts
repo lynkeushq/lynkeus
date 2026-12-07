@@ -756,3 +756,57 @@ test('on a host with no network a remote image that got no answer is no problem 
   assert.deepEqual(problemsOf(screen, requests, undefined, { noNetwork: true }), ['0 GET /feed', '0 GET /a.png']);
   assert.deepEqual(problemsOf(screen, requests), ['0 GET /coins/BTC.svg?v=2', '0 GET /feed', '0 GET /a.png']);
 });
+
+test('smoke --read-only blocks writes before the first route, counts them, and clears the rules at the end, an error included', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-readonly-'));
+  const calls: { action?: string; method?: string; status?: number }[] = [];
+  let sentBefore = 0;
+  let failNext = false;
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    command: async (name: string, params: { action?: string; method?: string; status?: number }) => {
+      assert.equal(name, 'netmock');
+      calls.push(params);
+      return {};
+    },
+    requests: async () => ({
+      requests: [
+        { id: 1, method: 'GET', url: '/a', status: 200, startedAt: 0 },
+        { id: 2, method: 'POST', url: '/b', status: 403, startedAt: 0, mocked: true },
+        { id: 3, method: 'delete', url: '/c', status: 200, startedAt: 0 },
+      ],
+    }),
+    navigate: async () => {
+      sentBefore = calls.length;
+      if (failNext) throw new Error('boom');
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ route: 'About', path: ['About'], elements: [], window: { w: 390, h: 844 } }),
+  } as unknown as Device;
+  const run = await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [], readOnly: true });
+  assert.equal(sentBefore, 5, 'clear and one rule per write method are up before the first route');
+  assert.deepEqual(
+    calls.slice(1, 5).map((c) => [c.method, c.status]),
+    [
+      ['POST', 403],
+      ['PUT', 403],
+      ['PATCH', 403],
+      ['DELETE', 403],
+    ],
+  );
+  assert.deepEqual([run.results[0]!.writes, run.results[0]!.blocked], [2, 1]);
+  assert.equal(calls.at(-1)!.action, 'clear');
+
+  calls.length = 0;
+  const plain = await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [] });
+  assert.equal(calls.length, 0, 'without --read-only no rule is set');
+  assert.equal(plain.results[0]!.blocked, undefined);
+
+  // A run that throws still leaves no rule behind.
+  (device as unknown as { screen: () => Promise<never> }).screen = async () => {
+    throw new Error('lost');
+  };
+  failNext = true;
+  await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [], readOnly: true }).catch(() => undefined);
+  assert.equal(calls.at(-1)!.action, 'clear');
+});

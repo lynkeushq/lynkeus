@@ -494,7 +494,10 @@ export const explain = (e: Evidence): Finding[] => {
   const offline = e.noNetwork ? done.filter((r) => !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url)) : [];
   if (offline.length) {
     const first = offline.at(-1)!;
-    out.push({
+    // With the app's own backend on this machine answering, an off-machine host is a third-party SDK's, which the
+    // screen does not wait on: an aside. An app whose backend is off the machine has its data there.
+    const backendAnswered = done.some((r) => isLocal(r.url) && !!r.status && r.status < 400);
+    (backendAnswered ? asides : out).push({
       rule: 'host-offline',
       message: `this host has no network: ${[...new Set(offline.map((r) => `${r.method} ${pathOf(r.url)}`))]
         .slice(-3)

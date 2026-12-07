@@ -27,6 +27,9 @@ export type SmokeResult = {
   problems: string[];
   screen?: string;
   screenshot?: string;
+  /** Requests other than GET, HEAD and OPTIONS the screen sent while it opened, and how many of them read-only mode answered itself. */
+  writes?: number;
+  blocked?: number;
 };
 
 /**
@@ -60,6 +63,8 @@ export type SmokeOptions = {
   routeParams?: RouteParamsInfo[];
   /** After each relaunch: what gets the app past what it shows on launch (a lock screen, a sign-in). */
   afterRelaunch?: () => Promise<void>;
+  /** Answers every request other than GET, HEAD and OPTIONS with a 403 through the network layer (`netmock`), so no screen writes. */
+  readOnly?: boolean;
   /** `dismiss` keeps React Native's LogBox closed for the whole run, a relaunch included; each error it showed is a problem of its route. */
   logbox?: 'dismiss';
   /** Why the app went away, from its host's log (a fatal JavaScript error), when the connection only says it left. */
@@ -127,6 +132,23 @@ const ASKS_FOR: [string, RegExp][] = [
 // What `os permissions grant` takes (granted after the prompt showed, a Simulator still queues it: before the run).
 const GRANTABLE = new Set(['camera', 'photos', 'microphone', 'location', 'contacts', 'calendar', 'reminders', 'motion', 'notifications']);
 
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+// 403 rather than a 2xx or a network error: the app sees a server that refused, which every screen already has a path
+// for, where a fake success would let it show state that was never saved and a lost request reads as an outage.
+const READ_ONLY_BODY = JSON.stringify({ error: 'blocked: smoke runs read-only' });
+
+/** Rules that answer each write method before the network; clearing first keeps a rule a reset did not drop from doubling. */
+const blockWrites = async (device: Device): Promise<void> => {
+  try {
+    await device.command('netmock', { action: 'clear' });
+    // `^` is a regex that matches every path.
+    for (const method of WRITE_METHODS) await device.command('netmock', { action: 'add', method, path: '^', status: 403, body: READ_ONLY_BODY });
+  } catch (error) {
+    throw new Error(`--read-only needs the network layer (netmock), and this host did not take it: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
 const EARLIER = ', in an earlier smoke run; name the route to open it again';
 
 /**
@@ -187,6 +209,17 @@ export const routesNeedingParams = (read: RouteParamsInfo[], smokeDir: string): 
 };
 
 export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
+  if (!options.readOnly) return runSmoke(options);
+  await blockWrites(options.device);
+  try {
+    return await runSmoke(options);
+  } finally {
+    // A rule left behind would refuse the app's own writes in every command after the run.
+    if (options.device.server.connected) await options.device.command('netmock', { action: 'clear' }).catch(() => undefined);
+  }
+};
+
+const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   const { device, graph } = options;
   const read = options.routeParams ?? readRouteParams(options.appRoot, options.paramsFile, graph);
   const params = new Map(read.map((p) => [p.route, p]));
@@ -254,6 +287,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     if (!back) await startAgain();
     await keepLogBoxOut();
     await clearOverlayIfShown(device, options.overlay);
+    if (options.readOnly) await blockWrites(device);
   };
 
   // What took the app's screens away, from its log: the last error it printed, first line.
@@ -297,7 +331,10 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       await startAgain();
       await keepLogBoxOut();
       await clearOverlayIfShown(device, options.overlay);
+      // The sign-in after a relaunch writes: it runs with the rules down, and they go back up before the next route.
+      if (options.readOnly) await device.command('netmock', { action: 'clear' });
       await options.afterRelaunch?.();
+      if (options.readOnly) await blockWrites(device);
     } catch (error) {
       return `relaunching the app after its screens unmounted failed: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -511,6 +548,11 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       const screen = await settledScreen(device, 1500);
       const { requests } = await device.requests(before.requests.at(-1)?.id);
       result.reached = screen.route;
+      const writes = requests.filter((r) => !READ_METHODS.has(r.method.toUpperCase()));
+      if (writes.length) {
+        result.writes = writes.length;
+        if (options.readOnly) result.blocked = writes.filter((r) => r.mocked).length;
+      }
       result.elements = screen.elements.length;
       if (screen.route !== route && !screen.path.includes(route))
         result.problems.push(screen.route === from ? `could not open it: still on ${from ?? '?'}` : `landed on ${screen.route ?? '?'}`);

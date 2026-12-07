@@ -301,6 +301,16 @@ test('a request a host with no network could not send says so and to mock it, no
   assert.ok(!rules(explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Article One' } })).includes('host-offline'));
 });
 
+test("with the app's own backend on this machine answering, a third-party host the host cannot reach is said after the rest", () => {
+  const s = screen([el({ kind: 'text', text: 'So empty... so sad' }, 0)], 'ArticleList');
+  const sdk = req(0, 'https://chat.example/api/v1/apps/abc', 'network error or aborted');
+  const own = req(500, 'http://localhost:3000/api/articles');
+  const ok = req(200, 'http://localhost:3000/api/me');
+  const found = explain({ screen: s, requests: [ok, sdk, own], inFlight: 0, target: { text: 'Article One' }, noNetwork: true });
+  assert.equal(rules(found).at(-1), 'host-offline');
+  assert.notEqual(rules(found)[0], 'host-offline');
+});
+
 test("React's act() warnings on the headless host are never given as why", () => {
   const s = screen([el({ kind: 'text', text: 'Login' }, 0)], 'Login');
   const act = {

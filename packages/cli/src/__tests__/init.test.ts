@@ -214,13 +214,13 @@ test('a release held back by the package manager’s minimum age says the except
     ['lynkeus-agent@1.2.3'],
     ['yarn', 'add', 'lynkeus-agent@1.2.3'],
   );
-  assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent"\]` to \.yarnrc\.yml/);
-  assert.match(yarn ?? '', /YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3/);
+  assert.match(yarn ?? '', /: run it once as `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3`/);
+  assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent", "lynkeus-headless"\]` to \.yarnrc\.yml/);
   assert.match(yarn ?? '', /older than that age/);
   const pnpm = ageGateHint('pnpm', 'ERR_PNPM_NO_MATURE_MATCHING_VERSION No matching version found', ['lynkeus-headless@1.2.3'], []);
-  assert.match(pnpm ?? '', /minimumReleaseAgeExclude: \["lynkeus-headless"\]` to pnpm-workspace\.yaml/);
+  assert.match(pnpm ?? '', /minimumReleaseAgeExclude: \["lynkeus-headless", "lynkeus-agent"\]` to pnpm-workspace\.yaml/);
   const npm = ageGateHint('npm', 'No matching version found for lynkeus-agent@1.2.3 with a date before 12/1/2026', ['lynkeus-agent@1.2.3'], []);
-  assert.match(npm ?? '', /min-release-age-exclude\[\]=lynkeus-agent` to \.npmrc/);
+  assert.match(npm ?? '', /min-release-age-exclude\[\]=lynkeus-agent` and `min-release-age-exclude\[\]=lynkeus-headless` to \.npmrc/);
   // Any other failure is the package manager's own to explain.
   assert.equal(ageGateHint('yarn', 'YN0035: │ lynkeus-agent@npm:1.2.3: Package not found', ['lynkeus-agent@1.2.3'], []), undefined);
 });

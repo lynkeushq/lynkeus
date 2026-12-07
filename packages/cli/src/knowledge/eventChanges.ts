@@ -87,8 +87,24 @@ export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): Event
   return { events: sorted(events), errors: sorted(errors), ...(thirdParty.size ? { thirdParty: sorted(thirdParty) } : {}) };
 };
 
-/** `knownThirdParty`: third-party failures already said, met in each pass since: not new again while they last. */
-export type Baseline = EventKeys & { at: string; commit?: string; knownThirdParty?: string[] };
+/**
+ * `knownThirdParty`: third-party failures already said, met in each pass since: not new again while they last.
+ * `ever`: events seen in any pass of the case. `flapping`: events that went missing and came back; an SDK call that
+ * only happens on some passes would otherwise be reported as lost and as added again and again. Both are absent in
+ * entries kept before they existed.
+ */
+export type Baseline = EventKeys & { at: string; commit?: string; knownThirdParty?: string[]; ever?: string[]; flapping?: string[] };
+
+/**
+ * The first loss of an event is a change; once it has come back it is flapping, and neither its loss nor its return is
+ * one again. `quiet`: the flapping events that differ between the two passes, left out of the change.
+ */
+export const flappingOf = (before: Baseline, now: EventKeys): { flapping: string[]; quiet: string[] } => {
+  const back = now.events.filter((e) => !before.events.includes(e) && before.ever?.includes(e));
+  const flapping = [...new Set([...(before.flapping ?? []), ...back])].sort().slice(0, MAX_KEYS);
+  const differs = [...before.events.filter((e) => !now.events.includes(e)), ...now.events.filter((e) => !before.events.includes(e))];
+  return { flapping, quiet: differs.filter((e) => flapping.includes(e)) };
+};
 
 export const THIRD_PARTY = 'third-party: ';
 
@@ -97,8 +113,9 @@ export const THIRD_PARTY = 'third-party: ';
  * last pass met it too and it was not already known; its key starts with `third-party: `.
  */
 export const changesFrom = (id: string, before: Baseline, now: EventKeys): RunEventChange | undefined => {
-  const lost = before.events.filter((e) => !now.events.includes(e));
-  const added = now.events.filter((e) => !before.events.includes(e));
+  const { flapping } = flappingOf(before, now);
+  const lost = before.events.filter((e) => !now.events.includes(e) && !flapping.includes(e));
+  const added = now.events.filter((e) => !before.events.includes(e) && !flapping.includes(e));
   const twice = (now.thirdParty ?? []).filter((e) => before.thirdParty?.includes(e) && !before.knownThirdParty?.includes(e));
   const errors = [...now.errors.filter((e) => !before.errors.includes(e)), ...twice.map((e) => `${THIRD_PARTY}${e}`)];
   if (!lost.length && !added.length && !errors.length) return undefined;
@@ -119,6 +136,7 @@ export const compareWithLastPass = (
   cases: RunCase[],
   ran: { at: string; commit?: string },
   hosts: ErrorHosts = {},
+  flapped?: Map<string, number>,
 ): RunEventChange[] => {
   let ledger: Ledger = {};
   try {
@@ -133,8 +151,18 @@ export const compareWithLastPass = (
     const before = kept[c.id];
     const change = before && changesFrom(c.id, before, now);
     if (change) out.push(change);
+    const { flapping, quiet } = before ? flappingOf(before, now) : { flapping: [], quiet: [] };
+    for (const e of quiet) flapped?.set(e, (flapped.get(e) ?? 0) + 1);
+    const ever = [...new Set([...(before?.ever ?? before?.events ?? []), ...now.events])].sort().slice(0, MAX_KEYS);
     const known = (now.thirdParty ?? []).filter((e) => before?.thirdParty?.includes(e));
-    kept[c.id] = { ...now, at: ran.at, ...(ran.commit ? { commit: ran.commit } : {}), ...(known.length ? { knownThirdParty: known } : {}) };
+    kept[c.id] = {
+      ...now,
+      at: ran.at,
+      ...(ran.commit ? { commit: ran.commit } : {}),
+      ...(known.length ? { knownThirdParty: known } : {}),
+      ever,
+      ...(flapping.length ? { flapping } : {}),
+    };
   }
   if (cases.some((c) => c.result === 'passed')) {
     fs.mkdirSync(path.dirname(ledgerFile(root)), { recursive: true });
@@ -144,6 +172,13 @@ export const compareWithLastPass = (
 };
 
 const named = (names: string[], max = 6) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
+
+/** One line for the events that come and go between passes of a case, with how many cases each one did it in. */
+export const describeFlapping = (flapped: Map<string, number>, max = 4): string[] => {
+  if (!flapped.size) return [];
+  const all = [...flapped].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([e, n]) => `${e} (${n} case${n === 1 ? '' : 's'})`);
+  return [`· events that come and go between passes of the same case, not counted as changes: ${named(all, max)}`];
+};
 
 /** A line per case: what it no longer sends first, then new errors, then new events; and what it was compared with. */
 export const describeEventChanges = (changes: RunEventChange[], max = 8): string[] => [

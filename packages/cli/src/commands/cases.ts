@@ -42,10 +42,11 @@ import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
-import { compareWithLastPass, describeEventChanges } from '../knowledge/eventChanges.js';
+import { compareWithLastPass, describeEventChanges, describeFlapping } from '../knowledge/eventChanges.js';
 import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
+import { foldWhy, knownNoiseProblem, noisy, saidThisSession } from '../knowledge/whyNoise.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
 import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
 import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
@@ -345,7 +346,7 @@ const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mo
  * keeps all of it; otherwise the screen is cut to what a check can name and only requests worth a look are listed.
  * `headline: false` leaves out the result line, for a summary that already names the case.
  */
-export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean; saidWhy?: Set<string> } = {}): string => {
+export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean; saidWhy?: Set<string>; noise?: readonly string[] } = {}): string => {
   const counts = { passed: 0, failed: 0, skipped: 0, unsupported: 0 };
   for (const s of report.steps) counts[s.status] += 1;
   const headline = { passed: '✅ PASSED', failed: '❌ FAILED', unsupported: '🚫 NOT ON THIS HOST' }[report.result];
@@ -371,22 +372,10 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   const requests = o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable);
   if (requests?.length) lines.push(o.verbose ? '— requests:' : '— requests that failed or were mocked:', ...requests.map((l) => `    ${l}`));
   if (report.evidence?.why) {
-    // A reason an earlier case of the same answer already gave in the same words (the host has no network for a
-    // third-party SDK, a native HTTP client the app has) is left out: said under every failure, it buries the rest.
-    const bullets: string[][] = [];
-    for (const l of report.evidence.why.split('\n')) {
-      if (/^\s*•/.test(l) || !bullets.length) bullets.push([l]);
-      else bullets.at(-1)!.push(l);
-    }
-    const fresh = o.verbose || !o.saidWhy ? bullets : bullets.filter((b) => !o.saidWhy!.has(b.join('\n')));
-    for (const b of bullets) o.saidWhy?.add(b.join('\n'));
-    const left = bullets.length - fresh.length;
-    if (fresh.length || left)
-      lines.push(
-        '— why:',
-        ...fresh.flat().map((l) => `    ${l}`),
-        ...(left ? [`    (${left} reason(s) given for a case above, in the same words, left out; verbose repeats them)`] : []),
-      );
+    // A reason an earlier case (of this answer or an earlier one in the session) gave in the same words, or one the
+    // project calls noise, is left out: said under every failure, it buries the rest.
+    const folded = foldWhy(report.evidence.why, { noise: o.noise, verbose: o.verbose, session: o.saidWhy ?? new Set() });
+    if (folded.trim()) lines.push('— why:', ...folded.split('\n').map((l) => `    ${l}`));
   }
   if (report.warnings?.length) lines.push(...report.warnings.map((w) => `⚠ ${w}`));
   return lines.join('\n');
@@ -823,7 +812,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   if (copiesNote) ctx.err(copiesNote);
   const interruptions = interruptionsProblem(config.interruptions);
   if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
-  const views = nativeViewsProblem(config.nativeViews);
+  const views = nativeViewsProblem(config.nativeViews) ?? knownNoiseProblem(config.knownNoise);
   if (views) return { text: `${views} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
   const usual = resolveLaunch({}, ctx.config);
@@ -999,6 +988,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Each case's last attempt as the run folder keeps it, to compare with its last pass.
   const lastLines = new Map<string, RunCase>();
   let eventChanges: RunEventChange[] = [];
+  const flapped = new Map<string, number>();
   // A line the report cannot take (a frame named outside the run folder) leaves the whole upload to the end, not the run.
   const addLive = (line: Parameters<LiveRun['add']>[0]) => {
     try {
@@ -1231,7 +1221,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       if (halt.signal.aborted) return undefined;
       return hostGone(host, port) ?? `the host on port ${port} did not bring its app within ${waitMs / 1000} s${noAppWhy(port)}`;
     };
-    if ((jobs > 1 || hostCommand) && (ports.length < jobs || ports.some((p) => !Number.isInteger(p)) || !ctx.forPort))
+    // A dry run starts no host and reaches no app: its jobs need no port.
+    if (!dry && (jobs > 1 || hostCommand) && (ports.length < jobs || ports.some((p) => !Number.isInteger(p)) || !ctx.forPort))
       return { text: `--jobs and --host-command need a driver port per job: --ports with ${jobs}`, code: 2 };
     // One simulator or emulator, one log: with several jobs a line could not be told to its case.
     const native: NativeLogs | undefined =
@@ -1661,6 +1652,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           [...lastLines.values()],
           { at: out.current.startedAt, commit: out.current.git?.commit },
           { own: backendHosts(ctx.config.apiUrl), ignore: ctx.config.cases?.ignoreErrorHosts },
+          flapped,
         );
       out.finish({
         platform: seen?.platform,
@@ -1712,7 +1704,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     ...(uploaded?.url ? { report: uploaded.url } : {}),
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });
-  const nativeReads = mergeNativeValues(reports.map((r) => r.nativeValues));
+  // A native value the project accepts unanswered (cases.knownNoise) is not said run after run.
+  const nativeReads = mergeNativeValues(reports.map((r) => r.nativeValues)).filter(
+    (r) => !noisy(`${r.module}${r.property ? `.${r.property}` : ''}`, config.knownNoise),
+  );
   const nativeNotice = [
     ...describeNativeValues(nativeReads, {
       entry: headlessEntryOf(ctx.root, ctx.config),
@@ -1781,6 +1776,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       framesOnChange: !!ctx.flags['frames-on-change'],
     }),
     ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
+    ...describeFlapping(flapped),
     ...(knownChanges.length
       ? [
           `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
@@ -1811,7 +1807,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       else if (!verbose && first !== r.id) warnedAgain.add(r.id);
       return verbose || first === undefined || first === r.id;
     });
-  const saidWhy = new Set<string>();
+  // Reasons said in full once in this process (an MCP session) are said in a line after, run after run.
+  const saidWhy = saidThisSession();
   const summary = [
     ...reports.map((r) => {
       const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
@@ -1819,7 +1816,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
         (ctx.attached && r.result !== 'passed'
-          ? `\n${describe(r, { verbose, headline: false, saidWhy })}`
+          ? `\n${describe(r, { verbose, headline: false, saidWhy, noise: config.knownNoise })}`
           : warned.length
             ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +

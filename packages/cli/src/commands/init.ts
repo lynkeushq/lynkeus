@@ -512,10 +512,11 @@ export const installFailure = (ran: { stderr?: string | null; stdout?: string | 
  */
 export const ageGateHint = (manager: Manager, output: string, names: string[], command: string[]): string | undefined => {
   if (!/quarantined|NO_MATURE_MATCHING_VERSION|minimumReleaseAge|min-release-age|with a date before/i.test(output)) return undefined;
-  const bare = [...new Set(names.map((n) => n.replace(/(.)@[^@/]*$/, '$1')))];
+  // The exception names both packages Lynkeus installs: `headless init` after `init` would stop on the same gate.
+  const bare = [...new Set([...names.map((n) => n.replace(/(.)@[^@/]*$/, '$1')), AGENT, 'lynkeus-headless'])];
   const list = bare.map((n) => `"${n}"`).join(', ');
   const exception = {
-    yarn: `add \`npmPreapprovedPackages: [${list}]\` to .yarnrc.yml (or once: \`YARN_NPM_MINIMAL_AGE_GATE=0 ${command.join(' ')}\`)`,
+    yarn: `${command.length ? `run it once as \`YARN_NPM_MINIMAL_AGE_GATE=0 ${command.join(' ')}\` (that variable lifts Yarn's npmMinimalAgeGate for the one command), or ` : ''}let every Lynkeus release through: add \`npmPreapprovedPackages: [${list}]\` to .yarnrc.yml`,
     pnpm: `add \`minimumReleaseAgeExclude: [${list}]\` to pnpm-workspace.yaml`,
     npm: `add ${bare.map((n) => `\`min-release-age-exclude[]=${n}\``).join(' and ')} to .npmrc`,
     bun: `add \`minimumReleaseAgeExcludes = [${list}]\` under [install] in bunfig.toml`,

@@ -144,6 +144,11 @@ export type CasesConfig = {
    */
   stillIgnore?: string[];
   /**
+   * Reasons `why` and a run's failures should leave out, as words or `/regex/` a reason holds (a third-party host the
+   * host has no network for, a native value the app reads and no one answers): counted in one line instead.
+   */
+  knownNoise?: string[];
+  /**
    * What the backend told its own analytics while a step ran, for a report: after each app step the fixture is
    * asked with `{ since }` (the step's start, ISO) and answers `{ events: [{ name | event, props | payload,
    * provider? }] }`. `provider` names the service when the fixture does not (a backend that sends to Mixpanel).
@@ -823,9 +828,20 @@ const sightingNote = (trail: Trail | undefined): string => {
   return ` (found, ${trail.last}${finally_ === NOT_IN_TREE ? ', then gone' : ''}${scrolls})`;
 };
 
+/**
+ * `METHOD /path` as its method and route; a bare path is any method's. A whole line written as one regular expression
+ * (`^GET .+/cards$`) is its method and a regex of the path: the `^` belongs to the line, not to the method.
+ */
+export const splitRoute = (wanted: string): [method: string, route: string] => {
+  const parts = /^(\^?)([A-Za-z]+|\*)\s+(\S.*)$/.exec(wanted.trim());
+  if (!parts) return ['*', wanted.trim()];
+  const [, anchored, method, route] = parts;
+  return [method!.toUpperCase(), anchored && !route!.startsWith('^') ? `^${route}` : route!];
+};
+
 const requestMatches = (event: RequestRecord, wanted: string, status?: number): boolean => {
   if (event.status === undefined) return false;
-  const [method, route] = wanted.includes(' ') ? wanted.split(/\s+/, 2) : ['*', wanted];
+  const [method, route] = splitRoute(wanted);
   let pathname = event.url;
   try {
     pathname = new URL(event.url).pathname;
@@ -837,6 +853,33 @@ const requestMatches = (event: RequestRecord, wanted: string, status?: number): 
   const normalizedRoute = route!.replace(/\/+$/, '') || '/';
   if (!pathMatches(normalizedPath, normalizedRoute)) return false;
   return status === undefined ? true : event.status === status;
+};
+
+const urlPath = (url: string): string => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url.split('?')[0]!;
+  }
+};
+
+/** The requests the app made that share the most words with a route no request matched, as `METHOD /path`. */
+export const closestRequests = (wanted: string, made: RequestRecord[], max = 3): string[] => {
+  const [, route] = splitRoute(wanted);
+  const words = route
+    .toLowerCase()
+    .split(/[^a-z0-9_-]+/)
+    .filter((w) => w.length > 1);
+  const best = new Map<string, number>();
+  for (const e of made) {
+    const key = `${e.method.toUpperCase()} ${urlPath(e.url)}`;
+    const score = words.filter((w) => key.toLowerCase().includes(w)).length;
+    if (score > (best.get(key) ?? 0)) best.set(key, score);
+  }
+  return [...best]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, max)
+    .map(([key]) => key);
 };
 
 /**
@@ -1081,7 +1124,7 @@ export const lacking = (message: string): string | undefined =>
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
-  'analytics biometrics clock events exit heap logs memory nativeHttp nativeMocks nativeValues netmock networkBodies profile record screenshot still stores traceContext'.split(
+  'analytics biometrics clock events exit heap logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot still stores traceContext'.split(
     ' ',
   ),
 );
@@ -1317,6 +1360,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   type NetList = {
     rules?: { method?: string; path?: string; hits?: number; times?: number }[];
     holds?: { method?: string; path?: string; hits?: number; times?: number }[];
+    patches?: { method?: string; path?: string; hits?: number; times?: number; patched?: number; unchanged?: string }[];
+  };
+  // The case's rules as the app lists them, its patches (`app.mock` with `patch`, kept by the agent) among them.
+  const listMocks = async (d: Device | undefined): Promise<NetList | undefined> => {
+    const [listed, patches] = await Promise.all([
+      d?.command('netmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>,
+      caseMocks.some((argv) => argv.includes('--patch'))
+        ? (d?.command('netpatch', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
+        : undefined,
+    ]);
+    return listed || patches ? { ...listed, patches: patches?.patches } : undefined;
   };
   // How the app's native HTTP clients answer, for the case's mocks to answer in their shape (an agent that knows them).
   const speaksNativeHttp = (d: Device | undefined) => !!d?.server.hello?.commands?.includes('nativeHttp');
@@ -1336,8 +1390,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const noteAnswered = async (): Promise<void> => {
     if (!caseMocks.length) return;
     const d = await device().catch(() => undefined);
-    const listed = (await d?.command('netmock', { action: 'list' }).catch(() => undefined)) as NetList | undefined;
-    for (const r of [...(listed?.rules ?? []), ...(listed?.holds ?? [])]) if (r.hits) matchedBefore.add(ruleKey(r));
+    const listed = await listMocks(d);
+    for (const r of [...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])]) if (r.hits) matchedBefore.add(ruleKey(r));
   };
   // The app's last request when the case set its first mock: what it asked for after that is what the mocks were for.
   let mockedFrom: number | undefined;
@@ -1355,6 +1409,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // An app started again numbers its requests from 1.
     if (requests.length === 0 && requestsAfter && (await lastRequest(d)) < requestsAfter) requestsAfter = 0;
     return requests;
+  };
+  /**
+   * Why a request step found none: a match answered before the requests it counts from (the action before it, or
+   * `app.requests`), or, when no request the app made matches at all, the closest ones it did make.
+   */
+  const missedRequest = async (wanted: string, status?: number): Promise<string> => {
+    const d = await device().catch(() => undefined);
+    const all = d ? (await d.requests().catch(() => ({ requests: [] as RequestRecord[] }))).requests : [];
+    const answered = (e: RequestRecord) => requestMatches(e, wanted, status) && (status !== undefined || String(e.status).startsWith('2'));
+    const before = all.filter((e) => requestsAfter !== undefined && e.id <= requestsAfter && answered(e)).at(-1);
+    if (before)
+      return `; ${before.method} ${urlPath(before.url)} answered ${before.status} before ${markedByHand ? 'the mark' : 'the action before this step began'}, and a request step counts only requests started after that (an \`app.requests: mark\` step earlier counts from there)`;
+    if (all.some((e) => requestMatches(e, wanted))) return '';
+    const close = closestRequests(wanted, all);
+    return close.length ? `; no request the app made matches it, the closest: ${close.join(', ')}` : '; the app has made no request';
   };
   // What `app.event` looks through besides the app's own `events`: the SDK calls already taken from the app, and,
   // for an SDK written in JavaScript, the requests the case sent (from the id it began at).
@@ -1502,6 +1571,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return target.nth === undefined ? all : all.slice(target.nth, target.nth + 1);
   };
 
+  // `contains: true` on a text matches text only; a part of a testID asked as a text is pointed to the form that finds it.
+  const testIdHint = (elements: Element[], part: string): string => {
+    const ids = [...new Set(elements.flatMap((e) => (e.testId?.toLowerCase().includes(part.toLowerCase()) ? [`#${e.testId}`] : [])))].slice(0, 3);
+    return ids.length
+      ? `; a text matches text only, and ${ids.join(', ')} hold${ids.length === 1 ? 's' : ''} it in a testID: \`{ testId: ${JSON.stringify(part)}, contains: true }\` finds an element by part of its testID`
+      : '';
+  };
+
   /** Every condition a `see` names, read off one screen and the trace since the mark; what is missing, or nothing. */
   const seen = async (params: Record<string, unknown>): Promise<string | undefined> => {
     const d = await device();
@@ -1515,7 +1592,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const ok = wanted === true ? !!open : wanted === false ? !open : !!open && `${open.testId ?? ''}`.includes(String(wanted));
       if (!ok) return wanted === false ? 'a layer is open' : `no layer${wanted === true ? '' : ` ${String(wanted)}`} is open`;
     }
-    const target = targetIn(params);
+    let target = targetIn(params);
+    // `{ testId, contains: true }`: the element whose testID holds it, then checked by its whole testID.
+    if (target && params.contains === true && 'testId' in target) {
+      const part = target.testId;
+      const whole = elements.find((e) => e.testId?.includes(part))?.testId;
+      if (!whole) return `not on screen: no testID holds ${JSON.stringify(part)}`;
+      target = { ...target, testId: whole };
+    }
     const text = typeof params.text === 'string' ? params.text : undefined;
     // What a field holds (`value`), as written: a number is its digits.
     const wanted = typeof params.value === 'string' || typeof params.value === 'number' ? String(params.value) : undefined;
@@ -1532,7 +1616,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // Present: the first that holds it. Absent: any of them still seen is enough to say it is there.
       const found = (params.absent === true ? matches.find((e) => !unseen(e)) : undefined) ?? matches[0] ?? null;
       note(found, screen.window, screen.elements);
-      if (!found) return `not on screen: ${JSON.stringify(target)} (inside any text)`;
+      if (!found) return `not on screen: ${JSON.stringify(target)} (inside any text)${testIdHint(screen.elements, target.text)}`;
       const why = unseen(found);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (params.absent !== true && found.covered && found.coveredBy !== undefined) coveredSeen(target, found, screen.elements);
@@ -1572,14 +1656,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     } else if (text !== undefined) {
       const said = elements.filter((e) => says(e, text));
       const why = said.length ? unseen(said[0]!) : undefined;
-      if (!said.length || (why && said.every((e) => unseen(e)))) return `not on screen: ${JSON.stringify(text)}${why ? ` (${why})` : ''}`;
+      if (!said.length || (why && said.every((e) => unseen(e))))
+        return `not on screen: ${JSON.stringify(text)}${why ? ` (${why})` : ''}${said.length ? '' : testIdHint(screen.elements, text)}`;
     }
     if (typeof params.request === 'string') {
       const status = typeof params.status === 'number' ? params.status : undefined;
       const made = (await requestsSinceMark()).filter((e) => requestMatches(e, params.request as string, status));
       if (made.length === 0) {
         const native = nativeHttpNote(nativeHttpClients(base.root));
-        return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${native ? ` (${native})` : ''}`;
+        return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${native ? ` (${native})` : ''}${await missedRequest(params.request as string, status)}`;
       }
       // Made is not answered: a request that never got a response (status 0: no network, refused, aborted) would pass this
       // check. It wants an answer unless the step names a status or says `answered: false`.
@@ -1822,11 +1907,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       if (Date.now() > deadline) {
         const unforwarded = unforwardedNote(await device(), events);
-        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${unforwarded}`);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
-        const answered = other ? `; it answered ${other.status}${other.error ? ` (${other.error})` : ''}` : '';
+        const missed = other ? '' : await missedRequest(String(params.request), status);
+        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${missed}${unforwarded}`);
+        const answered = other ? `; it answered ${other.status}${other.error ? ` (${other.error})` : ''}` : missed;
         throw new Error(
-          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || ' — a request wait wants a 2xx unless it names another: pass status to wait for that one'}`,
+          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || (other ? ' — a request wait wants a 2xx unless it names another: pass status to wait for that one' : '')}`,
         );
       }
       await sleep(300);
@@ -1844,12 +1930,32 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     let target = targetIn(params);
     if (!target) throw new Error('app.press needs a target');
     const d = await device();
+    // `{ testId, contains: true }`: the first element whose testID holds it, pressed by its whole testID.
+    if (params.contains === true && 'testId' in target) {
+      const part = target.testId;
+      const until = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : 5000);
+      const holder = async () => presented(await d.screen()).find((e) => e.testId?.includes(part))?.testId;
+      let whole = await timed('target', holder);
+      while (!whole && Date.now() < until) {
+        await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+        whole = await timed('target', holder);
+      }
+      if (!whole) {
+        if (params.optional === true) return 'skipped';
+        throw new Error(`No element's testID holds ${JSON.stringify(part)}`);
+      }
+      target = { ...target, testId: whole };
+      params.target = `#${whole}`;
+      delete params.testId;
+      delete params.contains;
+    }
     // `contains: true`, as app.see takes it: the first element whose text holds the target's is pressed by its whole text.
     if (params.contains === true && 'text' in target) {
       const whole = await timed('target', () => holding(d, target as Extract<Target, { text: string }>, params));
       if (!whole) {
         if (params.optional === true) return 'skipped';
-        throw new Error(`No element matches ${JSON.stringify((target as { text: string }).text)} inside any text`);
+        const part = (target as { text: string }).text;
+        throw new Error(`No element matches ${JSON.stringify(part)} inside any text${testIdHint((await d.screen()).elements, part)}`);
       }
       target = whole.target;
       params.target = quoteText(whole.target.text);
@@ -2115,18 +2221,26 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   let handling = false;
-  /** Clears each configured interruption on screen; `after` a wait, not one the wait itself named (it waited for it). */
-  const interrupted = async (value: StepValue, after = false): Promise<void> => {
+  // What the interruptions did during the step that runs, said with its failure: one that fired took the screen the
+  // step expected, and one left alone explains a wait that ran out on it.
+  let interruptionNotes: string[] = [];
+  const noteInterruption = (line: string) => {
+    if (!interruptionNotes.includes(line)) interruptionNotes.push(line);
+  };
+  /**
+   * Clears each configured interruption on screen. A step that names its target (a wait for it, a see, a press on it)
+   * or whose words match its `unless` is about it and leaves it alone, at every look: whether it fires never depends on
+   * when it came up.
+   */
+  const interrupted = async (value: StepValue): Promise<void> => {
     if (handling || !config.interruptions?.length) return;
     const d = await device();
-    const about = JSON.stringify(value ?? '');
-    for (const one of config.interruptions) {
-      if (one.unless && new RegExp(one.unless, 'i').test(about)) continue;
+    const about = JSON.stringify(value ?? '').toLowerCase();
+    for (const [n, one] of config.interruptions.entries()) {
       const named =
         typeof one.see === 'string'
           ? one.see.replace(/^#/, '')
           : String((one.see as { text?: string; testId?: string }).text ?? (one.see as { testId?: string }).testId ?? '');
-      if (after && named && about.toLowerCase().includes(named.toLowerCase())) continue;
       const target = typeof one.see === 'string' ? parseTarget(one.see) : (one.see as Target);
       // `{ text, contains: true }`, as app.see takes it: any element whose text holds it.
       const part = typeof one.see === 'object' && 'text' in one.see && one.see.contains === true ? one.see.text : undefined;
@@ -2134,6 +2248,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         part ? (presented(await d.screen()).find((e) => says(e, part)) ?? null) : ((await d.server.call('find', target).catch(() => null)) as Element | null);
       const found = await lookUp();
       if (!found || found.hidden) continue;
+      const which = `cases.interruptions[${n}] (${typeof one.see === 'string' ? one.see : JSON.stringify(one.see)})`;
+      if (named && about.includes(named.toLowerCase())) {
+        noteInterruption(`${which} was on screen and left alone: this step names it`);
+        continue;
+      }
+      if (one.unless && new RegExp(one.unless, 'i').test(about)) {
+        noteInterruption(`${which} was on screen and left alone: this step's words match its unless /${one.unless}/`);
+        continue;
+      }
+      const did = one.do.map((step) => (typeof step === 'string' ? step : (Object.keys((step ?? {}) as object)[0] ?? '?'))).join(', ');
+      log(`  ⤷ ${which} was on screen: ran ${did}`);
+      noteInterruption(`${which} came up during this step and ran ${did}`);
       handling = true;
       try {
         // Presses made to clear it (a passcode keypad) are no way through the app: the connection does not learn them as edges.
@@ -2291,7 +2417,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // look. It is handled before the next step reads, whatever kind of wait this was (a route, a request, time).
         if (config.interruptions?.length && !away) {
           await d.idle({ quietMs: 150, timeoutMs: 1000 }).catch(() => undefined);
-          await interrupted(value, true);
+          await interrupted(value);
         }
         return undefined;
       }
@@ -2336,7 +2462,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const flow = typeof value === 'string' ? value : String(params?.flow);
         const file = path.isAbsolute(flow) ? flow : path.resolve(config.base ?? base.root, config.flows ?? 'flows', flow);
         const vars = Object.entries((params?.vars ?? {}) as Record<string, unknown>).flatMap(([k, v]) => ['--var', `${k}=${String(v)}`]);
-        await cli(['run', file, ...vars]);
+        const outcome = await execute(['run', file, ...vars], base);
+        if (outcome.error || outcome.code !== 0) {
+          why = outcome.why;
+          const failed = (outcome.json as { failed?: { step: number; of: number; label: string; error: string } } | undefined)?.failed;
+          if (!failed) throw new Error(outcome.error || outcome.text || `run ${flow} failed`);
+          // Said as a macro's step is: `in passcode.json step 3/3 waitFor {…}: <why>`.
+          throw Object.assign(new Error(failed.error), { macroSteps: [`${path.basename(file)} step ${failed.step}/${failed.of} ${failed.label}`] });
+        }
         return undefined;
       }
       case 'events':
@@ -3080,7 +3213,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         else if (painted?.still === false) {
           still = false;
           if (Array.isArray(painted.moving)) moving = painted.moving;
-          warn(`${FRAME_MOVING} at step ${index} (${report.step}): the host's screen still moved 1.5 s after the step, so the frame is of a moment`);
+          warn(
+            `${FRAME_MOVING} at step ${index} (${report.step}): the host's screen still moved 1.5 s after the step, so the frame is of a moment; an element that moves by itself (a ticking balance, a pulsing badge) goes in cases.stillIgnore, as #testId or its text, and the frame is judged without it`,
+          );
         }
       }
       let file = `${stem}.png`;
@@ -3282,16 +3417,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (options.dry || away) return [];
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || unreachable(d.server)) return [];
-    const listed = (await d.command('netmock', { action: 'list' }).catch(() => undefined)) as NetList | undefined;
+    const listed = await listMocks(d);
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
-    const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? [])].filter((r) => r.hits).map(ruleKey));
+    const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])].filter((r) => r.hits).map(ruleKey));
     const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
     const named = (kind: string, r: { method?: string; path?: string }) => `mock ${kind} ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`;
     const idle = [
       ...(listed?.rules ?? []).filter(unmatched).map((r) => ({ label: named('rule', r), rule: r })),
       ...(listed?.holds ?? []).filter(unmatched).map((r) => ({ label: named('hold', r), rule: r })),
+      ...(listed?.patches ?? []).filter(unmatched).map((r) => ({ label: named('patch', r), rule: r })),
     ];
-    if (idle.length === 0) return [];
+    // A patch that matched and changed nothing leaves the case checking the server's own answer, as a miss does.
+    const unchanged = (listed?.patches ?? [])
+      .filter((r) => r.hits && !r.patched)
+      .map((r) => `${named('patch', r)} matched ${r.hits} request${r.hits === 1 ? '' : 's'} and changed none: ${r.unchanged ?? 'no answer came back'}`);
+    if (idle.length === 0) return unchanged;
     const asked =
       mockedFrom === undefined
         ? []
@@ -3299,7 +3439,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             (r) => r.requests,
             () => [],
           );
-    return idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule))));
+    return [...idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule)))), ...unchanged];
   };
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
@@ -3310,7 +3450,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     caseMocks = [];
     ruleSetAt.clear();
     const d = await device().catch(() => undefined);
-    if (d?.server.connected) await d.command('netmock', { action: 'clear' }).catch(() => undefined);
+    if (!d?.server.connected) return;
+    await Promise.all([
+      d.command('netmock', { action: 'clear' }).catch(() => undefined),
+      // Patches are the agent's (an agent older than them lists no netpatch).
+      d.server.hello?.commands?.includes('netpatch') ? d.command('netpatch', { action: 'clear' }).catch(() => undefined) : undefined,
+    ]);
   };
   await clearMocks();
   // The app's log from here on is this case's: why reads nothing an earlier case or run printed.
@@ -3455,6 +3600,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         : undefined;
     pressedCommit = undefined;
     trail = undefined;
+    interruptionNotes = [];
     if (acts) noEffect = undefined;
     // A swipe is checked without frames too: one that moved nothing is what a failure after it most often comes from.
     const swiping = !commitBefore && step.verb === 'app.swipe' && !away ? await device().catch(() => undefined) : undefined;
@@ -3489,13 +3635,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const crash = /App disconnected mid-call|the app is gone/.test(left) ? appCrashed(options.hostLog, base.root, browserMark) : undefined;
       const raw = crash ? `${left}: ${crash}` : left;
       const within = (error as { macroSteps?: string[] } | undefined)?.macroSteps;
-      const message = within?.length ? `in ${within.join(', in ')}: ${raw}` : raw;
+      const named = within?.length ? `in ${within.join(', in ')}: ${raw}` : raw;
+      const [head = '', ...rest] = named.split('\n');
+      const message = interruptionNotes.length ? [`${head} (${interruptionNotes.join('; ')})`, ...rest].join('\n') : named;
       const missing = error instanceof HostLacks ? error.missing : lacking(raw);
       if (missing) {
         // Not the app's doing: the rest of the case would be standing on a step that never happened.
         unsupported = true;
         // The agent says why when it can (a release bundle, where commands registered behind __DEV__ never ran).
-        const why = error instanceof HostLacks ? `(${error.why})` : /(?:Unknown method \S+|language switch) (\(.+\))$/.exec(message)?.[1];
+        const why = error instanceof HostLacks ? `(${error.why})` : /(?:Unknown method \S+|language switch) (\(.+\))$/.exec(named)?.[1];
         const said = `this host has no ${missing}${why ? ` ${why}` : ''}`;
         steps.push({ step: text, status: 'unsupported', ms: Date.now() - t0, error: said });
         log(`  🚫 ${text}  — ${said}`);
