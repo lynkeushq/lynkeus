@@ -430,7 +430,10 @@ versions without comments or formatting, so swapped testIDs count as changed.
 
 When three or more case files open their setup or their steps with the same app steps (two at least; key order,
 spacing and `timeoutMs` aside), `case coverage` ends with one hint: the cases, how many steps, and the entry to put
-under `cases.macros` so each case says them in one step. It names a macro already declared with those steps instead.
+under `cases.macros` so each case says them in one step. The macro is named after what the steps do (the last
+press that signs in, signs up or creates something, else the screen they stop on), and an alias the cases make in
+their own setup is a parameter of the same name: `- app.signIn: { u: u }`, with `{{param.u.email}}` in its steps.
+It names a macro already declared with those steps instead.
 
 ## In CI
 

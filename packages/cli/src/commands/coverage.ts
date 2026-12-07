@@ -19,7 +19,7 @@ import { Fixtures, lastDescription } from '../cases/fixtures.js';
 import { describeNeed, fixturesFor, lastRequests, screenWords, type StateNeed, stateNeed, wordsOf } from '../cases/stateHints.js';
 import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
-import { macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
 import { DEFAULT_PORT, edgesFile, type LynkeusConfig, lynkeusDir, portFromEnv } from '../config.js';
 import { markHeadlessRendered } from '../cases/flakes.js';
@@ -367,7 +367,7 @@ export const coverageCommands = [
         lines.push(
           repeated.declared
             ? `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the ${repeated.steps.length} steps of the macro ${repeated.declared}: call it instead`
-            : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`- ${repeated.macro}\` instead:\n  ${macroSnippet(repeated)}`,
+            : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`${macroCall(repeated)}\` instead${repeated.params ? ` (each case passes the alias${repeated.params.length === 1 ? '' : 'es'} it makes, ${repeated.params.join(', ')}, which the steps read)` : ''}:\n  ${macroSnippet(repeated)}`,
         );
       if (next) lines.push(...describeNext(next, jumped));
       if (needs.length) lines.push(...describeNeeds(needs));

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { Seen } from '../coverage.js';
 import { draftCase } from '../draft.js';
 import { type Case, parseCase, type Step } from '../format.js';
-import { macroLanding, macroSnippet, macroWay, repeatedOpening, stepLine, wayTo } from '../reuse.js';
+import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, stepLine, wayTo } from '../reuse.js';
 import { label } from '../runner.js';
 
 const make = (id: string, setup: Step[], steps: Step[], file = `${id}.md`): Case => ({ file, id, meta: {}, setup, teardown: [], steps });
@@ -120,10 +120,44 @@ test('three case files that open with the same app steps get one macro to declar
   const r = repeatedOpening(cases);
   assert.deepEqual(r?.cases, ['a', 'b', 'c']);
   assert.equal(r?.steps.length, 3);
+  // The alias each case makes in its setup is the macro's parameter, not a name the macro takes on trust.
   assert.equal(
     macroSnippet(r!),
-    '"app.openCase": [{"app.type":{"target":"#email","text":"{{u.email}}"}},{"app.type":{"target":"#password","text":"secret"}},{"app.press":"#sign-in"}]',
+    '"app.signIn": [{"app.type":{"target":"#email","text":"{{param.u.email}}"}},{"app.type":{"target":"#password","text":"secret"}},{"app.press":"#sign-in"}]',
   );
+  assert.equal(macroCall(r!), '- app.signIn: { u: u }');
+});
+
+test('a macro hint is named from what its steps do, and passes on an alias handed to another macro', () => {
+  const signUp: Step[] = [
+    { verb: 'app.wait', value: { anyOf: ['Intro.Main', 'Intro.Start'] } },
+    { verb: 'app.press', value: '#get-started-button' },
+    { verb: 'app.press', value: '#intro-create-google' },
+    { verb: 'app.type', value: { target: '#username', text: 'new{{p.phone_national}}' } },
+    { verb: 'app.press', value: '#next-button' },
+    { verb: 'app.wait', value: { what: 'Home.Main' } },
+  ];
+  const phone: Step = { verb: 'new_phone', value: { as: 'p' } };
+  const up = repeatedOpening(['a', 'b', 'c'].map((id) => make(id, [phone], signUp)));
+  assert.equal(up?.macro, 'app.createGoogle');
+  assert.deepEqual(up?.params, ['p']);
+  assert.match(macroSnippet(up!), /"text":"new\{\{param\.p\.phone_national\}\}"/);
+
+  const payer: Step = { verb: 'create_user', value: { as: 'payer' } };
+  const toSend: Step[] = [
+    { verb: 'app.login', value: { as: 'payer' } },
+    { verb: 'app.nav', value: 'Pay.Main' },
+    { verb: 'app.press', value: '#numpad-1-button' },
+    { verb: 'app.press', value: '#send-button' },
+  ];
+  const send = repeatedOpening(
+    ['a', 'b', 'c'].map((id) => make(id, [payer], toSend)),
+    { 'app.login': [{ 'app.press': '#sign-in' }] },
+  );
+  // It goes on past Pay.Main, so it is not named as if it stopped there.
+  assert.equal(send?.macro, 'app.paySend');
+  assert.equal(macroCall(send!), '- app.paySend: { payer: payer }');
+  assert.match(macroSnippet(send!), /\{"app\.login":\{"as":"\{\{param\.payer\}\}"\}\}/);
 });
 
 test('two cases, one step, or matrix variants of one file are not worth a macro', () => {
@@ -142,10 +176,12 @@ test('two cases, one step, or matrix variants of one file are not worth a macro'
   assert.equal(repeatedOpening([opens('m[a=1]', [], 'm.md'), opens('m[a=2]', [], 'm.md'), opens('m[a=3]', [], 'm.md')]), undefined);
 });
 
-test('a macro is named after the screen its steps reach, and one already declared is named instead', () => {
+test('a macro is named after the sign-in it makes or the screen its steps reach, and one already declared is named instead', () => {
   const toHome = [...login, { verb: 'app.wait', value: { what: 'Home.Main' } }] as Step[];
   const cases = ['a', 'b', 'c'].map((id) => make(id, [], toHome));
-  assert.equal(repeatedOpening(cases)?.macro, 'app.goToHomeMain');
+  assert.equal(repeatedOpening(cases)?.macro, 'app.signIn');
+  const browse = [{ verb: 'app.press', value: '#tab-home' }, { verb: 'app.press', value: '#see-all' }, { verb: 'app.wait', value: { what: 'Home.List' } }] as Step[];
+  assert.equal(repeatedOpening(['a', 'b', 'c'].map((id) => make(id, [], browse)))?.macro, 'app.goToHomeList');
   const declared = repeatedOpening(cases, { 'app.login': toHome.map((s) => ({ [s.verb]: s.value })) });
   assert.equal(declared?.declared, 'app.login');
 });

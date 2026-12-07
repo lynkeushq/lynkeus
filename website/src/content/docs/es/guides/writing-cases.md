@@ -289,11 +289,11 @@ Dentro de la macro, `{{param.x}}` es lo que el caso pasó. Si un parámetro nomb
 Para encontrar qué repetir no hace falta leer todos los casos. Si tres o más archivos de casos empiezan con los mismos pasos de la app, `lynkeus case coverage` termina con un aviso que nombra esos casos, cuenta los pasos y trae la entrada lista para pegar en `cases.macros`:
 
 ```text
-hint: 3 cases (checkout, settings-profile, sign-up) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.goToHomeMain` instead:
-  "app.goToHomeMain": [{"app.type":{"target":"#email","text":"{{u.email}}"}}, …]
+hint: 3 cases (checkout, settings-profile, sign-up) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.signIn: { u: u }` instead (each case passes the alias it makes, u, which the steps read):
+  "app.signIn": [{"app.type":{"target":"#email","text":"{{param.u.email}}"}}, …]
 ```
 
-Lynkeus no toca los casos: el nombre, los parámetros y dónde reemplazar los pasos quedan a tu criterio.
+El nombre sale de lo que hacen los pasos. Si alguno pulsa algo que inicia sesión, registra o crea (`#sign-in` da `app.signIn`), manda el último de ellos; si no, la pantalla donde terminan (`app.goToHomeMain`). Los alias que cada caso crea en su propio `setup` pasan a ser parámetros con el mismo nombre, así la macro no lee nada que no le hayan dado. Lynkeus no toca los casos: el nombre final y dónde reemplazar los pasos quedan a tu criterio.
 
 ## Lo que se atraviesa: interrupciones
 

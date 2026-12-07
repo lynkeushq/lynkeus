@@ -149,8 +149,86 @@ export const stepLine = (step: Step): string => {
 const MIN_CASES = 3;
 const MIN_STEPS = 2;
 
-/** Steps several cases open with, the same in each, and the macro that would say them once. */
-export type Repeated = { cases: string[]; steps: Step[]; macro: string; declared?: string };
+/**
+ * Steps several cases open with, the same in each, and the macro that would say them once. `params` are the aliases
+ * the cases make themselves (`as: p`) that the steps read: the macro takes each as a parameter of the same name, and
+ * `body` is the steps reading `{{param.p.…}}` instead.
+ */
+export type Repeated = { cases: string[]; steps: Step[]; macro: string; declared?: string; params?: string[]; body?: Step[] };
+
+// Template names a case does not make itself.
+const BUILT_IN = new Set(['param', 'random', 'env', 'todo']);
+
+// The aliases a case makes (`create_user: { as: u }`), which a step after reads as `{{u.email}}`.
+const aliasesOf = (steps: Step[]): Set<string> =>
+  new Set(
+    steps.flatMap((s) => {
+      const as = s.value && typeof s.value === 'object' && !Array.isArray(s.value) ? (s.value as Record<string, unknown>).as : undefined;
+      return typeof as === 'string' && !BUILT_IN.has(as) ? [as] : [];
+    }),
+  );
+
+// A step with each alias it reads turned into the macro parameter of the same name: `{{u.email}}` into
+// `{{param.u.email}}`, and an alias passed whole to another macro (`as: u`) into `{{param.u}}`.
+const asParams = (value: unknown, aliases: ReadonlySet<string>, used: Set<string>, keepAs = true): unknown => {
+  if (typeof value === 'string') {
+    if (aliases.has(value)) {
+      used.add(value);
+      return `{{param.${value}}}`;
+    }
+    return value.replace(/\{\{\s*([\w-]+)((?:\.[\w.*-]+)?)\s*\}\}/g, (ref, name: string, rest: string) => {
+      if (!aliases.has(name)) return ref;
+      used.add(name);
+      return `{{param.${name}${rest}}}`;
+    });
+  }
+  if (Array.isArray(value)) return value.map((v) => asParams(v, aliases, used));
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === 'as' && keepAs ? v : asParams(v, aliases, used)]));
+  return value;
+};
+
+// Words of an id or a route, without the ones that say what kind of control it is or where it sits.
+const FILLER = new Set(['button', 'btn', 'input', 'field', 'cta', 'intro', 'intent', 'screen', 'item', 'row', 'main', 'custom', 'link', 'option']);
+const wordsOf = (name: string): string[] =>
+  name
+    .replace(/^#/, '')
+    .split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/)
+    .map((w) => w.toLowerCase())
+    .filter((w) => w && !FILLER.has(w) && !/^\d+$/.test(w));
+const camel = (words: string[]): string => words.map((w, i) => (i === 0 ? w : w[0]!.toUpperCase() + w.slice(1))).join('');
+// A press that creates an account, signs in or places an order says what the steps do better than where they end.
+const ACTION = /^(create|signup|signin|login|logon|register|join|enroll|checkout)$/;
+const actionWords = (words: string[]): string[] | undefined => {
+  const at = words.findIndex((w, i) => ACTION.test(w) || ((w === 'sign' || w === 'log') && (words[i + 1] === 'in' || words[i + 1] === 'up')));
+  return at === -1 ? undefined : words.slice(at);
+};
+const pressedId = (s: Step): string | undefined => {
+  if (s.verb !== 'app.press') return undefined;
+  const v = s.value && typeof s.value === 'object' && !Array.isArray(s.value) ? (s.value as Record<string, unknown>).target : s.value;
+  return typeof v === 'string' && v.startsWith('#') ? v : undefined;
+};
+
+/**
+ * The name of the macro for steps, from what they do: the last press that creates, signs in or registers something
+ * (`#intro-create-google` → app.createGoogle); else the screen they end on, when nothing moves on from it
+ * (app.goToHomeMain); else that screen and the press after it (app.payMainSend).
+ */
+const macroNameOf = (steps: Step[]): string => {
+  const action = steps
+    .map(pressedId)
+    .filter((id): id is string => !!id)
+    .map((id) => actionWords(wordsOf(id)))
+    .filter((w): w is string[] => !!w)
+    .at(-1);
+  if (action) return `app.${camel(action)}`;
+  const at = steps.findLastIndex((s) => routeOf(s) !== undefined);
+  const route = at === -1 ? undefined : routeOf(steps[at]!)!;
+  const lastPress = steps.map(pressedId).filter((id): id is string => !!id).at(-1);
+  if (route && !steps.slice(at + 1).some((s) => MOVES.test(s.verb))) return `app.goTo${route.replace(/[^A-Za-z0-9]/g, '')}`;
+  const words = [...(route ? wordsOf(route.replace(/\./g, '-')) : []), ...(lastPress ? wordsOf(lastPress) : [])];
+  return words.length ? `app.${camel(words)}` : 'app.openCase';
+};
 
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sorted);
@@ -211,8 +289,14 @@ export const repeatedOpening = (cases: Case[], macros: Record<string, unknown[]>
     walk(root, []);
   }
   if (!best) return undefined;
-  const reached = best.steps.map((s) => routeOf(s)).filter((r): r is string => !!r);
-  const macro = reached.length ? `app.goTo${reached.at(-1)!.replace(/[^A-Za-z0-9]/g, '')}` : 'app.openCase';
+  const found = best;
+  const macro = macroNameOf(found.steps);
+  // An alias the steps make themselves (`app.call: { …, as: x }`) is the macro's own, not a parameter.
+  const made = aliasesOf(found.steps.filter((s) => !(s.verb in macros)));
+  const aliases = new Set(cases.filter((c) => found.node.files.has(c.file)).flatMap((c) => [...aliasesOf([...c.setup, ...c.steps])].filter((a) => !made.has(a))));
+  const used = new Set<string>();
+  // `as` given to a macro passes an alias on; given to an app step it makes one.
+  const body = found.steps.map((s) => ({ ...s, value: asParams(s.value, aliases, used, !(s.verb in macros)) as Step['value'] }));
   const wanted = best.steps.map(keyOf).join('\n');
   const declared = Object.entries(macros).find(([, items]) => {
     try {
@@ -221,9 +305,19 @@ export const repeatedOpening = (cases: Case[], macros: Record<string, unknown[]>
       return false;
     }
   })?.[0];
-  return { cases: [...best.node.files.values()], steps: best.steps, macro, ...(declared ? { declared } : {}) };
+  return {
+    cases: [...best.node.files.values()],
+    steps: best.steps,
+    macro,
+    ...(declared ? { declared } : {}),
+    ...(used.size ? { params: [...used].sort(), body } : {}),
+  };
 };
 
 /** The steps as a macro's entry in lynkeus.config.json, on one line. */
 export const macroSnippet = (r: Repeated): string =>
-  `${JSON.stringify(r.macro)}: ${JSON.stringify(r.steps.map((s) => (s.value === null ? s.verb : { [s.verb]: s.value })))}`;
+  `${JSON.stringify(r.macro)}: ${JSON.stringify((r.body ?? r.steps).map((s) => (s.value === null ? s.verb : { [s.verb]: s.value })))}`;
+
+/** How a case calls the macro: with each alias it reads passed by name (`- app.signIn: { u: u }`). */
+export const macroCall = (r: Repeated): string =>
+  r.params?.length ? `- ${r.macro}: { ${r.params.map((p) => `${p}: ${p}`).join(', ')} }` : `- ${r.macro}`;

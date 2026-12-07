@@ -271,11 +271,11 @@ Inside a macro, `{{param.x}}` is what the case passed. A parameter that names an
 You do not have to spot the repetition yourself. When three or more case files open with the same app steps, `lynkeus case coverage` ends with a hint that lists them and prints the entry to paste under `cases.macros`:
 
 ```text
-hint: 3 cases (profile-edit, settings-theme, search-empty) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.goToHomeMain` instead:
-  "app.goToHomeMain": [{"app.type":{"target":"#email","text":"{{u.email}}"}}, …]
+hint: 3 cases (profile-edit, settings-theme, search-empty) open with the same 4 steps; declare them once under cases.macros in lynkeus.config.json and call `- app.signIn: { u: u }` instead (each case passes the alias it makes, u, which the steps read):
+  "app.signIn": [{"app.type":{"target":"#email","text":"{{param.u.email}}"}}, …]
 ```
 
-Lynkeus does not change the cases. Rename the macro, add parameters, and replace the steps where it makes sense.
+The name comes from what the steps do: the last press that signs in, signs up or creates something (`#sign-in` gives `app.signIn`), else the screen they stop on (`app.goToHomeMain`). An alias each case makes in its own setup becomes a parameter of the same name, so the macro does not depend on a name it never sees. Lynkeus does not change the cases. Rename the macro and replace the steps where it makes sense.
 
 ## Things that get in the way: interruptions
 
