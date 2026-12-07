@@ -21,6 +21,10 @@ export type DraftInput = {
   macros?: string[];
   /** The project declares a fixtures server that did not describe itself. */
   fixturesSilent?: boolean;
+  /** The fixture commands whose words match the screen's (`fixturesFor`), offered first with what they do. */
+  fixturesLikely?: FixtureCommand[];
+  /** What the last runs' requests say the screen needs (`describeNeed`), when they show it. */
+  stateNote?: string;
   /** Where `from` came from when neither the author nor `cases.start` named it (the screen the app shows now…). */
   fromNote?: string;
   /**
@@ -54,9 +58,17 @@ export const draftCase = (d: DraftInput): string => {
   ];
   // Names only: what each takes is one `lynkeus fixtures describe` away, and a list of every fixture's example is noise
   // in a case that needs one or none of them.
-  if (d.fixtures?.length)
+  if (d.stateNote) lines.push(`  # The last runs: ${d.stateNote}`);
+  if (d.fixtures?.length) {
     lines.push(`  # The state the case needs, from the backend's fixtures (lynkeus fixtures describe): ${d.fixtures.map((c) => c.name).join(', ')}`);
-  else if (d.fixturesSilent)
+    // A guess from shared words, so it says what each does: the author picks, or none.
+    for (const c of d.fixturesLikely ?? [])
+      lines.push(
+        `  #   ${c.name} may fit this screen${c.summary ? `: ${c.summary}` : ''}${c.produces?.length ? ` (produces ${c.produces.join(', ')})` : ''}${
+          c.example ? `; e.g. - ${c.name}: ${JSON.stringify(c.example)}` : ''
+        }`,
+      );
+  } else if (d.fixturesSilent)
     lines.push('  # The fixtures server did not answer lynkeus.describe (lynkeus fixtures check says why): the setup options are not listed.');
   else lines.push('  # The state the case needs, through the project’s fixtures (cases.fixtures).');
   const way = d.way;

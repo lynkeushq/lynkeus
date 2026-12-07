@@ -12,6 +12,7 @@ import { Node, Project, SyntaxKind, type JsxAttribute, type SourceFile } from 't
 import { packageName } from '../config.js';
 
 import { expoRouterScreens, routerRoot } from './expoRouter.js';
+import { collectRouteMentions, devGuard, opensItsOwnScreens } from './wayIn.js';
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
 // Only on a receiver that looks like the navigation object: `push` and `replace` are also Array and String methods.
@@ -73,7 +74,8 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
   for (const navigator of navigators) {
     // A layout of Expo Router names its routes' options, not their components: the files are the screens.
     if (router && rel(navigator).startsWith(`${router}${path.sep}`) && /(^|\/)_layout\.[jt]sx?$/.test(rel(navigator))) continue;
-    for (const { route, component, declaredBy } of screenDeclarations(navigator)) {
+    const firstOf = new Set<string>();
+    for (const { route, component, declaredBy, devOnly, byNavigator } of screenDeclarations(navigator, rel(navigator))) {
       if (!component) {
         warnings.push(`${rel(navigator)}: route "${route}" has no resolvable component`);
         continue;
@@ -89,21 +91,30 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
         warnings.push(`${rel(navigator)}: "${route}" -> <${component}> unresolved to a file`);
       }
 
+      // A navigator with no initialRouteName shows the first screen it declares.
+      const initial = !firstOf.has(declaredBy ?? '');
+      firstOf.add(declaredBy ?? '');
       screens[route] = {
         route,
         component,
         file: file ? rel(file) : null,
         declaredIn: rel(navigator),
         ...(declaredBy ? { declaredBy } : {}),
+        ...(devOnly ? { devOnly } : {}),
+        ...(byNavigator ? { opensBy: 'navigator' as const } : {}),
+        ...(initial ? { initial: true as const } : {}),
       };
     }
   }
 
+  const routes = new Set(Object.keys(screens));
   const files: Record<SourcePath, FileFacts> = {};
   for (const source of firstParty) {
+    const mentions = TEST_FILE.test(source.getFilePath()) || source.isDeclarationFile() ? [] : collectRouteMentions(source, routes, rel(source));
     files[rel(source)] = {
       selectors: collectSelectors(source),
       navigates: collectNavigationEdges(source),
+      ...(mentions.length ? { mentions } : {}),
       ...collectImports(source, root),
     };
   }
@@ -118,9 +129,17 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
   };
 };
 
-type ScreenElement = { attr: (name: string) => JsxAttribute | undefined; node: Node };
+type ScreenElement = { attr: (name: string) => JsxAttribute | undefined; node: Node; tag: string };
 
-export type ScreenDeclaration = { route: string; component: string | null; declaredBy?: string };
+export type ScreenDeclaration = {
+  route: string;
+  component: string | null;
+  declaredBy?: string;
+  /** The condition that registers it only in a development build (`devGuard`). */
+  devOnly?: string;
+  /** Declared in a tab, drawer or pager navigator, whose own UI opens it. */
+  byNavigator?: boolean;
+};
 
 /** The name of the top-level function or variable a node sits in (`function SettingsTabs()`, `const Tabs = () =>`). */
 const topLevelName = (node: Node): string | undefined => {
@@ -151,12 +170,20 @@ const declaresScreens = (source: SourceFile): boolean => {
   return SCREEN_HINT.test(source.getFullText()) && screenDeclarations(source).length > 0;
 };
 
-export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
+export const screenDeclarations = (source: SourceFile, file = source.getBaseName()): ScreenDeclaration[] => {
   const out: ScreenDeclaration[] = [];
   for (const element of findScreenElements(source)) {
     const route = stringAttribute(element.attr('name'));
     const declaredBy = topLevelName(element.node);
-    if (route) out.push({ route, component: identifierAttribute(element.attr('component')), ...(declaredBy ? { declaredBy } : {}) });
+    const devOnly = devGuard(element.node, file);
+    if (route)
+      out.push({
+        route,
+        component: identifierAttribute(element.attr('component')),
+        ...(declaredBy ? { declaredBy } : {}),
+        ...(devOnly ? { devOnly } : {}),
+        ...(opensItsOwnScreens(element.tag, source) ? { byNavigator: true } : {}),
+      });
   }
   for (const prop of source.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
     const value = prop.getInitializer();
@@ -173,7 +200,15 @@ export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
     if (Node.isCallExpression(target)) continue; // a nested navigator, not a screen
     // `params: { screen: 'X' }` is a navigate() payload naming a route, not a declaration.
     if (Node.isStringLiteral(target) || Node.isNoSubstitutionTemplateLiteral(target)) continue;
-    out.push({ route, component: Node.isIdentifier(target) ? target.getText() : null });
+    const devOnly = devGuard(prop, file);
+    // `createBottomTabNavigator({ screens: { … } })`: the tab bar opens each.
+    const creator = prop.getFirstAncestorByKind(SyntaxKind.CallExpression)?.getExpression().getText() ?? '';
+    out.push({
+      route,
+      component: Node.isIdentifier(target) ? target.getText() : null,
+      ...(devOnly ? { devOnly } : {}),
+      ...(/tab|drawer|pager/i.test(creator) ? { byNavigator: true } : {}),
+    });
   }
   return out;
 };
@@ -184,7 +219,7 @@ const findScreenElements = (source: SourceFile): ScreenElement[] => {
 
   const consider = (node: Node, tagName: string, attributes: JsxAttribute[]) => {
     if (!tagName.endsWith('.Screen') && tagName !== 'Screen') return;
-    elements.push({ node, attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
+    elements.push({ node, tag: tagName, attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
   };
 
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)) {

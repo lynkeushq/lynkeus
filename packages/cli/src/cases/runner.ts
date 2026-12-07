@@ -120,6 +120,12 @@ export type CasesConfig = {
   /** Steps this project adds: `{ "app.login": [...] }`. Inside, `{{param.x}}` is what the case passed. */
   /** The screen a case begins on, for drafts (`case new`): the first the app shows a signed-in person, say. */
   start?: string;
+  /**
+   * What `case coverage` counts. A screen nothing opens (no navigation names it, or only a development build or the dev
+   * menu does) is left out of the figure and listed: `include` counts such routes back. `exclude` leaves routes out, each
+   * with the reason, listed too.
+   */
+  coverage?: { include?: string[]; exclude?: Record<string, string> };
   macros?: Record<string, unknown[]>;
   /** What the app may put in the way of a step and the steps that get past it; a step whose own words match `unless` is about it, and is left alone. */
   interruptions?: { see: string | { testId: string } | { text: string; contains?: boolean }; do: unknown[]; unless?: string }[];

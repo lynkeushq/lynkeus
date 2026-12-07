@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { emptyAnswer } from '../cases/stateHints.js';
 import { edgesFile, lynkeusDir } from '../config.js';
 import { androidInFront } from '../device/devices.js';
 import { type Device, logboxDismissed, startAppAgain } from '../device/driver.js';
@@ -223,9 +224,11 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   // The target, while the app is still attached: a phone's app is relaunched by its id, a host's through the agent.
   const phone = onPhone(device.server);
 
+  // Also asks for the answers' bodies: a screen whose request answered an empty list is one that needs a backend state.
   const keepLogBoxOut = async () => {
     if (options.logbox === 'dismiss' && device.server.hello?.commands?.includes('logbox'))
       await device.command('logbox', { keepOut: true }).catch(() => undefined);
+    if (device.server.hello?.commands?.includes('networkBodies')) await device.command('networkBodies', { on: true }).catch(() => undefined);
   };
 
   // A crash that took the agent with it leaves nobody to ask for a relaunch: the host itself is started again then.
@@ -378,6 +381,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     const note = stuckPrompt(left);
     stopped = stopped ? { ...stopped, why: `${stopped.why}; ${note}` } : { why: note, untried: [] };
   }
+  if (device.server.connected && device.server.hello?.commands?.includes('networkBodies'))
+    await device.command('networkBodies', { on: false }).catch(() => undefined);
   const run: SmokeRun = { results, skipped, ...(navigators.length ? { navigators } : {}), ...(stopped ? { stopped } : {}) };
   writeJson(path.join(options.outDir, 'summary.json'), run);
   return run;
@@ -515,7 +520,12 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       result.problems.push(...problemsOf(screen, requests, options.errorCopy, { noNetwork }));
       const slug = route.replace(/[^\w.]+/g, '_');
       result.screen = path.join(options.outDir, `${slug}.json`);
-      writeJson(result.screen, { screen, requests });
+      // Bodies are not kept: only whether an answer held nothing to show, for case coverage's state hints.
+      const kept = requests.map(({ request: _sent, response, ...r }) => {
+        const empty = r.status !== undefined && r.status < 300 ? emptyAnswer(response?.body) : undefined;
+        return empty ? { ...r, empty } : r;
+      });
+      writeJson(result.screen, { screen, requests: kept });
       if (options.screenshots) {
         result.screenshot = path.join(options.outDir, `${slug}.png`);
         await (onPhone(device.server) ? stillShot(device, result.screenshot) : device.screenshot(result.screenshot));

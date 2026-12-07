@@ -25,8 +25,8 @@ test('static-config screens are found, with quoted and bare keys', () => {
   `),
   );
   assert.deepEqual(decls, [
-    { route: 'Settings.Notifications', component: 'SettingsNotifications' },
-    { route: 'Settings', component: 'SettingsMain' },
+    { route: 'Settings.Notifications', component: 'SettingsNotifications', byNavigator: true },
+    { route: 'Settings', component: 'SettingsMain', byNavigator: true },
   ]);
 });
 
