@@ -17,7 +17,7 @@ import { foldWhy } from '../knowledge/whyNoise.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
+import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, runFailure, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -640,15 +640,20 @@ export const driveCommands = [
     mcp: 'core',
     mcpOmit: ['route'],
     mcpDetails:
-      "Runs by itself after a failed step. With nothing given it explains the last failed case of the last case_run, on whichever lane it ran (FastSim, headless or a device), and names the lane; give what you looked for to read the app now. One server is shared by every agent of a session (subagents too), so the last run may be another agent's: give case (its id) to explain the last failure of your own case.",
+      "Runs by itself after a failed step. With nothing given it explains the last failed case of the last case_run, on whichever lane it ran (FastSim, headless or a device), and names the lane; give what you looked for to read the app now. One server is shared by every agent of a session (subagents too), so the last run may be another agent's: give case (its id) to explain the last failure of your own case, and run (a run's name or folder) to explain a failure of an earlier run.",
     group: 'drive',
     summary: 'Why the last thing failed: screen, requests and trace read as rules',
     details:
-      "Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. `--case <id>` explains the last failure of that case instead, from any run this process kept: on an MCP server several agents share, the last run may be another agent's. Give it what you were looking for to read the app now and sharpen the answer.",
+      "Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. `--case <id>` explains the last failure of that case instead, from any run this process kept: on an MCP server several agents share, the last run may be another agent's. `--run <name or folder>` reads an earlier run from its folder (a name under .lynkeus/runs, or an `--out` folder): its last failed case, or with `--case` that case's failure there. Give it what you were looking for to read the app now and sharpen the answer.",
     positionals: [{ name: 'target', help: `what was expected: Route | ${TARGET_HELP}` }],
     flags: {
       route: { type: 'string', help: 'the route that was expected', value: 'Route' },
       case: { type: 'string', help: 'explain the last failure of this case (its id), from any run kept here', value: 'id' },
+      run: {
+        type: 'string',
+        help: "explain a failure of an earlier run, read from its folder's cases.jsonl: a name under .lynkeus/runs or a folder (with case, that case's failure there)",
+        value: 'run',
+      },
       on: {
         type: 'string',
         help: `the lane to explain: ${WHY_LANES.join(', ')} (default: the last run's last failed case, else the attached app)`,
@@ -660,12 +665,18 @@ export const driveCommands = [
       const on = ctx.flags.on as string | undefined;
       if (on !== undefined && !WHY_LANES.includes(on)) return { text: `--on takes ${WHY_LANES.join(', ')}, not ${on}`, code: 2 };
       const caseId = ctx.flags.case as string | undefined;
+      const run = ctx.flags.run as string | undefined;
+      if (run !== undefined) {
+        const read = runFailure(ctx.root, run, caseId, on);
+        if (typeof read === 'string') return { text: read, code: 1 };
+        return { text: describeKept(read, true, ctx.config.cases?.knownNoise).replace('(as the run read it at the failure)', `(as ${run} kept it)`) };
+      }
       if (caseId !== undefined) {
         const kept = keptCaseFailure(caseId, on);
         if (kept && kept !== 'passed') return { text: describeKept(kept, true, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
         return {
           text: kept
-            ? `${caseId} passed when it last ran${on ? ` on ${on}` : ''}: there is no failure of it to explain`
+            ? `${caseId} passed when it last ran${on ? ` on ${on}` : ''}: there is no failure of it to explain here; an earlier run's failure is read from its folder (run: <name or folder>)`
             : `no run of ${caseId}${on ? ` on ${on}` : ''} is kept here: run it (case_run), then ask again`,
           ...(kept ? {} : { code: 1 }),
         };

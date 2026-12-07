@@ -218,6 +218,65 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
   return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes], unrun: lastRun.unrun.filter((u) => !on || u.target === on) } };
 };
 
+const SLUG_LANES: Record<string, string> = { 'fastsim-ios': 'FastSim iOS', 'fastsim-android': 'FastSim Android', headless: 'headless' };
+
+/**
+ * A failure read back from a run's folder (`why --run`): the process keeps only each case's latest outcome, so a
+ * failure an earlier run kept on disk (`runs/<name>`, or an `--out` folder) is read from its cases.jsonl. The run's
+ * own folder, or one folder per target in it. The failure of `id` when given, else the run's last failed case, on `on`.
+ */
+export const runFailure = (root: string, run: string, id?: string, on?: string): KeptFailure | string => {
+  const dir = [path.resolve(root, run), path.join(lynkeusDir(root), 'runs', run)].find((d) => fs.existsSync(d) && fs.statSync(d).isDirectory());
+  if (!dir) return `no run folder ${run}: give a folder (an evidence or case run --out) or a name under ${path.join(lynkeusDir(root), 'runs')}`;
+  const slug = on?.replace(':', '-');
+  const files = [
+    ...(fs.existsSync(path.join(dir, 'cases.jsonl')) ? [{ file: path.join(dir, 'cases.jsonl'), target: undefined as string | undefined }] : []),
+    ...fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'cases.jsonl')))
+      .map((e) => ({ file: path.join(dir, e.name, 'cases.jsonl'), target: e.name })),
+  ].filter((f) => !slug || f.target === slug);
+  if (!files.length) return `${dir} holds no cases.jsonl${on ? ` for ${on}` : ''}: not a run folder${on ? ' on that target' : ''}`;
+  type Line = {
+    id: string;
+    result: string;
+    startedAt?: string;
+    steps?: { step: string; status: string; error?: string }[];
+    evidence?: { screen?: string; requests?: string[]; why?: string };
+    diagnosis?: string[];
+  };
+  const failed = files.flatMap(({ file, target }) =>
+    fs
+      .readFileSync(file, 'utf8')
+      .split('\n')
+      .flatMap((l) => {
+        try {
+          const c = l.trim() ? (JSON.parse(l) as Line) : undefined;
+          return c && c.result === 'failed' && (!id || c.id === id) ? [{ c, target }] : [];
+        } catch {
+          return [];
+        }
+      }),
+  );
+  const last = failed.reduce<(typeof failed)[number] | undefined>((a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a), undefined);
+  if (!last) return `${id ? `${id} did not fail` : 'no case failed'} in ${dir}${on ? ` on ${on}` : ''}: there is no failure there to explain`;
+  const { c, target } = last;
+  const broke = c.steps?.find((s) => s.status === 'failed');
+  const why = c.evidence?.why ?? (c.diagnosis?.length ? c.diagnosis.map((d) => `  • ${d}`).join('\n') : undefined);
+  return {
+    at: Date.parse(c.startedAt ?? '') || 0,
+    case: c.id,
+    failed: broke ? `${broke.step}: ${(broke.error ?? '').split('\n')[0]}` : 'a step (the run kept no failed step)',
+    ...(target
+      ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${path.relative(root, dir) || dir}` }
+      : { lane: path.relative(root, dir) || dir }),
+    ...(broke?.error ? { error: broke.error } : {}),
+    ...(c.evidence?.screen ? { screen: c.evidence.screen } : {}),
+    ...(why ? { why } : {}),
+    ...(c.evidence?.requests?.length ? { requests: c.evidence.requests } : {}),
+  };
+};
+
 export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonly string[]): string => {
   const head = `${asked ? `the last failure of ${kept.case}${kept.lane ? ` on ${kept.lane}` : ''}` : `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''})`} failed at ${kept.failed}`;
   // The step's own cause and the screen come whole every time: the run's answer may have cut them (brief, a target of

@@ -554,3 +554,28 @@ test('a text no file of the app holds is said first, with the texts in its place
   // Where the source still holds it, nothing changes.
   assert.ok(!rules(explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Procesando' }, textInSource: true })).includes('text-absent'));
 });
+
+test('a testID a few edits from the one sought is said as renamed first, and an app error then is only an aside', () => {
+  const s = screen(
+    [
+      el({ testId: 'activity-button', text: 'Transactions' }, 0),
+      el({ testId: 'card-button', text: 'Get card' }, 1),
+      el({ testId: 'apy-button', text: '2%' }, 2),
+    ],
+    'Home.Main',
+  );
+  const found = explain({
+    screen: s,
+    requests: [],
+    inFlight: 0,
+    target: { testId: 'activities-button' },
+    logs: [{ level: 'error', text: "TypeError: Cannot read property 'line_1' of undefined" }],
+  });
+  assert.equal(found[0]?.rule, 'renamed-id', rules(found).join(', '));
+  assert.match(found[0]!.message, /^#activities-button is not on screen; nearest there: #activity-button \(button\).*\(the testID may have been renamed\)/);
+  assert.ok(!rules(found).includes('app-error'), rules(found).join(', '));
+  assert.ok(rules(found).includes('app-error-aside'), rules(found).join(', '));
+  // A testID like no other on screen still leaves the error to explain the miss.
+  const other = explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'withdraw-sheet' }, logs: [{ level: 'error', text: 'TypeError: x' }] });
+  assert.ok(rules(other).includes('app-error'), rules(other).join(', '));
+});

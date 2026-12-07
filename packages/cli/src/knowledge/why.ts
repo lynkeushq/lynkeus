@@ -112,6 +112,9 @@ const words = (t: string) => new Set(t.split(/[^\p{L}\p{N}]+/u).filter(Boolean))
  * How close a text on screen is to the one sought, 0 when not close enough to name: a few edits away (a typo, an
  * accent), one inside the other (a title that grew words), or sharing most of their words (a title reworded).
  */
+// How close a testID on screen must be to the one sought to read as that control renamed.
+const RENAMED_ID = 0.75;
+
 const closeness = (a: string, b: string): number => {
   const short = a.length <= b.length ? a : b;
   const long = short === a ? b : a;
@@ -153,7 +156,7 @@ const sameKind = (sought: string, texts: string[]): string[] => {
  * When nothing closer says what happened, the controls on screen that come nearest to the sought one (shared words,
  * edits), or the first few when none does, so the reader need not ask for the screen.
  */
-const nearestControls = (sought: string, els: Element[]): { near: boolean; named: string[] } => {
+const nearestControls = (sought: string, els: Element[]): { near: boolean; renamed: boolean; named: string[] } => {
   const want = fold(sought);
   const wanted = words(want);
   const controls = els.filter((el) => (!el.hidden || el.hidden === 'inert') && el.kind !== 'scroll' && (el.text ?? el.accessibilityLabel ?? el.testId));
@@ -175,7 +178,9 @@ const nearestControls = (sought: string, els: Element[]): { near: boolean; named
     .slice(0, 3)
     .map((x) => x.el);
   const shown = close.length ? close : controls.filter((el) => el.kind === 'button' || el.kind === 'input').slice(0, 5);
-  return { near: close.length > 0, named: [...new Set(shown.map(named))] };
+  // A testID a few edits from the one sought (`#activity-button` for `#activities-button`) is the control renamed.
+  const renamed = close.some((el) => !!el.testId && closeness(fold(el.testId), want) >= RENAMED_ID);
+  return { near: close.length > 0, renamed, named: [...new Set(shown.map(named))] };
 };
 
 /** A testId's words: `preference-security-settings-item` and `securitySettingsItem` both hold "security" and "settings". */
@@ -593,12 +598,16 @@ export const explain = (e: Evidence): Finding[] => {
     ) {
       const near = nearestControls(text ?? testId!, els);
       if (near.named.length)
-        out.push({ rule: 'on-screen', message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}` });
+        out.push({
+          rule: near.renamed ? 'renamed-id' : 'on-screen',
+          message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}${near.renamed ? ' (the testID may have been renamed)' : ''}`,
+        });
     }
     // What the app itself reported going wrong while this ran (it threw, its error tracker caught something) beats any
     // request: a screen that gave up on a response field it expected says so here, and a 4xx it ignores says nothing.
     // A screen that shows the sought text's look-alike (a balance with another amount) did not give up: its data came.
-    const shown = out.some((f) => f.rule === 'near-match' || f.rule === 'same-kind' || f.rule === 'renamed' || f.rule === 'text-absent');
+    // A text the branch changed, or a testID renamed, explains the miss too: an error the app logs on every load is noise beside it.
+    const shown = out.some((f) => ['near-match', 'same-kind', 'renamed', 'text-absent', 'text-changed', 'renamed-id'].includes(f.rule));
     const blamed = missing && target && appErrors.length > 0 && !shown;
     if (blamed)
       out.push({
@@ -610,7 +619,7 @@ export const explain = (e: Evidence): Finding[] => {
             ', ',
           )} while this ran: the screen likely gave up and shows its error state, a toast, or went back.${READS_MISSING.test(appErrors.join(' ')) ? ' A field it reads was missing: compare the answers just before it with what the code reads.' : ''}`,
       });
-    else if (missing && target && appErrors.length > 0 && out.some((f) => f.rule === 'text-absent' || f.rule === 'renamed'))
+    else if (missing && target && appErrors.length > 0 && out.some((f) => ['text-absent', 'renamed', 'text-changed', 'renamed-id'].includes(f.rule)))
       asides.push({
         rule: 'app-error-aside',
         message: `the app also reported ${appErrors
