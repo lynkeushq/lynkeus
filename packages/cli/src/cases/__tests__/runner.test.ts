@@ -3127,3 +3127,27 @@ test('app.press with a target and a text presses that text inside the target', a
   const { text, within } = calls.find((x) => x.method === 'press')?.params as { text?: string; within?: unknown };
   assert.deepEqual({ text, within }, { text: 'Refresh', within: { testId: 'refresh' } });
 });
+
+test('a search swipe starts beside the controls, and a see whose search left the screen stops there and says so', async () => {
+  const { clearColumn } = await import('../runner.js');
+  const tile = { i: 0, kind: 'button' as const, testId: 'tile', enabled: true, depth: 0, frame: { x: 0, y: 500, w: 300, h: 200 } };
+  assert.equal(clearColumn({ window: { w: 390, h: 844 }, elements: [tile] }, 633, 253), 359);
+  assert.equal(clearColumn({ window: { w: 390, h: 844 }, elements: [] }, 633, 253), 195);
+
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  (device.server as unknown as { hello: object }).hello = { native: true };
+  let route = 'Services.Apps';
+  const screen = device.screen.bind(device);
+  device.screen = async () => ({ ...(await screen()), route, path: [route] });
+  const call = device.server.call.bind(device.server);
+  (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
+    if (method === 'swipe') route = 'TV.Main';
+    return call(method, params as never);
+  };
+  const c = parseCase('---\nid: away\n---\nsteps:\n  - app.see: { testId: nowhere, timeoutMs: 3000 }\n', 'away.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error!, /scrolling to look for it left Services\.Apps \(now on TV\.Main\), so the search stopped there/);
+  assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
+});

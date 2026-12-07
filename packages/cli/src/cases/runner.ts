@@ -829,6 +829,23 @@ const fingerprint = (screen: Screen): string => JSON.stringify(presented(screen)
 // Swipes in a row that move nothing before a scroll search gives up: one may land on a control that swallows it.
 const UNMOVED_SCROLLS = 2;
 
+/**
+ * Where a search swipe starts and ends: a column whose points are on no control (a button, a switch, a field) nor a
+ * list that scrolls sideways. A drag that starts on a tile can be taken as a tap on it, and the search then opens
+ * the tile's screen instead of scrolling; the middle of the window when every column holds one.
+ */
+export const clearColumn = (screen: Pick<Screen, 'elements' | 'window'>, from: number, to: number): number => {
+  const { w } = screen.window;
+  const blocking = screen.elements.filter((e) => !e.hidden && (e.kind === 'button' || e.kind === 'input' || e.kind === 'switch' || e.across));
+  const on = (x: number, y: number) =>
+    blocking.some((e) => {
+      const f = e.across?.frame ?? e.frame;
+      return x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
+    });
+  const columns = [0.5, 0.92, 0.08, 0.75, 0.25].map((p) => Math.round(w * p));
+  return columns.find((x) => !on(x, from) && !on(x, to)) ?? columns.find((x) => !on(x, from)) ?? columns[0]!;
+};
+
 /** Whether a swipe moved the page: an element listed on both screens stands elsewhere, or none of them stayed. */
 const scrolled = (before: Screen, after: Screen): boolean => {
   const key = (e: Element) => `${e.testId ?? ''}|${textOf(e)}|${e.kind}`;
@@ -1743,13 +1760,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * stops changing; then back up in short pulls (at the top of a sheet a short
    * pull springs back, where a long one would drag the sheet shut).
    */
+  const searchLeft = (closed: { screen: Screen; now: Screen }): string =>
+    `scrolling to look for it ${closed.screen.presenting ? `closed the ${closed.screen.presenting.modal ? 'modal' : 'sheet'} it searched` : `left ${closed.screen.route ?? 'the screen'}`} (now on ${closed.now.route ?? '?'}${closed.now.presenting ? ' with a layer' : ''}), so the search stopped there; give the step scroll: false, or scroll inside it with app.swipe first`;
   const scrollTo = async (there: () => Promise<boolean>, upward = false, until?: number): Promise<boolean> => {
     const d = await device();
     if (!d.server.hello?.native) return false;
     searchClosed = undefined;
     const start = await d.screen();
-    const { w, h } = start.window;
-    const x = Math.round(w / 2);
+    const { h } = start.window;
     const layer = layerOf(start);
     let moves = 0;
     const pull = async (from: number, to: number, times: number, direction: RunScroll['direction']): Promise<boolean> => {
@@ -1777,6 +1795,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         }
         before = shown;
         const edges = trail ? edgesOf(shown) : undefined;
+        const x = clearColumn(shown, from, to);
         await execute(['swipe', '--from', `${x},${from}`, '--to', `${x},${to}`], base);
         await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
         if (trail && edges) {
@@ -1895,6 +1914,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (looks === 1) await arriving(given ? Math.min(1500, Math.max(0, deadline - Date.now())) : 1500);
         else if (looks === 2) {
           if (params.scroll !== false && (await scrollTo(async () => (await seen(params)) === undefined, false, given ? deadline : undefined))) return;
+          // The search left the screen it looked on: what it finds or misses from here is another screen's.
+          if (searchClosed && !absent) throw new Error(`${missing}: ${searchLeft(searchClosed)}`);
         } else {
           // A step that names its own timeout gets no more than what is left of it; one that does not may
           // wait for a carousel to come round.
@@ -2200,6 +2221,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!(await listed())) {
       await d.waitFor({ target, timeoutMs: Math.min(500, asked ?? 500) }).catch(() => undefined);
       if (!(await listed()) && scrolls) await scrollTo(listed, false, given);
+      if (searchClosed && !seen) throw new Error(`No element matches ${JSON.stringify(target)}: ${searchLeft(searchClosed)}`);
     }
     // Listed, but scrolled out of the window, cut by its edge or under the header or tab bar (a page left
     // further down than the control): towards it, until it is clear.
