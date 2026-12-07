@@ -218,6 +218,11 @@ test('status names the app from its latest hello, and an app that left as gone',
     attachedCheck({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Shop' } }, 'x').what,
     'an app is attached (Shop, ios)',
   );
+  // A FastSim host is said to be one, not taken for a Simulator that is up.
+  assert.equal(
+    attachedCheck({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: ['clock', 'reset'] }, 'x').what,
+    'an app is attached (ios, on a FastSim iOS host)',
+  );
   // A Simulator's build without the native module: named with its id, and what to do.
   const bare = attachedCheck(
     { event: 'hello', protocolVersion: 2, platform: 'ios', native: false, backend: 'fabric', appId: 'com.example.shop', commands: [], app: { name: 'Shop' } },

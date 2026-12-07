@@ -224,7 +224,10 @@ export const foreignMetro = (root: string, served: string | undefined, port: num
 export const attachedCheck = (hello: HelloEvent | null, attachFix: string): { what: string; ok: boolean; fix?: string } => {
   if (!hello) return { what: 'an app is attached', ok: false, fix: `the app that was attached is gone (crashed or closed): start it again; ${attachFix}` };
   const name = hello.app?.runtime === 'headless' ? 'headless host' : String(hello.app?.name ?? hello.platform);
-  const what = `an app is attached (${name === hello.platform ? name : `${name}, ${hello.platform}`}${hello.appId ? `, ${hello.appId}` : ''})`;
+  // A FastSim host speaks like a device app: said, so it is not taken for a Simulator or emulator that is up.
+  const lane = laneLabel(hello);
+  const host = lane?.startsWith('FastSim') ? `, on a ${lane} host` : '';
+  const what = `an app is attached (${name === hello.platform ? name : `${name}, ${hello.platform}`}${hello.appId ? `, ${hello.appId}` : ''}${host})`;
   if (withoutModule(hello)) return { what: `${what}, without the Lynkeus native module`, ok: false, fix: moduleFix(hello.platform, hello.appId) };
   return { what, ok: true };
 };
