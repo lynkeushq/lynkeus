@@ -270,6 +270,7 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.nativeHttp` | objeto | ninguno | La forma de la respuesta de un cliente HTTP nativo, para que `app.mock` responda sus llamadas. |
 | `cases.nativeMocks` | objeto | ninguno | Qué responden los SDK nativos que un host sin pantalla no puede ejecutar, y el valor de las constantes nativas que el host no conoce. |
 | `cases.nativeViews` | objeto | ninguno | Vistas nativas que Lynkeus FastSim no tiene, dibujadas como un componente que sí conoce (`"TextInput"`). |
+| `cases.stillIgnore` | lista de textos | ninguno | Elementos que se mueven solos (`#testId` o texto) y que no cuentan al comprobar que la pantalla quedó quieta en un host. |
 | `cases.serverEvents` | objeto | ninguno | Un fixture que dice qué le contó el backend a su propia analítica en cada paso, para los reportes. |
 | `cases.appEvents` | objeto | ninguno | El servicio al que va la lista de eventos propia de la app, para que el reporte lo nombre en vez de "App". |
 
@@ -285,6 +286,18 @@ Los **fixtures** son los datos de prueba que un caso prepara en el backend. Lynk
 | `cwd` | texto | `.` | La carpeta desde la que se ejecuta. |
 | `env` | objeto de textos | ninguno | Variables de entorno adicionales para el comando. Se suman a las del proceso de Lynkeus. |
 | `timeoutMs` | número (ms) | `120000` | Cuánto esperar la respuesta de cada paso. |
+
+### `cases.stillIgnore`
+
+En un host de FastSim, después de cada paso la corrida espera a que la pantalla deje de moverse antes de guardar el cuadro. Hay pantallas que no paran nunca: un saldo que se actualiza solo, un indicador que late, una animación en bucle. Ahí cada paso sale marcado como cuadro de una pantalla en movimiento aunque el caso esté bien.
+
+Esos elementos van en `stillIgnore`, y la comprobación los deja afuera:
+
+```json
+"cases": { "stillIgnore": ["#balance-ticker", "En vivo"] }
+```
+
+Si la entrada empieza con `#` es un `testId`; si no, es el texto que muestra el elemento. Cuando el host avisa que la pantalla sigue moviéndose, la corrida saca dos capturas con un instante de diferencia y las compara en todo menos en esos elementos. Si nada más cambió, el cuadro cuenta como quieto. Si los elementos de la lista tapan más de un cuarto de la pantalla, no se dejan afuera: una comparación que se salta casi toda la imagen no demuestra nada. Los dispositivos y el host headless no usan esta opción.
 
 ### `cases.appEvents`
 

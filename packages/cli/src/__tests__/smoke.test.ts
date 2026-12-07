@@ -343,6 +343,46 @@ test('a screen in a tab whose navigator the graph cannot place is opened through
   assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
 });
 
+test('a tab no navigate opens is opened the way runs reached it: its tab pressed on the screen the press was seen on', async () => {
+  const appRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-press-'));
+  fs.mkdirSync(path.join(appRoot, '.lynkeus'), { recursive: true });
+  // A case pressed #tab-groups on Feed and landed on Groups; Groups opens no other way.
+  fs.writeFileSync(
+    path.join(appRoot, '.lynkeus', 'edges.jsonl'),
+    `${JSON.stringify({ from: 'Feed', to: 'Groups', via: 'tab-groups', seen: 3, last: '2026-12-06' })}\n`,
+  );
+  let at = { route: 'Home', path: ['Home'] };
+  const pressed: string[] = [];
+  const tab = { i: 0, kind: 'button', testId: 'tab-groups', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } };
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      if (name === 'Feed') at = { route: 'Feed', path: ['Social', 'Feed'] };
+      else throw new Error(`No mounted navigator has a screen named ${name} (the root's: Home, Social).`);
+    },
+    waitFor: async () => ({}),
+    press: async (target: { testId: string }) => {
+      pressed.push(target.testId);
+      if (at.route === 'Feed' && target.testId === 'tab-groups') at = { route: 'Groups', path: ['Social', 'Groups'] };
+      return { x: 0, y: 0, mode: 'native' };
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ ...at, window: { w: 390, h: 844 }, elements: [tab] }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Home: { route: 'Home', file: 'src/Home.tsx', declaredIn: 'src/App.tsx' },
+      Feed: { route: 'Feed', file: 'src/Feed.tsx', declaredIn: 'src/App.tsx' },
+      Groups: { route: 'Groups', file: 'src/Groups.tsx', declaredIn: 'src/App.tsx' },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot, outDir: path.join(appRoot, 'out'), routeParams: [], only: ['Groups'] });
+  assert.deepEqual(pressed, ['tab-groups']);
+  assert.equal(results[0]!.reached, 'Groups');
+  assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
+});
+
 test('a route that crashes the app when opened is skipped as needing params, and the app is started again for the rest', async () => {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-native-crash-'));
   const server = { connected: true, hello: { platform: 'ios', native: true, commands: [] } };

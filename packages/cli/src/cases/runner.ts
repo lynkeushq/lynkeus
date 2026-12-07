@@ -43,7 +43,7 @@ import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
-import { type Content, contentParts, movedOnlyByItself, saidDiffers, ticking } from './stillness.js';
+import { alikeOutside, type Content, contentParts, movedOnlyByItself, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
 import { readsOf } from './nativeValues.js';
@@ -122,6 +122,11 @@ export type CasesConfig = {
    * after two passes in a row met the failure.
    */
   ignoreErrorHosts?: string[];
+  /**
+   * Elements that move by themselves (a balance that ticks, a pulsing badge), as `#testId` or text: a frame's stillness
+   * is judged apart from them, so a screen still only but for them is no "frame of a moving screen".
+   */
+  stillIgnore?: string[];
   /**
    * What the backend told its own analytics while a step ran, for a report: after each app step the fixture is
    * asked with `{ since }` (the step's start, ISO) and answers `{ events: [{ name | event, props | payload,
@@ -2942,7 +2947,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const painted = (await d.command('still', { stepMs: 100, timeoutMs: 1500 }).catch(() => undefined)) as
           | { still?: unknown; moving?: unknown }
           | undefined;
-        if (painted?.still === false) {
+        if (painted?.still === false && config.stillIgnore?.length && (await stillButIgnored(d, config.stillIgnore, stem))) still = true;
+        else if (painted?.still === false) {
           still = false;
           if (Array.isArray(painted.moving)) moving = painted.moving;
           warn(`${FRAME_MOVING} at step ${index} (${report.step}): the host's screen still moved 1.5 s after the step, so the frame is of a moment`);
@@ -3065,6 +3071,32 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
       }
     }
+  };
+
+  // A host whose screen kept moving after a step may move only where cases.stillIgnore points (a ticking balance): two
+  // pictures a moment apart on its clock, alike outside those elements, are a still screen.
+  const stillButIgnored = async (d: Device, ignore: string[], stem: string): Promise<boolean> => {
+    const screen = await d.screen().catch(() => undefined);
+    if (!screen?.window) return false;
+    const masks = screen.elements
+      .filter((e) => !e.hidden && ignore.some((t) => (t.startsWith('#') ? e.testId === t.slice(1) : e.text === t || e.accessibilityLabel === t)))
+      .map((e) => e.frame);
+    if (masks.length === 0) return false;
+    const shot = async (file: string): Promise<Buffer | undefined> => {
+      const answer = (await d.command('screenshot', { path: file, inline: true }).catch(() => undefined)) as { png?: unknown } | undefined;
+      if (typeof answer?.png === 'string' && !fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(answer.png, 'base64'));
+      const bytes = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+      fs.rmSync(file, { force: true });
+      return bytes;
+    };
+    const first = await shot(`${stem}.still-a.png`);
+    // Time passes on the host's clock only while it waits: a short `still` is that wait.
+    await d.command('still', { stepMs: 300, timeoutMs: 300 }).catch(() => sleep(300));
+    const second = await shot(`${stem}.still-b.png`);
+    if (!first || !second) return false;
+    // A PNG's width is in its header: bytes 16 to 20.
+    const width = first.length > 24 ? first.readUInt32BE(16) : 0;
+    return width > 0 && alikeOutside(first, second, masks, width / screen.window.w);
   };
 
   // A picture of the device's screen when the app went behind something, for a run that keeps no frames.

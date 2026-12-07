@@ -205,6 +205,9 @@ const stopPlans = (planned: { plan: TargetPlan }[]) =>
 
 const wants = (c: OnTargetsOptions['cases'][number], t: TargetName) => !c.targets || c.targets.includes(t);
 
+// Skipped cases are in no count: said beside the count, so `91/98 passed` does not read as counting them as passed.
+const skippedNote = (n: number) => (n ? `, ${n} skipped (not among their targets, out of the count)` : '');
+
 const BRIEF_NOTE = 160;
 
 /** A note in `brief`: its first line, and of a long one its first clause, the rest left for a run without brief. */
@@ -217,9 +220,10 @@ export const briefNote = (note: string): string => {
 export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Result> => {
   const startedAt = Date.now();
   const casesOn = (t: TargetName) => o.cases.filter((c) => wants(c, t));
-  const skipped = (o.declared ? [] : o.targets).flatMap((t) =>
-    o.cases.filter((c) => !wants(c, t) && c.targets).map((c) => `skipped on ${t}: ${c.id}, its targets are ${c.targets!.join(', ')}`),
-  );
+  // Under `--on targets` a case runs where it declares, which is no skip.
+  const skippedOnTarget = (t: TargetName) =>
+    o.declared ? [] : o.cases.filter((c) => !wants(c, t) && c.targets).map((c) => ({ id: c.id, why: `its targets are ${c.targets!.join(', ')}` }));
+  const skipped = o.targets.flatMap((t) => skippedOnTarget(t).map((c) => `skipped on ${t}: ${c.id}, ${c.why}`));
   // A target no case asks for is not even planned: planning one can start a connection or ask for a grant.
   const asked = o.targets.filter((t) => casesOn(t).length > 0);
   const planned = await Promise.all(
@@ -312,6 +316,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           ...ctx,
           ...(lane.base ? { device: lane.base.device, forPort: lane.base.forPort, forApp: lane.base.forApp, shares: lane.base.shares } : {}),
           ...(lane.files ? { args: lane.files } : {}),
+          skippedHere: skippedOnTarget(lane.target),
           // The run's budget is kept here, for every target at once.
           flags: { ...ctx.flags, on: undefined, bundle: undefined, budget: undefined, progress: 'none', ...lane.flags },
           err: (line) => ctx.err(indent(line, `${lane.label}: `)),
@@ -415,7 +420,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),

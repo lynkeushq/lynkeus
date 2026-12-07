@@ -63,6 +63,12 @@
 - Protocol (optional fields): a `touch` trace entry's `moved`, a `swipe` command entry's `target` and `direction`, and `trace`'s `now`.
 - `LYNKEUS_LOCK_DIR` moves the files a `case run` claims its driver ports with, and `LYNKEUS_PICK_PORTS_FROM` sets the lowest port a run picks for itself. Together they keep a set of runs (the CLI's own unit tests, a sandbox) apart from the real runs on the machine.
 - A fixture request lists in `implied` the params Lynkeus added that its step did not name (the latest user, by `cases.refs`), and `user: false` on a step sends no user, for a fixture keyed by something else.
+- `cases.stillIgnore` in `lynkeus.config.json` lists elements that move on their own (`#testId` or text). On a FastSim host, a step whose screen moves only there counts as still, and is no longer reported as a frame of a moving screen.
+- `why` ranks an error the app reported (a thrown `console.error`, an error event sent to a crash or analytics SDK) above failed requests. When every failed request is a 4xx, they are listed after it as refusals, not as the cause.
+- A failed case says when it changed since it last passed on that lane: the date of that pass, the old and new version, and each step edited, added or removed. When the steps read the same, a macro the case calls changed.
+- A notice that repeats unchanged across runs (a native HTTP client, an event a case stopped sending) is said in full once and in one line after; `--verbose` repeats it. Kept in `.lynkeus/notices.json`.
+- `smoke` opens a screen no navigation reaches (a tab of a tab bar that is not open) the way runs reached it: on the screen a recorded press led there from, that press.
+- `fastsim start` (`fastsim_start`) launches the app with the config's `launch` locale, time zone, seed and epoch, as case runs do, and says which it applied, or that this FastSim cannot set the language.
 
 ### Changed
 
@@ -82,6 +88,13 @@
 
 ### Fixed
 
+- `app.wait` on a control (button, field, switch) waits until it takes touches, as `app.press` needs, instead of passing on one under a view that takes none (a pager page still landing) and leaving the press to fail. A control that stays inert times out saying so.
+- `case run --on targets` says how many cases each target skipped (`3 skipped (not among their targets, out of the count)`), and `run.json` keeps them under `totals.skipped` and `skipped`. They were already out of the count, but nothing said so.
+- `case impact` no longer counts a case as naming a changed text through a setup fixture's arguments (`card_type: virtual` matched a title containing "virtual"). Only `app.*` and macro steps count, and each case listed for a string table names the text, the file and the step that names it.
+- `crawl` no longer stops as if signed out when a screen inside a navigator that is not open now (another tab bar's tab) cannot be opened by name while the screen it started on still opens: it leaves that screen and goes on, and its summary lists it.
+- `map plan` and the ways `case new` drafts no longer follow a back or close control, or one seen leading from one screen to several, as a fixed edge (`intro-back-button` once led to an unrelated screen).
+- `app.type` on something that is no text field and holds none (a keypad drawn as buttons) fails, says to press the keys, and types nothing, instead of passing with the keys sent nowhere.
+- A target covered by nothing the app drew while a field has the focus is named as under the software keyboard, with how to close it (`app.call: { command: dismissKeyboard }`), instead of `covered: something is over it`.
 - `case run --dry-run` (and `case_run` with `dry_run` over MCP) no longer waits for an app. After each case it asked for the attached app, so with none attached every case waited out the attach timeout (15 s): a suite of 80 cases sat silent for 20 minutes at 0 % CPU. It now parses them all in well under a second. Listing booted Simulators and adb devices gives up after 30 s, so a wedged CoreSimulator or adb server cannot hold an attach forever.
 - A route wait that passed on a screen the app then left (it opened and bounced back) warns `app.wait Card.Main passed on a visit: … ms later the app was on Home.Main, where the steps after the wait ran`, checked at each step until the next action and at the end of the case. A wait for the next route (a splash, then the screen after it) is not warned about.
 - `case impact` and `ci --affected` no longer count a file whose working-tree content is what `base` itself holds, wherever the branch left `base`. A snapshot commit of an uncommitted Lynkeus setup given as base now leaves only what differs from it, as `git diff <base>` does. The answer names the commit the diff starts from when it is not `base` (`--json`: `from`), and "every case is affected" says when the file that caused it is not committed.

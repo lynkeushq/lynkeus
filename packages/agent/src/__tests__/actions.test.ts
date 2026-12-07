@@ -166,10 +166,36 @@ describe('waiting for an enabled control', () => {
     expect(inert).toBe(false);
   });
 
-  it('without enabled, an inert target still counts as there', async () => {
-    const { backend } = fakeBackend([element({ testId: 'slide-to-confirm', hidden: 'inert' })]);
+  it('without enabled, an inert control is not there yet: the press after the wait would refuse it', async () => {
+    const target = element({ testId: 'continue-button' });
+    const { backend } = fakeBackend([target]);
+    let inert = true;
+    backend.snapshot = () => ({ elements: [{ ...target, ...(inert ? { hidden: 'inert' as const } : {}) }] });
+    setTimeout(() => {
+      inert = false;
+    }, 120);
     const handlers = createHandlers(noNavigation, backend);
-    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'slide-to-confirm' }, timeoutMs: 100 })).resolves.toBeDefined();
+
+    await dispatch(handlers, 'waitFor', { target: { testId: 'continue-button' }, timeoutMs: 500 });
+    expect(inert).toBe(false);
+  });
+
+  it('times out on a control that stays inert, and says why', async () => {
+    const { backend } = fakeBackend([element({ testId: 'continue-button', hidden: 'inert' })]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'continue-button' }, timeoutMs: 100 })).rejects.toThrow(/inert .*a press would be refused/);
+  });
+
+  it('an inert text still counts as there: it is read, not pressed', async () => {
+    const { backend } = fakeBackend([element({ kind: 'text', testId: 'balance', text: '$ 10', hidden: 'inert' })]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'balance' }, timeoutMs: 100 })).resolves.toBeDefined();
+  });
+
+  it('a gone wait still sees an inert control as there', async () => {
+    const { backend } = fakeBackend([element({ testId: 'spinner', hidden: 'inert' })]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'spinner' }, gone: true, timeoutMs: 100 })).rejects.toThrow(/to disappear/);
   });
 });
 
@@ -657,6 +683,33 @@ describe('a press right after a swipe', () => {
     clearInterval(coast);
     expect(steps.length).toBe(0);
     expect(pressedAt).toEqual([y]);
+  });
+});
+
+describe('typing on what is no text field', () => {
+  it('refuses a keypad drawn as buttons: nothing takes the keys, and it says to press them', async () => {
+    const typed: string[] = [];
+    const { backend } = fakeBackend([element({ i: 0, kind: 'view', testId: 'pin-keypad' }), element({ i: 1, testId: 'numpad-1-button', parent: 0 })]);
+    backend.typeText = async (text) => {
+      typed.push(text);
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'type', { text: '1111', target: { testId: 'pin-keypad' } })).rejects.toThrow(
+      /is no text field \(a view, with none inside it\).*press each key/,
+    );
+    expect(typed).toEqual([]);
+  });
+
+  it('types through a wrapper that holds its field, or a press that focused a field elsewhere', async () => {
+    const typed: string[] = [];
+    const field = element({ i: 1, kind: 'input', testId: 'code-input', parent: 0 });
+    const { backend } = fakeBackend([element({ i: 0, kind: 'view', testId: 'code' }), field]);
+    backend.typeText = async (text) => {
+      typed.push(text);
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: '42', target: { testId: 'code' } });
+    expect(typed.join('')).toBe('42');
   });
 });
 

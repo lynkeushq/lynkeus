@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import * as whyModule from '../why.js';
-import { explain } from '../why.js';
+import { coverName, explain } from '../why.js';
 import type { Element, RequestRecord, Screen, TraceEvent } from 'lynkeus-protocol';
 
 const el = (p: Partial<Element>, i: number): Element =>
@@ -90,6 +90,38 @@ test('a missing element next to a failed request is put down to that request, mo
   );
   // An element that is there is not explained by a request.
   assert.ok(!rules(explain({ screen: s, requests: [mocked], inFlight: 0, target: { text: 'Orders' } })).includes('request-failed'));
+});
+
+test('an error the app reported leads; a refusal beside it is said as one it may ignore, after it', () => {
+  const s = screen([el({ testId: 'card-button' }, 0)], 'Home');
+  const refused = req(403, 'http://x/api/applications');
+  const found = explain({
+    screen: s,
+    requests: [refused, req(200, 'http://x/api/cards/eligibility')],
+    inFlight: 0,
+    target: { testId: 'show-card-details' },
+    sdkEvents: ["error: Cannot read property 'line_1' of undefined", 'view_screen'],
+    logs: [{ level: 'error', text: '[Tracking] Error: TypeError: Cannot read property \'line_1\' of undefined {"Method":"cards.fetch"}' }],
+  });
+  const order = rules(found);
+  assert.ok(order.indexOf('app-error') < order.indexOf('request-refused'), order.join(', '));
+  assert.ok(!order.includes('request-failed') && !order.includes('bad-body'));
+  const error = found.find((f) => f.rule === 'app-error')?.message ?? '';
+  // The tracker's words and the console's line are one error: said once, with the console's context.
+  assert.equal((error.match(/line_1/g) ?? []).length, 1, error);
+  assert.match(error, /^#show-card-details is not on screen, and the app reported ".*TypeError: Cannot read property 'line_1' of undefined.*" while this ran/);
+  assert.match(error, /A field it reads was missing/);
+  // A server error is no refusal: it stays the request's doing.
+  const five = explain({
+    screen: s,
+    requests: [req(502, 'http://x/api/cards')],
+    inFlight: 0,
+    target: { testId: 'show-card-details' },
+    sdkEvents: ['error: boom'],
+  });
+  assert.ok(rules(five).includes('request-failed'));
+  // Without an error reported, a 4xx is blamed as before.
+  assert.ok(rules(explain({ screen: s, requests: [refused], inFlight: 0, target: { testId: 'show-card-details' } })).includes('request-failed'));
 });
 
 test('a failed request an earlier screen sent is not blamed for what this screen lacks', () => {
@@ -278,7 +310,7 @@ test("React's act() warnings on the headless host are never given as why", () =>
   assert.deepEqual(rules(explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Welcome' }, logs: [act] })), []);
   assert.deepEqual(
     rules(explain({ screen: s, requests: [], inFlight: 0, target: { text: 'Welcome' }, logs: [act, { level: 'error', text: 'TypeError: x is undefined' }] })),
-    ['app-logged'],
+    ['app-error'],
   );
 });
 
@@ -450,4 +482,12 @@ test('an app with a native HTTP client is told that what why says of requests co
     other.some((f) => f.rule === 'native-http'),
     JSON.stringify(other),
   );
+});
+
+test('a control covered by nothing the app drew while a field has the focus is under the software keyboard, and says how to close it', () => {
+  const frame = { x: 0, y: 0, w: 100, h: 40 };
+  const field = { i: 0, kind: 'input', testId: 'search-input', focused: true, enabled: true, depth: 0, frame } as Element;
+  const row = { i: 1, kind: 'button', testId: 'recent-item-0', covered: true, enabled: true, depth: 0, frame: { ...frame, y: 600 } } as Element;
+  assert.match(coverName([field, row], row), /software keyboard is up \(#search-input has the focus\).*app\.call: \{ command: dismissKeyboard \}/);
+  assert.equal(coverName([{ ...field, focused: undefined }, row], row), 'covered: something is over it');
 });

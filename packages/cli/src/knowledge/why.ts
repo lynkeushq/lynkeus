@@ -34,6 +34,8 @@ export type Evidence = {
    * other host failed there by design, not because a server or the connection broke.
    */
   noNetwork?: boolean;
+  /** The names of what the app's SDKs were told while the command ran (`error: …` when its error tracker caught one). */
+  sdkEvents?: string[];
   /** The route's screen as Lynkeus last kept it (before this failure), where a text that is gone used to stand. */
   lastSeen?: { elements: Element[]; frames: Record<string, { x: number; y: number; w: number; h: number }> };
 };
@@ -60,7 +62,13 @@ const OWN_PROBES = new Set([
 /** What a touch at a covered element's centre reaches instead, named as a step would: a testId, a text, else its kind and place. */
 export const coverName = (elements: Element[], el: Element): string => {
   const by = el.coveredBy === undefined ? undefined : elements.find((e) => e.i === el.coveredBy);
-  if (!by) return 'covered: something is over it';
+  if (!by) {
+    // Nothing the app drew is over it, and a field has the focus: the software keyboard, a native view outside the tree.
+    const field = elements.find((e) => e.focused && e.i !== el.i);
+    if (!field) return 'covered: something is over it';
+    const named = field.testId ? `#${field.testId}` : 'a field';
+    return `covered: the software keyboard is up (${named} has the focus) and is over it. Close it first with \`app.call: { command: dismissKeyboard }\` (or app.press on something outside the field), then look again`;
+  }
   const f = by.frame;
   const named = by.testId
     ? `#${by.testId}`
@@ -319,6 +327,28 @@ const BODY_TROUBLE = /error|exception|fail|invalid|unexpected|undefined|null is 
 // Logged for other reasons than data: a missing translation, a deprecation.
 const NOT_ABOUT_DATA = /translation|MISSING_TRANSLATION|i18n|intl|deprecat/i;
 
+// An error the app threw or logged as one, not a warning about its own setup.
+const THROWN =
+  /\b(TypeError|ReferenceError|RangeError|SyntaxError|Uncaught|Unhandled( promise)? rejection|is not a function|cannot read propert(y|ies)|undefined is not an object|null is not an object)\b/i;
+// What a thrown error says when the code read a field an answer did not have.
+const READS_MISSING = /cannot read propert(y|ies)|undefined is not an object|null is not an object|of undefined|of null/i;
+// The name an SDK event gets when an error tracker (Sentry, Datadog, Crashlytics…) captured an error: `error: …`.
+const TRACKED_ERROR = /^(error|exception|captureException)\b[:\s]*/i;
+
+/**
+ * The errors the app itself reported while the command ran: an error its tracker captured (an SDK event named
+ * `error: …`), and an error it logged that reads as thrown (a TypeError, an unhandled rejection). Each once, oldest first.
+ */
+const reportedErrors = (e: Evidence): string[] => {
+  const tracked = [...(e.trace ?? []).flatMap((t) => (t.kind === 'event' ? [t.name] : [])), ...(e.sdkEvents ?? [])]
+    .filter((name) => TRACKED_ERROR.test(name))
+    .map((name) => clip(name.replace(TRACKED_ERROR, '').trim()));
+  const logged = (e.logs ?? []).filter((l) => l.level === 'error' && !ACT_WARNING.test(l.text) && THROWN.test(l.text)).map((l) => clip(l.text.split('\n')[0]!));
+  const all = [...tracked, ...logged].filter(Boolean);
+  // The tracker and the console often say the same error: the console line holds the tracker's words.
+  return all.filter((t, i) => all.indexOf(t) === i && !all.some((o, j) => j !== i && o.length > t.length && o.includes(t) && tracked.includes(t)));
+};
+
 /**
  * When the app's current screen began, on the requests' clock: the last press before it reached the route it is on,
  * or its arrival there without one. Undefined when the trace says neither.
@@ -341,6 +371,7 @@ export const explain = (e: Evidence): Finding[] => {
   // An answer the case mocked (`app.mock`) is the case's doing: only what the server answered speaks for the backend.
   const served = done.filter((r) => !r.mocked);
   const status = (n: number) => served.filter((r) => r.status === n);
+  const appErrors = reportedErrors(e);
 
   if (!e.screen.route && els.length === 0) {
     const crash = e.trace
@@ -429,7 +460,7 @@ export const explain = (e: Evidence): Finding[] => {
     if (sought?.covered)
       out.push({
         rule: 'covered',
-        message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but ${sought.coveredBy === undefined ? 'covered: a sheet or overlay is over it' : coverName(els, sought)}. Close it, or press what covers it.`,
+        message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but ${sought.coveredBy === undefined && !els.some((x) => x.focused && x.i !== sought.i) ? 'covered: a sheet or overlay is over it' : coverName(els, sought)}. Close it, or press what covers it.`,
       });
     if (sought && !sought.enabled)
       out.push({
@@ -486,6 +517,18 @@ export const explain = (e: Evidence): Finding[] => {
       if (near.named.length)
         out.push({ rule: 'on-screen', message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}` });
     }
+    // What the app itself reported going wrong while this ran (it threw, its error tracker caught something) beats any
+    // request: a screen that gave up on a response field it expected says so here, and a 4xx it ignores says nothing.
+    if (missing && target && appErrors.length)
+      out.push({
+        rule: 'app-error',
+        message: `${target} is not on screen, and the app reported ${appErrors
+          .slice(-2)
+          .map((t) => JSON.stringify(t))
+          .join(
+            ', ',
+          )} while this ran: the screen likely gave up and shows its error state, a toast, or went back.${READS_MISSING.test(appErrors.join(' ')) ? ' A field it reads was missing: compare the answers just before it with what the code reads.' : ''}`,
+      });
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
     if (missing && target) {
@@ -503,7 +546,14 @@ export const explain = (e: Evidence): Finding[] => {
             .map((r) => `${routeOfRequest(r)} failed earlier and was then answered${r.mocked ? ' (mocked)' : ''} ${r.status}${itemsIn(r)}`)
             .join(', ')}: what the screen shows comes from that answer, not from the failure`,
         });
-      if (failed.length)
+      // Beside an error the app reported, a refusal (4xx) is one it may well ignore: said as such, after the error.
+      const refusals = appErrors.length > 0 && failed.length > 0 && failed.every((r) => (r.status ?? 0) >= 400 && (r.status ?? 0) < 500);
+      if (refusals)
+        out.push({
+          rule: 'request-refused',
+          message: `${failed.slice(-3).map(describeRequest).join(', ')} answered with a refusal too: it explains ${target} only if this screen sends that request; the app's own error above is the likelier cause`,
+        });
+      else if (failed.length)
         out.push({
           rule: 'request-failed',
           message: `${target} is not on screen and ${failed
@@ -582,7 +632,7 @@ export const explain = (e: Evidence): Finding[] => {
     aboutBody.length &&
     answered.length &&
     // Others of the sought item's kind on screen: the body was read, whatever the app logged.
-    !out.some((f) => ['request-failed', 'backend-error', 'host-offline', 'same-kind', 'near-match'].includes(f.rule))
+    !out.some((f) => ['request-failed', 'backend-error', 'host-offline', 'same-kind', 'near-match', 'app-error'].includes(f.rule))
   ) {
     const mocked = answered.some((r) => r.mocked);
     out.push({

@@ -11,6 +11,15 @@ lists them — they are in the tree but belong to a screen the app is not
 showing, so close what is open or target something inside it. `--js` presses through the React
 handler instead of the OS, which is a useful comparison, not a fix.
 
+**`covered: the software keyboard is up`.** Nothing the app drew is over the
+target, but a field still has the focus, so the keyboard covers what is below
+it (FastSim and devices keep it open after typing). Close it with
+`app.call: { command: dismissKeyboard }` before the step, or press something
+outside the field.
+
+**`app.type` says the target `is no text field`.** A PIN or amount keypad the
+app draws as buttons takes presses, not keys: `app.press` each key.
+
 **`+system` in the header, a `!` line about a view the app did not draw.** A
 system alert, a permission prompt or a native SDK's sheet is in front of the
 app. Its words are listed with `~system` when it runs in the app's process:

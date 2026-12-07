@@ -430,3 +430,19 @@ test('a bundle names its host in its host file, else its bundle.json, else it ru
   fs.writeFileSync(path.join(bundle, 'host'), '../../bin/sh\n');
   assert.equal(bundleHost(bundle), 'fastsim-host-x1');
 });
+
+test('an explorer host starts with the launch facts case runs start with, and says what its FastSim cannot apply', async () => {
+  const { explorerLaunch } = await import('../commands/fastsim.js');
+  const config = { launch: { locale: 'es-AR', timeZone: 'America/Argentina/Buenos_Aires' } } as never;
+  const able = explorerLaunch(config, ['launch-locale']);
+  assert.ok(typeof able !== 'string');
+  assert.equal(able.env.LYNKEUS_LOCALE, 'es-AR');
+  assert.equal(able.env.TZ, 'America/Argentina/Buenos_Aires');
+  assert.match(able.note ?? '', /launched as case runs launch: locale es-AR, timeZone America\/Argentina\/Buenos_Aires/);
+  const old = explorerLaunch(config, []);
+  assert.ok(typeof old !== 'string');
+  assert.match(old.note ?? '', /locale not applied/);
+  assert.doesNotMatch(old.note ?? '', /launched as case runs launch: locale/);
+  assert.deepEqual(explorerLaunch({} as never, []), { env: {} });
+  assert.match(explorerLaunch({ launch: { timeZone: 'Mars/Base' } } as never, []) as string, /not an IANA time zone/);
+});

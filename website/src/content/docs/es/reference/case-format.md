@@ -192,6 +192,10 @@ Sin `paste`, las teclas se envían de a una, con una pequeña pausa entre ellas,
 
 `timeoutMs` existe para el campo que se monta un momento después que su pantalla, como el de un código de verificación. El paso espera a que el campo esté y recién entonces lo toca y escribe.
 
+El objetivo tiene que ser un campo de texto o contener uno. Un teclado numérico que la app dibuja con botones, como el de un PIN o un monto, no es un campo: `app.type` falla, dice qué encontró y no escribe nada. En ese caso se aprieta cada tecla (`app.press: "1"`, después `"2"`, …).
+
+Cuando el teclado del sistema queda abierto, tapa lo que está debajo del campo, y un paso que busca ahí falla con `the software keyboard is up … and is over it`. Se cierra con `app.call: { command: dismissKeyboard }` o tocando algo fuera del campo, antes del paso que mira esa zona.
+
 ### `app.swipe`
 
 Arrastra el dedo.
@@ -229,6 +233,8 @@ Espera. Según el valor, espera un tiempo fijo, una ruta, un elemento o una peti
 - app.wait: { anyOf: ["#welcome", { text: "Try again" }] }  # lo que aparezca primero
 - app.wait: { request: "POST /v1/orders", status: 201 }
 ```
+
+Si el objetivo es un control (un botón, un campo, un interruptor), además de estar en pantalla tiene que recibir toques, igual que para `app.press`. Si está debajo de una vista que no los recibe, como la página de un paginador que todavía no terminó de entrar, el paso sigue esperando.
 
 Con una ruta o un objetivo:
 

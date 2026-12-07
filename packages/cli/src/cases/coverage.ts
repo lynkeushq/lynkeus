@@ -322,6 +322,12 @@ export const withTextCases = (
   const routes = new Set(coverage ? [...coverage.covered, ...coverage.uncovered, ...coverage.navigators, ...coverage.unknown] : []);
   const added = casesNamingText(cases, texts, macros, routes)
     .filter((hit) => !ids.has(hit.case.id))
-    .map((hit) => ({ id: hit.case.id, file: hit.case.file, routes: [], distance: 0, via: `${JSON.stringify(hit.text)} in ${hit.file}` }));
+    .map((hit) => ({
+      id: hit.case.id,
+      file: hit.case.file,
+      routes: [],
+      distance: 0,
+      via: `${JSON.stringify(hit.text)} in ${hit.file}, named by its step ${hit.step}: ${JSON.stringify(hit.named)}`,
+    }));
   return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };
 };

@@ -54,6 +54,10 @@ El paquete es de release, así que `__DEV__` vale `false`. Si registras comandos
 
 El [servidor MCP](/es/guides/ai-agents/) ofrece lo mismo como herramientas: `fastsim_install` para instalarlo, `case_run` para correr casos y `fastsim_start` y `fastsim_stop` para recorrer la app en FastSim antes de escribir un caso. Si `fastsim_start` recibe una carpeta vacía, o no hay paquete para esa plataforma, primero lo crea. Cada respuesta empieza diciendo dónde corre la app, por ejemplo `[FastSim iOS]` o `[iOS Simulator]`.
 
+`fastsim_start` arranca la app con los mismos valores de `launch` que usa `case run`: idioma, zona horaria, semilla y reloj de `lynkeus.config.json`. Así, mientras recorres la app, ves los mismos textos que comprueban los casos. La respuesta dice qué valores aplicó. Si el FastSim instalado no puede cambiar el idioma de la app, lo avisa con una línea `⚠`, y la app queda en el idioma del host.
+
+En FastSim el teclado queda abierto después de escribir, igual que en un teléfono, y tapa lo que está debajo del campo. Si un paso falla con `the software keyboard is up`, pon antes `app.call: { command: dismissKeyboard }` o toca algo fuera del campo.
+
 El servidor nunca abre un navegador. Si no hay una sesión guardada ni una key, el agente te pide que ejecutes `lynkeus login` en una terminal.
 
 ## Límites

@@ -137,6 +137,13 @@ export const pick = (elements: Element[], target: Target): Element | undefined =
 const describeTarget = (target: Target): string => JSON.stringify(target);
 
 /**
+ * A wait for a control is a wait to act on it: an inert one (under a view that takes no touches, on a pager page that
+ * has not landed) is not there yet, as a press would refuse it. A text or a view is read, not pressed, so an inert
+ * one still counts.
+ */
+const actsOn = (element: Element): boolean => element.kind === 'button' || element.kind === 'input' || element.kind === 'switch';
+
+/**
  * A target that was there while a press waited for it to hold still, and then was not: the list it is in kept
  * coasting after a scroll, or a view animated away. Said as such, so a wait that found it and a press that did not
  * do not read as two different ways of matching.
@@ -415,6 +422,20 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     return otherFocused(target) !== undefined;
   };
 
+  // A press on something that is no field and holds none, after which no field has the focus (a device gives it a few
+  // looks to arrive): keys typed now reach nothing.
+  const noFieldTook = async (pressed: Element): Promise<boolean> => {
+    if (pressed.kind === 'input') return false;
+    const holdsField = (all: Element[]) => all.some((e) => e.kind === 'input' && insideOf(all, e, pressed.i));
+    for (let looks = 0; looks < FOCUS_LOOKS; looks++) {
+      const all = elements();
+      if (all.some((e) => e.focused) || holdsField(all)) return false;
+      if (!backend.native) return true;
+      await sleep(stillLookMs);
+    }
+    return true;
+  };
+
   const type = async (params: CoreMethods['type']['params']) => {
     let element: Element | undefined;
     if (params.target) {
@@ -449,6 +470,10 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         if (other)
           throw new Error(
             `${describeTarget(params.target)} did not take the focus: ${other.testId ? `#${other.testId}` : JSON.stringify(other.text ?? other.accessibilityLabel ?? 'another field')} still has it, so nothing was typed (a view or the keyboard covers the field)`,
+          );
+        if (element && (await noFieldTook(element)))
+          throw new Error(
+            `${describeTarget(params.target)} is no text field (a ${element.kind}, with none inside it), and no field took the focus when it was pressed: the keys would go nowhere, so nothing was typed. A keypad drawn as buttons takes presses: press each key (app.press "1", then "2", …)`,
           );
       }
     }
@@ -606,7 +631,9 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // Enabled means it takes a touch now: a control under a view that blocks touches (a pager whose last page has
       // not landed) reads as enabled but inert, and a swipe or press on it would be refused.
       const stateOk = (element: Element | undefined) =>
-        element !== undefined && (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.hidden !== 'inert')));
+        element !== undefined &&
+        (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.hidden !== 'inert'))) &&
+        (params.gone || params.enabled === false || !actsOn(element) || element.hidden !== 'inert');
       // A scroll wait is for a press: the target must be in the window and not under a bar or a sheet.
       const present = params.target ? stateOk(found) && !(params.scroll && (!inWindow(found!) || found!.covered)) : true;
       const targetOk = params.gone ? !present : present;
@@ -633,8 +660,12 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
           params.scroll && found?.across?.pager && side !== undefined && (side < 0 || side > backend.window().w)
             ? ': it is on another page of a pager (tabs swiped sideways), which a scroll does not change; open that page first (press its tab)'
             : '';
+        const inert =
+          !params.gone && found?.hidden === 'inert' && actsOn(found)
+            ? ': it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press would be refused'
+            : '';
         throw new Error(
-          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}`,
+          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}${inert}`,
         );
       }
       // The next swipe waits for the scroll to stop, so that whether one more is needed is decided where it

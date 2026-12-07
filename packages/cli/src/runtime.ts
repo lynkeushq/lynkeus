@@ -262,6 +262,13 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     const lastSeen = expected?.text && screen.route ? screens.lastRead(lynkeusDir(base.root), screen.route) : undefined;
     const during = duringCommand(requests.requests, startedAt);
     const logs = await printedSince(device, startedAt).catch(() => []);
+    // Read, not taken: a run takes them after the step, for the step's report.
+    const sdkEvents = device.server.hello?.commands?.includes('analytics')
+      ? await device.command('analytics').then(
+          (raw) => (Array.isArray(raw) ? (raw as { name?: unknown }[]) : []).flatMap((e) => (typeof e?.name === 'string' ? [e.name] : [])),
+          () => [],
+        )
+      : [];
     const events = since === undefined ? fromStart(trace.events, startedAt, (e) => e.t) : trace.events;
     return describeWhy(
       explain({
@@ -277,6 +284,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
+        ...(sdkEvents.length ? { sdkEvents: sdkEvents.slice(-40) } : {}),
         ...(nativeHttpClients(base.root).length ? { nativeHttp: nativeHttpNote(nativeHttpClients(base.root)) } : {}),
       }),
     );

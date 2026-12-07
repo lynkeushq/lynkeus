@@ -246,7 +246,15 @@ test('impact adds the cases that check a changed text, and only those, to the on
   );
   const coverage = coverageOf(cases, ['Welcome', 'Community', 'Articles']);
   const impact = withTextCases(impactOf([], coverage), cases, texts);
-  assert.deepEqual(impact.cases, [{ id: 'demo-tabs', file: 'cases/demo-tabs.md', routes: [], distance: 0, via: '"Community" in app/i18n/en.ts' }]);
+  assert.deepEqual(impact.cases, [
+    {
+      id: 'demo-tabs',
+      file: 'cases/demo-tabs.md',
+      routes: [],
+      distance: 0,
+      via: '"Community" in app/i18n/en.ts, named by its step app.see: "Community"',
+    },
+  ]);
   // The whole app is reached already: nothing to add.
   assert.equal(withTextCases(impactOf([], coverage, 'index.ts starts the app'), cases, texts).cases.length, 3);
 });
@@ -328,6 +336,19 @@ test('a route a case waits for, or a testID, is no text: it does not make the ca
   assert.deepEqual(
     casesNamingText(cases, texts, {}, routes).map((hit) => hit.case.id),
     ['books-error'],
+  );
+});
+
+test("a fixture's arguments name no text on screen: a word of a changed title in them does not make the case check it", () => {
+  const step = (verb: string, value: unknown) => ({ verb, value });
+  const cases = [
+    { id: 'card', file: 'card.md', setup: [step('create_card', { user: 'u', card_type: 'virtual' })], steps: [step('app.press', '#card-open')] },
+    { id: 'account', file: 'account.md', setup: [], steps: [step('app.see', { text: 'Virtual account in the US' })] },
+  ];
+  const hits = casesNamingText(cases, [{ text: 'Virtual account in the US', file: 'app/i18n/en.json' }]);
+  assert.deepEqual(
+    hits.map((h) => [h.case.id, h.step, h.named]),
+    [['account', 'app.see', 'Virtual account in the US']],
   );
 });
 

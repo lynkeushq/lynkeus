@@ -455,7 +455,7 @@ export const driveCommands = [
       scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped' },
       enabled: {
         type: 'boolean',
-        help: 'until it is present, enabled and taking touches (a form button that waits on its fields, a pager whose last page has not landed)',
+        help: 'until it is present and enabled too (a form button that waits on its fields); a control is always waited for until it takes touches, as a press needs',
       },
       timeout: { type: 'number', help: 'give up after', default: 10000, value: 'ms' },
       since: { type: 'number', help: 'a trace mark: a route reached after it counts, even if already left', value: 'seq' },

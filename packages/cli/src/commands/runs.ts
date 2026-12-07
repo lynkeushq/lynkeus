@@ -514,7 +514,7 @@ export const runsCommands = [
       const unpin = device.server.pin?.();
       try {
         // The crawl records its own transitions, from screens it reads itself; the connection learning too would count each twice.
-        const { transitions, states, gate, signedOutOnly, toggles, inPlace } = await device.unlearned(() =>
+        const { transitions, states, gate, signedOutOnly, nested, toggles, inPlace } = await device.unlearned(() =>
           crawl({
             device,
             outDir,
@@ -585,6 +585,7 @@ export const runsCommands = [
           outDir,
           ...(gate ? { gate: describeGate(gate, !!login) } : {}),
           ...(signedOutOnly ? { signedOutOnly } : {}),
+          ...(nested ? { nested } : {}),
           ...(toggles ? { toggles } : {}),
           ...(inPlace ? { inPlace } : {}),
         });

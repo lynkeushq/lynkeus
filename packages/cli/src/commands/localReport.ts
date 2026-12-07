@@ -264,6 +264,10 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
           // A fact the target could not set is not what the run ran with.
           .map(([k, v]) => (manifest.launch!.unsupported?.includes(k as RunLaunchFact) ? `<s>${esc(k)} ${esc(v)}</s> not applied` : `${esc(k)} ${esc(v)}`))
       : []),
+    // In no count above: a case whose own targets leave this target out did not run, nor pass.
+    manifest.skipped?.length
+      ? `<span title="${esc(manifest.skipped.map((c) => `${c.id}: ${c.why}`).join('\n'))}">${manifest.skipped.length} skipped, not among their targets</span>`
+      : undefined,
   ].filter(Boolean);
   const title = `${o.project ? `${o.project}: ` : ''}${totals.passed}/${last.length} passed`;
   const events = manifest.eventChanges?.length

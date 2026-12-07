@@ -264,8 +264,21 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
 | `cases.nativeViews` | object | none | Native views Lynkeus FastSim does not have, drawn as a host component it knows (`"TextInput"`). |
+| `cases.stillIgnore` | array of strings | none | Elements that move on their own (`#testId` or text), left out when a host run checks that a step's frame is still. |
 | `cases.serverEvents` | object | none | A fixture that says what the backend told its own analytics during each step, for reports. |
 | `cases.appEvents` | object | none | The service the app's own event list feeds, so a report names it instead of "App". |
+
+### `cases.stillIgnore`
+
+After each step on a FastSim host, the run checks that the screen has stopped moving before it keeps the frame. Some screens never stop: a balance that ticks, a pulsing badge, a looping animation. Every step on such a screen is reported as a frame of a moving screen, even though the case is fine.
+
+List those elements in `stillIgnore` and the check leaves them out:
+
+```json
+"cases": { "stillIgnore": ["#balance-ticker", "Live"] }
+```
+
+An entry that starts with `#` is a `testId`; any other entry is the text the element shows. When the host says the screen is still moving, the run takes two screenshots a moment apart and compares them everywhere except over the listed elements. If nothing else changed, the frame counts as still. If the listed elements cover more than a quarter of the screen, they are not left out, because a check that skips most of the picture proves nothing. Devices and the headless host do not use this setting.
 
 ### `cases.appEvents`
 

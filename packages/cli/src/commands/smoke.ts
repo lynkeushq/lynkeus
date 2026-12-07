@@ -2,11 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { lynkeusDir } from '../config.js';
+import { edgesFile, lynkeusDir } from '../config.js';
 import { androidInFront } from '../device/devices.js';
 import { type Device, logboxDismissed, startAppAgain } from '../device/driver.js';
 import { writeJson } from '../files.js';
+import { load as loadEdges } from '../knowledge/edges.js';
 import { navigatorRoutes, nestedNavigate, routeChain } from '../knowledge/nesting.js';
+import { fixedEdges } from '../knowledge/plan.js';
 import { problemsOf } from '../knowledge/problems.js';
 import { type RouteParamsInfo, readRouteParams } from '../knowledge/route-params.js';
 import * as screens from '../knowledge/screens.js';
@@ -87,6 +89,8 @@ const NOT_MOUNTED = /No mounted navigator has a screen named/;
 const CRASHED = /App disconnected mid-call|the app is gone/;
 // Parents tried for a nested screen the route graph cannot place: enough for a tab bar, not a walk of every route.
 const MAX_PARENTS = 6;
+// Known presses tried for a screen no navigate opens, the most seen first.
+const MAX_PRESS_WAYS = 3;
 // A deny button of a system alert or permission prompt, in the words it lists: the system writes them in the device's
 // language, so the common ones are here in the languages a test device is most often set to.
 const DENY_WORDS = [
@@ -296,6 +300,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   await clearOverlayIfShown(device, options.overlay);
   start = (await device.screen().catch(() => undefined))?.route;
   const observed = screens.observed(lynkeusDir(options.appRoot));
+  // The presses runs saw lead somewhere (edges.jsonl): a screen no navigate opens may open from a press, as cases reach it.
+  const walked = fixedEdges(loadEdges(edgesFile(options.appRoot)));
   let thrown: string | undefined;
   let same = 0;
   for (const [n, route] of routes.entries()) {
@@ -433,6 +439,37 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   }
 
   /**
+   * Opens a route no navigate reaches (a tab of a tab bar that is not open, which the app opens only from its own tab
+   * press) the way runs reached it: on the screen a known press leads from, that press. True once the app shows it.
+   */
+  async function throughPresses(route: string): Promise<boolean> {
+    const ways = walked
+      .filter((e) => e.to === route && e.from !== route && !e.fromLayer && !e.toLayer && !e.typed && !e.via.startsWith('text:'))
+      .sort((a, b) => b.seen - a.seen)
+      .slice(0, MAX_PRESS_WAYS);
+    for (const way of ways) {
+      const chain = routeChain(way.from, { graph, observed });
+      const call = chain && chain.length > 1 ? nestedNavigate(chain) : { name: way.from };
+      const there = await device.navigate(call.name, call.params).then(
+        () => true,
+        () => throughParents(way.from),
+      );
+      if (!there) continue;
+      const pressed = await device
+        .waitFor({ target: { testId: way.via }, timeoutMs: 1500 })
+        .then(() => device.press({ testId: way.via }))
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!pressed) continue;
+      const now = await settledScreen(device, 800).catch(() => undefined);
+      if (now && (now.route === route || now.path.includes(route))) return true;
+    }
+    return false;
+  }
+
+  /**
    * Opens one route and records what it shows into `result`; answers whether the app had no navigation left, whether it
    * crashed under this route's navigation, and what threw.
    */
@@ -451,7 +488,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
         await device.navigate(call.name, call.params);
       } catch (error) {
         // A screen in a tab or stack not open yet: through the navigators that may hold it, as nav would be told to.
-        if (!(error instanceof Error && NOT_MOUNTED.test(error.message) && (await throughParents(route)))) throw error;
+        // Then as runs reached it, by a press.
+        if (!(error instanceof Error && NOT_MOUNTED.test(error.message) && ((await throughParents(route)) || (await throughPresses(route))))) throw error;
       }
       // A screen still sliding in reads its controls as covered.
       const screen = await settledScreen(device, 1500);

@@ -705,6 +705,27 @@ test('skippedOn says why a case with its own targets does not run on another', (
   assert.equal(skippedOn({}, 'headless'), undefined);
 });
 
+test("a case its own targets leave out of a target is counted apart from that target's count, and handed to its run", async () => {
+  const root = tmp('lynkeus-on-skip-');
+  const handed: Record<string, Ctx['skippedHere']> = {};
+  const outcome = await runOnTargets(ctxIn(root, { on: 'fastsim:android,headless' }), {
+    targets: ['fastsim:android', 'headless'],
+    cases: [{ id: 'login' }, { id: 'biometrics', targets: ['headless'] }],
+    plan: async () => host(1),
+    run: async (sub, t) => {
+      handed[t] = sub.skippedHere;
+      return { code: 0, reports: t === 'headless' ? [passed('login'), passed('biometrics')] : [passed('login')], notes: [] };
+    },
+    detail: () => '',
+    verbose: false,
+    progressFile: path.join(root, '.lynkeus', 'last-run.progress.ndjson'),
+  });
+  assert.match(outcome.text ?? '', /skipped on fastsim:android: biometrics, its targets are headless/);
+  assert.match(outcome.text ?? '', /fastsim:android 1\/1 passed, 1 skipped \(not among their targets, out of the count\) · headless 2\/2 passed$/);
+  assert.deepEqual(handed['fastsim:android'], [{ id: 'biometrics', why: 'its targets are headless' }]);
+  assert.deepEqual(handed.headless, []);
+});
+
 test('brief leaves out the cases that passed and cuts notes to a line; the counts and failures stay', async () => {
   const { outcome } = await onTargets({
     plans: { simulator: { flags: { jobs: 1 }, jobs: 1, label: 'ios' }, headless: host() },

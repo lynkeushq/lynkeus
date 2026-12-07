@@ -591,6 +591,11 @@ export type RunManifest = {
         failed: number;
         unsupported: number;
         retried: number;
+        skipped?: number;
     };
+    skipped?: {
+        id: string;
+        why: string;
+    }[];
     eventChanges?: RunEventChange[];
 };

@@ -205,6 +205,10 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 | `paste` | boolean | `false` | Insert the whole text at once instead of key by key. |
 | `timeoutMs` | number (ms) | `5000` | With a target: how long the field may take to arrive. A field that mounts a moment after its screen, such as a code input, takes what is typed only once it is there. Since 0.3.0; before, the step refused it with `type has no timeoutMs`. |
 
+The target must be a text field, or hold one. A PIN or amount keypad the app draws as buttons is not a field: typing on it fails, naming what was found, and nothing is typed. Press its keys instead (`app.press: "1"`, then `"2"`, …).
+
+If the field ends up under the software keyboard, a step that looks for something below it fails with `the software keyboard is up … and is over it`. Close it with `app.call: { command: dismissKeyboard }`, or press something outside the field, before the next step looks there.
+
 ### `app.swipe`
 
 Drags a finger, across the window or on an element.
@@ -245,7 +249,7 @@ Waits for something. The value decides for what.
 | Value | Waits for |
 |---|---|
 | A route name | The app to be on that route. A word that starts with a capital letter, with more such words after dots, is read as a route. |
-| A target | The element to be on screen. |
+| A target | The element to be on screen. A control (a button, a field, a switch) must also take touches, as `app.press` needs: one under a view that takes no touches, such as a pager page still sliding in, is waited out. |
 | A number | That many milliseconds. |
 | An object | See the parameters below. |
 

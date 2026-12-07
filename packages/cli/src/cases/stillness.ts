@@ -88,3 +88,34 @@ export const movedOnlyByItself = (before: Buffer, after: Buffer, again: Buffer):
   for (const cell of differing(a, b)) if (!near.has(cell)) return false;
   return true;
 };
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+/**
+ * Whether two pictures of one size are alike outside `masks` (in the app's points; `scale` pixels to a point): what is
+ * left out moves by itself and was asked to be ignored (a balance that ticks). False when they cannot be read as PNGs
+ * of one size, or when the masks cover most of the picture, where alike would say nothing.
+ */
+export const alikeOutside = (a: Buffer, b: Buffer, masks: Rect[], scale: number): boolean => {
+  const [p, q] = [decode(a), decode(b)];
+  if (!p || !q || p.width !== q.width || p.height !== q.height) return false;
+  const boxes = masks.map((m) => ({
+    x0: Math.floor(m.x * scale) - 1,
+    y0: Math.floor(m.y * scale) - 1,
+    x1: Math.ceil((m.x + m.w) * scale) + 1,
+    y1: Math.ceil((m.y + m.h) * scale) + 1,
+  }));
+  const masked = boxes.reduce(
+    (n, b) => n + Math.max(0, Math.min(b.x1, p.width) - Math.max(b.x0, 0)) * Math.max(0, Math.min(b.y1, p.height) - Math.max(b.y0, 0)),
+    0,
+  );
+  if (masked > p.width * p.height * MOST) return false;
+  for (let y = 0; y < p.height; y++)
+    for (let x = 0; x < p.width; x++) {
+      if (boxes.some((b) => x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1)) continue;
+      const i = (y * p.width + x) * 4;
+      if (Math.abs(p.data[i]! - q.data[i]!) > NOISE || Math.abs(p.data[i + 1]! - q.data[i + 1]!) > NOISE || Math.abs(p.data[i + 2]! - q.data[i + 2]!) > NOISE)
+        return false;
+    }
+  return true;
+};

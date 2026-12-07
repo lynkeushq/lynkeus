@@ -314,26 +314,35 @@ const mentionsPlain = (stepString: string, text: string): boolean => {
   return parts.some((p) => p === s || (s.length >= 4 && p.includes(s)) || (p.length >= 4 && s.includes(p)));
 };
 
-/** The cases a step of which names one of `texts`, with the first text it names. */
+/**
+ * The cases a step of which names one of `texts`, with the first text it names and the step that names it. Only the
+ * steps that drive the app (`app.*`) and the macros a case calls name a text on screen: a fixture's arguments
+ * (`create_card: { card_type: virtual }`) are data for the backend, and "virtual" in them is no check of "Virtual account".
+ */
 export const casesNamingText = <C extends { id: string; file: string; setup: { verb?: string; value: unknown }[]; steps: { verb?: string; value: unknown }[] }>(
   cases: C[],
   texts: StringNarrowing['texts'],
   macros: Record<string, unknown[]> = {},
   routes: ReadonlySet<string> = new Set(),
-): { case: C; text: string; file: SourcePath }[] => {
-  const out: { case: C; text: string; file: SourcePath }[] = [];
+): { case: C; text: string; file: SourcePath; step: string; named: string }[] => {
+  const out: { case: C; text: string; file: SourcePath; step: string; named: string }[] = [];
   // A route the app has (`app.wait: Orders`) or a testID is not a text on screen: "Orders" is no check of "Orders are
   // unavailable", or a changed title would reach every case that waits for the Orders route.
   const shown = (s: string) => !routes.has(s) && !s.startsWith('route:') && !s.startsWith('#');
   for (const c of cases) {
     // The text a macro names counts for the case that calls it.
-    const strings = [...c.setup, ...c.steps]
-      .flatMap((s) => [...stringsIn(s.value), ...(s.verb && macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : [])])
-      .filter(shown);
-    const hit =
-      texts.find((t) => strings.some((s) => icuVariants(t.text).some((v) => normalize(s) === normalize(v)))) ??
-      texts.find((t) => strings.some((s) => mentionsText(s, t.text)));
-    if (hit) out.push({ case: c, ...hit });
+    const named = [...c.setup, ...c.steps]
+      .filter((s) => s.verb !== undefined && (s.verb.startsWith('app.') || macros[s.verb] !== undefined))
+      .flatMap((s) =>
+        [...stringsIn(s.value), ...(macros[s.verb!] ? stringsOf(macros[s.verb!], macros, new Set([s.verb!])) : [])]
+          .filter(shown)
+          .map((string) => ({ string, step: s.verb! })),
+      );
+    const exact = texts
+      .map((t) => ({ t, by: named.find(({ string }) => icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
+      .find((h) => h.by);
+    const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string }) => mentionsText(string, t.text)) })).find((h) => h.by);
+    if (hit?.by) out.push({ case: c, text: hit.t.text, file: hit.t.file, step: hit.by.step, named: hit.by.string });
   }
   return out;
 };

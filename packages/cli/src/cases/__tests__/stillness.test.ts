@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { PNG } from 'pngjs';
 
-import { contentParts, movedOnlyByItself, saidDiffers, ticking } from '../stillness.js';
+import { alikeOutside, contentParts, movedOnlyByItself, saidDiffers, ticking } from '../stillness.js';
 
 // A 160×160 picture, white but for black squares at the given cells of 16 pixels.
 const picture = (cells: [number, number][]): Buffer => {
@@ -64,4 +64,13 @@ test('a text that changes between reads after an action is ticking; one changed 
   assert.deepEqual(saidDiffers(before, reads[2]!), [0, 1]);
   assert.deepEqual([...ticking(reads)], [0]);
   assert.equal(saidDiffers(before, { ...reads[0]!, head: 'Other|' }), undefined);
+});
+
+test('two pictures alike but for an element asked to be ignored are alike; a change anywhere else is not', () => {
+  // A balance that ticks at cell (1,1), at 2 pixels to a point: its frame in points is 8,8 8×8.
+  const balance = { x: 8, y: 8, w: 8, h: 8 };
+  assert.equal(alikeOutside(picture([[1, 1]]), picture([]), [balance], 2), true);
+  assert.equal(alikeOutside(picture([[1, 1]]), picture([[6, 6]]), [balance], 2), false);
+  // Masks over most of the picture leave nothing to judge by.
+  assert.equal(alikeOutside(picture([]), picture([]), [{ x: 0, y: 0, w: 80, h: 80 }], 2), false);
 });

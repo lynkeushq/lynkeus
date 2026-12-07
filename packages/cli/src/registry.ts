@@ -34,6 +34,8 @@ export type Base = {
   attached: boolean;
   /** A case step that has already waited for its control to be there and uncovered: the command need not wait again. */
   waited?: boolean;
+  /** One target's run of a run on several: the cases whose own `targets:` leave it out, kept in its run.json. */
+  skippedHere?: { id: string; why: string }[];
   /**
    * The same, but waiting for its app on another port: one per host when several run side by side. `ended` says why
    * that port's app can no longer come (its host exited), so a wait for it fails at once instead of at its timeout.

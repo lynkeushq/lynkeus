@@ -42,6 +42,7 @@ import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
 import { compareWithLastPass, describeEventChanges } from '../knowledge/eventChanges.js';
+import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
@@ -782,12 +783,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           : undefined;
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
+  const skippedHere: { id: string; why: string }[] = [...(ctx.skippedHere ?? [])];
   const read = files.flatMap(readCases);
   const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
-    if (skip) left.push(`⏭️ ${c.id}: ${skip}`);
+    if (skip) {
+      left.push(`⏭️ ${c.id}: ${skip}`);
+      skippedHere.push({ id: c.id, why: skip.replace(/^skipped on [^:]+: /, '') });
+    }
     return !skip;
   });
   const dry = !!ctx.flags['dry-run'];
@@ -1538,6 +1543,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             // What a stopped case did after the stop is not a result: it ran only until its step ended.
             if (!firstTry || halt.signal.aborted) break;
             firstTry.report.version = version;
+            // A case edited since it last passed says so first: the edit is the likeliest cause, and why reads only the app.
+            const edited =
+              firstTry.report.result === 'failed' && firstTry.hello
+                ? ledger?.changedSincePass(
+                    c.id,
+                    version,
+                    firstTry.report.steps.map((s) => s.step),
+                  )
+                : undefined;
+            if (edited) firstTry.report.diagnosis = [edited, ...(firstTry.report.diagnosis ?? [])];
             let { report, startedAt, hello }: { report: SuiteReport; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } =
               firstTry;
             seen ??= hello;
@@ -1572,6 +1587,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               if (!again || halt.signal.aborted) break;
               const firstTry = again.report.result === 'passed' ? retryNote(report, again.report) : undefined;
               report = { ...again.report, retried: true, version, ...(firstTry ? { firstTry } : {}) };
+              if (edited && report.result === 'failed') report.diagnosis = [edited, ...(report.diagnosis ?? [])];
               startedAt = again.startedAt;
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
@@ -1634,6 +1650,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         target,
         nativeValues: mergeNativeValues(reports.map((r) => r.nativeValues)),
         eventChanges,
+        skipped: skippedHere,
       });
     }
     native?.stop();
@@ -1695,9 +1712,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const nativeHttp = cases.some((c) => /"verb":"app\.(mock|requests)"|"request":/.test(JSON.stringify([...c.setup, ...c.steps])))
     ? nativeHttpNote(nativeHttpClients(ctx.root))
     : undefined;
+  // Said in full once; a later run says it in a line, unless verbose.
+  const httpKnown = !!nativeHttp && !verbose && saidBefore(ctx.root, nativeHttp);
+  // An event change is said in full the first run it shows; one that holds again run after run is counted, not repeated.
+  const changeKey = (line: string) => `${ranOn ?? ''} ${line.replace(/ \(compared with its pass of [^)]*\)$/, '')}`;
+  const changeLines = eventChanges.map((c) => ({ id: c.id, line: describeEventChanges([c])[0]! }));
+  const freshChanges = verbose ? changeLines : changeLines.filter((c) => !saidBefore(ctx.root, changeKey(c.line)));
+  const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
     ...(copiesNote ? [copiesNote] : []),
-    ...(nativeHttp ? [`⚠ ${nativeHttp}`] : []),
+    ...(nativeHttp ? [`⚠ ${httpKnown ? knownLine(nativeHttp) : nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
       ? [`launch: ${notApplied.join(', ')} not applied on this target (run.json lists them under launch.unsupported)`]
@@ -1738,8 +1762,17 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       rerun: ranOnDevice,
       framesOnChange: !!ctx.flags['frames-on-change'],
     }),
-    ...describeEventChanges(eventChanges),
+    ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
+    ...(knownChanges.length
+      ? [
+          `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
+            .slice(0, 5)
+            .map((c) => c.id)
+            .join(', ')}${knownChanges.length > 5 ? ` and ${knownChanges.length - 5} more` : ''}); verbose repeats them`,
+        ]
+      : []),
   ];
+  if (!dry) noteSaid(ctx.root, [...(nativeHttp ? [nativeHttp] : []), ...changeLines.map((c) => changeKey(c.line))]);
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
   const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);
   // A dry run ran nothing: each case is said parsed, and its steps opened only where one cannot run (or verbose asks):

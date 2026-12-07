@@ -56,6 +56,10 @@ The bundle is a release bundle, so `__DEV__` is false in it. The agent turns its
 
 The [MCP server](/guides/ai-agents/) has the same steps as tools. `fastsim_install` installs it, and `case_run` with `on` set to `fastsim:ios` or `fastsim:android` runs cases. To look around the app first, the agent calls `fastsim_start` (with `platform`, or a bundle folder, which it makes first when it holds no bundle yet); `screen`, `press` and `type` then drive the app on FastSim, and `fastsim_stop` ends it. Every answer about the app starts with the lane it came from, such as `[FastSim iOS]` or `[iOS Simulator]`.
 
+`fastsim_start` launches the app with the same `launch` values a case run uses (locale, time zone, seed and clock from `lynkeus.config.json`), so the texts you see while exploring are the ones your cases check. Its answer lists the values it applied. If the installed FastSim cannot set the app's language, the answer says so with a `⚠` line and the app shows the host's language instead.
+
+The FastSim software keyboard stays open after typing, as on a phone, and covers what is below the field. When a step fails with `the software keyboard is up`, add `app.call: { command: dismissKeyboard }` before it, or press something outside the field.
+
 ## Limits
 
 - JavaScript-only libraries, React Native's core components and the most common native libraries work.

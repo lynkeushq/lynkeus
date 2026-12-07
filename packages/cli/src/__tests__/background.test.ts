@@ -507,6 +507,50 @@ test('crawl.login runs only while the sign-in is on screen: a route a signed-in 
   assert.deepEqual(out.pressed.slice(0, 2), ['logout-button', 'next-screen-button']);
 });
 
+test('a way back to a screen inside a navigator not open now is no sign-out: the crawl leaves that screen and goes on', async () => {
+  // The root holds every navigator, signed in or not; Feed sits in Other, which opens by name only while it is open.
+  let route = 'Home';
+  const paths: Record<string, string[]> = { Home: ['Tabs', 'Home'], Feed: ['Other', 'Feed'], Card: ['Card'] };
+  const screens: Record<string, Element[]> = { Home: [button(0, 'open-feed', 200)], Feed: [button(0, 'card', 200)], Card: [] };
+  const server = Object.assign(new EventEmitter(), {
+    connected: true,
+    hello: { event: 'hello', protocolVersion: 1, platform: 'ios', native: true, commands: [] },
+    port: 8123,
+    listen: async () => undefined,
+    waitForApp: async () => server.hello,
+    call: async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
+      if (method === 'screen') return { route, path: paths[route], elements: screens[route], commit: 1, busy: false, window: { w: 400, h: 800 }, costMs: 1 };
+      if (method === 'find') return screens[route]!.find((e) => e.testId === params?.testId) ?? null;
+      if (method === 'waitFor') return { passed: screens[route]!.some((e) => e.testId === (params?.target as { testId?: string })?.testId) };
+      if (method === 'trace') return { last: 0, events: [] };
+      if (method === 'requests') return { inFlight: 0, requests: [] };
+      if (method === 'idle') return {};
+      if (method === 'back') throw new Error('nothing to go back to');
+      if (method === 'navigate') {
+        const name = String(params?.name);
+        if (name === 'Feed' && paths[route]![0] !== 'Other')
+          throw new Error(`No mounted navigator has a screen named Feed (the root's: Tabs, Other, Card, Login). A screen in a navigator that is not open yet…`);
+        route = name;
+        return {};
+      }
+      if (method === 'press') {
+        if (params?.testId === 'open-feed') route = 'Feed';
+        else if (params?.testId === 'card') route = 'Card';
+        return { x: 0, y: 0, mode: 'native' };
+      }
+      return null;
+    },
+  });
+  const device = new Device({ id: 'sim-1', name: 'iPhone', platform: 'ios', type: 'simulator', connected: true } as never, {
+    server: server as unknown as AgentServer,
+    appId: 'com.example.app',
+  });
+  const { transitions, gate, nested } = await crawl({ device, outDir: outDir(), depth: 2, maxActions: 20 });
+  assert.equal(gate, undefined);
+  assert.deepEqual(nested, ['Feed']);
+  assert.ok(transitions.some((t) => t.button.testId === 'card' && t.toRoute === 'Card'));
+});
+
 test('a connection learning edges forgets what it knew when another hello arrives: no edge across a switch of app', async () => {
   const { Device } = await import('../device/driver.js');
   const { walk } = await import('../knowledge/walk.js');

@@ -38,6 +38,26 @@ test('the ledger keeps each run and calls a case flaky when its runs disagree', 
   assert.equal(kept.pay.last.at(-1).error, 'not on screen: Sent');
 });
 
+test('a case that fails after an edit says when it last passed and which of its steps changed since', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flakes-')), 'flakes.json');
+  const ledger = new Flakes(file);
+  const steps = (...lines: string[]) => lines.map((step) => ({ step, status: 'passed' as const, ms: 1 }));
+  ledger.note({ ...report('passed'), steps: steps('create_user as: u', 'app.login as: u', 'app.see text: Sent') }, new Date('2026-12-06T20:00:00Z'), 'aaaa');
+  const now = ['create_user as: u, flags: beta', 'app.login as: u', 'app.press #send', 'app.see text: Sent'];
+  assert.equal(ledger.changedSincePass('pay', 'aaaa', now), undefined);
+  assert.equal(
+    ledger.changedSincePass('pay', 'bbbb', now),
+    'this case changed since it last passed here (2026-12-06 20:00 UTC, version aaaa → bbbb): step 1 was "create_user as: u", now "create_user as: u, flags: beta"; step 3 added: "app.press #send". If the edit is what broke it, the edit is where to look first',
+  );
+  // The failure of the new version starts its history again, and the last pass is still the one to compare with.
+  ledger.note(report('failed'), new Date(), 'bbbb');
+  assert.match(ledger.changedSincePass('pay', 'bbbb', now) ?? '', /^this case changed since it last passed here \(2026-12-06 20:00 UTC/);
+  // Steps that read the same with another version: a macro they call changed.
+  assert.match(ledger.changedSincePass('pay', 'cccc', ['create_user as: u', 'app.login as: u', 'app.see text: Sent']) ?? '', /a macro it calls changed/);
+  // A case that never passed here has nothing to compare with.
+  assert.equal(new Flakes(path.join(path.dirname(file), 'none.json')).changedSincePass('pay', 'bbbb', now), undefined);
+});
+
 test('a case starts its history again when what it runs changes', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flakes-')), 'flakes.json');
   const ledger = new Flakes(file);

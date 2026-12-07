@@ -199,7 +199,14 @@ export class RunFile {
   }
 
   finish(
-    app: { platform?: string; native?: boolean; target?: string; nativeValues?: RunNativeValue[]; eventChanges?: RunEventChange[] } = {},
+    app: {
+      platform?: string;
+      native?: boolean;
+      target?: string;
+      nativeValues?: RunNativeValue[];
+      eventChanges?: RunEventChange[];
+      skipped?: { id: string; why: string }[];
+    } = {},
     finishedAt = new Date(),
   ): void {
     const cases = [...this.last.values()];
@@ -215,7 +222,9 @@ export class RunFile {
       failed: cases.filter((c) => c.result === 'failed').length,
       unsupported: cases.filter((c) => c.result === 'unsupported').length,
       retried: cases.filter((c) => c.attempt > 1).length,
+      ...(app.skipped?.length ? { skipped: app.skipped.length } : {}),
     };
+    if (app.skipped?.length) this.manifest.skipped = app.skipped;
     this.save();
   }
 
