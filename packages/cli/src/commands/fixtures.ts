@@ -61,7 +61,9 @@ export const checkDescription = (d: Description | undefined): { ok: boolean; lin
       `· ${bare.length} without a summary (${bare
         .slice(0, 6)
         .map((c) => c.name)
-        .join(', ')}${bare.length > 6 ? ', …' : ''}): describe each in a \`catalog\` (summary, params, produces, example) so authors and models can pick a setup`,
+        .join(
+          ', ',
+        )}${bare.length > 6 ? ', …' : ''}): describe each in a \`catalog\` (summary, params, produces, example) so authors and models can pick a setup`,
     );
   return { ok, lines };
 };
