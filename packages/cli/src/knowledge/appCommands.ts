@@ -57,7 +57,8 @@ export const sourceCommands = (root: string): SourceCommands => {
 export const calledCommands = (steps: Step[], macros: Record<string, unknown[]> = {}): string[] => [
   ...new Set(
     expandMacros(steps, macros).flatMap((s) => {
-      if (s.verb !== 'app.call') return [];
+      // A step behind an `on` may not run on this target (`has:` exists for commands an app may lack): it fails when it runs.
+      if (s.verb !== 'app.call' || s.on) return [];
       const v = s.value as { command?: unknown } | string | null;
       const name = typeof v === 'string' ? v : v && typeof v === 'object' ? v.command : undefined;
       return typeof name === 'string' && /^[A-Za-z][\w.-]*$/.test(name) ? [name] : [];

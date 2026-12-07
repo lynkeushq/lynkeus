@@ -58,3 +58,14 @@ test('a source that registers a command by a computed name, or no checkout, says
     fs.rmSync(none, { recursive: true, force: true });
   }
 });
+
+test('a call behind an on, in a case or a macro block, is not required before the case runs', () => {
+  const steps = [
+    { verb: 'app.login', value: null },
+    { verb: 'app.call', value: 'reset', on: 'fastsim' },
+  ];
+  const macros = {
+    'app.login': [{ on: 'has:session', do: [{ 'app.call': { command: 'session' } }] }, { 'app.call': { command: 'seedUser' } }],
+  };
+  assert.deepEqual(calledCommands(steps, macros), ['seedUser']);
+});

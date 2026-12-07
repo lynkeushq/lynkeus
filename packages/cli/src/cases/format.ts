@@ -240,15 +240,19 @@ export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = 
     const body = macros[step.verb];
     if (!body || within.includes(step.verb)) return [step];
     const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
-    const open = (raw: unknown): unknown[] => {
+    // A block's `on` stays on its steps, joined with the macro step's own as blockSteps joins nested blocks.
+    const open = (raw: unknown, outer?: string): { raw: unknown; on?: string }[] => {
       const entry = raw as Record<string, unknown> | null;
-      return entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap(open) : [raw];
+      if (!entry || typeof entry !== 'object' || !('do' in entry)) return [{ raw, on: outer }];
+      const on = typeof entry.on === 'string' ? (outer ? `${outer}&${entry.on}` : entry.on) : outer;
+      return (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap((d) => open(d, on));
     };
     const inner = body.flatMap((raw) => {
-      return open(raw).flatMap((item) => {
+      return open(raw, step.on).flatMap((item) => {
         try {
-          const sub = stepOf(item);
-          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(step.on ? { on: step.on } : {}) }];
+          const sub = stepOf(item.raw);
+          const on = [item.on, sub.on].filter(Boolean).join('&');
+          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(on ? { on } : {}) }];
         } catch {
           return [];
         }
