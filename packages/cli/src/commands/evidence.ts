@@ -65,6 +65,37 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
   return out;
 };
 
+/**
+ * The frame flags of attempts the report no longer holds (a failed first try of a case that passed when run again),
+ * read from the run's cases.jsonl, so the count the answer gives is the one that file gives.
+ */
+export const earlierAttemptFlags = (run: Pick<TargetRun, 'dir' | 'label'>): string[] => {
+  let lines: { id: string; attempt?: number; warnings?: string[] }[] = [];
+  try {
+    lines = fs
+      .readFileSync(path.join(run.dir, 'cases.jsonl'), 'utf8')
+      .split('\n')
+      .flatMap((l) => {
+        try {
+          return l.trim() ? [JSON.parse(l) as { id: string; attempt?: number; warnings?: string[] }] : [];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+  const last = new Map<string, number>();
+  for (const c of lines) last.set(c.id, Math.max(last.get(c.id) ?? 0, c.attempt ?? 1));
+  return lines
+    .filter((c) => (c.attempt ?? 1) < last.get(c.id)!)
+    .flatMap((c) =>
+      (c.warnings ?? [])
+        .filter((w) => [FRAME_NOT_APP, FRAME_MOVING, FRAME_MISSING, FRAME_UNCHANGED].some((kind) => w.startsWith(kind)))
+        .map((w) => `${run.label} ${c.id} (attempt ${c.attempt ?? 1}): ${w}`),
+    );
+};
+
 const ROWS = 160;
 // Past the status bar, which only some hosts draw.
 const SKIP_TOP = 10;
@@ -325,7 +356,11 @@ export const evidenceCommands = [
         .map((run) => ({ run, file: path.join(run.dir, REPORT_FILE) }))
         .filter(({ file }) => fs.existsSync(file))
         .map(({ run, file }) => `report${on ? ` ${run.label}` : ''}: ${file}`);
-      const suspects = [...suspectFrames(runs), ...(await bandSuspects(runs.filter((run) => !run.unavailable)))];
+      const suspects = [
+        ...suspectFrames(runs),
+        ...runs.filter((run) => !run.unavailable).flatMap(earlierAttemptFlags),
+        ...(await bandSuspects(runs.filter((run) => !run.unavailable))),
+      ];
       const sheets = await contactSheets(runs.filter((run) => !run.unavailable));
       // Only a host can tell its screen still moved: a Simulator's or emulator's native transition goes unseen.
       const unchecked = on
@@ -340,22 +375,25 @@ export const evidenceCommands = [
         .split('\n')
         .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
         .slice(0, 8);
-      const lines = [
+      const frames = (all: boolean) =>
+        suspects.length
+          ? [
+              `frames that look wrong (${suspects.length}):`,
+              ...(all ? suspects : suspects.slice(0, MAX_SUSPECTS)).map((s) => `  ${s}`),
+              ...(!all && suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more (all of them in ${answer})`] : []),
+            ]
+          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`];
+      const head = [
         ...(reports.length ? reports : [`no report.html was written (whole answer: ${answer})`]),
         ...pushed,
         ...caseResults(runs.filter((run) => !run.unavailable)),
         ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
         ...(ctx.flags['no-video'] ? [] : [filmLine(runs.filter((run) => !run.unavailable))].filter((line): line is string => !!line)),
         ...(sheets.line ? [sheets.line] : []),
-        ...(suspects.length
-          ? [
-              `frames that look wrong (${suspects.length}):`,
-              ...suspects.slice(0, MAX_SUSPECTS).map((s) => `  ${s}`),
-              ...(suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more`] : []),
-            ]
-          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`]),
-        `whole answer: ${answer}`,
       ];
+      const lines = [...head, ...frames(false), `whole answer: ${answer}`];
+      // The file holds the whole answer: this one with every flagged frame, then the run's own.
+      fs.writeFileSync(answer, [...head, ...frames(true), '', 'the run:', r.text ?? ''].join('\n'));
       // A recorder that ran and left nothing that plays makes the evidence incomplete, however the cases did.
       const filmFailed = runs.some((run) => run.reports.some((c) => !c.video && c.warnings?.some((w) => w.startsWith(NO_FILM))));
       return { text: lines.join('\n'), json: { out, reports, suspects, contactSheets: sheets.files }, code: r.code || (filmFailed ? 1 : 0) };

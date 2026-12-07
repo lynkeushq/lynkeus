@@ -60,3 +60,19 @@ test("each attempt of a retried case gets its frames in its own folder, not the 
     ],
   );
 });
+
+test('the frame flags of an attempt the report no longer holds are counted from cases.jsonl, so the answer and the file agree', async () => {
+  const { earlierAttemptFlags } = await import('../commands/evidence.js');
+  const { FRAME_MOVING } = await import('../cases/runner.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flags-'));
+  const line = (attempt: number, warnings: string[]) => JSON.stringify({ id: 'card', attempt, result: 'passed', steps: [], warnings });
+  fs.writeFileSync(
+    path.join(dir, 'cases.jsonl'),
+    [
+      line(1, [`${FRAME_MOVING} at step 3`, 'a mock nothing asked for']),
+      line(2, [`${FRAME_MOVING} at step 4`]),
+      JSON.stringify({ id: 'once', attempt: 1, warnings: [`${FRAME_MOVING} at step 1`] }),
+    ].join('\n'),
+  );
+  assert.deepEqual(earlierAttemptFlags({ dir, label: 'fastsim:ios' }), [`fastsim:ios card (attempt 1): ${FRAME_MOVING} at step 3`]);
+});
