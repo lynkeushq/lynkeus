@@ -4,7 +4,7 @@
  * deep link's `screens:` key), and whether a route or a way to it only exists in a development build (`__DEV__`, an
  * environment check, React Native's dev menu). Case coverage leaves a screen nothing opens out of its figure, and says why.
  */
-import { Node, SyntaxKind, type SourceFile } from 'ts-morph';
+import { Node, type SourceFile, SyntaxKind, ts } from 'ts-morph';
 
 import type { RouteMention } from './types.js';
 
@@ -170,9 +170,18 @@ const insideDevMenu = (node: Node): boolean => node.getAncestors().some((a) => N
 export const collectRouteMentions = (source: SourceFile, routes: ReadonlySet<string>, file: string): RouteMention[] => {
   const out: RouteMention[] = [];
   const seen = new Set<string>();
-  for (const literal of [...source.getDescendantsOfKind(SyntaxKind.StringLiteral), ...source.getDescendantsOfKind(SyntaxKind.NoSubstitutionTemplateLiteral)]) {
+  // Found on the compiler's nodes and wrapped only when one names a route: wrapping every node of every file is what
+  // would make a map build ten times slower.
+  const starts: number[] = [];
+  const visit = (node: ts.Node) => {
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && routes.has(node.text)) starts.push(node.getStart());
+    ts.forEachChild(node, visit);
+  };
+  visit(source.compilerNode);
+  for (const start of starts) {
+    const literal = source.getDescendantAtPos(start);
+    if (!literal || !(Node.isStringLiteral(literal) || Node.isNoSubstitutionTemplateLiteral(literal))) continue;
     const to = literal.getLiteralValue();
-    if (!routes.has(to)) continue;
     const how = howItOpens(literal);
     if (!how) continue;
     const line = literal.getStartLineNumber();
