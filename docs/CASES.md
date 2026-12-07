@@ -232,7 +232,8 @@ lock screen, a consent sheet — and the steps that get past it:
 Lynkeus looks for it before each press, type, swipe and see, at every look a
 wait takes (about once a second) and once more after the wait, and never while
 its own `do` steps run. A step that names its `see` (`app.wait: "#unlock-keypad"`,
-a press on it) or whose own words match `unless` is about it: it is left alone
+a press on it) or whose own words (its targets, texts and testIDs; not the routes
+it waits for or goes to) match `unless` is about it: it is left alone
 at every look, so whether it runs never depends on how soon it came up. Each
 time one runs the case's output has a line for it
 (`⤷ cases.interruptions[0] (#unlock-keypad) was on screen: ran app.unlock`), and

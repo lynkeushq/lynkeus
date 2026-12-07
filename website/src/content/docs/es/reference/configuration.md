@@ -395,7 +395,7 @@ Cada entrada describe algo que la app puede mostrar en cualquier momento, como u
 |---|---|---|
 | `see` | texto (un objetivo) | Lo que delata la interrupción, por ejemplo `"#unlock-keypad"`. |
 | `do` | lista de pasos | Los pasos que la resuelven. |
-| `unless` | texto (expresión regular) | Opcional. Si el paso en curso coincide con esta expresión, es un paso que trata justamente de esa pantalla y se deja en paz. No distingue mayúsculas. |
+| `unless` | texto (expresión regular) | Opcional. Si el paso en curso coincide con esta expresión, es un paso que trata justamente de esa pantalla y se deja en paz. No distingue mayúsculas. Se compara con los destinos, textos y testID del paso; las rutas que nombra no cuentan (`Profile.ChangePin` en una espera no coincide con `pin`). |
 
 ### `cases.nativeHttp`
 

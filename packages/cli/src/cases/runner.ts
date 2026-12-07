@@ -130,7 +130,10 @@ export type CasesConfig = {
    */
   coverage?: { include?: string[]; exclude?: Record<string, string> };
   macros?: Record<string, unknown[]>;
-  /** What the app may put in the way of a step and the steps that get past it; a step whose own words match `unless` is about it, and is left alone. */
+  /**
+   * What the app may put in the way of a step and the steps that get past it; a step whose own words (its targets,
+   * texts and ids, not the routes it names) match `unless` is about it, and is left alone.
+   */
   interruptions?: { see: string | { testId: string } | { text: string; contains?: boolean }; do: unknown[]; unless?: string }[];
   /**
    * Hosts whose failed requests a run does not list among a passing case's new errors (a geo-IP lookup, an analytics
@@ -2380,10 +2383,22 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * or whose words match its `unless` is about it and leaves it alone, at every look: whether it fires never depends on
    * when it came up.
    */
+  // What a step names that a person sees (its targets, texts, ids), without the routes it waits for or goes to: a route's
+  // name is the app's own (`Profile.ChangePin`), and an interruption on top of it is still in the way.
+  const shownWords = (value: unknown, key?: string): string[] => {
+    if (typeof value === 'string')
+      return key === 'route' || value.startsWith('route:') || /^[A-Z]\w*(\.[A-Z]\w*)+$/.test(value) || (/^[A-Z]\w*$/.test(value) && isKnownRoute(value))
+        ? []
+        : [value];
+    if (Array.isArray(value)) return value.flatMap((v) => shownWords(v, key));
+    if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => shownWords(v, k === 'route' ? k : key));
+    return value === null || value === undefined ? [] : [String(value)];
+  };
   const interrupted = async (value: StepValue): Promise<void> => {
     if (handling || !config.interruptions?.length) return;
     const d = await device();
     const about = JSON.stringify(value ?? '').toLowerCase();
+    const shown = shownWords(value).join('\n').toLowerCase();
     for (const [n, one] of config.interruptions.entries()) {
       const named =
         typeof one.see === 'string'
@@ -2401,7 +2416,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         noteInterruption(`${which} was on screen and left alone: this step names it`);
         continue;
       }
-      if (one.unless && new RegExp(one.unless, 'i').test(about)) {
+      if (one.unless && new RegExp(one.unless, 'i').test(shown)) {
         noteInterruption(`${which} was on screen and left alone: this step's words match its unless /${one.unless}/`);
         continue;
       }

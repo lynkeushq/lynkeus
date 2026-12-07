@@ -363,7 +363,7 @@ Each entry has three keys.
 |---|---|---|
 | `see` | string | A target. When it is on screen, the interruption is in the way. |
 | `do` | array of steps | The steps that get past it. |
-| `unless` | string | Optional. A regular expression (case-insensitive). A step whose own words match it is about the interruption, and is left alone. |
+| `unless` | string | Optional. A regular expression (case-insensitive). A step whose own words match it is about the interruption, and is left alone. Its words are its targets, texts and testIDs, not the routes it names (`Profile.ChangePin` in a wait does not match `pin`). |
 
 ### `cases.nativeHttp`
 

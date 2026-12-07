@@ -717,6 +717,23 @@ test('a failing step says what the interruptions did during it: one that ran, on
   }
 });
 
+test("an interruption's unless reads what a step shows, not the route it waits for", async () => {
+  const interruptions = [{ see: '#refresh', unless: 'pin', do: [{ 'app.press': '#refresh' }] }];
+  {
+    // The route is the app's own name: waiting for Profile.ChangePin with a lock in front still clears the lock.
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { what: Profile.ChangePin, timeoutMs: 50 }\n', 't.md');
+    await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.ok(calls.some((call) => call.method === 'press'), 'the interruption ran');
+  }
+  {
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.see: { testId: pin-key-1, timeoutMs: 50 }\n', 't.md');
+    await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+  }
+});
+
 test("a flow's failing step is named in the case's failure, as a macro's is", async () => {
   const { runsCommands } = await import('../../commands/runs.js');
   register(runsCommands);

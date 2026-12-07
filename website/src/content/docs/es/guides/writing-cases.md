@@ -309,7 +309,7 @@ Una pantalla de bloqueo o una hoja de consentimiento pueden aparecer delante de 
 }
 ```
 
-Antes de tocar, escribir, deslizar o comprobar, Lynkeus mira si `see` está en pantalla y, si está, ejecuta `do`. Un paso cuyo propio texto coincide con `unless` trata justamente de esa pantalla, y se deja en paz.
+Antes de tocar, escribir, deslizar o comprobar, Lynkeus mira si `see` está en pantalla y, si está, ejecuta `do`. Un paso cuyo propio texto coincide con `unless` trata justamente de esa pantalla, y se deja en paz. Para eso solo cuenta lo que vería una persona: los destinos del paso, sus textos y sus testID. Las rutas que espera o a las que navega quedan fuera. Con `unless: "pin"`, un toque en `#pin-key-1` no dispara la interrupción, pero `app.wait: Profile.ChangePin` sí despeja la pantalla de bloqueo si aparece.
 
 ## Ejecutar uno o muchos
 

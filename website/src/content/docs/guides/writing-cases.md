@@ -291,7 +291,7 @@ An app may put something in front of any step: a lock screen, a consent sheet. W
 }
 ```
 
-Before a press, a type, a swipe or a see, the runner looks for `#unlock-keypad`. If it is on screen, it runs the `do` steps first (`app.unlock` here would be a macro of yours). A step whose own text matches `unless` is about the interruption itself and is left alone.
+Before a press, a type, a swipe or a see, the runner looks for `#unlock-keypad`. If it is on screen, it runs the `do` steps first (`app.unlock` here would be a macro of yours). A step whose own text matches `unless` is about the interruption itself and is left alone. Only what a person would see counts: the step's targets, texts and testIDs. The routes it waits for or goes to do not, so `unless: "pin"` leaves a press on `#pin-key-1` alone but still clears a lock screen during `app.wait: Profile.ChangePin`.
 
 ## Run cases
 
