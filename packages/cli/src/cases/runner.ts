@@ -2050,7 +2050,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   /** Whether the screen was loading when the press came to it: only then is it read again at the press. */
   const quietBeforePress = async (d: Device): Promise<boolean> => {
     // The request log first: it is light, and a screen with nothing in flight (or an app that is gone) is not read.
-    if (!(await d.requests().catch(() => undefined))?.inFlight) return false;
+    const sent = await d.requests().catch(() => undefined);
+    // Kept to tell whether the press sends one: a request during the scroll to the target only spares a warning.
+    requestBeforePress = sent ? Math.max(0, ...sent.requests.map((r) => r.id)) : undefined;
+    if (!sent?.inFlight) return false;
     let screen = await d.screen().catch(() => undefined);
     const route = screen?.route ?? '';
     if (!screen?.busy) return false;
@@ -2154,19 +2157,20 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       if (!there) return 'skipped';
     }
+    requestBeforePress = undefined;
     const loading = !('x' in target) && (await timed('target', () => quietBeforePress(d)));
     await timed('target', () => pressable(d, target, params));
     pressedBusy = undefined;
     const atPress = loading ? await d.screen().catch(() => undefined) : undefined;
-    const sentBefore = await d.requests().catch(() => undefined);
-    requestBeforePress = sentBefore ? Math.max(0, ...sentBefore.requests.map((r) => r.id)) : undefined;
-    if (atPress?.busy)
+    if (atPress?.busy) {
+      const sent = await d.requests().catch(() => undefined);
       pressedBusy = {
         content: contentOf(atPress),
         route: atPress.route,
-        lastRequest: requestBeforePress ?? 0,
-        inFlight: sentBefore?.inFlight ?? 0,
+        lastRequest: Math.max(0, ...(sent?.requests ?? []).map((r) => r.id)),
+        inFlight: sent?.inFlight ?? 0,
       };
+    }
     const { optional: _optional, timeoutMs: _timeout, scroll: _scroll, ...rest } = params;
     const pressNow = () => timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
     try {

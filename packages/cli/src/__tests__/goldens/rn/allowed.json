@@ -244,12 +244,12 @@
     "now": "de9f6ebb5213e23d"
   },
   "surface/help/fixtures describe": {
-    "why": "fixtures describe prints each command's produces and example too, reads a server's catalog, and --search keeps the commands that mention given words",
-    "now": "d5274fde7ef44c8d"
+    "why": "fixtures describe prints each command's produces and example too, reads a server's catalog, and --search keeps the commands that mention given words, best first: a command's own name finds it, and words most commands share count only when nothing rarer is asked for",
+    "now": "fd0fa3a5177c9adf"
   },
   "surface/mcp/tool/fixtures_describe": {
-    "why": "the fixtures_describe tool describes the catalog fields it prints and its search argument",
-    "now": "d41b9efaa72a350c"
+    "why": "the fixtures_describe tool describes the catalog fields it prints and its search argument, which ranks a command's own name and rare words first",
+    "now": "937cf4ad5fd083e0"
   },
   "surface/commands": {
     "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
