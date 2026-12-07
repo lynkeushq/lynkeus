@@ -169,7 +169,7 @@ const STOP = new Set(
   ),
 );
 
-/** The words of a route, a path or a sentence, lower case and singular: `CashAdvance.Archive` → cash, advance, archive. `all` keeps common ones (api, user, list). */
+/** The words of a route, a path or a sentence, lower case and singular: `Loans.Archive` → loan, archive. `all` keeps common ones (api, user, list). */
 export const wordsOf = (text: string, all = false): string[] =>
   text
     .normalize('NFD')

@@ -27,14 +27,14 @@ test('a request path drops the host, the query and ids', () => {
 });
 
 test('words are lower case and singular, common ones dropped', () => {
-  assert.deepEqual(wordsOf('CashAdvance.Archive'), ['cash', 'advance', 'archive']);
-  assert.deepEqual(wordsOf('/api/mobile/v3/cash_advances/offers'), ['cash', 'advance', 'offer']);
+  assert.deepEqual(wordsOf('Loans.Archive'), ['loan', 'archive']);
+  assert.deepEqual(wordsOf('/api/mobile/v3/loan_offers/archived'), ['loan', 'offer', 'archived']);
   assert.deepEqual(wordsOf('user list', true), ['user', 'list']);
   assert.deepEqual(wordsOf('préstamos', true), ['prestamo']);
 });
 
 const commands = [
-  { name: 'set_lending', summary: 'Gives the user a cash advance offer or a loan history', produces: ['loan history', 'cash advance offer'] },
+  { name: 'set_loans', summary: 'Gives the user a loan offer or a loan history', produces: ['loan history', 'loan offer'] },
   { name: 'set_card', summary: 'Activates or freezes the card' },
   { name: 'create_user', summary: 'Creates a user, signed in' },
   { name: 'set_membership' },
@@ -42,8 +42,8 @@ const commands = [
 
 test('the fixtures matching a screen share its rarer words', () => {
   assert.deepEqual(
-    fixturesFor(commands, wordsOf('CashAdvance.Archive')).map((c) => c.name),
-    ['set_lending'],
+    fixturesFor(commands, wordsOf('Loans.Archive')).map((c) => c.name),
+    ['set_loans'],
   );
   assert.deepEqual(
     fixturesFor(commands, wordsOf('Card.Pin')).map((c) => c.name),
@@ -59,35 +59,35 @@ test('a screen behind a state names the request that answered empty, on itself o
     extractedAt: '',
     format: 3,
     screens: {
-      'CashAdvance.Main': { route: 'CashAdvance.Main', component: 'M', file: 'app/advance/Main.tsx', declaredIn: 'app/Root.tsx' },
-      'CashAdvance.Archive': { route: 'CashAdvance.Archive', component: 'A', file: 'app/advance/Archive.tsx', declaredIn: 'app/Root.tsx' },
+      'Loans.Main': { route: 'Loans.Main', component: 'M', file: 'app/loans/Main.tsx', declaredIn: 'app/Root.tsx' },
+      'Loans.Archive': { route: 'Loans.Archive', component: 'A', file: 'app/loans/Archive.tsx', declaredIn: 'app/Root.tsx' },
     },
     files: {
-      'app/advance/Main.tsx': {
+      'app/loans/Main.tsx': {
         selectors: [],
         imports: [],
-        navigates: [{ to: 'CashAdvance.Archive', line: 4, confidence: 'static', via: { kind: 'testId', testId: 'history' } }],
+        navigates: [{ to: 'Loans.Archive', line: 4, confidence: 'static', via: { kind: 'testId', testId: 'history' } }],
       },
-      'app/advance/Archive.tsx': { selectors: [], navigates: [], imports: [] },
+      'app/loans/Archive.tsx': { selectors: [], navigates: [], imports: [] },
     },
     warnings: [],
   };
   const requests = new Map([
     [
-      'CashAdvance.Main',
+      'Loans.Main',
       [
         { method: 'GET', path: '/api/banners', status: 500, source: 'smoke' },
-        { method: 'GET', path: '/api/cash_advances', status: 200, empty: 'an empty list', source: 'case advance-offer' },
+        { method: 'GET', path: '/api/loans', status: 200, empty: 'an empty list', source: 'case loan-offer' },
       ],
     ],
   ]);
-  const need = stateNeed(graph, 'CashAdvance.Archive', requests, commands)!;
-  assert.equal(need.on, 'CashAdvance.Main');
+  const need = stateNeed(graph, 'Loans.Archive', requests, commands)!;
+  assert.equal(need.on, 'Loans.Main');
   assert.equal(
     describeNeed(need),
-    'needs a state: GET /api/cash_advances answered an empty list on CashAdvance.Main (case advance-offer); fixtures that may build it: set_lending',
+    'needs a state: GET /api/loans answered an empty list on Loans.Main (case loan-offer); fixtures that may build it: set_loans',
   );
-  assert.equal(stateNeed(graph, 'CashAdvance.Main', new Map()), undefined);
+  assert.equal(stateNeed(graph, 'Loans.Main', new Map()), undefined);
 });
 
 test('the last runs give each screen its requests: case steps by the screen they ended on, and the newest smoke run', () => {
@@ -123,10 +123,10 @@ test('the last runs give each screen its requests: case steps by the screen they
 
 test('a fixtures catalog describes the commands listed by name, params as one-line descriptions', () => {
   const d = readDescription({
-    commands: ['create_user', 'set_lending'],
+    commands: ['create_user', 'set_loans'],
     catalog: [
       {
-        name: 'set_lending',
+        name: 'set_loans',
         summary: 'Gives the user a loan history',
         params: { user: 'the user it applies to', state: { type: 'string', values: ['offer', 'history'] } },
         produces: ['loan history'],
@@ -135,9 +135,9 @@ test('a fixtures catalog describes the commands listed by name, params as one-li
       { name: 'reset_all', summary: 'Empties the database' },
     ],
   })!;
-  assert.deepEqual(d.commands, ['create_user', 'set_lending', 'reset_all']);
+  assert.deepEqual(d.commands, ['create_user', 'set_loans', 'reset_all']);
   assert.deepEqual(d.details[1], {
-    name: 'set_lending',
+    name: 'set_loans',
     summary: 'Gives the user a loan history',
     params: { user: { summary: 'the user it applies to' }, state: { type: 'string', values: ['offer', 'history'] } },
     produces: ['loan history'],
@@ -145,15 +145,15 @@ test('a fixtures catalog describes the commands listed by name, params as one-li
   });
   assert.equal(
     describeCommand(d.details[1]!),
-    'set_lending user? state?=offer|history\n    Gives the user a loan history\n    user: the user it applies to\n    produces: loan history\n    example: {"state":"history"}',
+    'set_loans user? state?=offer|history\n    Gives the user a loan history\n    user: the user it applies to\n    produces: loan history\n    example: {"state":"history"}',
   );
   assert.deepEqual(
     searchCommands(d.details, 'loans').map((c) => c.name),
-    ['set_lending'],
+    ['set_loans'],
   );
   assert.deepEqual(
     searchCommands(d.details, 'user').map((c) => c.name),
-    ['create_user', 'set_lending'],
+    ['create_user', 'set_loans'],
   );
   // Names only, from a server before catalogs, stay valid.
   assert.deepEqual(readDescription({ commands: ['a', { name: 'b', summary: 'B' }] })?.details, [{ name: 'a' }, { name: 'b', summary: 'B' }]);
