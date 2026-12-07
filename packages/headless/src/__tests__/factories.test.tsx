@@ -119,7 +119,7 @@ describe('visionCamera', () => {
   });
 
   it('scan with no camera mounted is refused', () => {
-    expect(() => command('scan')({ value: 'x' })).toThrow(/no camera mounted/);
+    expect(() => command('scan')({ value: 'x' })).toThrow(/no camera mounted.*import \{ installDefaultMocks, visionCamera \} from 'lynkeus-headless\/mocks'/);
   });
 
   it('scan without a value is refused', () => {

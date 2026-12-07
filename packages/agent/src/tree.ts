@@ -1,7 +1,7 @@
 import { Dimensions, Platform, StyleSheet, TextInput } from 'react-native';
 
 import { centre, type Snapshot } from './backend';
-import { acrossOf, isToggle, kindOf, SCREEN_CONTAINERS } from './hosts';
+import { acrossOf, componentName, isToggle, isToggleComponent, kindOf, SCREEN_CONTAINERS } from './hosts';
 import { touch } from './native';
 import {
   blocksTouches,
@@ -437,6 +437,8 @@ type Walk = {
   rootAttached: boolean;
   /** The nearest container above that scrolls sideways. */
   across?: { frame: Frame; pager: boolean };
+  /** Inside a component named as a toggle (`Checkbox`), down to the first element listed. */
+  toggleBy?: boolean;
 };
 
 export const snapshotElements = (): Snapshot => {
@@ -454,7 +456,7 @@ export const snapshotElements = (): Snapshot => {
 
   const walk = (node: Fiber, at: Walk) => {
     if (node.tag !== HOST_COMPONENT) {
-      walkChildren(node, at);
+      walkChildren(node, !at.toggleBy && isToggleComponent(componentName(node.type)) ? { ...at, toggleBy: true } : at);
       return;
     }
     const name = String(node.type);
@@ -538,7 +540,7 @@ export const snapshotElements = (): Snapshot => {
       hidden,
     };
     if (aboveHeader) element.offscreen = true;
-    if (kind === 'button' && isToggle(p)) element.toggle = true;
+    if (kind === 'button' && (isToggle(p) || at.toggleBy)) element.toggle = true;
     if (at.across) element.across = at.across;
     if (kind === 'input') {
       const value = p.text ?? p.value ?? p.defaultValue;
@@ -565,6 +567,7 @@ export const snapshotElements = (): Snapshot => {
         inButton: at.inButton || kind === 'button',
         button: at.button ?? (kind === 'button' ? element.i : undefined),
         owner: element.i,
+        toggleBy: undefined,
       });
     }
   };

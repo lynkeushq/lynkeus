@@ -144,8 +144,11 @@ export type WaitForParams = {
 
 export type TraceEvent = { seq: number; t: number } & (
   | { kind: 'route'; route?: string; path: string[] }
-  /** `mocked`: answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server. */
-  | { kind: 'request'; method: string; url: string; status?: number; ms?: number; error?: string; mocked?: boolean }
+  /**
+   * `mocked`: answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server.
+   * `patched`: answered by the server, its JSON changed by a patch the driver set (`netpatch`, `app.mock` with `patch`).
+   */
+  | { kind: 'request'; method: string; url: string; status?: number; ms?: number; error?: string; mocked?: boolean; patched?: boolean }
   | { kind: 'store'; store: string; changed: Record<string, { from: unknown; to: unknown }> }
   /** Something the app told its analytics, through `qa.event`. */
   | { kind: 'event'; name: string; props?: Record<string, unknown>; route?: string }
@@ -173,6 +176,8 @@ export type RequestRecord = {
   error?: string;
   /** Answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server. */
   mocked?: boolean;
+  /** Answered by the server, its JSON body changed by a patch the driver set (`netpatch`, `app.mock` with `patch`). */
+  patched?: boolean;
   /** Sent by a native HTTP client, seen through this module method (`APIClient.get`), not through fetch. */
   via?: string;
   /** Only while a driver asked for bodies (`networkBodies`). */

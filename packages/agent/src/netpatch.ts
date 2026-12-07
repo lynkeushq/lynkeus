@@ -1,0 +1,197 @@
+// `netpatch`: the request reaches the real server, and the JSON its answer carries is changed before the app reads it
+// (`lynkeus mock --patch`, a case's `app.mock` with `patch`). Applied here, in the agent's own wrappers of
+// XMLHttpRequest and fetch, on every host: a host's own `netmock` answers before the network and never sees a real
+// answer, so patches cannot be one of its rules.
+import { matches, pathOf } from './netmock';
+import { addDefault } from './registry';
+
+type Json = Record<string, unknown>;
+
+export type PatchRule = {
+  method: string;
+  path: string;
+  patch: Json;
+  times?: number;
+  /** Requests the rule matched. */
+  hits: number;
+  /** Answers it changed: fewer than hits when an answer was no JSON object, or never came. */
+  patched: number;
+  /** Why the last matched answer went to the app unchanged. */
+  unchanged?: string;
+};
+
+/** Marks an answer a patch changed on a Node host, where the app's XMLHttpRequest reads it through fetch. */
+export const PATCHED_HEADER = 'x-lynkeus-patched';
+const MOCKED_HEADER = 'x-lynkeus-mocked';
+
+let rules: PatchRule[] = [];
+
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Objects merge key by key; anything else in the patch, a list or null included, takes the place of what was there. */
+export const mergePatch = (base: unknown, patch: unknown): unknown => {
+  if (!isObject(base) || !isObject(patch)) return patch;
+  const out: Json = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const merged = Object.hasOwn(base, key) ? mergePatch(base[key], value) : value;
+    // Defined, not assigned: a "__proto__" key in the JSON is a key, not the object's prototype.
+    Object.defineProperty(out, key, { value: merged, enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+};
+
+/** The rule that patches this request's answer, counted as used; null when none does. */
+export const patchFor = (method: string, url: string): PatchRule | null => {
+  if (rules.length === 0) return null;
+  const path = pathOf(url);
+  const rule = rules.find((r) => (r.times === undefined || r.hits < r.times) && matches(r, method.toUpperCase(), path));
+  if (rule) rule.hits += 1;
+  return rule ?? null;
+};
+
+/** The answer's text with the rule's patch merged in, or null (and the reason kept on the rule) when it is no JSON object. */
+export const patchText = (rule: PatchRule, text: unknown): string | null => {
+  if (typeof text !== 'string') {
+    rule.unchanged = 'the answer was not read as text';
+    return null;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    rule.unchanged = text.trim() === '' ? 'the answer had no body' : 'the answer was not JSON';
+    return null;
+  }
+  if (!isObject(body)) {
+    rule.unchanged = 'the answer was JSON but not an object';
+    return null;
+  }
+  rule.patched += 1;
+  return JSON.stringify(mergePatch(body, rule.patch));
+};
+
+type RnXhr = XMLHttpRequest & {
+  __didCreateRequest?: (id: number) => void;
+  __didReceiveResponse?: (id: number, status: number, headers?: Record<string, string>, url?: string) => void;
+  __didReceiveData?: (id: number, data: unknown) => void;
+  __didReceiveIncrementalData?: (id: number, data: string, progress: number, total: number) => void;
+  __didReceiveDataProgress?: (id: number, progress: number, total: number) => void;
+  __didCompleteResponse?: (id: number, error: string, timedOut: boolean) => void;
+};
+
+/**
+ * Patches the answer a request sent through React Native's own XMLHttpRequest gets: true when a rule applies, and
+ * `onPatched` is called once the body is changed. False when this is not React Native's XMLHttpRequest (a Node host's,
+ * whose fetch is patched instead) or no rule matches.
+ */
+export const patchXhr = (xhr: XMLHttpRequest, method: string, url: string, onPatched: () => void): boolean => {
+  const rn = xhr as RnXhr;
+  const create = rn.__didCreateRequest;
+  const response = rn.__didReceiveResponse;
+  const data = rn.__didReceiveData;
+  const complete = rn.__didCompleteResponse;
+  if (!create || !response || !data || !complete) return false;
+  const rule = patchFor(method, url);
+  if (!rule) return false;
+  // fetch asks for a blob, which the native module keeps on its side; as text, the body is here to change, and
+  // whatwg-fetch builds its Response from a string as well. '' and 'json' are read as text already.
+  if (xhr.responseType === 'blob') xhr.responseType = 'text';
+  let id: number | undefined;
+  let mocked = false;
+  let chunks: string | undefined;
+  // React Native's networking events reach every XMLHttpRequest it has; each keeps only its own request's.
+  const mine = (requestId: number) => requestId === (id ?? (rn as { _requestId?: number })._requestId);
+  const deliver = (requestId: number, body: unknown) => {
+    const text = mocked ? null : patchText(rule, body);
+    if (mocked) rule.unchanged = 'a mock answered it, not the server';
+    if (text !== null) onPatched();
+    data.call(rn, requestId, text ?? body);
+  };
+  rn.__didCreateRequest = (requestId) => {
+    id = requestId;
+    create.call(rn, requestId);
+  };
+  rn.__didReceiveResponse = (requestId, status, headers, responseUrl) => {
+    if (mine(requestId) && headers && Object.keys(headers).some((k) => k.toLowerCase() === MOCKED_HEADER)) mocked = true;
+    response.call(rn, requestId, status, headers, responseUrl);
+  };
+  rn.__didReceiveData = (requestId, body) => (mine(requestId) ? deliver(requestId, body) : data.call(rn, requestId, body));
+  const incremental = rn.__didReceiveIncrementalData;
+  if (incremental) {
+    // With incremental events the body comes in pieces and no whole one follows: the pieces are kept and the app gets
+    // the patched whole when the request completes.
+    rn.__didReceiveIncrementalData = (requestId, text, progress, total) => {
+      if (!mine(requestId)) return incremental.call(rn, requestId, text, progress, total);
+      chunks = (chunks ?? '') + text;
+      rn.__didReceiveDataProgress?.call(rn, requestId, progress, total);
+    };
+  }
+  rn.__didCompleteResponse = (requestId, error, timedOut) => {
+    if (mine(requestId) && chunks !== undefined && !error) deliver(requestId, chunks);
+    complete.call(rn, requestId, error, timedOut);
+  };
+  return true;
+};
+
+/** The answer a Node host's fetch gave, with the patch of the rule that matches it merged into its JSON. */
+export const patchResponse = async (method: string, url: string, response: Response): Promise<Response> => {
+  if (rules.length === 0 || response.headers?.get?.(MOCKED_HEADER)) return response;
+  const rule = patchFor(method, url);
+  if (!rule) return response;
+  const Built = (globalThis as { Response?: typeof Response }).Response;
+  if (typeof Built !== 'function') {
+    rule.unchanged = 'this host has no Response to build the patched answer with';
+    return response;
+  }
+  let text: string | null;
+  try {
+    text = patchText(rule, await response.clone().text());
+  } catch {
+    rule.unchanged = 'the answer could not be read';
+    return response;
+  }
+  if (text === null) return response;
+  const headers = new Headers(response.headers);
+  headers.set(PATCHED_HEADER, '1');
+  headers.delete('content-length');
+  // The body is read as text already: the encoding the server named was undone on the way.
+  headers.delete('content-encoding');
+  const patched = new Built(text, { status: response.status, statusText: response.statusText, headers });
+  if (response.url) Object.defineProperty(patched, 'url', { value: response.url });
+  return patched;
+};
+
+/** A fetch whose answers are patched, for what a Node host's XMLHttpRequest sends through. */
+export const patchingFetch =
+  (original: typeof fetch): typeof fetch =>
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await original(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET');
+    return patchResponse(method, url, response);
+  };
+
+const patchOf = (value: unknown): Json => {
+  const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!isObject(parsed)) throw new Error('netpatch: patch is a JSON object, merged into the JSON body of the answer');
+  return parsed;
+};
+
+export const installNetpatch = (): void => {
+  addDefault('netpatch', (params) => {
+    const p = (params ?? {}) as { action?: string; method?: string; path?: string; patch?: unknown; times?: number };
+    switch (p.action ?? 'add') {
+      case 'add':
+        if (!p.path) throw new Error('netpatch: add needs a path (substring, or ^regex)');
+        rules.unshift({ method: (p.method ?? '*').toUpperCase(), path: p.path, patch: patchOf(p.patch), times: p.times, hits: 0, patched: 0 });
+        return { patches: rules.length };
+      case 'clear':
+        rules = [];
+        return { patches: 0 };
+      case 'list':
+        return { patches: rules };
+      default:
+        throw new Error(`netpatch: "${p.action}" is not an action; add, clear and list are`);
+    }
+  });
+};

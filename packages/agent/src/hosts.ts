@@ -32,6 +32,22 @@ export const isToggle = (p: Record<string, unknown>): boolean =>
   (p.accessibilityState as { checked?: unknown } | undefined)?.checked !== undefined ||
   p['aria-checked'] !== undefined;
 
+/**
+ * A component whose name says it flips a setting (an app's own `Checkbox`, `ThemeToggle`, `RadioButton`): the
+ * pressable it renders is a toggle even when it sets no role or checked state.
+ */
+export const isToggleComponent = (name: string | undefined): boolean => !!name && /(?:Check[Bb]ox|Switch|Toggle|Radio|RadioButton|ToggleButton)$/.test(name);
+
+/** The name a composite fiber's type goes by: its displayName, a function's name, or what memo or forwardRef wraps. */
+export const componentName = (type: unknown): string | undefined => {
+  if (typeof type === 'function') return (type as { displayName?: string }).displayName ?? type.name;
+  if (type && typeof type === 'object') {
+    const t = type as { displayName?: string; render?: { name?: string }; type?: unknown };
+    return t.displayName ?? t.render?.name ?? (t.type ? componentName(t.type) : undefined);
+  }
+  return undefined;
+};
+
 export const kindOf = (name: string, p: Record<string, unknown>, pressable = isPressable): ElementKind => {
   if (HOST_INPUT.has(name)) return 'input';
   if (pressable(name, p)) return 'button';

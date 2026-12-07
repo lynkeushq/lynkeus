@@ -628,7 +628,7 @@ const installDevices = () => {
     const camera = cameras[cameras.length - 1];
     if (!camera)
       throw new Error(
-        "scan: no camera mounted (is the scanner open? react-native-vision-camera needs the opt-in mock: installDefaultMocks({ overrides: { 'react-native-vision-camera': visionCamera } }))",
+        "scan: no camera mounted (is the scanner open? react-native-vision-camera needs the opt-in mock: in lynkeus.headless.tsx, import { installDefaultMocks, visionCamera } from 'lynkeus-headless/mocks' and call installDefaultMocks({ overrides: { 'react-native-vision-camera': visionCamera } }))",
       );
     const scanner = camera.props.codeScanner;
     if (!scanner?.onCodeScanned) throw new Error('scan: the mounted camera has no codeScanner');

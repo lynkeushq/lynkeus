@@ -175,6 +175,7 @@ export type TraceEvent = {
     ms?: number;
     error?: string;
     mocked?: boolean;
+    patched?: boolean;
 } | {
     kind: 'store';
     store: string;
@@ -227,6 +228,7 @@ export type RequestRecord = {
     ms?: number;
     error?: string;
     mocked?: boolean;
+    patched?: boolean;
     via?: string;
     request?: Exchange;
     response?: Exchange;

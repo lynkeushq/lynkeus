@@ -127,6 +127,24 @@ describe('snapshotElements', () => {
     ]);
   });
 
+  it("marks the pressable of a component named as a toggle (an app's own Checkbox), not the buttons inside it", () => {
+    function Checkbox() {
+      return null;
+    }
+    const named = (type: () => null, children: FakeFiber[]): FakeFiber =>
+      link({ tag: 0, type, stateNode: null, memoizedProps: {}, child: null, sibling: null, return: null }, children);
+    install(
+      composite([
+        named(Checkbox, [host('RCTView', {}, [0, 0, 400, 40], [host('RCTView', { testID: 'debug', onClick: () => null }, [10, 10, 30, 30])])]),
+        host('RCTView', { testID: 'next', onClick: () => null }, [10, 60, 300, 40]),
+      ]),
+    );
+    expect(snapshotElements().elements.map((e) => [e.testId, e.toggle ?? false])).toEqual([
+      ['debug', true],
+      ['next', false],
+    ]);
+  });
+
   it('gives a button holding several texts their frames, without listing them as elements', () => {
     install(
       composite([
