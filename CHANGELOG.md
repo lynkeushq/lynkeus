@@ -123,6 +123,7 @@
 
 ### Fixed
 
+- `assert` with `includes` given an object matches it field by field against the record (or each record of a list). It used to compare both as "[object Object]", so any object passed.
 - `evidence` with a case file that does not exist answers `✗ evidence: no such case file: …` and says no case ran. It used to answer that no report.html was written and that no frame looked wrong.
 - `why` with `case` always gives the screen at the failure and the failing step's own cause, as the run read them, before its reasons. A reason said before in the session still folds to one line, but the answer is never only that line.
 - Native calls a FastSim host answered nothing for (`CameraDevices.getConstants()`, a config module's `getConfig()`), which the host wrote only in its own log, are in `case_run`'s answer: one line names them all (what `brief` keeps), each with how to answer it in `cases.nativeMocks`, the cases that hit it and, for constants, the keys the module's package declares. A failed case and `why` list the ones of that case.

@@ -88,6 +88,12 @@ test('matchers compare numbers as numbers and lists by any element', () => {
   assert.equal(matches('25.0', { equals: 25 }), true);
   assert.equal(matches('abc', { equals: 'abc' }), true);
   assert.equal(matches(['usd', 'bridge_usd'], { includes: 'bridge' }), true);
+  // An object is matched field by field, never as "[object Object]".
+  const apps = [{ state: 'approved', kind: 'primary' }];
+  assert.equal(matches(apps, { includes: { state: 'approved' } }), true);
+  assert.equal(matches(apps, { includes: { state: 'not_a_state' } }), false);
+  assert.equal(matches({ owner: { id: 7 } }, { includes: { owner: { id: '7' } } }), true);
+  assert.equal(matches(apps, { includes: 'approved' }), true);
   assert.equal(matches(9, { gte: 10 }), false);
   assert.equal(matches(null, { absent: true }), true);
   assert.equal(matches('AUTORIZADO', { matches: '^AUT' }), true);

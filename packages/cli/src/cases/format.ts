@@ -352,6 +352,15 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// An object is held by a record whose fields equal it, key by key (nested objects the same way): as text both would
+// read "[object Object]", and any object would hold any other.
+const holds = (v: unknown, want: unknown): boolean => {
+  if (isRecord(want)) return isRecord(v) && Object.entries(want).every(([k, w]) => (isRecord(w) ? holds(v[k], w) : matches(v[k], { equals: w })));
+  return (isRecord(v) || Array.isArray(v) ? JSON.stringify(v) : String(v ?? '')).includes(String(want));
+};
+
 /** Whether a value read from the backend is what the case said it would be. */
 export const matches = (got: unknown, m: Matcher): boolean => {
   if ('equals' in m) {
@@ -364,7 +373,7 @@ export const matches = (got: unknown, m: Matcher): boolean => {
   if ('lte' in m) return num(got) !== undefined && num(got)! <= (num(m.lte) ?? Number.NaN);
   if ('present' in m) return m.present ? got !== undefined && got !== null : got === undefined || got === null;
   if ('absent' in m) return m.absent ? got === undefined || got === null : got !== undefined && got !== null;
-  if ('includes' in m) return Array.isArray(got) ? got.some((v) => String(v).includes(String(m.includes))) : String(got ?? '').includes(String(m.includes));
+  if ('includes' in m) return Array.isArray(got) ? got.some((v) => holds(v, m.includes)) : holds(got, m.includes);
   if ('matches' in m) return new RegExp(m.matches!).test(String(got ?? ''));
   return false;
 };
