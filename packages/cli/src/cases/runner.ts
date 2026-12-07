@@ -2000,6 +2000,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let pressedBusy: { content: string; route?: string; lastRequest: number; inFlight: number } | undefined;
   /** Whether the screen was loading when the press came to it: only then is it read again at the press. */
   const quietBeforePress = async (d: Device): Promise<boolean> => {
+    // The request log first: it is light, and a screen with nothing in flight (or an app that is gone) is not read.
+    if (!(await d.requests().catch(() => undefined))?.inFlight) return false;
     let screen = await d.screen().catch(() => undefined);
     const route = screen?.route ?? '';
     if (!screen?.busy) return false;

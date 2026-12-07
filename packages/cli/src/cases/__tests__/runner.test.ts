@@ -3094,6 +3094,8 @@ test('a press waits for a busy screen to land its requests, and one that still c
   let busyLooks = 3;
   const screen = device.screen.bind(device);
   device.screen = async () => ({ ...(await screen()), busy: busyLooks-- > 0 });
+  const sent = device.requests.bind(device);
+  device.requests = async () => ({ ...(await sent()), inFlight: busyLooks > 0 ? 1 : 0 });
   const c = parseCase('---\nid: busy\n---\nsteps:\n  - app.press: "#refresh"\n', 'busy.md');
   const landed = await runCase(c, { base, config, fixtures });
   assert.equal(landed.result, 'passed');
@@ -3105,6 +3107,8 @@ test('a press waits for a busy screen to land its requests, and one that still c
   const look = d.screen.bind(d);
   d.screen = async () => ({ ...(await look()), busy: true, elements: (await look()).elements.map((e) => (e.kind === 'text' ? { ...e, text: 'Hello' } : e)) });
   d.press = async () => ({ x: 0, y: 0, mode: 'native' }) as never;
+  const inFlight = d.requests.bind(d);
+  d.requests = async () => ({ ...(await inFlight()), inFlight: 2 });
   const report = await runCase(c, { base: inert.base, config, fixtures });
   assert.equal(report.result, 'passed');
   assert.ok(
