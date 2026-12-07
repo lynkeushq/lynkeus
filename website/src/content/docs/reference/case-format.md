@@ -462,6 +462,8 @@ Runs a flow: a JSON file of steps, as `lynkeus run` replays it.
 
 When a step of the flow fails, the case's error names it the way it names a macro's step, inside whatever macro ran the flow: `in app.passcode step 1/2 app.run {…}, in keypad.json step 3/3 waitFor {…}: …`.
 
+A flow's `{ "launch": { "clean": true } }` step runs the app's `reset` and starts the app again. On a FastSim host the host starts it itself, so the step needs no `appId` (an `appId` there is ignored); on the headless host the reset is the fresh start. Only a Simulator, emulator or phone launches by id: the step's, the flow's, `--app` or the one the agent said.
+
 ### `app.event` and `app.events`
 
 Assert on, or clear, what the app told its analytics.
@@ -812,6 +814,17 @@ An entry of a macro is either a plain step, or an object with `do` and one or mo
 ```json
 "app.closeDrawer": [{ "on": "headless", "do": [{ "app.press": "#drawer-backdrop" }] }, { "on": "device", "do": { "app.swipe": { "direction": "left" } } }]
 ```
+
+`on` takes every condition a case's `on:` block takes, `has:<command>` and `!` included. That is how a macro calls an app command only the builds that register it have:
+
+```json
+"app.signedIn": [
+  { "on": "has:session", "do": { "app.call": { "command": "session", "params": { "user": "{{param.user}}" } } } },
+  { "on": "!has:session", "do": [{ "app.type": { "target": "#email", "text": "{{param.user}}" } }, { "app.press": "#sign-in" }] }
+]
+```
+
+A case that calls a command the app's source never registers fails before its first step. A call inside any `on` entry is left out of that check, as it may not run on every target; if it runs where the command is missing, that step fails.
 
 A `when` or `unless` condition is written one of three ways:
 

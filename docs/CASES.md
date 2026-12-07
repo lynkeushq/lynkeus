@@ -213,8 +213,12 @@ is that alias.
 `when` runs a step only if the case passed that parameter (`"when": "wait"`)
 or passed that value (`"when": "method=phone"`); `unless` is the opposite.
 `{ "on": "headless", "do": [ … ] }` keeps steps to one kind of host, as in a case
-(`do` is one step or a list). `case run --dry-run` lists every case's steps with
-each macro opened into the ones it stands for.
+(`do` is one step or a list). `on` takes every condition a case's `on:` does,
+`has:<command>` included: `{ "on": "has:session", "do": { "app.call": { "command": "session" } } }`
+calls `session` only on a build that registers it, and the check that fails a
+case calling a command the app never registers leaves out calls under any `on`.
+`case run --dry-run` lists every case's steps with each macro opened into the
+ones it stands for.
 
 `cases.interruptions` names what the app may put in the way of any step — a
 lock screen, a consent sheet — and the steps that get past it:

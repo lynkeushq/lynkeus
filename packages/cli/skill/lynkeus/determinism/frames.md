@@ -10,4 +10,4 @@ Over MCP: `case_run` with `out`, `screenshots: true`, `frames: "png"`, `settle: 
 
 Frames are the slow part on a Simulator (not in `phases`): under half a second a step plain, about 1.5 s with `settle: 700, still: 300`, around 5 s on a screen that never stands still. `frames_on_change: true` skips the frame of a step that only looks. While fixing or repeating runs use headless or FastSim, and keep the Simulator for the final check.
 
-A screen with something that moves on its own (a ticking balance, a pulsing badge) makes every FastSim step a "frame of a moving screen": list those elements in `cases.stillIgnore` (`["#balance-ticker"]`, `#testId` or text) and stillness is judged without them.
+A screen with something that moves on its own (a ticking balance, a pulsing badge) makes every FastSim step a "frame of a moving screen": list those elements in `cases.stillIgnore` (`["#balance-ticker"]`, `#testId` or text) and stillness is judged without them. The warning names what moved and the entry to add, and which `stillIgnore` entries matched: add what it names, not a guess.

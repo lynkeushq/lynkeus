@@ -409,6 +409,8 @@ Ejecuta un flow de Lynkeus desde la carpeta de flows (`cases.flows`).
 
 Si falla un paso del flow, el error del caso lo nombra igual que a un paso de macro, con la macro que lo llamó delante: `in app.passcode step 1/2 app.run {…}, in keypad.json step 3/3 waitFor {…}: …`. Así sabes qué paso del flow se rompió sin abrirlo.
 
+El paso `{ "launch": { "clean": true } }` de un flow ejecuta el `reset` de la app y la vuelve a abrir. En un host de FastSim la reabre el propio host, así que no hace falta `appId` (si lo pones, se ignora). En el host headless el reset ya es el arranque limpio. Solo en un simulador, un emulador o un teléfono se abre la app por su identificador: el del paso, el del flow, `--app` o el que mandó el agente.
+
 ### `app.requests`
 
 ```yaml
@@ -743,6 +745,17 @@ Las condiciones de `when` y `unless` tienen tres formas:
 | `"wait"` | El caso pasó ese parámetro, y su valor no es `false`, `null` ni `none`. |
 | `"method=phone"` | El caso pasó ese parámetro con ese valor. |
 | `"ran:app.login"` | Ese verbo ya se ejecutó antes en este caso. |
+
+En `on` valen las mismas condiciones que en un bloque `on:` de un caso, también `has:<comando>` y el `!` delante. Sirve para un comando de la app que solo algunos builds registran: el macro lo llama donde existe y hace otra cosa donde no.
+
+```json
+"app.signedIn": [
+  { "on": "has:session", "do": { "app.call": { "command": "session", "params": { "user": "{{param.user}}" } } } },
+  { "on": "!has:session", "do": [{ "app.type": { "target": "#email", "text": "{{param.user}}" } }, { "app.press": "#sign-in" }] }
+]
+```
+
+Antes de correr, Lynkeus revisa que la app registre en su código cada comando que llama un caso, y si falta alguno el caso falla sin empezar. Las llamadas que están dentro de una entrada con `on` no entran en esa revisión, porque puede que no se ejecuten en todos los destinos. Si una de ellas se ejecuta donde el comando no existe, falla ese paso.
 
 Un macro cuenta como un solo paso del caso. En el reporte aparece como una línea, y las peticiones que espera son las que provocó desde su primera acción. Si falla uno de sus pasos, el error del caso empieza por ese paso, aunque esté dentro de otro macro: `in app.login step 2/4 app.press #submit: …`.
 

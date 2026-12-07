@@ -324,7 +324,7 @@ Esos elementos van en `stillIgnore`, y la comprobación los deja afuera:
 
 Si la entrada empieza con `#` es un `testId`; si no, es el texto que muestra el elemento. Cuando el host avisa que la pantalla sigue moviéndose, la corrida saca dos capturas con un instante de diferencia y las compara en todo menos en esos elementos. Si nada más cambió, el cuadro cuenta como quieto. Si los elementos de la lista tapan más de un cuarto de la pantalla, no se dejan afuera: una comparación que se salta casi toda la imagen no demuestra nada. Los dispositivos y el host headless no usan esta opción.
 
-El aviso de cuadro en movimiento que aparece después del caso remite a esta opción.
+Cuando el cuadro de un paso sigue en movimiento, el aviso que aparece después del caso dice dónde. La corrida compara dos capturas sacadas con un instante de diferencia y, por cada zona que cambió, nombra el elemento que está ahí y su recuadro en puntos, por ejemplo `#balance ("$12.30") (x 16, y 120, 200×40 pt)`, junto con la entrada que habría que agregar acá. Un elemento sin `testID` cuyo texto cambia mientras se mueve no se puede reconocer por el texto: hay que ponerle un `testID`. Si ya configuraste `stillIgnore`, el aviso dice además qué entradas encontraron un elemento en esa pantalla y que la pantalla se movió fuera de ellas, o que ninguna encontró nada. Así se nota enseguida cuando una entrada puesta a ojo no sirvió.
 
 ### `cases.knownNoise`
 
@@ -342,7 +342,7 @@ En todo proyecto hay motivos que salen en cada fallo y nunca son la causa: el SD
 
 Cada entrada son palabras que el motivo contiene, sin importar mayúsculas, o una expresión regular entre barras. Los motivos de `why`, o de un fallo en la respuesta de `case run`, que coinciden se omiten y se cuentan en una sola línea (`· 2 reason(s) cases.knownNoise names left out`); con `verbose` aparecen todos. Un valor nativo que la corrida leyó sin respuesta (`Modulo.CONSTANTE`) y coincide tampoco se lista al final. Los reportes guardan todos los motivos.
 
-Aunque no configures nada, un motivo que ya se dijo completo en el mismo proceso (una sesión de MCP, un comando del CLI) vuelve resumido en una línea al final: `· said earlier in this session, left out (verbose repeats them): …`. Y si el backend propio de la app, en esta máquina, respondió, la petición a otro host que el host sin red no pudo enviar pasa al final de la lista.
+Aunque no configures nada, un motivo que una respuesta anterior del mismo proceso (una sesión de MCP o del CLI) ya mostró completo vuelve resumido en una línea al final. Cuenta solo lo que llegó a mostrarse: cuando corres con `--on` o con `evidence`, la respuesta resume cada caso en una línea, y lo que quedó adentro no cuenta como dicho. Además, `why --case` siempre muestra primero la causa del paso que falló y la pantalla en el momento del fallo, así que nunca contesta solo con esa línea: `· said earlier in this session, left out (verbose repeats them): …`. Y si el backend propio de la app, en esta máquina, respondió, la petición a otro host que el host sin red no pudo enviar pasa al final de la lista.
 
 ### `cases.appEvents`
 

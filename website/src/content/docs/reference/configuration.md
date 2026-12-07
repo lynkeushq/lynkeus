@@ -302,7 +302,7 @@ List those elements in `stillIgnore` and the check leaves them out:
 
 An entry that starts with `#` is a `testId`; any other entry is the text the element shows. When the host says the screen is still moving, the run takes two screenshots a moment apart and compares them everywhere except over the listed elements. If nothing else changed, the frame counts as still. If the listed elements cover more than a quarter of the screen, they are not left out, because a check that skips most of the picture proves nothing. Devices and the headless host do not use this setting.
 
-When a step's frame still moves, the warning after the case points here.
+When a step's frame still moves, the warning after the case says where: the run compares two screenshots taken a moment apart, and names each place that changed by the element there and its box in points, `#balance ("$12.30") (x 16, y 120, 200×40 pt)`, with the entry to add here. An element with no `testID` whose text changes as it moves cannot be matched by its text; give it a `testID`. When `stillIgnore` is set, the warning also says which entries matched an element on that screen and that the screen moved outside them, or that none matched, so a guess that changed nothing shows as one.
 
 ### `cases.knownNoise`
 
@@ -320,7 +320,7 @@ Some reasons come up under every failure of a project and never explain one: a s
 
 Each entry is words the reason holds (letter case aside) or a regular expression between slashes. A reason of `why`, or of a failure in a `case run` answer, that matches one is left out and counted on one line (`· 2 reason(s) cases.knownNoise names left out`); `verbose` shows them all. A native value a run reads and no host answers (`Module.CONSTANT`) that matches one is not listed after the run either. Reports keep every reason.
 
-Without this setting, a reason already given in full in the same process (one MCP session, one CLI command) comes back on one line after the others: `· said earlier in this session, left out (verbose repeats them): …`. When the app's own backend on this machine answers, a request that a host with no network could not send to another host is said after the other reasons.
+Without this setting, a reason an earlier answer of the same process (one MCP session, one CLI session) already gave in full comes back on one line after the others. Only what an answer showed counts: a run on a target of `--on`, or the run under `evidence`, whose answers cut each case to one line, does not count as having said it. `why --case` always gives the failing step's own cause and the screen at the failure before its reasons, so it is never only that line: `· said earlier in this session, left out (verbose repeats them): …`. When the app's own backend on this machine answers, a request that a host with no network could not send to another host is said after the other reasons.
 
 ### `cases.appEvents`
 
