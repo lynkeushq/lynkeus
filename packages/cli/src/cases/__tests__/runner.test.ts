@@ -1267,7 +1267,7 @@ test('a request the press before did not cause is not waited for', async () => {
 });
 
 test('a request wait no request matches names the closest the app made; a whole-line regex takes its method', async () => {
-  const { splitRoute, closestRequests } = await import('../runner.js');
+  const { splitRoute, closestRequests, subpathsGlob } = await import('../runner.js');
   assert.deepEqual(splitRoute('^GET .*/v3/cards(\\?.*)?$'), ['GET', '^.*/v3/cards(\\?.*)?$']);
   assert.deepEqual(splitRoute('post /api/x'), ['POST', '/api/x']);
   assert.deepEqual(splitRoute('^/api/x$'), ['*', '^/api/x$']);
@@ -1287,6 +1287,19 @@ test('a request wait no request matches names the closest the app made; a whole-
   assert.equal(report.steps[1]!.status, 'passed', report.steps[1]!.error);
   assert.match(report.steps[2]!.error!, /^no 2xx GET \/api\/cards within 100 ms; no request the app made matches it, the closest: GET \/api\/points$/);
   assert.equal(report.steps[3]!.status, 'passed', report.steps[3]!.error);
+  // A lone `*` stays inside one segment: a request under the path is named, with the `**` that matches it, first.
+  assert.equal(subpathsGlob('POST /api/v3/cash_advances*'), 'POST /api/v3/cash_advances**');
+  assert.equal(subpathsGlob('* /api/*/pin'), '* /api/**/pin');
+  assert.equal(subpathsGlob('GET /api/**'), undefined);
+  const glob = await runCase(parseCase('---\nid: g\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api*", timeoutMs: 100 }\n', 'g.md'), {
+    base: fakeApp().base,
+    config,
+    fixtures,
+  });
+  assert.match(
+    glob.steps[1]!.error!,
+    /^no 2xx GET \/api\* within 100 ms; `\*` stays in one path segment: GET \/api\*\* matches GET \/api\/points; no request the app made matches it, the closest: /,
+  );
 });
 
 test('a mark made by hand holds across the actions after it until a step has looked for a request', async () => {

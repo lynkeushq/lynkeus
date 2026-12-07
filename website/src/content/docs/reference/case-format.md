@@ -282,7 +282,7 @@ A `request` counts only the requests the app started after the previous acting s
 no 2xx GET /api/cards within 10000 ms; GET /api/cards answered 200 before the action before this step began, and a request step counts only requests started after that
 ```
 
-When no request the app made matches the pattern at all, the error names the closest ones it did make, so a typo or a different path shows at once (`no request the app made matches it, the closest: GET /api/v3/card/42`).
+When no request the app made matches the pattern at all, the error names the closest ones it did make, so a typo or a different path shows at once (`no request the app made matches it, the closest: GET /api/v3/card/42`). A lone `*` stays inside one path segment, so `POST /api/loans*` does not match `POST /api/loans/12/accept`. When a request under the path would match with `**`, the error says that first, with the pattern to write: `` `*` stays in one path segment: POST /api/loans** matches POST /api/loans/12/accept``.
 
 :::caution
 A one-word label that starts with a capital letter, such as `Continue`, is read as a route by `app.wait`. Wait for such a control by its `testID`, or put the text in quotes of its own so that it is always a text: `app.wait: '"Continue"'`. See [Quoted targets](#quoted-targets). When such a wait fails and the app has no route of that name that Lynkeus knows of, but the word (or one close to it) is on screen, the error says so and suggests the quotes; `lynkeus why Continue` says the same.

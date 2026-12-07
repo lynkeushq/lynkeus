@@ -937,6 +937,14 @@ export const closestRequests = (wanted: string, made: RequestRecord[], max = 3):
     .map(([key]) => key);
 };
 
+/** A request pattern with each lone `*` made `**`, which reaches into subpaths; undefined when that changes nothing. */
+export const subpathsGlob = (wanted: string): string | undefined => {
+  const [, route] = splitRoute(wanted);
+  if (route.startsWith('^') || !/(^|[^*])\*(?!\*)/.test(route)) return undefined;
+  const whole = wanted.trim();
+  return `${whole.slice(0, whole.length - route.length)}${route.replace(/(^|[^*])\*(?!\*)/g, '$1**')}`;
+};
+
 /**
  * A request's path against what a step names, as its end: `*` stands for one path segment or part of one, `**` for
  * any number of them, and a route that starts with `^` is a regular expression, as `app.mock` reads it.
@@ -1505,8 +1513,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (before)
       return `; ${before.method} ${urlPath(before.url)} answered ${before.status} before ${markedByHand ? 'the mark' : 'the action before this step began'}, and a request step counts only requests started after that (an \`app.requests: mark\` step earlier counts from there)`;
     if (all.some((e) => requestMatches(e, wanted))) return '';
+    // `*` stays inside one segment; a request under the path (`/cash_advances/12`) needs `**`. Said first, so an answer
+    // cut short still says it.
+    const deeper = subpathsGlob(wanted);
+    const under = deeper ? all.find((e) => requestMatches(e, deeper)) : undefined;
+    const fix = under ? `; \`*\` stays in one path segment: ${deeper} matches ${under.method} ${urlPath(under.url)}` : '';
     const close = closestRequests(wanted, all);
-    return close.length ? `; no request the app made matches it, the closest: ${close.join(', ')}` : '; the app has made no request';
+    return close.length ? `${fix}; no request the app made matches it, the closest: ${close.join(', ')}` : '; the app has made no request';
   };
   // What `app.event` looks through besides the app's own `events`: the SDK calls already taken from the app, and,
   // for an SDK written in JavaScript, the requests the case sent (from the id it began at).
