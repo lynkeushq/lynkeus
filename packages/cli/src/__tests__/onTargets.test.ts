@@ -291,6 +291,17 @@ test('a mock no request matched is said under the case on each target; brief cou
   );
 });
 
+test('a teardown step that failed is said under the case on its target, brief or not', async () => {
+  const plans = { headless: host() };
+  const warning = "teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found";
+  const results = { headless: { code: 0, reports: [passed('banners', { warnings: [warning] }), passed('other')] } };
+  for (const brief of [false, true]) {
+    const { outcome } = await onTargets({ plans, results, cases: ['banners', 'other'], brief });
+    assert.match(outcome.text ?? '', /✅ headless {2}banners\n {4}⚠ teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found\n/);
+    assert.doesNotMatch(outcome.text ?? '', /may have passed on the wrong thing/);
+  }
+});
+
 test('cases that failed alike on a target are one line, with the first of them named', async () => {
   const plans = { headless: host() };
   const alike = (id: string) => failed(id, 'Timed out waiting for {"testId":"inbox.screen"}');

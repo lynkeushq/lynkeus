@@ -157,6 +157,9 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 const UNMATCHED_MOCK = /^mock (rule|hold) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
 const TELLING = [UNMATCHED_MOCK, /^app\.press .* matched only part of /];
+// A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
+// the case's line on every target, brief or not.
+const UNDONE = /^teardown .* failed: /;
 
 /**
  * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
@@ -362,8 +365,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       const report = result.reports?.find((r) => r.id === c.id);
       if (!report) continue;
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
-      const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)));
-      if (o.brief && report.result === 'passed' && !report.retried) {
+      const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)) || UNDONE.test(w));
+      const undone = telling.some((w) => UNDONE.test(w));
+      if (o.brief && report.result === 'passed' && !report.retried && !undone) {
         if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
         continue;
       }
@@ -403,7 +407,10 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         continue;
       }
       lines.push(line);
-      if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
+      if (o.brief && report.result === 'passed' && !report.retried) {
+        lines.push(...telling.filter((w) => UNDONE.test(w)).map((w) => `    ⚠ ${w}`));
+        if (telling.some((w) => !UNDONE.test(w))) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+      } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
       else {
         // Where the app stood when it failed, in one line: the route, the layer over it.
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);

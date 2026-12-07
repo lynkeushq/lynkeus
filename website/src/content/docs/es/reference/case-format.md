@@ -53,7 +53,7 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 | Sección | Qué contiene |
 |---|---|
 | `setup` | Los pasos que preparan el estado antes de que empiece lo que se quiere probar. |
-| `teardown` | Los pasos que devuelven lo que el caso cambió fuera de la app, por ejemplo una cara registrada en un Simulator compartido. Corren después de `steps`, hayan pasado, fallado o quedado omitidos. Un paso que falla aquí no cambia el resultado ni cuenta entre los pasos del caso, pero el resultado lo nombra como advertencia (`warnings` en `cases.jsonl`, una línea con ⚠ en la respuesta). Una ejecución cortada por un timeout no llega a ellos. |
+| `teardown` | Los pasos que devuelven lo que el caso cambió fuera de la app, por ejemplo una cara registrada en un Simulator compartido. Corren después de `steps`, hayan pasado, fallado o quedado omitidos. Un paso que falla aquí no cambia el resultado ni cuenta entre los pasos del caso, pero el resultado lo nombra como advertencia (`warnings` en `cases.jsonl`, una línea con ⚠ en la respuesta). Con `--on` esa línea aparece debajo del caso en cada target, también con `brief`, porque lo que no se deshizo afecta a los casos que vienen después. Una ejecución cortada por un timeout no llega a ellos. |
 | `steps` | Los pasos del test. |
 | `expected` | Un texto libre que dice qué demuestra el caso. Es para quien lo lee; no se ejecuta. |
 

@@ -18,7 +18,7 @@ it runs every case in this folder. A step that fails stops the case, and the
 report carries the screen, the requests and the reason. An optional `teardown`
 list puts back what the case changed outside the app; it runs after the steps,
 passed or failed, and a teardown step that fails leaves the result as it was
-and is named in it.
+and is named in it (under the case's line on each target of `--on`, `brief` too).
 
 A host the run starts for each case (FastSim, or the headless host without
 `--keep-hosts`) starts its app after the setup's first steps that need no app
