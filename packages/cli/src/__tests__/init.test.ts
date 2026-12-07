@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { ageGateHint, headlessMissing, init, installFailure, mountAgent, setupChecks } from '../commands/init.js';
+import { ageGateHint, headlessMissing, init, installFailure, mountAgent, preapproveLynkeus, setupChecks } from '../commands/init.js';
 import { LYNKEUS_GITIGNORE } from '../config.js';
 import { explainError } from '../knowledge/errors.js';
 
@@ -283,4 +283,18 @@ test('the cases README says what app.relaunch keeps, as the guide does', async (
   const { FORMAT } = await import('../cases/templates.js');
   assert.doesNotMatch(FORMAT, /mocks go with it/);
   assert.match(FORMAT, /so do the case's mocks/);
+});
+
+test("Lynkeus's packages are preapproved in .yarnrc.yml past Yarn's age gate, keeping what the file had", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-yarnrc-'));
+  const file = path.join(root, '.yarnrc.yml');
+  fs.writeFileSync(file, '# the project settings\nnodeLinker: node-modules\nnpmMinimalAgeGate: 3d\nnpmPreapprovedPackages:\n  - left-pad\n');
+  assert.match(preapproveLynkeus(root) ?? '', /^added lynkeus-agent, lynkeus-headless to npmPreapprovedPackages in \.yarnrc\.yml/);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^# the project settings\nnodeLinker: node-modules\nnpmMinimalAgeGate: 3d\n/);
+  assert.match(text, /npmPreapprovedPackages:\n {2}- left-pad\n {2}- lynkeus-agent\n {2}- lynkeus-headless\n/);
+  assert.equal(preapproveLynkeus(root), undefined);
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-yarnrc-'));
+  preapproveLynkeus(fresh, ['lynkeus-agent']);
+  assert.equal(fs.readFileSync(path.join(fresh, '.yarnrc.yml'), 'utf8'), 'npmPreapprovedPackages:\n  - lynkeus-agent\n');
 });

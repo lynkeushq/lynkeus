@@ -1,7 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { parseDocument } from 'yaml';
 
 import { ensureLynkeusIgnore, ensureToken, packageName, readToken } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
@@ -511,7 +513,7 @@ export const installFailure = (ran: { stderr?: string | null; stdout?: string | 
  * older Lynkeus. Undefined for any other failure.
  */
 export const ageGateHint = (manager: Manager, output: string, names: string[], command: string[]): string | undefined => {
-  if (!/quarantined|NO_MATURE_MATCHING_VERSION|minimumReleaseAge|min-release-age|with a date before/i.test(output)) return undefined;
+  if (!AGE_GATED.test(output)) return undefined;
   // The exception names both packages Lynkeus installs: `headless init` after `init` would stop on the same gate.
   const bare = [...new Set([...names.map((n) => n.replace(/(.)@[^@/]*$/, '$1')), AGENT, 'lynkeus-headless'])];
   const list = bare.map((n) => `"${n}"`).join(', ');
@@ -524,14 +526,54 @@ export const ageGateHint = (manager: Manager, output: string, names: string[], c
   return `the project's package manager holds back releases newer than its minimum age, and this Lynkeus release is newer: ${exception}, then run it again; or use a Lynkeus release older than that age (the CLI and the agent at the same version)`;
 };
 
+const LYNKEUS_PACKAGES = [AGENT, 'lynkeus-headless'];
+const AGE_GATED = /quarantined|NO_MATURE_MATCHING_VERSION|minimumReleaseAge|min-release-age|with a date before/i;
+
+/**
+ * Lets Lynkeus's own packages through Yarn's npmMinimalAgeGate in the project's .yarnrc.yml (`npmPreapprovedPackages`),
+ * keeping what the file had. Only the packages named are let through, whatever their age; nothing else changes. The
+ * line to say, or undefined when they were already there or the file cannot be read as YAML.
+ */
+export const preapproveLynkeus = (root: string, names: string[] = LYNKEUS_PACKAGES): string | undefined => {
+  const file = path.join(root, '.yarnrc.yml');
+  const doc = parseDocument(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  if (doc.errors.length) return undefined;
+  const had = doc.get('npmPreapprovedPackages');
+  const listed = had && typeof had === 'object' && 'toJSON' in had ? ((had as { toJSON: () => unknown }).toJSON() as unknown[]) : [];
+  const added = names.filter((n) => !listed.includes(n));
+  if (!added.length) return undefined;
+  doc.set('npmPreapprovedPackages', [...listed, ...added]);
+  fs.writeFileSync(file, doc.toString());
+  return `added ${added.join(', ')} to npmPreapprovedPackages in .yarnrc.yml, so Yarn's minimum release age lets this Lynkeus pre-release through (only these packages; commit it so CI installs them too)`;
+};
+
+/**
+ * An install of this CLI's own pre-release that Yarn's age gate held back is run again once its packages are
+ * preapproved: a pre-release is always newer than the gate, and the person asked for it by running this CLI.
+ */
+const throughAgeGate = (
+  root: string,
+  command: string[],
+  ran: { status: number | null; stdout?: string | null; stderr?: string | null },
+): { ran: SpawnSyncReturns<string>; said: string } | undefined => {
+  if (ran.status === 0 || !CLI_VERSION.includes('-') || managerOf(root) !== 'yarn' || !AGE_GATED.test(`${ran.stdout ?? ''}\n${ran.stderr ?? ''}`))
+    return undefined;
+  const said = preapproveLynkeus(root);
+  if (!said) return undefined;
+  return { ran: spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() }), said };
+};
+
 const hasAgent = (manifest: Manifest): boolean => !!(manifest.dependencies?.[AGENT] ?? manifest.devDependencies?.[AGENT]);
 
 /** Adds lynkeus-agent to the app when it is not a dependency yet. It has native code, so the app is built again after. */
 export const installAgent = (root: string): { text: string; ok: boolean } => {
   if (hasAgent(readManifest(root))) return { text: `${AGENT} is already a dependency`, ok: true };
   const command = agentInstallCommand(root);
-  const ran = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
-  if (ran.status === 0) return { text: `installed ${AGENT} (${command.join(' ')}); it has native code, so build the app again`, ok: true };
+  const first = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
+  const again = throughAgeGate(root, command, first);
+  const ran = again?.ran ?? first;
+  const note = again ? `${again.said}; ` : '';
+  if (ran.status === 0) return { text: `${note}installed ${AGENT} (${command.join(' ')}); it has native code, so build the app again`, ok: true };
   const said = installFailure(ran);
   const gate = ageGateHint(managerOf(root), `${ran.stdout ?? ''}\n${ran.stderr ?? ''}`, [`${AGENT}@${CLI_VERSION}`], command);
   return {
@@ -639,8 +681,10 @@ export const jestPreset = (root: string): string => (resolvable(root, JEST_EXPO)
 const devInstallCommand = (root: string, names: string[]): string[] => addCommand(root, names, true);
 
 const install = (root: string, command: string[], names: string[]): string => {
-  const ran = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
-  if (ran.status === 0) return `installed ${names.join(', ')} (${command.join(' ')})`;
+  const first = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
+  const again = throughAgeGate(root, command, first);
+  const ran = again?.ran ?? first;
+  if (ran.status === 0) return `${again ? `${again.said}; ` : ''}installed ${names.join(', ')} (${command.join(' ')})`;
   const said = installFailure(ran);
   // Lynkeus's own packages are the ones released days ago; the rest of what headless needs is older.
   const ours = command.filter((a) => a.startsWith('lynkeus-'));
