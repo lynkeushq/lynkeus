@@ -358,6 +358,8 @@ Antes del primer paso, Lynkeus busca las llamadas a `qa.register` en los archivo
 
 La excepción es un comando propio de Lynkeus llamado con `app.call` (`clock`, `netmock`, `record`, `screenshot` y similares) en un host que no lo tiene: ahí queda `unsupported`.
 
+`stores` pertenece al agente y la app no lo registra. Si no le pasas `params: { name }`, solo devuelve los nombres de los stores que la app expone con `qa.observe(nombre, store)`, por ejemplo `{ stores: [session, cart] }`. Un `expect` sobre campos de un store sin decir cuál nunca podría cumplirse, así que ese paso falla tanto al ejecutar como con `--dry-run`, y el mensaje explica cómo nombrar el store. Si al ejecutar el `expect` de `stores` no coincide, el error también lista qué stores observa la app.
+
 ### `app.relaunch`
 
 Vuelve a abrir la app. No lleva valor. Lo que la app guardó (MMKV, AsyncStorage, el keychain) sobrevive, como en un dispositivo; solo un host que se arranca de nuevo empieza sin nada: uno headless (`--host-command` sin `--keep-hosts`), o una versión de Lynkeus FastSim que no conserva el almacenamiento (en ese caso avisa que lo que se compruebe sobre datos guardados después del relanzamiento no prueba nada).

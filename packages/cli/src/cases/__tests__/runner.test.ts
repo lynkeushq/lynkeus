@@ -3081,6 +3081,28 @@ test('a case calling a command the app never registers fails in a dry run at tha
   }
 });
 
+test('app.call stores that expects a store field without naming the store fails a dry run, and a run says how to read one', async () => {
+  const { base } = fakeApp();
+  const c = parseCase(
+    '---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false } }\n  - app.call: { command: stores, params: { name: session }, expect: { loggedIn: false } }\n',
+    's.md',
+  );
+  const dry = await runCase(c, { base, config, fixtures, dry: true });
+  assert.deepEqual(
+    dry.steps.map((st) => st.status),
+    ['failed', 'passed'],
+  );
+  assert.match(dry.steps[0]!.error ?? '', /^app\.call stores expects session\.loggedIn, but stores without params: \{ name \} answers only the names/);
+  const device = base.device as unknown as () => Promise<{ command: (name: string) => Promise<unknown> }>;
+  const d = await device();
+  d.command = async (name: string) => (name === 'stores' ? { stores: [] } : {});
+  const ran = await runCase(
+    parseCase('---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false }, timeoutMs: 1 }\n', 's.md'),
+    { base, config, fixtures },
+  );
+  assert.match(ran.steps[0]!.error ?? '', /session\.loggedIn is undefined, expected false; stores without params: \{ name \}.*it observes none: read one with params: \{ name: <store> \}/);
+});
+
 test('app.see checks a control is enabled or disabled, and refuses props without an event instead of passing', async () => {
   const loose = parseCase('---\nid: loose\n---\nsteps:\n  - app.see: { testId: refresh, props: { disabled: true } }\n', 'loose.md');
   const { base } = fakeApp();

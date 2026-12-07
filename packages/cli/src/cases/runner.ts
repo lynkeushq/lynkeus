@@ -1056,10 +1056,24 @@ export const lookProblem = (verb: 'app.see' | 'app.event', value: StepValue): st
 /** How long after the app attached `app.call` waits for it to register a command it does not have yet: an app registers them as it starts. */
 const REGISTRATION_MS = 5000;
 
+// The agent's own `stores` answers the names of the stores the app observes, unless it is given one to read.
+const STORES_NAMES = 'stores without params: { name } answers only the names of the stores the app observes ({ stores: [...] })';
+const storesHow = 'read one with params: { name: <store> }, which the app makes readable with qa.observe(<name>, store) from lynkeus-agent';
+
+/** An `app.call` of `stores` that expects a store's fields without naming the store: nothing it answers can match. */
+const storesProblem = (value: StepValue): string | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as { command?: unknown; params?: { name?: unknown }; expect?: Record<string, unknown> };
+  if (v.command !== 'stores' || v.params?.name !== undefined || !v.expect) return undefined;
+  const off = Object.keys(v.expect).find((p) => p !== 'stores' && !p.startsWith('stores.'));
+  return off ? `app.call stores expects ${off}, but ${STORES_NAMES}: ${storesHow}` : undefined;
+};
+
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', step.value);
+  if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
   const waits = name === 'wait' && !(step.value && typeof step.value === 'object' && 'request' in step.value);
   if (BUILT_IN.includes(name) && !waits) return undefined;
@@ -2308,8 +2322,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return wanted === null ? got !== undefined && got !== null : String(got) !== String(wanted);
       });
       if (!miss) return;
-      if (Date.now() > deadline)
-        throw new Error(`${String(params.command)}: ${miss[0]} is ${JSON.stringify(dig(answer, miss[0]))}, expected ${JSON.stringify(miss[1])}`);
+      if (Date.now() > deadline) {
+        const names = params.command === 'stores' && (params.params as { name?: unknown } | undefined)?.name === undefined;
+        const observed = names ? (answer as { stores?: unknown } | undefined)?.stores : undefined;
+        const hint = names
+          ? `; ${STORES_NAMES}, and it observes ${Array.isArray(observed) && observed.length ? observed.join(', ') : 'none'}: ${storesHow}`
+          : '';
+        throw new Error(`${String(params.command)}: ${miss[0]} is ${JSON.stringify(dig(answer, miss[0]))}, expected ${JSON.stringify(miss[1])}${hint}`);
+      }
       await sleep(250);
     }
   };

@@ -401,6 +401,8 @@ A case that calls a command the app's source never registers fails before its fi
 
 The exception is a command of Lynkeus's own called through `app.call` (`clock`, `netmock`, `record`, `screenshot` and the like) on a host without it: that is `unsupported`.
 
+`stores` is the agent's own command, so the app never registers it. Without `params: { name }` it answers only the names of the stores the app observes with `qa.observe(name, store)` (`{ stores: [session, cart] }`). An `expect` on a store's fields with no name could never match, so a run and `--dry-run` both fail that step and say how to name the store. When a run's `expect` on `stores` misses, the failure lists the stores the app observes.
+
 ### `app.relaunch`
 
 Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage, the keychain) survives it, as on a device; only a host started again starts with none: a headless one (`--host-command` without `--keep-hosts`), or a Lynkeus FastSim host that does not keep storage across the relaunch (the case then warns that checks about saved state after the relaunch prove nothing).
