@@ -369,18 +369,22 @@ const placeAsViews = (elements: Element[]): void => {
 // What the shadow tree put on screen and whose view stands outside the window (a footer moved down by a native
 // animation, a pager's other page) is no more on screen than what the shadow tree put outside it: it goes too, and the
 // indexes that point at elements follow.
-const keepOnScreen = (elements: Element[], layers: Layer[], window: { w: number; h: number }): void => {
+const keepOnScreen = (elements: Element[], layers: Layer[], window: { w: number; h: number }): Element[] => {
   const index = new Map<number, number>();
+  const dropped: Element[] = [];
   // A header can center a taller title over its fixed height. Its first text ends above the native window while
   // remaining a valid assertion target; mark it offscreen so gestures still refuse it. Pager pages and footers below
   // the window stay out.
   const kept = elements.filter((e) => {
     if (onScreen(e.frame, window)) return true;
-    if (!aboveHeaderText(e.kind, e.frame, window)) return false;
+    if (!aboveHeaderText(e.kind, e.frame, window)) {
+      dropped.push(e);
+      return false;
+    }
     e.offscreen = true;
     return true;
   });
-  if (kept.length === elements.length) return;
+  if (kept.length === elements.length) return dropped;
   for (const [i, e] of kept.entries()) index.set(e.i, i);
   for (const e of kept) {
     e.i = index.get(e.i) as number;
@@ -393,7 +397,14 @@ const keepOnScreen = (elements: Element[], layers: Layer[], window: { w: number;
     else layers.splice(k, 1);
   }
   elements.splice(0, elements.length, ...kept);
+  return dropped;
 };
+
+// Enough to find a press target on a pager's other pages, not a second tree.
+const ASIDE_MAX = 300;
+
+/** What a pager holds outside the window, as a press looks for it: its own frame and page, no place in the tree. */
+const asideOf = (e: Element): Element => ({ ...e, i: -1, parent: undefined, offscreen: true });
 
 type Field = { element: Element; secure: boolean };
 
@@ -435,6 +446,7 @@ export const snapshotElements = (): Snapshot => {
   const elements: Element[] = [];
   const fields: Field[] = [];
   const layers: Layer[] = [];
+  const aside: Element[] = [];
 
   const walkChildren = (parent: Fiber, at: Walk) => {
     for (let node = parent.child; node; node = node.sibling) walk(node, at);
@@ -492,7 +504,24 @@ export const snapshotElements = (): Snapshot => {
     // keepOnScreen. Elsewhere the frame is all there is.
     const outside = frame !== undefined && !onScreen(frame, window) && !aboveHeader;
     if (!frame || (outside && Platform.OS !== 'android')) {
-      if (kind !== 'text') walkChildren(node, inside);
+      // On another page of a pager: kept apart, so a press can turn the pager to it.
+      const beside = frame !== undefined && at.across?.pager === true && aside.length < ASIDE_MAX;
+      if (beside)
+        aside.push({
+          i: -1,
+          kind,
+          frame,
+          enabled: isEnabled(p),
+          depth: at.depth,
+          testId,
+          accessibilityLabel: label,
+          hidden,
+          across: at.across,
+          offscreen: true,
+          ...(kind !== 'view' && kind !== 'input' ? { text: textOf(node) } : {}),
+        });
+      // A button's text is its label there too: not kept apart a second time.
+      if (kind !== 'text') walkChildren(node, beside && kind === 'button' ? { ...inside, inButton: true } : inside);
       return;
     }
 
@@ -545,12 +574,13 @@ export const snapshotElements = (): Snapshot => {
   }
   for (const element of elements) if (element.texts && element.texts.length < 2) delete element.texts;
   placeAsViews(elements);
-  if (Platform.OS === 'android') keepOnScreen(elements, layers, window);
+  if (Platform.OS === 'android')
+    for (const e of keepOnScreen(elements, layers, window)) if (e.across?.pager && aside.length < ASIDE_MAX) aside.push(asideOf(e));
   readFields(fields);
   const presenting = resolvePresentation(elements, layers);
   markCovered(elements);
   const system = addSystemViews(elements);
-  return system ? { elements, presenting, system } : { elements, presenting };
+  return { elements, presenting, ...(system ? { system } : {}), ...(aside.length ? { aside } : {}) };
 };
 
 type Pressable = {

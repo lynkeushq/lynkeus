@@ -452,7 +452,10 @@ export const driveCommands = [
       ...SCOPE_FLAGS,
       anyOf: { type: 'list', help: 'accept any of these targets (repeatable)', value: 'target' },
       gone: { type: 'boolean', help: 'until it leaves the screen' },
-      scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped' },
+      scroll: {
+        type: 'boolean',
+        help: 'scroll until it is in the window and not covered (by a tab bar, a header); a target on another page of a pager turns the pager to it, after this page is scrolled through',
+      },
       enabled: {
         type: 'boolean',
         help: 'until it is present and enabled too (a form button that waits on its fields); a control is always waited for until it takes touches, as a press needs',

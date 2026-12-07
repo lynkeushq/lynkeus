@@ -103,7 +103,7 @@ Until a route or element appears (or leaves), any of several targets appears, or
 | `--nth <n>` | the nth match, from 0 |
 | `--anyOf <target>` | accept any of these targets (repeatable) |
 | `--gone` | until it leaves the screen |
-| `--scroll` | scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped |
+| `--scroll` | scroll until it is in the window and not covered (by a tab bar, a header); a target on another page of a pager turns the pager to it, after this page is scrolled through |
 | `--enabled` | until it is present and enabled too (a form button that waits on its fields); a control is always waited for until it takes touches, as a press needs |
 | `--timeout <ms>` | give up after (default `10000`) |
 | `--since <seq>` | a trace mark: a route reached after it counts, even if already left |

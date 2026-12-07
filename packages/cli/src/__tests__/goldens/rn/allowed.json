@@ -52,12 +52,12 @@
     "now": "d4f8dc438116869d"
   },
   "surface/help/wait": {
-    "why": "the scroll flag says a pager of tabs is never swiped to reach a target; enabled says a control is always waited for until it takes touches",
-    "now": "7aa5d3ee8c37ed07"
+    "why": "the scroll flag says a target on another page of a pager turns the pager to it once this page is scrolled through; enabled says a control is always waited for until it takes touches",
+    "now": "44e55ec5699fc0d2"
   },
   "surface/mcp/tool/wait": {
-    "why": "the scroll flag says a pager of tabs is never swiped to reach a target; enabled says a control is always waited for until it takes touches",
-    "now": "e579a1275f3089ea"
+    "why": "the scroll flag says a target on another page of a pager turns the pager to it once this page is scrolled through; enabled says a control is always waited for until it takes touches",
+    "now": "d16bb231e0ad20fe"
   },
   "surface/help/case run": {
     "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first",

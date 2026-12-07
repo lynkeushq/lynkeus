@@ -199,11 +199,11 @@ lynkeus screen
 
 ### A target on another page of a pager or carousel cannot be reached
 
-**What you see.** `Timed out waiting for {"testId":"…"}: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), which a scroll does not change; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+**What you see.** `Timed out waiting for {"testId":"…"}: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), and turning the pager 2 pages towards it did not bring it; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
 
-**Why.** The element is mounted on a page of a horizontal pager (`pagingEnabled`, a `ViewPager`) that is off to the side. A scroll moves the screen up and down, never the pager, and a press refuses a target outside the window. An `app.swipe` with a `target` or a `direction` starts on that target or in the middle of the screen, which may be another scroll view (the screen's own, a tab bar's pager) and leave the screen.
+**Why.** The element is mounted on a page of a horizontal pager (`pagingEnabled`, a `ViewPager`) that is off to the side. On FastSim and devices, `app.press` and `app.wait { scroll: true }` handle that themselves: they scroll this page through first, then drag across the pager a page at a time towards the target (up to 10 pages) and press it once it is in the window. The message means the drags did not bring it: the pager does not turn under a drag (its own gesture is disabled, a page only changes from a button), or it ended before the target's page. An `app.swipe` with a `target` or a `direction` starts on that target or in the middle of the screen, which may be another scroll view (the screen's own, a tab bar's pager) and leave the screen.
 
-**Fix.** With tabs above the pager, press the tab. Without them (a carousel of cards), drag across the pager's own frame with the coordinates the message gives, once per page, then press:
+**Fix.** With tabs above the pager, or a next button, press it. Otherwise drag across the pager's own frame with the coordinates the message gives, once per page, then press:
 
 ```yaml
 - app.swipe: { from: "340,212", to: "60,212" }

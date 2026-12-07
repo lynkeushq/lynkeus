@@ -206,11 +206,11 @@ Los errores correspondientes son:
 
 ### No se llega a un elemento que está en otra página de un pager o un carrusel
 
-**Qué ves.** Un error que termina así: `it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), which a scroll does not change; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+**Qué ves.** Un error que termina así: `it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), and turning the pager 2 pages towards it did not bring it; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
 
-**Por qué pasa.** El elemento está montado en una página de un pager horizontal (`pagingEnabled`, un `ViewPager`) que quedó a un costado. Desplazar mueve la pantalla hacia arriba o hacia abajo, nunca el pager, y un toque no se manda a algo que está fuera de la ventana. Un `app.swipe` con `target` o con `direction` arranca sobre ese objetivo o en el centro de la pantalla, que puede ser otra vista desplazable (el pager de las pestañas, por ejemplo), y termina en otra pantalla.
+**Por qué pasa.** El elemento está montado en una página de un pager horizontal (`pagingEnabled`, un `ViewPager`) que quedó a un costado. En FastSim y en dispositivos, `app.press` y `app.wait { scroll: true }` ya se ocupan de eso: primero recorren la página actual, porque el mismo control puede estar más abajo, y después arrastran el pager de a una página hacia el objetivo, hasta 10 veces, y lo tocan cuando entra en la ventana. Si igual ves el error, esos arrastres no lo trajeron: el pager no responde al dedo (cambia de página solo con un botón, o tiene el gesto desactivado) o se terminó antes de la página del objetivo. Un `app.swipe` con `target` o con `direction` arranca sobre ese objetivo o en el centro de la pantalla, que puede ser otra vista desplazable (el pager de las pestañas, por ejemplo), y termina en otra pantalla.
 
-**Qué hacer.** Si el pager tiene pestañas, toca la pestaña. Si no las tiene, como un carrusel de tarjetas, arrastra sobre el propio pager con las coordenadas que da el mensaje, una vez por página, y después toca:
+**Qué hacer.** Si hay pestañas sobre el pager o un botón de siguiente, tócalo. Si no, arrastra sobre el propio pager con las coordenadas que da el mensaje, una vez por página, y después toca:
 
 ```yaml
 - app.swipe: { from: "340,212", to: "60,212" }

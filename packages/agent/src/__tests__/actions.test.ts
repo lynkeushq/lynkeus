@@ -633,14 +633,82 @@ describe('a scroll wait on a screen with things that scroll sideways', () => {
     expect(swipes[0]!.from.y).toBeGreaterThan(swipes[0]!.to.y);
   });
 
-  it('says a target only on another page of a pager is there, when scrolling this page did not bring it', async () => {
+  it('says a target only on another page of a pager is there, when neither scrolling this page nor turning the pager brought it', async () => {
     const { backend } = fakeBackend([element({ testId: 'pay', frame: { x: 500, y: 300, w: 100, h: 40 }, across: pager })]);
     const swipe = jest.fn(async () => undefined);
     const handlers = createHandlers(noNavigation, { ...backend, swipe });
     await expect(dispatch(handlers, 'waitFor', { target: { testId: 'pay' }, scroll: true, timeoutMs: 400 })).rejects.toThrow(
-      /on another page of a pager \(tabs or a carousel swiped sideways a page at a time\).*press its tab, or drag across the pager itself \(app\.swipe: \{ from: "\d+,\d+", to: "\d+,\d+" \}\)/,
+      /on another page of a pager \(tabs or a carousel swiped sideways a page at a time\), and turning the pager 1 page towards it did not bring it.*press its tab, or drag across the pager itself \(app\.swipe: \{ from: "\d+,\d+", to: "\d+,\d+" \}\)/,
     );
-    for (const [from, to] of swipe.mock.calls as unknown as [{ x: number }, { x: number }][]) expect(from.x).toBe(to.x);
+    const calls = swipe.mock.calls as unknown as [{ x: number; y: number }, { x: number; y: number }][];
+    // This page first, strictly vertically; then one drag across the pager, which did not turn, so no second.
+    const sideways = calls.filter(([from, to]) => from.x !== to.x);
+    expect(calls.findIndex(([from, to]) => from.x !== to.x)).toBe(calls.length - 1);
+    expect(sideways.map(([from, to]) => [from, to])).toEqual([
+      [
+        { x: 332, y: 422 },
+        { x: 59, y: 422 },
+      ],
+    ]);
+  });
+
+  // A carousel pager across the screen, its slides a page wide: `slide-N` sits on page N, beside the window until the
+  // pager turns to it, and then only listed in what the pager holds outside the window, as a device lists it.
+  const carousel = (slides: number) => {
+    const frame = { x: 0, y: 200, w: 390, h: 300 };
+    let page = 0;
+    const swipes: { from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
+    const pressed: string[] = [];
+    const { backend } = fakeBackend([]);
+    const slide = (n: number) =>
+      element({ i: n, testId: `slide-${n}`, frame: { x: (n - page) * 390 + 20, y: 250, w: 350, h: 200 }, across: { frame, pager: true } });
+    const all = () => Array.from({ length: slides }, (_, n) => slide(n));
+    const shown = (e: Element) => e.frame.x < 390 && e.frame.x + e.frame.w > 0;
+    const handlers = createHandlers(noNavigation, {
+      ...backend,
+      native: true,
+      snapshot: () => ({ elements: all().filter(shown), aside: all().filter((e) => !shown(e)) }),
+      swipe: async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+        swipes.push({ from, to });
+        const dx = to.x - from.x;
+        if (Math.abs(dx) > 100) page = Math.min(Math.max(page + (dx < 0 ? 1 : -1), 0), slides - 1);
+      },
+      press: async (e: Element) => {
+        pressed.push(e.testId ?? '');
+      },
+    });
+    return { handlers, swipes, pressed, page: () => page };
+  };
+
+  it('a press on a slide two pages over turns the pager to it, a page at a time, and presses it', async () => {
+    const { handlers, swipes, pressed, page } = carousel(3);
+    await dispatch(handlers, 'press', { testId: 'slide-2' });
+    expect(pressed).toEqual(['slide-2']);
+    expect(page()).toBe(2);
+    const sideways = swipes.filter((s) => s.from.x !== s.to.x);
+    expect(sideways.length).toBe(2);
+    // Across the pager's own frame, towards the target.
+    for (const s of sideways) {
+      expect(s.from.y).toBe(350);
+      expect(s.from.x).toBeGreaterThan(s.to.x);
+    }
+  });
+
+  it('turns the pager back for a slide on an earlier page', async () => {
+    const { handlers, pressed, page, swipes } = carousel(3);
+    await dispatch(handlers, 'press', { testId: 'slide-2' });
+    swipes.length = 0;
+    await dispatch(handlers, 'press', { testId: 'slide-0' });
+    expect(pressed).toEqual(['slide-2', 'slide-0']);
+    expect(page()).toBe(0);
+    for (const s of swipes.filter((s) => s.from.x !== s.to.x)) expect(s.from.x).toBeLessThan(s.to.x);
+  });
+
+  it('presses a slide on the page shown without turning anything', async () => {
+    const { handlers, pressed, swipes } = carousel(3);
+    await dispatch(handlers, 'press', { testId: 'slide-0' });
+    expect(pressed).toEqual(['slide-0']);
+    expect(swipes).toEqual([]);
   });
 
   it('swipes a carousel sideways along its own row, and starts a vertical scroll off it', async () => {

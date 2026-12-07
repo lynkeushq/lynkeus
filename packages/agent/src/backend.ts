@@ -4,6 +4,11 @@ export type Snapshot = {
   elements: Element[];
   presenting?: Screen['presenting'];
   system?: Screen['system'];
+  /**
+   * What sits on a pager's other page, outside the window: never on screen, so never listed in `elements`, but a
+   * press can turn the pager to it. Only a device backend fills it; a host lists every page in `elements`.
+   */
+  aside?: Element[];
 };
 
 /**
