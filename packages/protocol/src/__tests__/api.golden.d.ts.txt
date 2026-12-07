@@ -23,10 +23,15 @@ export type FixtureCommand = {
     example?: Record<string, unknown>;
     answers?: string[];
     changes?: boolean;
+    produces?: string[];
+};
+export type FixtureCatalogEntry = Omit<FixtureCommand, 'params'> & {
+    params?: Record<string, string | FixtureParam>;
 };
 export type FixturesDescription = {
     protocol?: number;
     commands: (string | FixtureCommand)[];
+    catalog?: FixtureCatalogEntry[];
     down?: string;
 };
 

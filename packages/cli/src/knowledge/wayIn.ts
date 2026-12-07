@@ -82,7 +82,7 @@ export const devGuard = (node: Node, file: string): string | undefined => {
 /** Whether a navigator element is one whose own UI opens each of its screens: a tab bar, a drawer, a pager. */
 export const opensItsOwnScreens = (tag: string, source: SourceFile): boolean => {
   const navigator = tag.split('.')[0] ?? '';
-  if (/tab|drawer|pager|top|bottom/i.test(navigator)) return true;
+  if (/tab|drawer|pager/i.test(navigator)) return true;
   const declaration = source.getVariableDeclaration(navigator);
   const init = declaration?.getInitializer();
   const callee = init && Node.isCallExpression(init) ? init.getExpression().getText() : '';
