@@ -41,6 +41,7 @@ Simulator, emulator or phone runs the app before the case: there, start with
 | `app.requests` | `mark` | A `request` counts only what the app asked for after the step before it began; this marks further back, until a step has looked for a request. |
 | `app.call` | `{ command, params?, expect?, as? }` | A command the app registered: `qa.register('reset', async (params) => { … })`, with `qa` from `lynkeus-agent`. What the function returns is what `expect` and `as` read. Right after the app attached (a launch, a relaunch) a command it has not registered yet is asked for again for up to 5 s; then it fails, naming those it did. |
 | `app.relaunch` | | Starts the app again as a fresh case finds it: on a Simulator or emulator the app is terminated and launched, a host the run started for the case (`host_command`) is started again, and a headless host the run keeps for its cases (`--host`, `keep_hosts`) or any other host mounts the app again. The case's mocks go with it; set them after. |
+| `app.notification` | `{ data?, title?, body?, url?, id?, cold? }` | A push notification the person taps. Without `cold` the app is running and each notification library it uses (React Native Firebase messaging, expo-notifications, notifee, PushNotificationIOS) hears its open event; the step fails when none had a listener yet. `cold: true` launches the app from it: the app starts again and each library's initial-notification call answers it once (headless and FastSim; unsupported on a device). See [Opening a push notification](#opening-a-push-notification). |
 | `app.run` | `{ flow, vars? }` | A Lynkeus flow, from the flows folder. |
 | `app.events` / `app.event` | `clear` / `{ name, props?, sdk?, absent? }` | What the app told its analytics: its `qa.event` calls, what its analytics SDKs were told, and what a JavaScript SDK sent. |
 | `app.<command>` | its arguments by name | Any other Lynkeus command: `app.mock`, `app.network`, `app.appstate`, `app.deeplink`… |
@@ -79,6 +80,42 @@ prompt after the case before signed in, a permission prompt, an alert left
 open), Lynkeus relaunches the app and the case's result says so; if the view is
 there again after the relaunch, the launch itself shows it and the case has to
 answer it. Within a case, `app.relaunch` does the same on purpose.
+
+### Opening a push notification
+
+Some screens open only from a notification: a reward, a reply, a promotion the
+backend sends. `app.notification` hands the app what a tap on one hands it, in
+the shape each library's native code gives its JavaScript, so the app's own
+handler decides where to go:
+
+```yaml
+  - app.notification: { title: "You got $5", data: { action: "cash_reward", amount: "5" } }
+  - app.wait: Cash.SuccessReward
+```
+
+`data` holds the payload's custom keys: read the app's notification handler for
+the ones it switches on. React Native Firebase gets every value as text, as FCM
+carries data. `url` is a link the notification carries: the app gets it as the
+OS hands a link (Linking's `url` event).
+
+Without `cold`, the app is running (an app the case sent to the background with
+`app.appstate` comes back to the front first) and the agent inside it raises the
+open event of each library: `onNotificationOpenedApp` (React Native Firebase),
+`addNotificationResponseReceivedListener` (expo-notifications),
+`onForegroundEvent` with `EventType.PRESS` (notifee) and the `localNotification`
+event with `userInteraction` (PushNotificationIOS, on iOS). It works on every
+target. The step answers which libraries heard it, and fails when none did: an
+app subscribes when that code runs, often only after a sign-in.
+
+With `cold: true` the tap launches the app. The host keeps the notification for
+the next launch, the app starts again as with `app.relaunch`, and each library's
+initial-notification call (`getInitialNotification`,
+`getLastNotificationResponse`) answers it once, as after a real tap; `url`
+becomes the launch URL (`Linking.getInitialURL`). This runs on headless and
+Lynkeus FastSim. A Simulator, emulator or phone opens an app from a notification
+only when a person taps a notification the OS delivered, so there the step is
+`unsupported`. (`lynkeus os push` is another thing: it shows a notification on a
+Simulator through simctl, and opens nothing.)
 
 On a device, a swipe is followed by a wait for the screen to stop moving, since
 a pager keeps going after the finger lifts and swallows a swipe sent into that

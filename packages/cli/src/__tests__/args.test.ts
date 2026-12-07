@@ -89,6 +89,7 @@ test('MCP serves a small core by default and everything else on request', () => 
     'os appstate',
     'os deeplink',
     'os language',
+    'os notification',
     'press',
     'record',
     'screen',

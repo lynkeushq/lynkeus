@@ -301,6 +301,23 @@ Open a URL in the app, as the OS would hand it over
 
 Also accepted: `deeplink`.
 
+### `lynkeus os notification [--data <json>] [--title <text>] [--body <text>] [--url <url>] [--id <id>] [--cold]`
+
+A push notification the person opens: the app’s notification listeners hear it as the tap delivers it, or with --cold it launches the app (headless and Lynkeus FastSim)
+
+What a person’s tap on a notification hands the app, for the notification libraries apps use: @react-native-firebase/messaging (onNotificationOpenedApp, getInitialNotification), expo-notifications (addNotificationResponseReceivedListener, getLastNotificationResponse(Async)), @notifee/react-native (onForegroundEvent with EventType.PRESS, getInitialNotification) and @react-native-community/push-notification-ios (the `localNotification` event with userInteraction, getInitialNotification), in the shapes their native code builds. Without --cold the app is running: each event is raised where the library listens (React Native’s device event emitter, or an Expo module’s own emitter), by the app’s agent, on every target; it answers the libraries that heard it, and fails when none did (the app subscribes only once that code runs, after a sign-in, say). With --cold the tap launches the app: the host keeps the notification for the next launch, the app starts again, and each library’s initial-notification call answers it once, as after a real tap; a Simulator, emulator or phone opens an app from a notification only when a person taps one, so --cold is unsupported there. --url is a link the notification carries: opened as the OS hands one to the app (Linking’s `url` event), and with --cold the URL the app is launched with (Linking.getInitialURL). --data is JSON; Firebase gets each value as text, as FCM carries data.
+
+| Flag | |
+|---|---|
+| `--data <json>` | the payload’s custom keys, the ones the app’s handler reads |
+| `--title <text>` | the notification’s title |
+| `--body <text>` | the notification’s text |
+| `--url <url>` | a link it carries, opened as the OS hands a link to the app |
+| `--id <id>` | its id (default: one made up) |
+| `--cold` | the tap launches the app: it starts again and opens from the notification |
+
+Also accepted: `notification`.
+
 ### `lynkeus os appstate <state> [--app <bundleId>] [--device <udid|name|serial>]`
 
 AppState listeners see the change (background, then active: what refetches or re-locks); a host answers it, a simulator or an emulator does it for real

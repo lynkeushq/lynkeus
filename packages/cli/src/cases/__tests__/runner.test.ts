@@ -2859,3 +2859,57 @@ test('a failure on a host with no network names the unanswered third-party calls
     '2 request(s) off this machine got no answer, as this host has no network: auth.sdk.example, events.sdk.example',
   ]);
 });
+
+test('app.notification opens a notification in the running app: each library hears its event', async () => {
+  const c = parseCase(
+    '---\nid: push\n---\nsteps:\n  - app.notification: { title: "Your reward", data: { action: "reward", amount: 5 } }\n  - app.see: { text: "Hello" }\n',
+    'push.md',
+  );
+  const { base } = fakeApp();
+  const device = await base.device();
+  const sent: { name: string; params: unknown }[] = [];
+  (device as unknown as { command: unknown }).command = async (name: string, params: unknown) => {
+    sent.push({ name, params });
+    return { delivered: ['@react-native-firebase/messaging'] };
+  };
+  assert.equal((await runCase(c, { base, config, fixtures })).result, 'passed');
+  const open = sent.find((s) => s.name === 'notificationOpen')!.params as { emits: { event: string; payload: { data?: unknown } }[] };
+  const firebase = open.emits.find((e) => e.event === 'rnfb_messaging_notification_opened')!;
+  // FCM carries data as text.
+  assert.deepEqual(firebase.payload.data, { action: 'reward', amount: '5' });
+});
+
+test('app.notification with cold launches the app from the notification: the host keeps it, and one started again gets it in its environment', async () => {
+  const c = parseCase('---\nid: push-cold\n---\nsteps:\n  - app.notification: { cold: true, data: { action: "reward" }, url: "myapp://reward" }\n', 'cold.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  const sent: string[] = [];
+  (device as unknown as { command: unknown }).command = async (name: string) => {
+    sent.push(name);
+    return {};
+  };
+  let env: Record<string, string> | undefined;
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async (given) => {
+      env = given;
+    },
+  });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.ok(sent.includes('notificationLaunch'));
+  const launch = JSON.parse(env!.LYNKEUS_LAUNCH_NOTIFICATION!) as { answers: Record<string, { result: { data?: unknown } }>; url?: string };
+  assert.deepEqual(launch.answers['RNFBMessagingModule.getInitialNotification']!.result.data, { action: 'reward' });
+  assert.equal(launch.url, 'myapp://reward');
+});
+
+test('app.notification with cold is unsupported on a phone, which opens an app from a notification only when a person taps one', async () => {
+  const c = parseCase('---\nid: push-phone\n---\nsteps:\n  - app.notification: { cold: true, data: { a: "b" } }\n', 'phone.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device.server as unknown as { hello: unknown }).hello = { native: true, commands: [] };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'unsupported');
+  assert.match(report.steps[0]!.error!, /launch from a notification \(a Simulator, emulator or phone/);
+});

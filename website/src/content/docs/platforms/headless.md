@@ -312,7 +312,7 @@ The host runs your JavaScript against a real backend with the native layer mocke
 
 - **The real camera and decoder.** `lynkeus os scan` hands the open scanner a value; nothing is decoded.
 - **Complex native gestures.** A swipe is driven through the gesture handler, not by a finger. A native pager (`react-native-pager-view`, the tab views built on it) does not turn its page on a swipe here. Pressing its tab, or a control that calls `setPage`, does work.
-- **Push delivery.** A simulator can be pushed from outside with `lynkeus os push`.
+- **Push delivery.** No notification is shown. Opening one is covered: `app.notification` hands the app what a tap hands it, with the app running or launching it (`cold: true`). A simulator can show one from outside with `lynkeus os push`.
 - **What a WebView renders.** It is an empty box. The boundary is still testable: what the app sends the WebView and what it does with the messages that come back.
 - **Native crashes.** There is no native code to crash. A native module that is missing surfaces as a Jest error instead.
 - **Pixels.** The host renders nothing to capture. `lynkeus screenshot` and `lynkeus snapshot --pixels` need a simulator; the tree baseline of `lynkeus snapshot` works under the host.

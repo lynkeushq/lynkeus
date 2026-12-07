@@ -410,6 +410,33 @@ Before the first step, a case on a simulator or emulator also relaunches the app
 
 A prompt another process draws (iOS's "Open in …?", some permission prompts) cannot be read or pressed, and leaves the app inactive while its screen still answers. A case that finds the app inactive when it first reads or touches the screen fails and says so, instead of passing on what nobody can see; one that ends inactive carries a warning. `setup` says it too.
 
+### `app.notification`
+
+A push notification the person taps, for the screens an app opens only from one (a reward, a reply, a promotion). The app gets what the tap hands it, in the shape each notification library's native code builds, and its own handler decides where to go.
+
+```yaml
+- app.notification: { title: "You got $5", data: { action: "cash_reward", amount: "5" } }
+- app.wait: Cash.SuccessReward
+```
+
+| Key | |
+|---|---|
+| `data` | The payload's custom keys, the ones the app's handler reads. React Native Firebase gets each value as text, as FCM carries data. |
+| `title`, `body` | The notification's text. |
+| `url` | A link the notification carries: the app gets it as the OS hands a link (Linking's `url` event); with `cold`, it is the URL the app launches with. |
+| `id` | The notification's id; one is made up when absent. |
+| `cold` | `true`: the tap launches the app. |
+
+The libraries are `@react-native-firebase/messaging`, `expo-notifications`, `@notifee/react-native` and `@react-native-community/push-notification-ios`.
+
+| | Where | What happens |
+|---|---|---|
+| Without `cold` | Every target | The agent inside the app raises each library's open event where it listens: `onNotificationOpenedApp`, `addNotificationResponseReceivedListener`, `onForegroundEvent` with `EventType.PRESS`, the `localNotification` event (iOS). The step answers which libraries heard it, and fails when none did: an app subscribes when that code runs, often after a sign-in. An app the case sent to the background (`app.appstate`) comes back to the front first. |
+| `cold: true` | Headless, Lynkeus FastSim | The host keeps the notification for the next launch and the app starts again, as with `app.relaunch`. Each library's initial-notification call (`getInitialNotification`, `getLastNotificationResponse`) answers it once. |
+| `cold: true` | Simulator, emulator, phone | `unsupported`: the OS opens an app from a notification only when a person taps one it delivered. |
+
+`lynkeus os notification` does the same outside a case. `lynkeus os push` is different: it shows a notification on a Simulator and opens nothing.
+
 ### `app.run`
 
 Runs a flow: a JSON file of steps, as `lynkeus run` replays it.

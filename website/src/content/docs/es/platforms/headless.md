@@ -207,7 +207,7 @@ El host ejecuta el JavaScript de tu app contra un backend real, con la capa nati
 
 - **La cámara real y el decodificador.** `os scan` le entrega un valor al escáner; no prueba que el escáner lea.
 - **Los gestos nativos complejos.** Un deslizamiento pasa por el manejador de gestos, no por un dedo. Por eso un paginador nativo (`react-native-pager-view` y las vistas de pestañas que lo usan) no cambia de página cuando se desliza. Lo que sí la cambia es tocar su pestaña o un control que llame a `setPage`.
-- **La entrega de notificaciones push.**
+- **La entrega de notificaciones push.** Acá no aparece ninguna notificación en pantalla. Lo que sí se prueba es abrirla: `app.notification` le pasa a la app lo que le pasaría el toque, tanto con la app corriendo como arrancándola desde cero (`cold: true`).
 - **Lo que renderiza un WebView.** Sí se puede probar el borde: qué le envía la app y qué hace con los mensajes que vuelven.
 - **Los fallos nativos.**
 - **Los píxeles.** `lynkeus screenshot` y `lynkeus snapshot --pixels` necesitan un simulador. La comparación por árbol de `snapshot` sí funciona en el host.

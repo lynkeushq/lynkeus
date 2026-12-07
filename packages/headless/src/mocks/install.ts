@@ -1,6 +1,7 @@
 import { installRuntime, log, onMounted, resolvable } from '../runtime.js';
 import { installAnalytics } from './analytics.js';
 import { installNativeMocks } from './native.js';
+import { installNotifications } from './notifications.js';
 import { installNativeValues } from './nativeValues.js';
 import { connectivityControls, installControls, netControls, pathOf } from './controls.js';
 import {
@@ -528,6 +529,7 @@ export const installDefaultMocks = (options: InstallOptions = {}): string[] => {
   installControls(options.initialUrl ?? null);
   const recorders = installAnalytics();
   installNativeMocks();
+  installNotifications();
   installNativeValues();
   installNetInfo();
   installExpoConfig();

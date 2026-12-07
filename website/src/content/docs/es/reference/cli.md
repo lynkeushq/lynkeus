@@ -512,6 +512,22 @@ Abre una URL en la app, tal como se la entregaría el sistema. Funciona en el ho
 |---|---|
 | `url` | Por ejemplo `myapp://pay/abc` o `https://…`. |
 
+### `lynkeus os notification`
+
+```bash
+lynkeus os notification [--data <json>] [--title <text>] [--body <text>] [--url <url>] [--id <id>] [--cold]
+```
+
+Hace de cuenta que la persona tocó una notificación push. Si la app está corriendo, el agente dispara el evento de apertura en cada librería de notificaciones que la app usa (React Native Firebase messaging, expo-notifications, notifee, PushNotificationIOS), responde cuáles lo oyeron y falla si ninguna está escuchando todavía. Con `--cold` el toque es el que abre la app: el host se guarda la notificación, la app arranca de nuevo y la llamada de cada librería que pide la notificación inicial la devuelve una vez. `--cold` solo existe en headless y en Lynkeus FastSim. Dentro de un caso se escribe `app.notification`. Forma corta: `lynkeus notification`.
+
+| Opción | Qué es |
+|---|---|
+| `--data <json>` | Las claves propias del payload, las que lee el handler de la app. |
+| `--title`, `--body` | El texto de la notificación. |
+| `--url <url>` | Un enlace que trae: se abre como cuando el sistema le pasa un enlace a la app; con `--cold`, es la URL de arranque. |
+| `--id <id>` | Si no se da, se inventa uno. |
+| `--cold` | El toque arranca la app. |
+
 ### `lynkeus os appstate`
 
 ```bash

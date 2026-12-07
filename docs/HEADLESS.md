@@ -267,7 +267,8 @@ The host runs the app's JavaScript against a real backend, with the native
 layer mocked. That leaves out, on purpose: the real camera and the decoder
 (`lynkeus os scan` hands the open scanner a value), complex native gestures (a
 swipe is driven through the gesture handler, not a finger), push delivery
-(the simulator can be pushed from outside with `lynkeus os push`), what a
+(no notification is shown; `app.notification` opens one, with the app running or
+launching it, and a simulator can show one from outside with `lynkeus os push`), what a
 WebView renders (the seam is testable: what the app sends it and what it
 does with the messages back), native crashes, and pixels (`lynkeus snapshot
 --pixels` needs a simulator; the tree baseline works under the host). For

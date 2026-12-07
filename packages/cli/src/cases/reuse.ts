@@ -63,10 +63,10 @@ export const wayTo = (cases: Case[], seen: Record<string, Seen>, to: string, o: 
 };
 
 // A macro that can start from anywhere: its first step puts the app somewhere itself.
-const SELF_STARTING = /^app\.(call|relaunch|launch|nav|deeplink)$|^(?!app\.)/;
+const SELF_STARTING = /^app\.(call|relaunch|launch|nav|deeplink|notification)$|^(?!app\.)/;
 
 // A step that can take the app elsewhere without naming where: the route named before it is not where the macro ends.
-const MOVES = /^app\.(press|type|swipe|back|call|relaunch|deeplink|longPress)$/;
+const MOVES = /^app\.(press|type|swipe|back|call|relaunch|deeplink|notification|longPress)$/;
 
 /**
  * The route a macro leaves the app on, and whether it can start from anywhere; nothing for one that takes parameters,

@@ -1,5 +1,7 @@
 import { Linking } from 'react-native';
 
+import { openNotification } from './notifications';
+
 import { type Backend, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
 import { openedSince } from './opened';
@@ -829,6 +831,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       await Linking.openURL(params.url);
       return { opened: params.url };
     },
+    notificationOpen: (params) => openNotification(params),
     requests: (params) => ({ inFlight: requestsInFlight(), held: requestsHeld(), requests: recentRequests(params?.since) }),
     trace: (params) => ({ last: lastSeq(), events: traceSince(params?.since), now: Date.now() }),
     dismissKeyboard: async () => {

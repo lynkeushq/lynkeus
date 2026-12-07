@@ -28,8 +28,8 @@
     "now": "a01d2b54dd777127"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search.",
-    "now": "f6878daa5870972e"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification).",
+    "now": "0125e0a760ac9a11"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -250,5 +250,85 @@
   "surface/mcp/tool/fixtures_describe": {
     "why": "the fixtures_describe tool describes the catalog fields it prints and its search argument",
     "now": "d41b9efaa72a350c"
+  },
+  "surface/commands": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "21dfedc0a02ae3cf"
+  },
+  "surface/help/os notification": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "9c67ea0068b67428"
+  },
+  "surface/mcp/full": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "3087ad9600f60a65"
+  },
+  "surface/mcp/tool/os_notification": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "8af1c859266a8dc5"
+  },
+  "detect/empty/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "eab17e5e9a296c45"
+  },
+  "detect/expo app/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "975bf28098d32c3c"
+  },
+  "detect/node package, no react-native/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "41df54db7c0756a1"
+  },
+  "detect/pubspec.yaml app beside a broken package.json/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "928ba16c790a561a"
+  },
+  "detect/pubspec.yaml app beside a package.json without react-native/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "928ba16c790a561a"
+  },
+  "detect/pubspec.yaml app with a tsconfig/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "3ee3c1651de79cf4"
+  },
+  "detect/pubspec.yaml app, inline sdk/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "8d907562efa65297"
+  },
+  "detect/pubspec.yaml app/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "8d907562efa65297"
+  },
+  "detect/pubspec.yaml package without an sdk/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "8d907562efa65297"
+  },
+  "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "8d907562efa65297"
+  },
+  "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "928ba16c790a561a"
+  },
+  "detect/react-native beside a pubspec.yaml app/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "928ba16c790a561a"
+  },
+  "detect/react-native dependency/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "41df54db7c0756a1"
+  },
+  "detect/react-native dev dependency/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "41df54db7c0756a1"
+  },
+  "detect/react-native peer dependency/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "41df54db7c0756a1"
+  },
+  "detect/react-native with tsconfig/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
+    "now": "840d8ac6e3e3313b"
   }
 }

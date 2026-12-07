@@ -559,6 +559,22 @@ Opens a URL in the app, as the OS would hand it over. Alias: `deeplink`.
 |---|---|
 | `url` | The link, such as `myapp://pay/abc` or an `https://` URL. |
 
+### `lynkeus os notification`
+
+```bash
+lynkeus os notification [--data <json>] [--title <text>] [--body <text>] [--url <url>] [--id <id>] [--cold]
+```
+
+A push notification the person taps. Without `--cold` the app is running, and its agent fires the open event of each notification library it uses (React Native Firebase messaging, expo-notifications, notifee, PushNotificationIOS); it answers which heard it, and fails when none listens yet. With `--cold` the tap launches the app: the host keeps the notification, the app starts again, and each library's initial-notification call answers it once. `--cold` works on headless and Lynkeus FastSim only. In a case it is `app.notification`. Alias: `notification`.
+
+| Flag | Meaning |
+|---|---|
+| `--data <json>` | The payload's custom keys, the ones the app's handler reads. |
+| `--title`, `--body` | The notification's text. |
+| `--url <url>` | A link it carries, opened as the OS hands one; with `--cold`, the launch URL. |
+| `--id <id>` | Its id; one is made up when absent. |
+| `--cold` | The tap launches the app. |
+
 ### `lynkeus os appstate`
 
 ```bash

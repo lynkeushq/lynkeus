@@ -19,7 +19,7 @@ import { execute, onPhone } from '../runtime.js';
 
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 // A step that should change what is on screen; one whose frame is the same as the step before's did nothing visible.
-const ACTS = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
+const ACTS = /^app\.(press|type|swipe|back|nav|deeplink|notification)\b/;
 const MAX_SUSPECTS = 8;
 
 export type TargetRun = { label: string; reports: SuiteReport[]; unavailable?: string; dir: string };

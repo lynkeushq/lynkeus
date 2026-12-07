@@ -1500,11 +1500,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                       : {}),
                   ...(hostCommand && port !== undefined
                     ? {
-                        relaunch: async () => {
+                        relaunch: async (extra?: Record<string, string>) => {
                           const attached = nextHello((await scoped.base.device()).server, HOST_RELAUNCH_MS);
                           swapping = true;
                           try {
-                            const env = await caseEnv();
+                            const env = { ...(await caseEnv()), ...extra };
                             if (keepHosts) {
                               if (kept[index]) await stopHost(kept[index]!);
                               kept[index] = spawnHost(hostCommand, port, index, ctx.root, env, launch);

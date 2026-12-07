@@ -12,6 +12,12 @@ const listeners = { url: new Set<Listener>(), appState: new Set<Listener>() };
 
 export const listenerCounts = () => ({ url: listeners.url.size, appState: listeners.appState.size });
 
+// The link the app was launched with by a notification it was opened from (notifications.ts), for that launch only.
+let launchUrl: string | null = null;
+export const setLaunchUrl = (url: string | null): void => {
+  launchUrl = url;
+};
+
 // The jest preset's Linking is jest.fn()s, so an opened URL would reach no one.
 const installLinking = (initialUrl: string | null) => {
   const linking = Linking as unknown as Record<string, unknown>;
@@ -20,7 +26,7 @@ const installLinking = (initialUrl: string | null) => {
     return { remove: () => listeners.url.delete(handler) };
   };
   linking.removeEventListener = (_type: string, handler: Listener) => listeners.url.delete(handler);
-  linking.getInitialURL = () => Promise.resolve(initialUrl);
+  linking.getInitialURL = () => Promise.resolve(launchUrl ?? initialUrl);
   linking.canOpenURL = () => Promise.resolve(true);
   linking.openURL = (url: string) => {
     log(`deep link: ${url} → ${listeners.url.size} listener(s)`);

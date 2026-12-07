@@ -25,9 +25,11 @@ import type {
   Target,
   TraceEvent,
 } from 'lynkeus-protocol';
+import { type NotificationLaunch, notificationLaunch } from 'lynkeus-protocol';
 
 import { edgesFile, lynkeusDir, runsDir } from '../config.js';
 import { androidInFront, androidReversePorts, localPort } from '../device/devices.js';
+import { launchFromNotification, openNotification, PHONE_COLD, pushOpenOf } from '../device/notifications.js';
 import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover, startAppAgain } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
@@ -292,7 +294,7 @@ export type RunOptions = {
    * Starts the app again the way the run starts it for a fresh case, where the run started the host itself (a host
    * per case, a kept host): `app.relaunch` and the relaunch before a covered first step use it instead of their own.
    */
-  relaunch?: () => Promise<void>;
+  relaunch?: (env?: Record<string, string>) => Promise<void>;
   /**
    * Mounts the app again in the process the run keeps for the job (a kept headless host), as the reset between cases
    * does: `app.relaunch` tries it before `relaunch` and starts the host again only when it answers false.
@@ -611,7 +613,7 @@ const asText = (text: string): string => {
   return 'text' in read && read.text === text && read.nth === undefined ? text : quoteText(text);
 };
 type Before = { commit: number; content?: Content };
-const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
+const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink|notification)\b/;
 // How long an action's frame waits for the app's screen to read differently from before the step.
 const EFFECT_WAIT_MS = 1000;
 const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
@@ -873,7 +875,7 @@ const aboutOf = (c: Case): { about?: CaseReport['about'] } => {
 // Steps that look at the app rather than act on it: a request they wait for was caused by the action before them.
 const LOOKING = new Set(['see', 'wait', 'event', 'requests', 'events']);
 /** Steps whose effect reaches the screen through the platform, a render or more after they return. */
-const ACTING = /^app\.(press|type|swipe|back|nav|deeplink)$/;
+const ACTING = /^app\.(press|type|swipe|back|nav|deeplink|notification)$/;
 // The buttons and the words of a prompt to save a password, in the languages a test device is usually in.
 const NOT_NOW = /^(not now|ahora no|nicht jetzt|plus tard|agora não|non ora)$/i;
 const PASSWORD = /password|contraseña|passwort|mot de passe|senha/i;
@@ -1289,6 +1291,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // A phone's app in the background is suspended: its socket may stay open, but nothing answers, so every call to it
   // waits out its whole timeout (20 s). An app away that long meets its screen lock when it comes back.
   let away = false;
+  // The case put the app in the background on a host, which keeps its connection (away is a device's).
+  let backgrounded = false;
   let mocksSet = false;
   // The mock commands the case ran, to give a new process the same rules: a relaunch would otherwise drop them and
   // send the app to the real backend. `matchedBefore` are rules the app had asked for before it.
@@ -2267,6 +2271,23 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await timed('settle', () => d.idle({ quietMs: 300, timeoutMs: 8000 }));
         return undefined;
       }
+      case 'notification': {
+        const n = pushOpenOf(params ?? {});
+        if (params?.cold !== true) {
+          // A notification is opened from outside the app: an app in the background comes to the front with the tap.
+          if (away || backgrounded) await timed('action', () => cli(argvFor(find('os appstate')!, { state: 'active' })));
+          backgrounded = false;
+          await timed('action', () => openNotification(d, n));
+          await timed('settle', () => d.idle({ quietMs: 150, timeoutMs: 2000 }).catch(() => undefined));
+          return undefined;
+        }
+        if (onWallClock(d)) throw new HostLacks('launch from a notification', PHONE_COLD.slice(1, -1));
+        // The host keeps it for the next launch; a host started again for the launch gets it in its environment.
+        await timed('action', () => launchFromNotification(d, n));
+        log(`  ↺ ${await timed('relaunch', () => relaunch(notificationLaunch(n)))}`);
+        backgrounded = false;
+        return undefined;
+      }
       case 'call':
         await timed('action', () => call(params));
         return undefined;
@@ -2322,7 +2343,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           const key = ruleKeyOf(argv);
           if (key && !argv.includes('--list') && !argv.includes('--release')) ruleSetAt.set(key, { from: setFrom });
         }
-        if (name === 'appstate') away = (params?.state ?? value) === 'background' && onWallClock(d);
+        if (name === 'appstate') {
+          away = (params?.state ?? value) === 'background' && onWallClock(d);
+          backgrounded = (params?.state ?? value) === 'background';
+        }
         return undefined;
       }
     }
@@ -2342,7 +2366,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * app terminated and launched on a simulator or an emulator, and mounted again (`reset`) on a host it did not start.
    * The native mocks of the config are sent again; the case's own mocks went with the app on a device.
    */
-  const relaunch = async (): Promise<string> => {
+  const relaunch = async (launch?: NotificationLaunch): Promise<string> => {
     let how: string;
     // The trace goes with the process: what it holds of the case is read before it starts over.
     await gather();
@@ -2367,7 +2391,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         hostFilm.on = false;
         hostFilm.from = steps.length;
       }
-      await options.relaunch();
+      await options.relaunch(launch ? { LYNKEUS_LAUNCH_NOTIFICATION: JSON.stringify(launch) } : undefined);
       how = 'started the host again';
       // A check after it about what was saved would pass or fail on nothing.
       if (options.forgetsStorage)

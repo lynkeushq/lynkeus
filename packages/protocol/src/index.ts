@@ -1,4 +1,6 @@
 /** JSON-RPC-shaped messages over a WebSocket the app opens towards the driver; docs/PROTOCOL.md has the prose. */
+import type { NotificationEmit } from './notifications.js';
+
 export const PROTOCOL_VERSION = 2;
 
 export type Frame = { x: number; y: number; w: number; h: number };
@@ -220,6 +222,14 @@ export type CoreMethods = {
     result: { commit: number; idle: boolean };
   };
   deepLink: { params: { url: string }; result: { opened: string } };
+  /**
+   * A push notification the person opened while the app runs: each event raised where its library listens. Answers
+   * the libraries that had a listener, and the link opened when there was one.
+   */
+  notificationOpen: {
+    params: { emits: NotificationEmit[]; url?: string };
+    result: { delivered: string[]; opened?: string };
+  };
   requests: {
     params: { since?: number } | undefined;
     result: { inFlight: number; held?: number; requests: RequestRecord[] };
@@ -304,3 +314,4 @@ export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent | Heartbea
 
 export * from './run.js';
 export * from './fixtures.js';
+export * from './notifications.js';

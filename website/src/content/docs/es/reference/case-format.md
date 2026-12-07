@@ -370,6 +370,29 @@ En un Simulator o emulador, un caso también relanza la app por su cuenta antes 
 
 Un aviso que dibuja otro proceso (el "¿Abrir en …?" de iOS, algunos pedidos de permisos) no se puede leer ni tocar, y deja la app inactiva aunque su pantalla siga respondiendo. Si un caso encuentra la app inactiva la primera vez que lee o toca la pantalla, falla y lo dice, en lugar de aprobar algo que nadie ve; si termina inactiva, queda una advertencia. `setup` también lo avisa.
 
+### `app.notification`
+
+Hay pantallas a las que solo se llega tocando una notificación: un premio, una respuesta, una promoción que manda el backend. Este paso le entrega a la app lo mismo que recibiría con ese toque, con la forma que arma el código nativo de cada librería de notificaciones. A dónde ir lo decide el handler de la propia app.
+
+```yaml
+- app.notification: { title: "Ganaste $5", data: { action: "cash_reward", amount: "5" } }
+- app.wait: Cash.SuccessReward
+```
+
+- `data`: las claves propias del payload, las que mira el handler de la app. React Native Firebase recibe cada valor como texto, igual que lo transporta FCM.
+- `title` y `body`: el texto de la notificación.
+- `url`: un enlace que trae la notificación. La app lo recibe como cuando el sistema le pasa un enlace (el evento `url` de Linking); con `cold`, es la URL con la que arranca.
+- `id`: si falta, Lynkeus inventa uno.
+- `cold: true`: el toque abre la app desde cero.
+
+Funciona con `@react-native-firebase/messaging`, `expo-notifications`, `@notifee/react-native` y `@react-native-community/push-notification-ios`.
+
+Sin `cold`, la app ya está corriendo y el agente dispara el evento de apertura de cada librería que tenga a alguien escuchando (`onNotificationOpenedApp`, `addNotificationResponseReceivedListener`, `onForegroundEvent` con `EventType.PRESS`, o el evento `localNotification` en iOS). Anda en cualquier destino. El paso responde qué librerías lo oyeron y falla si no lo oyó ninguna; suele pasar cuando la app todavía no se suscribió porque eso ocurre después de iniciar sesión. Si el caso había mandado la app al fondo con `app.appstate`, primero la trae al frente.
+
+Con `cold: true`, el host guarda la notificación para el próximo arranque, la app vuelve a arrancar como con `app.relaunch` y la llamada de cada librería que pregunta por la notificación inicial (`getInitialNotification`, `getLastNotificationResponse`) la devuelve una sola vez. Eso corre en headless y en Lynkeus FastSim. En un Simulator, un emulador o un teléfono queda `unsupported`: el sistema abre una app desde una notificación solo cuando alguien toca una que entregó de verdad.
+
+Fuera de un caso, `lynkeus os notification` hace lo mismo. No hay que confundirlo con `lynkeus os push`, que muestra una notificación en un Simulator y no abre nada.
+
 ### `app.run`
 
 Ejecuta un flow de Lynkeus desde la carpeta de flows (`cases.flows`).
