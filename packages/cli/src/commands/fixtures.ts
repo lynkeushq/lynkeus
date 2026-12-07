@@ -21,16 +21,32 @@ export const describeCommand = (c: FixtureCommand): string => {
   ].join('\n');
 };
 
-/** The commands sharing a word with `search` (singular or plural alike), in their name, summary, params or produces. */
+/**
+ * The commands `search` finds, best first: a term that is a command's name (`create_user`) finds that command whole,
+ * and every other word (singular or plural alike) the commands holding it in their name, summary, params or produces.
+ * A word most commands hold (`user`, a param nearly every one takes) tells none apart, so it only counts when the
+ * search has nothing rarer.
+ */
 export const searchCommands = (commands: FixtureCommand[], search: string): FixtureCommand[] => {
-  const wanted = wordsOf(search, true);
-  if (!wanted.length) return commands;
-  return commands.filter((c) => {
-    const words = new Set(
+  const terms = search.split(/[\s,]+/).filter(Boolean);
+  const named = new Set(terms.filter((t) => commands.some((c) => c.name === t)));
+  const wanted = [...new Set(wordsOf(terms.filter((t) => !named.has(t)).join(' '), true))];
+  if (!wanted.length && !named.size) return commands;
+  const held = commands.map((c) => ({
+    c,
+    words: new Set(
       wordsOf([c.name, c.summary ?? '', ...(c.produces ?? []), ...Object.entries(c.params ?? {}).flatMap(([k, p]) => [k, p.summary ?? ''])].join(' '), true),
-    );
-    return wanted.some((w) => words.has(w));
-  });
+    ),
+  }));
+  const df = new Map(wanted.map((w) => [w, held.filter((h) => h.words.has(w)).length]));
+  const common = (w: string) => commands.length > 3 && df.get(w)! > commands.length / 2;
+  const rare = wanted.filter((w) => df.get(w)! > 0 && !common(w));
+  const counted = rare.length || named.size ? rare : wanted;
+  return held
+    .map(({ c, words }) => ({ c, score: (named.has(c.name) ? 100 : 0) + counted.reduce((n, w) => n + (words.has(w) ? 1 / df.get(w)! : 0), 0) }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.c);
 };
 
 /** What a server keeps of the contract and what it leaves out, as lines a person can act on. */
@@ -74,7 +90,7 @@ export const fixturesCommands = [
     group: 'runs',
     summary: 'List what the project’s fixtures server can do: each command, what it makes or reads, its parameters',
     details:
-      'Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints each command with its summary, parameters, the states it produces and an example, for whoever writes a case. A server that answers names only shows names (its `catalog` describes each command: docs/FIXTURES.md). --search keeps the commands whose name, summary, params or produces share a word with it (`--search loan`). What it answered last (here or before a run) is kept in .lynkeus and shown for a day without starting it; --fresh asks again.',
+      'Starts the command `cases.fixtures` names, asks `lynkeus.describe`, and prints each command with its summary, parameters, the states it produces and an example, for whoever writes a case. A server that answers names only shows names (its `catalog` describes each command: docs/FIXTURES.md). --search keeps the commands whose name, summary, params or produces share a word with it (`--search loan`), best first: the name of a command finds that command, and a word most commands hold (a param nearly all take) counts only when nothing rarer is asked for. What it answered last (here or before a run) is kept in .lynkeus and shown for a day without starting it; --fresh asks again.',
     flags: {
       fresh: { type: 'boolean', help: 'ask the server even when it described itself in the last day' },
       search: { type: 'string', help: 'only the commands whose name, summary, params or produces have these words', value: 'words' },

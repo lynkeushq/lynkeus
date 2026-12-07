@@ -1530,7 +1530,7 @@ It starts the command that `cases.fixtures` names and asks `lynkeus.describe`. A
 | Flag | Meaning |
 |---|---|
 | `--fresh` | Ask the server even when it described itself in the last day. |
-| `--search <words>` | Only the commands whose name, summary, params or `produces` have one of these words, plural or singular alike. |
+| `--search <words>` | Only the commands whose name, summary, params or `produces` have one of these words, plural or singular alike, best match first. A command's exact name (`create_user`) finds that command. A word most commands hold, such as a `user` param nearly all of them take, counts only when nothing rarer is asked for. |
 
 ### `lynkeus fixtures check`
 

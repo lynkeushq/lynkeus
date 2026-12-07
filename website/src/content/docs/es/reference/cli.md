@@ -1538,7 +1538,7 @@ Arranca el comando que nombra `cases.fixtures`, le pregunta `lynkeus.describe` e
 | Opción | Qué hace |
 |---|---|
 | `--fresh` | Le pregunta al servidor aunque se haya descrito en el último día. |
-| `--search <palabras>` | Solo los comandos que tienen alguna de esas palabras en el nombre, el resumen, los parámetros o `produces`, en singular o plural. |
+| `--search <palabras>` | Solo los comandos que tienen alguna de esas palabras en el nombre, el resumen, los parámetros o `produces`, en singular o plural, con los que más coinciden primero. Si escribes el nombre exacto de un comando (`create_user`), aparece ese comando. Una palabra que tienen casi todos, como un parámetro `user` que reciben la mayoría, solo se usa si no buscaste nada más específico. |
 
 ### `lynkeus fixtures check`
 

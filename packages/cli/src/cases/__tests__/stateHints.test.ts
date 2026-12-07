@@ -155,6 +155,31 @@ test('a fixtures catalog describes the commands listed by name, params as one-li
     searchCommands(d.details, 'user').map((c) => c.name),
     ['create_user', 'set_loans'],
   );
+  // A command's own name finds it, not every command that shares one of its words; a word most commands hold (a param
+  // nearly all take) only counts when nothing rarer is asked for.
+  const many = readDescription({
+    commands: [],
+    catalog: [
+      { name: 'create_user', summary: 'Creates a user', params: { country: 'where the user lives' } },
+      { name: 'deposit', summary: 'Adds funds', params: { user: 'the user' } },
+      { name: 'set_feature', summary: 'Turns a flag on for a user', params: { user: 'the user', flag: 'its name' } },
+      { name: 'create_card', summary: 'Issues a card', params: { user: 'the user' } },
+      { name: 'banner', summary: 'Shows a banner on Home', params: { user: 'the user' } },
+    ],
+  })!;
+  assert.deepEqual(
+    searchCommands(many.details, 'create_user country').map((c) => c.name),
+    ['create_user'],
+  );
+  assert.deepEqual(
+    searchCommands(many.details, 'feature flag').map((c) => c.name),
+    ['set_feature'],
+  );
+  assert.deepEqual(
+    searchCommands(many.details, 'banner user').map((c) => c.name),
+    ['banner'],
+  );
+  assert.equal(searchCommands(many.details, 'user').length, 5);
   // Names only, from a server before catalogs, stay valid.
   assert.deepEqual(readDescription({ commands: ['a', { name: 'b', summary: 'B' }] })?.details, [{ name: 'a' }, { name: 'b', summary: 'B' }]);
 });
