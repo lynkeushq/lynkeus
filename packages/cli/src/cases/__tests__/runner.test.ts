@@ -3084,3 +3084,28 @@ test('app.see checks a control is enabled or disabled, and refuses props without
   );
   assert.match(report.steps[1]!.error!, /"#refresh"|refresh.* is enabled, not disabled/);
 });
+
+test('a press waits for a busy screen to land its requests, and one that still came while it loaded and changed nothing is said', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  let busyLooks = 3;
+  const screen = device.screen.bind(device);
+  device.screen = async () => ({ ...(await screen()), busy: busyLooks-- > 0 });
+  const c = parseCase('---\nid: busy\n---\nsteps:\n  - app.press: "#refresh"\n', 'busy.md');
+  const landed = await runCase(c, { base, config, fixtures });
+  assert.equal(landed.result, 'passed');
+  assert.ok(busyLooks < 0, 'the press waited for the screen to go quiet');
+  assert.ok(!landed.warnings?.some((w) => w.includes('still loaded')), `${landed.warnings}`);
+
+  const inert = fakeApp();
+  const d = await inert.base.device();
+  const look = d.screen.bind(d);
+  d.screen = async () => ({ ...(await look()), busy: true, elements: (await look()).elements.map((e) => (e.kind === 'text' ? { ...e, text: 'Hello' } : e)) });
+  d.press = async () => ({ x: 0, y: 0, mode: 'native' }) as never;
+  const report = await runCase(c, { base: inert.base, config, fixtures });
+  assert.equal(report.result, 'passed');
+  assert.ok(
+    report.warnings?.some((w) => /app\.press #refresh came while the screen still loaded .* and changed nothing/.test(w)),
+    `${report.warnings}`,
+  );
+});

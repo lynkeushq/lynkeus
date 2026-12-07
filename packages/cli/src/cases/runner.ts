@@ -801,6 +801,9 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
 const OPTIONAL_ABSENT_MS = 1000;
 // How long a press that found nothing looks once more before it fails: a control a loaded host draws a moment late.
 const LATE_TARGET_MS = 2000;
+// How long a press waits for the screen's requests to land first: their answer re-renders the screen, and a tap that
+// comes meanwhile can reach a control being replaced and do nothing while the step passes.
+const BUSY_PRESS_MS = 1500;
 
 /** Whether the app's tree holds the target in any state: hidden, outside the window, or under something. */
 const treeHolds = async (d: Device, target: Target): Promise<boolean> => {
@@ -1967,6 +1970,24 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let pressMoved: { at: number; note: string } | undefined;
   // The app's commit count when the last press tapped, as the agent says (0.7.7 and later).
   let pressedCommit: number | undefined;
+  // Screens whose requests did not land within BUSY_PRESS_MS once (one that polls): not waited for again in this case.
+  const stayedBusy = new Set<string>();
+  // A press that came while the screen still loaded: what it showed and the last request then, to tell whether it did anything.
+  let pressedBusy: { content: string; route?: string; lastRequest: number; inFlight: number } | undefined;
+  /** Whether the screen was loading when the press came to it: only then is it read again at the press. */
+  const quietBeforePress = async (d: Device): Promise<boolean> => {
+    let screen = await d.screen().catch(() => undefined);
+    const route = screen?.route ?? '';
+    if (!screen?.busy) return false;
+    if (stayedBusy.has(route)) return true;
+    for (const until = Date.now() + BUSY_PRESS_MS; screen?.busy && Date.now() < until; ) {
+      // Through the app, so a host with its own clock moves on; held to the wall clock here.
+      await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+      screen = await d.screen().catch(() => undefined);
+    }
+    if (screen?.busy) stayedBusy.add(route);
+    return true;
+  };
   const press = async (value: StepValue): Promise<'skipped' | undefined> => {
     const given = targetParams(value);
     const { text, ...named } = given;
@@ -2054,7 +2075,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       if (!there) return 'skipped';
     }
+    const loading = !('x' in target) && (await timed('target', () => quietBeforePress(d)));
     await timed('target', () => pressable(d, target, params));
+    pressedBusy = undefined;
+    const atPress = loading ? await d.screen().catch(() => undefined) : undefined;
+    if (atPress?.busy) {
+      const sent = await d.requests().catch(() => undefined);
+      pressedBusy = {
+        content: contentOf(atPress),
+        route: atPress.route,
+        lastRequest: Math.max(0, ...(sent?.requests ?? []).map((r) => r.id)),
+        inFlight: sent?.inFlight ?? 0,
+      };
+    }
     const { optional: _optional, timeoutMs: _timeout, scroll: _scroll, ...rest } = params;
     const pressNow = () => timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
     try {
@@ -2376,6 +2409,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const outcome = await press(value);
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
+        if (outcome !== 'skipped' && pressedBusy && !away) {
+          const before = pressedBusy;
+          pressedBusy = undefined;
+          const [after, sent] = await Promise.all([d.screen().catch(() => undefined), d.requests().catch(() => undefined)]);
+          const asked = (sent?.requests ?? []).some((r) => r.id > before.lastRequest);
+          if (after && !asked && after.route === before.route && contentOf(after) === before.content) {
+            const said = label({ verb: 'app.press', value });
+            noEffect = { n: steps.length + 1, step: said };
+            warn(
+              `${said} came while the screen still loaded (${before.inFlight || 'its'} request${before.inFlight === 1 ? '' : 's'} in flight) and changed nothing: no new screen, request or text. If the next step fails, wait for what the screen loads first (app.wait for its last element, or app.idle) and press then`,
+            );
+          }
+        }
         return outcome;
       }
       case 'type':
