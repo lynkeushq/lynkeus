@@ -3112,3 +3112,18 @@ test('a press waits for a busy screen to land its requests, and one that still c
     `${report.warnings}`,
   );
 });
+
+test('app.press with a target and a text presses that text inside the target', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const button = { i: 0, kind: 'button', testId: 'refresh', text: 'Refresh', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 100, h: 40 } };
+  (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
+    calls.push({ method, params });
+    return method === 'find' ? button : null;
+  };
+  const c = parseCase('---\nid: scoped\n---\nsteps:\n  - app.press: { target: "#refresh", text: "Refresh" }\n', 'scoped.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]!.error);
+  const { text, within } = calls.find((x) => x.method === 'press')?.params as { text?: string; within?: unknown };
+  assert.deepEqual({ text, within }, { text: 'Refresh', within: { testId: 'refresh' } });
+});

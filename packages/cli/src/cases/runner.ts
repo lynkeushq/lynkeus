@@ -1990,7 +1990,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return true;
   };
   const press = async (value: StepValue): Promise<'skipped' | undefined> => {
-    const given = targetParams(value);
+    const asked = targetParams(value);
+    // A target and a text: the text inside that target (a row's button), as `within` reads it.
+    const scoped = typeof asked.text === 'string' && (typeof asked.target === 'string' || typeof asked.testId === 'string') && asked.within === undefined;
+    const { target: scope, testId: scopeId, ...unscoped } = asked;
+    const given = scoped ? { ...unscoped, within: typeof scope === 'string' ? scope : `#${String(scopeId)}` } : asked;
     const { text, ...named } = given;
     // A `text:` is always text: quoted, "33" is not the element at index 33. Only a bare number (`app.press: 2`) is one.
     const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: asText(text) };
