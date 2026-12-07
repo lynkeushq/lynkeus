@@ -1,7 +1,7 @@
 import { nativeViewHints, nativeViewsEnv, nativeViewsProblem } from '../cases/nativeViews.js';
 import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
-import { fatalJsError, unansweredCall } from '../cases/hostCrash.js';
+import { fatalJsError, hintedCall, unansweredCall } from '../cases/hostCrash.js';
 import { nativeModuleOwner } from '../cases/nativeSpecs.js';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ import { Fixtures } from '../cases/fixtures.js';
 import { askedByFlag, caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
+import { COMPACT, screenGist } from '../cases/screenGist.js';
 import { caseArtifactId, duplicateIds, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import {
@@ -303,41 +304,6 @@ export const stopHost = async (host: ChildProcess): Promise<void> => {
   clearTimeout(late);
 };
 
-// What a failed case shows of itself unless asked for everything: an agent reads it after every run, and pays for
-// each line on every turn after. The whole of it stays in the run's cases.jsonl and the --json answer.
-const COMPACT = { errorLines: 8, screenLines: 20 };
-
-/**
- * The lines of a screen listing a reader acts on first. Rows of a list (lines alike but for their numbers) show the
- * first two and how many more; then what has a testID or can be pressed or typed in comes before texts, in their order.
- */
-const screenGist = (listing: string): string[] => {
-  const [header = '', ...rest] = listing.split('\n');
-  const cover = rest[0]?.startsWith('! ') ? [rest.shift()!] : [];
-  const cut = rest.at(-1)?.startsWith('… ') ? Number(/\d+/.exec(rest.pop()!)?.[0] ?? 0) : 0;
-  const shapes = new Map<string, number>();
-  const lines: string[] = [];
-  const alike = new Map<string, number>();
-  for (const l of rest) {
-    const shape = l.replace(/\d+/g, '0');
-    const n = (shapes.get(shape) ?? 0) + 1;
-    shapes.set(shape, n);
-    if (n <= 2) lines.push(l);
-    else alike.set(shape, n - 2);
-  }
-  const named = (l: string) => / #\S/.test(l) || /^(\d+ )?(button|input|switch|link)\b/.test(l);
-  const keep = new Set<number>();
-  for (const pass of [named, () => true]) for (const [i, l] of lines.entries()) if (keep.size < COMPACT.screenLines && pass(l)) keep.add(i);
-  const shown = lines.flatMap((l, i) => {
-    if (!keep.has(i)) return [];
-    const more = alike.get(l.replace(/\d+/g, '0'));
-    // After the second row of a kind, the count of the rest.
-    return more && lines.findLastIndex((x) => x.replace(/\d+/g, '0') === l.replace(/\d+/g, '0')) === i ? [l, `… ${more} more like it`] : [l];
-  });
-  const left = lines.length - keep.size + cut;
-  return [header, ...cover, ...shown, ...(left > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
-};
-
 // A request worth a look: one that failed, never answered or was answered by the case's own mock.
 const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mocked)');
 
@@ -377,6 +343,8 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
     const folded = foldWhy(report.evidence.why, { noise: o.noise, verbose: o.verbose, session: o.saidWhy ?? new Set() });
     if (folded.trim()) lines.push('— why:', ...folded.split('\n').map((l) => `    ${l}`));
   }
+  // Said only in the host's own log, and often the cause of an error that names nothing native.
+  if (report.hostHints?.length) lines.push('— the host answered nothing for (its log):', ...report.hostHints.map((h) => `    ${h}`));
   if (report.warnings?.length) lines.push(...report.warnings.map((w) => `⚠ ${w}`));
   return lines.join('\n');
 };
@@ -1765,6 +1733,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         })
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
+    ...hostHintsNote(reports),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
     ...infrastructureNote(reports),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
@@ -1807,8 +1776,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       else if (!verbose && first !== r.id) warnedAgain.add(r.id);
       return verbose || first === undefined || first === r.id;
     });
-  // Reasons said in full once in this process (an MCP session) are said in a line after, run after run.
-  const saidWhy = saidThisSession();
+  // Reasons said in full once in this process (an MCP session) are said in a line after, run after run. This answer's
+  // own copy: what it says counts for the session only if it reaches the caller (a target of `on` is cut to a line).
+  const saidWhy = new Set(saidThisSession());
   const summary = [
     ...reports.map((r) => {
       const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
@@ -1845,6 +1815,30 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     return { code, reports, notes: told };
   }
   return { text: summary, json: reports, code, reports, notes: told };
+};
+
+/**
+ * The native calls the hosts of a run said, in their own logs only, that they answered nothing for: their names on the
+ * first line (what `brief` keeps), then each with how to answer it in cases.nativeMocks.
+ */
+export const hostHintsNote = (reports: Pick<CaseReport, 'id' | 'hostHints'>[]): string[] => {
+  const hints = new Map<string, { hint: string; cases: string[] }>();
+  for (const r of reports)
+    for (const hint of r.hostHints ?? []) {
+      const call = hintedCall(hint);
+      const seen = hints.get(call) ?? { hint, cases: [] };
+      seen.cases.push(r.id);
+      hints.set(call, seen);
+    }
+  if (!hints.size) return [];
+  return [
+    [
+      `⚠ the host answered nothing for ${[...hints.keys()].join(', ')} (said only in its log): give their values in cases.nativeMocks`,
+      ...[...hints.values()].map(
+        ({ hint, cases }) => `  ${hint} (${cases.length > 3 ? `${cases.slice(0, 3).join(', ')} and ${cases.length - 3} more` : cases.join(', ')})`,
+      ),
+    ].join('\n'),
+  ];
 };
 
 /**

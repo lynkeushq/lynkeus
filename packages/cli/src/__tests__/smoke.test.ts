@@ -343,6 +343,65 @@ test('a screen in a tab whose navigator the graph cannot place is opened through
   assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
 });
 
+test('a screen in the stack of a tab, in a file of two tab navigators, goes through each navigator and the tab around it', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-tab-stack-'));
+  let at = { route: 'Home', path: ['Shop.Tabs', 'Shop.Home', 'Home'] };
+  const asked: unknown[] = [];
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    // Orders.Main sits in the Shop.Orders tab's stack of Shop.Tabs; a navigator ignores a screen it does not declare.
+    navigate: async (name: string, params?: { screen?: string; params?: { screen?: string } }) => {
+      asked.push(params ? [name, params] : [name]);
+      if (name === 'Shop.Tabs' && params?.screen === 'Shop.Orders' && params.params?.screen === 'Orders.Main')
+        at = { route: 'Orders.Main', path: ['Shop.Tabs', 'Shop.Orders', 'Orders.Main'] };
+      else if (name === 'Home.Tabs' || name === 'Shop.Tabs') at = { route: `${name}.First`, path: [name] };
+      else throw new Error(`No mounted navigator has a screen named ${name} (the root's: Home.Tabs, Shop.Tabs).`);
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      ...at,
+      window: { w: 390, h: 844 },
+      elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } }],
+    }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      'Home.Tabs': { route: 'Home.Tabs', component: 'HomeTabs', file: 'src/Tabs.tsx', declaredIn: 'src/Root.tsx' },
+      'Shop.Tabs': { route: 'Shop.Tabs', component: 'ShopTabs', file: 'src/Tabs.tsx', declaredIn: 'src/Root.tsx' },
+      'Orders.Main': { route: 'Orders.Main', component: 'OrdersMain', file: 'src/Orders.tsx', declaredIn: 'src/Tabs.tsx', nestedIn: ['Shop.Orders'] },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], only: ['Orders.Main'] });
+  assert.deepEqual(asked.slice(-2), [
+    ['Home.Tabs', { screen: 'Shop.Orders', params: { screen: 'Orders.Main' } }],
+    ['Shop.Tabs', { screen: 'Shop.Orders', params: { screen: 'Orders.Main' } }],
+  ]);
+  assert.equal(results[0]!.reached, 'Orders.Main');
+  assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
+});
+
+test('a screen its navigator declares under a condition that does not hold says so', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-when-'));
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      throw new Error(`No mounted navigator has a screen named ${name} (the root's: Home).`);
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ route: 'Home', path: ['Home'], window: { w: 390, h: 844 }, elements: [] }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Home: { route: 'Home', file: 'src/Home.tsx', declaredIn: 'src/Root.tsx' },
+      Labs: { route: 'Labs', file: 'src/Labs.tsx', declaredIn: 'src/Root.tsx', when: '`isTester` (src/Root.tsx:12)' },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], only: ['Labs'] });
+  assert.match(results[0]!.problems.join('; '), /declares it only when `isTester` \(src\/Root\.tsx:12\), which does not hold/);
+});
+
 test('a tab no navigate opens is opened the way runs reached it: its tab pressed on the screen the press was seen on', async () => {
   const appRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-press-'));
   fs.mkdirSync(path.join(appRoot, '.lynkeus'), { recursive: true });

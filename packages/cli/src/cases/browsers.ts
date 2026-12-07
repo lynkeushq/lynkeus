@@ -17,10 +17,9 @@ export const logMark = (file: string | undefined): number => {
   }
 };
 
-/** The URLs the log says browsers opened at, from `mark` on (from the start when the log was begun again since). */
-export const browsersOpened = (file: string | undefined, mark = 0): string[] => {
-  if (!file) return [];
-  let text: string;
+/** What the log holds from `mark` on, the whole of it when it was begun again since (shorter than the mark); undefined when unreadable. */
+export const logSince = (file: string | undefined, mark = 0): string | undefined => {
+  if (!file) return undefined;
   try {
     const size = fs.statSync(file).size;
     // A host started for this case writes a log of its own: shorter than the mark means it began again.
@@ -29,15 +28,17 @@ export const browsersOpened = (file: string | undefined, mark = 0): string[] => 
     try {
       const buffer = Buffer.alloc(size - from);
       fs.readSync(fd, buffer, 0, buffer.length, from);
-      text = buffer.toString('utf8');
+      return buffer.toString('utf8');
     } finally {
       fs.closeSync(fd);
     }
   } catch {
-    return [];
+    return undefined;
   }
-  return [...text.matchAll(OPENED)].map((m) => m[1]!);
 };
+
+/** The URLs the log says browsers opened at, from `mark` on (from the start when the log was begun again since). */
+export const browsersOpened = (file: string | undefined, mark = 0): string[] => [...(logSince(file, mark) ?? '').matchAll(OPENED)].map((m) => m[1]!);
 
 /** Whether a browser opened at `url` is the one a case names: part of the URL, case aside (`example.com`, `/login`). */
 export const isBrowser = (url: string, wanted: string): boolean => wanted.length > 0 && url.toLowerCase().includes(wanted.toLowerCase());

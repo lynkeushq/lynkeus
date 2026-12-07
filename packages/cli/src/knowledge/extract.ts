@@ -12,7 +12,7 @@ import { Node, Project, SyntaxKind, type JsxAttribute, type SourceFile } from 't
 import { packageName } from '../config.js';
 
 import { expoRouterScreens, routerRoot } from './expoRouter.js';
-import { collectRouteMentions, devGuard, opensItsOwnScreens } from './wayIn.js';
+import { collectRouteMentions, devGuard, opensItsOwnScreens, registeredWhen } from './wayIn.js';
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
 // Only on a receiver that looks like the navigation object: `push` and `replace` are also Array and String methods.
@@ -75,7 +75,7 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
     // A layout of Expo Router names its routes' options, not their components: the files are the screens.
     if (router && rel(navigator).startsWith(`${router}${path.sep}`) && /(^|\/)_layout\.[jt]sx?$/.test(rel(navigator))) continue;
     const firstOf = new Set<string>();
-    for (const { route, component, declaredBy, devOnly, byNavigator } of screenDeclarations(navigator, rel(navigator))) {
+    for (const { route, component, declaredBy, devOnly, byNavigator, when, nestedIn } of screenDeclarations(navigator, rel(navigator))) {
       if (!component) {
         warnings.push(`${rel(navigator)}: route "${route}" has no resolvable component`);
         continue;
@@ -103,6 +103,8 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
         ...(devOnly ? { devOnly } : {}),
         ...(byNavigator ? { opensBy: 'navigator' as const } : {}),
         ...(initial ? { initial: true as const } : {}),
+        ...(when ? { when } : {}),
+        ...(nestedIn ? { nestedIn } : {}),
       };
     }
   }
@@ -139,6 +141,39 @@ export type ScreenDeclaration = {
   devOnly?: string;
   /** Declared in a tab, drawer or pager navigator, whose own UI opens it. */
   byNavigator?: boolean;
+  /** Any other condition it is declared under (`registeredWhen`). */
+  when?: string;
+  /** The routes of an object-built navigator it sits inside, outermost first (`nestedRoutes`). */
+  nestedIn?: string[];
+};
+
+// Keys of a navigator's object config that hold settings, not routes.
+const NOT_ROUTES = new Set(['screen', 'screens', 'groups', 'options', 'params', 'initialParams', 'linking', 'config', 'screenOptions']);
+const keyOf = (prop: Node): string | undefined => {
+  if (!Node.isPropertyAssignment(prop)) return undefined;
+  const name = prop.getNameNode();
+  return Node.isStringLiteral(name) ? name.getLiteralValue() : Node.isIdentifier(name) ? name.getText() : undefined;
+};
+
+/**
+ * In a navigator built from one object (`tabs: { Settings: { stack: { Profile: { screen } } } }`), the keys of the routes
+ * a route sits inside, outermost first: React Navigation reaches Profile only through Settings while that tab's stack
+ * is not mounted. A route's map is held by a settings key (`stack`), which is held by the enclosing route's object.
+ */
+const nestedRoutes = (prop: Node): string[] => {
+  const out: string[] = [];
+  for (let at = prop; ; ) {
+    const holder = at.getParent()?.getParent();
+    const outer = holder?.getParent()?.getParent();
+    if (!holder || !outer || !Node.isPropertyAssignment(holder) || !Node.isPropertyAssignment(outer)) break;
+    const key = keyOf(outer);
+    // `groups: { SignedIn: { screens } }` names a group, not a route.
+    const above = outer.getParent()?.getParent();
+    if (!key || NOT_ROUTES.has(key) || (above && keyOf(above) === 'groups')) break;
+    out.unshift(key);
+    at = outer;
+  }
+  return out;
 };
 
 /** The name of the top-level function or variable a node sits in (`function SettingsTabs()`, `const Tabs = () =>`). */
@@ -176,12 +211,14 @@ export const screenDeclarations = (source: SourceFile, file = source.getBaseName
     const route = stringAttribute(element.attr('name'));
     const declaredBy = topLevelName(element.node);
     const devOnly = devGuard(element.node, file);
+    const when = devOnly ? undefined : registeredWhen(element.node, file);
     if (route)
       out.push({
         route,
         component: identifierAttribute(element.attr('component')),
         ...(declaredBy ? { declaredBy } : {}),
         ...(devOnly ? { devOnly } : {}),
+        ...(when ? { when } : {}),
         ...(opensItsOwnScreens(element.tag, source) ? { byNavigator: true } : {}),
       });
   }
@@ -203,10 +240,15 @@ export const screenDeclarations = (source: SourceFile, file = source.getBaseName
     const devOnly = devGuard(prop, file);
     // `createBottomTabNavigator({ screens: { … } })`: the tab bar opens each.
     const creator = prop.getFirstAncestorByKind(SyntaxKind.CallExpression)?.getExpression().getText() ?? '';
+    const nestedIn = nestedRoutes(prop);
+    // The variable the config is built in (`const SettingsTabs = createTabs({ … })`) is the component a parent binds.
+    const declaredBy = topLevelName(prop);
     out.push({
       route,
       component: Node.isIdentifier(target) ? target.getText() : null,
+      ...(declaredBy ? { declaredBy } : {}),
       ...(devOnly ? { devOnly } : {}),
+      ...(nestedIn.length ? { nestedIn } : {}),
       ...(/tab|drawer|pager/i.test(creator) ? { byNavigator: true } : {}),
     });
   }

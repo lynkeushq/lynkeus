@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-
+import { logSince } from './browsers.js';
 import { nativeModuleOwner } from './nativeSpecs.js';
 
 // Frames of Metro's module loader, which every error at module init passes through: they name nothing of the app's.
@@ -52,22 +51,8 @@ export const unansweredCall = (said: string): { line: (text: string) => string; 
  * cases.nativeMocks. Undefined when the log says no such thing.
  */
 export const appCrashed = (log: string | undefined, root: string | undefined, mark = 0): string | undefined => {
-  if (!log) return undefined;
-  let said: string;
-  try {
-    const size = fs.statSync(log).size;
-    const from = size < mark ? 0 : mark;
-    const fd = fs.openSync(log, 'r');
-    try {
-      const buffer = Buffer.alloc(size - from);
-      fs.readSync(fd, buffer, 0, buffer.length, from);
-      said = buffer.toString('utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return undefined;
-  }
+  const said = logSince(log, mark);
+  if (said === undefined) return undefined;
   const fatal = fatalJsError(said);
   const unanswered = /\[FastSim: ([\w$]+)\.([\w$]+)\(\) answered nothing[^\n]*/.exec(said);
   if (!fatal && !unanswered) return undefined;
@@ -82,3 +67,30 @@ export const appCrashed = (log: string | undefined, root: string | undefined, ma
   const what = fatal ? `the app's JavaScript crashed: ${call.line(fatal)}` : 'FastSim could not answer a native call the app made';
   return `${what}${mock} (the host's log: ${log})`;
 };
+
+const HOST_HINT = /\[FastSim: ([^\]\n]*?\banswered nothing\b[^\]\n]*?cases\.nativeMocks[^\]\n]*)\]/g;
+
+/**
+ * Every native call a FastSim host's log says it answered nothing for and how to answer it in cases.nativeMocks, from
+ * `mark` on, one per call. The host prints these only in its own log; the app often reads the empty answer much
+ * later, as an error that names nothing native (`Cannot read property 'filter' of undefined`).
+ */
+export const hostNativeHints = (log: string | undefined, mark = 0, root?: string): string[] => {
+  const said = logSince(log, mark);
+  if (!said) return [];
+  const hints = new Map<string, string>();
+  for (const [, hint] of said.matchAll(HOST_HINT)) {
+    const call = /([\w$]+)\.([\w$]+)\(\)/.exec(hint!);
+    const key = call ? `${call[1]}.${call[2]}` : hint!;
+    if (hints.has(key)) continue;
+    const fixed = unansweredCall(`[FastSim: ${hint}]`);
+    // The package that declares a module's constants names the keys the hint leaves as <name>.
+    const owner = call?.[2] === 'getConstants' && root ? nativeModuleOwner(root, call[1]!) : undefined;
+    const owned = owner?.constants.length ? `; ${owner.pkg} declares ${owner.constants.slice(0, 8).join(', ')} (spec ${owner.spec})` : '';
+    hints.set(key, `${fixed.line(hint!)}${fixed.hint}`.slice(0, 400) + owned);
+  }
+  return [...hints.values()];
+};
+
+/** The native call a host hint names (`CameraDevices.getConstants()`), for a line that lists them. */
+export const hintedCall = (hint: string): string => /([\w$]+\.[\w$]+\(\))/.exec(hint)?.[1] ?? hint.split(' ')[0]!;

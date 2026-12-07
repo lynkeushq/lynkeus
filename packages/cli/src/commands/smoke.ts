@@ -479,7 +479,8 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     const declaring = Object.values(graph.screens).filter((s) => s.route !== route && s.file !== null && s.file === declaredIn);
     const parents = (declaring.length ? declaring.map((s) => s.route) : navigatorRoutes(graph).filter((r) => r !== route)).slice(0, MAX_PARENTS);
     for (const parent of parents) {
-      const call = nestedNavigate([...(routeChain(parent, { graph, observed }) ?? [parent]), route]);
+      // A tab whose own stack holds the route (an object-built navigator) comes between the parent and the route.
+      const call = nestedNavigate([...(routeChain(parent, { graph, observed }) ?? [parent]), ...(graph.screens[route]?.nestedIn ?? []), route]);
       try {
         await device.navigate(call.name, call.params);
       } catch {
@@ -542,7 +543,14 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       } catch (error) {
         // A screen in a tab or stack not open yet: through the navigators that may hold it, as nav would be told to.
         // Then as runs reached it, by a press.
-        if (!(error instanceof Error && NOT_MOUNTED.test(error.message) && ((await throughParents(route)) || (await throughPresses(route))))) throw error;
+        if (!(error instanceof Error && NOT_MOUNTED.test(error.message))) throw error;
+        if (!((await throughParents(route)) || (await throughPresses(route)))) {
+          // A screen its navigator declares under a condition (a feature, a kind of user) is not there in this session.
+          const when = graph.screens[route]?.when;
+          throw when
+            ? new Error(`no mounted navigator has it: its navigator declares it only when ${when}, which does not hold for this session's user`)
+            : error;
+        }
       }
       // A screen still sliding in reads its controls as covered.
       const screen = await settledScreen(device, 1500);

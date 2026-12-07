@@ -79,6 +79,33 @@ export const devGuard = (node: Node, file: string): string | undefined => {
   return undefined;
 };
 
+/**
+ * The condition a screen declaration sits under inside its navigator (`{signedIn && <Stack.Screen …>}`), any but a
+ * development build's, as `` `signedIn` (file:line) ``: while it does not hold, no mounted navigator has the screen.
+ */
+export const registeredWhen = (node: Node, file: string): string | undefined => {
+  let child = node;
+  for (const at of node.getAncestors()) {
+    // Past the component that renders the navigator, a condition is about something else.
+    if (Node.isFunctionDeclaration(at) || Node.isArrowFunction(at) || Node.isFunctionExpression(at)) return undefined;
+    let condition: Node | undefined;
+    let negated = false;
+    if (Node.isBinaryExpression(at) && at.getRight() === child) {
+      const op = at.getOperatorToken().getKind();
+      if (op === SyntaxKind.AmpersandAmpersandToken || op === SyntaxKind.BarBarToken) {
+        condition = at.getLeft();
+        negated = op === SyntaxKind.BarBarToken;
+      }
+    } else if (Node.isConditionalExpression(at) && at.getCondition() !== child) {
+      condition = at.getCondition();
+      negated = at.getWhenFalse() === child;
+    }
+    if (condition) return `\`${negated ? '!' : ''}${short(condition)}\` (${file}:${condition.getStartLineNumber()})`;
+    child = at;
+  }
+  return undefined;
+};
+
 /** Whether a navigator element is one whose own UI opens each of its screens: a tab bar, a drawer, a pager. */
 export const opensItsOwnScreens = (tag: string, source: SourceFile): boolean => {
   const navigator = tag.split('.')[0] ?? '';

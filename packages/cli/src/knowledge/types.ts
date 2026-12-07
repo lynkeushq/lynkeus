@@ -67,6 +67,10 @@ export type ScreenNode = {
   opensBy?: 'navigator' | 'url';
   /** The first screen its navigator declares, shown when the navigator opens. */
   initial?: true;
+  /** A condition its navigator declares it under (`{signedIn && <Stack.Screen …>}`), as `` `signedIn` (file:line) ``. */
+  when?: string;
+  /** The routes of an object-built navigator it sits inside, outermost first: `navigate` reaches it through them. */
+  nestedIn?: string[];
 };
 
 export type ScreenGraph = {

@@ -9,6 +9,7 @@ import { type ProgressEvent, RunState, statusLine } from '../cases/progress.js';
 import type { Session } from '../cli.js';
 import { type Command, commands, overMcp } from '../registry.js';
 import { execute, fromLane } from '../runtime.js';
+import { notePrinted } from '../knowledge/whyNoise.js';
 import { TARGET_HELP } from '../targets.js';
 
 const text = (body: string) => ({ content: [{ type: 'text' as const, text: body }] });
@@ -279,8 +280,12 @@ export const serve = async (session: Session, options: { full?: boolean } = {}) 
     // The app it drives changed since the last answer, or another app on the port is turned away: said once.
     const note = c.needs === 'app' && !r.lane ? ctx.appNote?.() : undefined;
     const noted = (said: string) => (note ? `(${note})\n${said}` : said);
-    if (r.error) return { ...text(`✗ ${fromLane(lane, noted(r.error))}${r.why ? `\n\nwhy:\n${r.why}` : ''}`), isError: true };
-    const body = text(fromLane(lane, noted(r.text || (r.json !== undefined ? JSON.stringify(r.json, null, 2) : 'ok'))));
+    const answer = r.error
+      ? `✗ ${fromLane(lane, noted(r.error))}${r.why ? `\n\nwhy:\n${r.why}` : ''}`
+      : fromLane(lane, noted(r.text || (r.json !== undefined ? JSON.stringify(r.json, null, 2) : 'ok')));
+    notePrinted(answer);
+    if (r.error) return { ...text(answer), isError: true };
+    const body = text(answer);
     // A command that ended with a non-zero code (a failed case, a server that does not keep the contract) is
     // reported as such, with everything it said, so a model does not read it as success.
     return r.code === 0 ? body : { ...body, isError: true };

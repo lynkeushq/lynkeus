@@ -270,6 +270,20 @@ export const evidenceCommands = [
             dir: path.join(out, targetSlug(t.target)),
           }))
         : [{ label: 'run', reports: (r.json ?? []) as CaseReport[], dir: out }];
+      // A run that refused before any case (a case file that does not exist, no cases) has no frames to judge:
+      // a verdict on them would read as success.
+      if (!runs.some((run) => run.reports.length)) {
+        const said = (r.text ?? '').split('\n').find((l) => l.trim()) ?? 'no case ran';
+        return {
+          text: [
+            `✗ evidence: ${said.replace(/^[✗✓○]\s*/, '')}`,
+            ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
+            `no case ran, so there is no report.html, film or frame (whole answer: ${answer})`,
+          ].join('\n'),
+          json: { out, reports: [], suspects: [], contactSheets: [] },
+          code: r.code || 1,
+        };
+      }
       const reports = runs
         .map((run) => ({ run, file: path.join(run.dir, REPORT_FILE) }))
         .filter(({ file }) => fs.existsSync(file))

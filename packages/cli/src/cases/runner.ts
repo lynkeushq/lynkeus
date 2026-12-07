@@ -5,7 +5,7 @@
  * logs in or what a user is belongs to the project, as macros and fixtures.
  */
 import { browsersOpened, isBrowser, logMark } from './browsers.js';
-import { appCrashed } from './hostCrash.js';
+import { appCrashed, hostNativeHints } from './hostCrash.js';
 import { exec } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +46,7 @@ import * as screens from '../knowledge/screens.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
-import { alikeOutside, type Content, contentParts, movedOnlyByItself, saidDiffers, ticking } from './stillness.js';
+import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
@@ -219,6 +219,8 @@ export type CaseReport = {
   events?: RunEvent[];
   /** The native properties the app read that this host could not answer, when it says (`nativeValues`). */
   nativeValues?: RunNativeValue[];
+  /** The native calls the host's own log says it answered nothing for, each with how to answer it in cases.nativeMocks. */
+  hostHints?: string[];
   /** A GIF of the seconds before the failure, an absolute path, cut from the film. */
   gif?: string;
   /** The case's film, an absolute path, where the host films. */
@@ -371,6 +373,31 @@ const phased = (phases: Partial<Record<StepPhase, number>>): Pick<StepReport, 'p
 export const FRAME_NOT_APP = 'frame not of the app';
 /** How a case's warnings start for a frame taken while the host's screen still moved after the step; `evidence` lists them. */
 export const FRAME_MOVING = 'frame of a moving screen';
+
+/** Where a host's screen moved after a step, outside what cases.stillIgnore covers, and which of its entries matched. */
+export type Moved = {
+  still?: boolean;
+  matched: string[];
+  places: { place: { x: number; y: number; w: number; h: number }; element?: { name: string; ignore: string } }[];
+};
+
+/** The moving-frame warning after its step: what moved and where, what to put in cases.stillIgnore, and whether its entries matched. */
+export const movingSaid = (where: Moved | undefined, ignore: readonly string[]): string => {
+  const box = (p: Moved['places'][number]['place']) => `x ${Math.round(p.x)}, y ${Math.round(p.y)}, ${Math.round(p.w)}×${Math.round(p.h)} pt`;
+  const places = where?.places ?? [];
+  const at = places.length ? `, at ${places.map(({ place, element }) => (element ? `${element.name} (${box(place)})` : box(place))).join('; ')}` : '';
+  const suggest = [...new Set(places.flatMap(({ element }) => (element ? [element.ignore] : [])))];
+  const fix = suggest.length
+    ? `; if that moves by itself (a ticking balance, a pulsing badge), put ${suggest.map((t) => JSON.stringify(t)).join(', ')} in cases.stillIgnore${suggest.some((t) => !t.startsWith('#')) ? ' (a text that changes needs a testID instead)' : ''} and the frame is judged without it`
+    : '; an element that moves by itself (a ticking balance, a pulsing badge) goes in cases.stillIgnore, as #testId or its text, and the frame is judged without it';
+  const unmatched = ignore.filter((t) => !where?.matched.includes(t));
+  const ignored = !ignore.length
+    ? ''
+    : where?.matched.length
+      ? `; cases.stillIgnore matched ${where.matched.join(', ')} here, and the screen moved outside ${where.matched.length > 1 ? 'them' : 'it'}${unmatched.length ? `; ${unmatched.join(', ')} matched nothing on this screen` : ''}`
+      : `; cases.stillIgnore (${ignore.join(', ')}) matched nothing on this screen`;
+  return `the host's screen still moved 1.5 s after the step${at}, so the frame is of a moment${fix}${ignored}`;
+};
 /** How a case's warnings start for an action's frame taken while the app's screen still read as before the step; `evidence` lists them. */
 export const FRAME_UNCHANGED = 'frame unchanged after an action';
 /** How a case's warnings start when it was asked for a film and kept none that plays. */
@@ -3209,13 +3236,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const painted = (await d.command('still', { stepMs: 100, timeoutMs: 1500 }).catch(() => undefined)) as
           | { still?: unknown; moving?: unknown }
           | undefined;
-        if (painted?.still === false && config.stillIgnore?.length && (await stillButIgnored(d, config.stillIgnore, stem))) still = true;
+        const where = painted?.still === false ? await whereItMoves(d, config.stillIgnore ?? [], stem) : undefined;
+        if (where?.still) still = true;
         else if (painted?.still === false) {
           still = false;
           if (Array.isArray(painted.moving)) moving = painted.moving;
-          warn(
-            `${FRAME_MOVING} at step ${index} (${report.step}): the host's screen still moved 1.5 s after the step, so the frame is of a moment; an element that moves by itself (a ticking balance, a pulsing badge) goes in cases.stillIgnore, as #testId or its text, and the frame is judged without it`,
-          );
+          warn(`${FRAME_MOVING} at step ${index} (${report.step}): ${movingSaid(where, config.stillIgnore ?? [])}`);
         }
       }
       let file = `${stem}.png`;
@@ -3338,14 +3364,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   // A host whose screen kept moving after a step may move only where cases.stillIgnore points (a ticking balance): two
-  // pictures a moment apart on its clock, alike outside those elements, are a still screen.
-  const stillButIgnored = async (d: Device, ignore: string[], stem: string): Promise<boolean> => {
+  // pictures a moment apart on its clock, alike outside those elements, are a still screen. Where they differ is
+  // named by the element there, so the warning says what to leave out.
+  const whereItMoves = async (d: Device, ignore: string[], stem: string): Promise<Moved | undefined> => {
     const screen = await d.screen().catch(() => undefined);
-    if (!screen?.window) return false;
-    const masks = screen.elements
-      .filter((e) => !e.hidden && ignore.some((t) => (t.startsWith('#') ? e.testId === t.slice(1) : e.text === t || e.accessibilityLabel === t)))
-      .map((e) => e.frame);
-    if (masks.length === 0) return false;
+    if (!screen?.window) return undefined;
+    const ignored = screen.elements.filter(
+      (e) => !e.hidden && ignore.some((t) => (t.startsWith('#') ? e.testId === t.slice(1) : e.text === t || e.accessibilityLabel === t)),
+    );
+    const matched = ignore.filter((t) => ignored.some((e) => (t.startsWith('#') ? e.testId === t.slice(1) : e.text === t || e.accessibilityLabel === t)));
+    const masks = ignored.map((e) => e.frame);
     const shot = async (file: string): Promise<Buffer | undefined> => {
       const answer = (await d.command('screenshot', { path: file, inline: true }).catch(() => undefined)) as { png?: unknown } | undefined;
       if (typeof answer?.png === 'string' && !fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(answer.png, 'base64'));
@@ -3357,10 +3385,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // Time passes on the host's clock only while it waits: a short `still` is that wait.
     await d.command('still', { stepMs: 300, timeoutMs: 300 }).catch(() => sleep(300));
     const second = await shot(`${stem}.still-b.png`);
-    if (!first || !second) return false;
+    if (!first || !second) return { matched, places: [] };
     // A PNG's width is in its header: bytes 16 to 20.
     const width = first.length > 24 ? first.readUInt32BE(16) : 0;
-    return width > 0 && alikeOutside(first, second, masks, width / screen.window.w);
+    if (!(width > 0)) return { matched, places: [] };
+    const scale = width / screen.window.w;
+    if (masks.length && alikeOutside(first, second, masks, scale)) return { still: true, matched, places: [] };
+    const places = movedPlaces(first, second, scale, masks).map((place) => ({ place, element: elementAt(place, screen.elements) }));
+    return { matched, places };
   };
 
   // A picture of the device's screen when the app went behind something, for a run that keeps no frames.
@@ -3815,6 +3847,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // What the film said came after the report was made.
   if (warnings.length) report.warnings = warnings;
   const browsers = options.dry ? [] : browsersOpened(options.hostLog, browserMark);
+  const hostHints = options.dry ? [] : hostNativeHints(options.hostLog, browserMark, base.root);
+  if (hostHints.length) report.hostHints = hostHints;
   if (browsers.length) {
     report.browsers = browsers;
     log(`  ↪ the app opened an in-app browser: ${browsers.join(', ')}`);
@@ -3929,6 +3963,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         ? {
             at: Date.now(),
             failed: `${broke.step}: ${(broke.error ?? '').split('\n')[0]}`,
+            ...(broke.error ? { error: broke.error } : {}),
+            ...(report.evidence?.screen ? { screen: report.evidence.screen } : {}),
+            ...(report.hostHints ? { hostHints: report.hostHints } : {}),
             ...(report.evidence?.why ? { why: report.evidence.why } : {}),
             ...(report.evidence?.requests?.length ? { requests: report.evidence.requests } : {}),
           }

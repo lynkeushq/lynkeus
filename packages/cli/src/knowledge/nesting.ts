@@ -13,7 +13,9 @@ const fromGraph = (route: string, graph: ScreenGraph): string[] | undefined => {
   if (!graph.screens[route]) return undefined;
   const chain = [route];
   for (let current = graph.screens[route]; current; ) {
-    const { declaredIn, declaredBy } = current;
+    const { declaredIn, declaredBy, nestedIn } = current;
+    // The routes of an object-built navigator around it (a tab whose stack holds it) come between it and its navigator.
+    chain.unshift(...(nestedIn ?? []));
     // Bound to the component that declares it: one file may hold the root navigator and a nested one (a root
     // navigator that declares Settings and, in SettingsTabs, Profile: not every route in that file is Settings').
     const parents = Object.values(graph.screens).filter((s) => s.file === declaredIn && (!declaredBy || s.component === declaredBy));

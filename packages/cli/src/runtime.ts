@@ -18,6 +18,7 @@ import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
 import { describeWhy, explain } from './knowledge/why.js';
 import { foldWhy } from './knowledge/whyNoise.js';
+import { COMPACT, screenGist } from './cases/screenGist.js';
 import { type Base, helpFor, parseFor, resolve } from './registry.js';
 import { runtimeAt } from './runtimes/index.js';
 import { type Expected, expectedOf } from './targets.js';
@@ -146,6 +147,12 @@ export type KeptFailure = {
   target?: string;
   why?: string;
   requests?: string[];
+  /** The failing step's whole error, of which `failed` holds the first line. */
+  error?: string;
+  /** The screen listing at the failure. */
+  screen?: string;
+  /** The native calls the host's log says it answered nothing for, with how to answer them. */
+  hostHints?: string[];
 };
 type Unrun = { case: string; target?: string; stopped: string };
 type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
@@ -213,9 +220,28 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
 
 export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonly string[]): string => {
   const head = `${asked ? `the last failure of ${kept.case}${kept.lane ? ` on ${kept.lane}` : ''}` : `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''})`} failed at ${kept.failed}`;
+  // The step's own cause and the screen come whole every time: the run's answer may have cut them (brief, a target of
+  // `on`), and only the reasons after them repeat from one failure to the next.
+  const cause = (kept.error ?? '')
+    .split('\n')
+    .slice(1)
+    .filter((l) => l.trim());
+  const shownCause = cause.slice(0, COMPACT.errorLines);
+  const screen = kept.screen?.trim() ? ['  screen at the failure:', ...screenGist(kept.screen).map((l) => `    ${l}`)] : [];
   const why = kept.why?.trim() ? foldWhy(kept.why, { noise }) : describeWhy([]);
   const requests = kept.requests?.length ? `  requests: ${kept.requests.join(', ')}` : undefined;
-  return [head, why, requests, '  (as the run read it at the failure)'].filter(Boolean).join('\n');
+  return [
+    head,
+    ...shownCause.map((l) => `    ${l}`),
+    ...(cause.length > shownCause.length ? [`    … ${cause.length - shownCause.length} more lines`] : []),
+    ...screen,
+    why,
+    ...(kept.hostHints?.length ? ['  the host answered nothing for (its log):', ...kept.hostHints.map((h) => `    ${h}`)] : []),
+    requests,
+    '  (as the run read it at the failure)',
+  ]
+    .filter(Boolean)
+    .join('\n');
 };
 
 type Printed = { at: number; level: string; text: string };

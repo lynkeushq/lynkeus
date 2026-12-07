@@ -31,6 +31,7 @@ import { androidReversePorts, appDevice, type DeviceInfo, HEADLESS_HOST, pickAge
 import { Device, keepLogBoxOut } from './device/driver.js';
 import * as edges from './knowledge/edges.js';
 import { walk } from './knowledge/walk.js';
+import { notePrinted } from './knowledge/whyNoise.js';
 import { type Base, commands, find, helpFor, inSession, referenceMarkdown, register, resolve, usage } from './registry.js';
 import { drivenNote, execute, fromLane, laneLabel } from './runtime.js';
 
@@ -282,6 +283,7 @@ const session = async (argv: string[]) => {
       continue;
     }
     const r = await execute(av, ctx);
+    notePrinted(`${r.error ?? r.text ?? ''}\n${r.why ?? ''}`);
     const lane = r.lane ?? (found?.needs === 'app' ? ctx.lane?.() : undefined);
     const note = found?.needs === 'app' && !r.lane ? ctx.appNote?.() : undefined;
     console.log(

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 
 import { PNG } from 'pngjs';
 
-import { alikeOutside, contentParts, movedOnlyByItself, saidDiffers, ticking } from '../stillness.js';
+import { movingSaid } from '../runner.js';
+import { alikeOutside, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from '../stillness.js';
 
 // A 160×160 picture, white but for black squares at the given cells of 16 pixels.
 const picture = (cells: [number, number][]): Buffer => {
@@ -73,4 +74,31 @@ test('two pictures alike but for an element asked to be ignored are alike; a cha
   assert.equal(alikeOutside(picture([[1, 1]]), picture([[6, 6]]), [balance], 2), false);
   // Masks over most of the picture leave nothing to judge by.
   assert.equal(alikeOutside(picture([]), picture([]), [{ x: 0, y: 0, w: 80, h: 80 }], 2), false);
+});
+
+test('where two pictures a moment apart differ is named by the element there, and what stillIgnore matched is said', () => {
+  // Scale 2: 160 px are 80 pt. A ticker at cells (1,1)-(2,1), a badge at (8,8); the ticker is left out by a mask.
+  const a = picture([
+    [1, 1],
+    [8, 8],
+  ]);
+  const b = picture([[2, 1]]);
+  const places = movedPlaces(a, b, 2);
+  assert.equal(places.length, 2);
+  assert.deepEqual(places[0], { x: 8, y: 8, w: 16, h: 8 });
+  assert.deepEqual(movedPlaces(a, a, 2), []);
+  const masked = movedPlaces(a, b, 2, [{ x: 8, y: 8, w: 16, h: 8 }]);
+  assert.deepEqual(masked, [{ x: 64, y: 64, w: 8, h: 8 }]);
+  const elements = [
+    { kind: 'view' as const, frame: { x: 0, y: 0, w: 80, h: 80 }, testId: 'screen' },
+    { kind: 'text' as const, frame: { x: 8, y: 8, w: 18, h: 8 }, testId: 'balance', text: '$12.30' },
+    { kind: 'text' as const, frame: { x: 62, y: 62, w: 12, h: 12 }, text: 'New' },
+  ];
+  assert.deepEqual(elementAt(places[0]!, elements), { name: '#balance ("$12.30")', ignore: '#balance' });
+  assert.deepEqual(elementAt(masked[0]!, elements), { name: 'text "New"', ignore: 'New' });
+  const said = movingSaid({ matched: ['#balance'], places: masked.map((place) => ({ place, element: elementAt(place, elements) })) }, ['#balance', '#gone']);
+  assert.match(said, /moved 1\.5 s after the step, at text "New" \(x 64, y 64, 8×8 pt\)/);
+  assert.match(said, /put "New" in cases\.stillIgnore \(a text that changes needs a testID instead\)/);
+  assert.match(said, /cases\.stillIgnore matched #balance here, and the screen moved outside it; #gone matched nothing on this screen$/);
+  assert.match(movingSaid({ matched: [], places: [] }, ['#ticker']), /cases\.stillIgnore \(#ticker\) matched nothing on this screen$/);
 });
