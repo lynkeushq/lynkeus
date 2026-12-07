@@ -272,6 +272,7 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.nativeMocks` | objeto | ninguno | Qué responden los SDK nativos que un host sin pantalla no puede ejecutar, y el valor de las constantes nativas que el host no conoce. |
 | `cases.nativeViews` | objeto | ninguno | Vistas nativas que Lynkeus FastSim no tiene, dibujadas como un componente que sí conoce (`"TextInput"`). |
 | `cases.stillIgnore` | lista de textos | ninguno | Elementos que se mueven solos (`#testId` o texto) y que no cuentan al comprobar que la pantalla quedó quieta en un host. |
+| `cases.knownNoise` | lista de textos | ninguno | Palabras o `/regex/` de motivos que `why` y los fallos no deben repetir, y de valores nativos que nadie necesita responder. |
 | `cases.serverEvents` | objeto | ninguno | Un fixture que dice qué le contó el backend a su propia analítica en cada paso, para los reportes. |
 | `cases.appEvents` | objeto | ninguno | El servicio al que va la lista de eventos propia de la app, para que el reporte lo nombre en vez de "App". |
 
@@ -322,6 +323,26 @@ Esos elementos van en `stillIgnore`, y la comprobación los deja afuera:
 ```
 
 Si la entrada empieza con `#` es un `testId`; si no, es el texto que muestra el elemento. Cuando el host avisa que la pantalla sigue moviéndose, la corrida saca dos capturas con un instante de diferencia y las compara en todo menos en esos elementos. Si nada más cambió, el cuadro cuenta como quieto. Si los elementos de la lista tapan más de un cuarto de la pantalla, no se dejan afuera: una comparación que se salta casi toda la imagen no demuestra nada. Los dispositivos y el host headless no usan esta opción.
+
+El aviso de cuadro en movimiento que aparece después del caso remite a esta opción.
+
+### `cases.knownNoise`
+
+En todo proyecto hay motivos que salen en cada fallo y nunca son la causa: el SDK de chat de soporte que llama a sus propios servidores (un host de FastSim no tiene red hacia afuera), la nota de que la app usa un cliente HTTP nativo, una constante nativa que la app lee y que ningún caso necesita. Si los anotas una vez, dejan de encabezar cada respuesta:
+
+```json
+"cases": {
+  "knownNoise": [
+    "this host has no network: GET /api/v1/apps/",
+    "react-native-blob-util",
+    "/SCREEN_CORNER_RADIUS$/"
+  ]
+}
+```
+
+Cada entrada son palabras que el motivo contiene, sin importar mayúsculas, o una expresión regular entre barras. Los motivos de `why`, o de un fallo en la respuesta de `case run`, que coinciden se omiten y se cuentan en una sola línea (`· 2 reason(s) cases.knownNoise names left out`); con `verbose` aparecen todos. Un valor nativo que la corrida leyó sin respuesta (`Modulo.CONSTANTE`) y coincide tampoco se lista al final. Los reportes guardan todos los motivos.
+
+Aunque no configures nada, un motivo que ya se dijo completo en el mismo proceso (una sesión de MCP, un comando del CLI) vuelve resumido en una línea al final: `· said earlier in this session, left out (verbose repeats them): …`. Y si el backend propio de la app, en esta máquina, respondió, la petición a otro host que el host sin red no pudo enviar pasa al final de la lista.
 
 ### `cases.appEvents`
 

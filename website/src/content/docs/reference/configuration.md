@@ -266,6 +266,7 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
 | `cases.nativeViews` | object | none | Native views Lynkeus FastSim does not have, drawn as a host component it knows (`"TextInput"`). |
 | `cases.stillIgnore` | array of strings | none | Elements that move on their own (`#testId` or text), left out when a host run checks that a step's frame is still. |
+| `cases.knownNoise` | array of strings | none | Words or `/regex/` for reasons `why` and failures should leave out, and native values nobody needs answered. |
 | `cases.serverEvents` | object | none | A fixture that says what the backend told its own analytics during each step, for reports. |
 | `cases.appEvents` | object | none | The service the app's own event list feeds, so a report names it instead of "App". |
 
@@ -300,6 +301,26 @@ List those elements in `stillIgnore` and the check leaves them out:
 ```
 
 An entry that starts with `#` is a `testId`; any other entry is the text the element shows. When the host says the screen is still moving, the run takes two screenshots a moment apart and compares them everywhere except over the listed elements. If nothing else changed, the frame counts as still. If the listed elements cover more than a quarter of the screen, they are not left out, because a check that skips most of the picture proves nothing. Devices and the headless host do not use this setting.
+
+When a step's frame still moves, the warning after the case points here.
+
+### `cases.knownNoise`
+
+Some reasons come up under every failure of a project and never explain one: a support-chat SDK that calls its own servers, which a FastSim host has no network for; the note that the app depends on a native HTTP client; a native constant the app reads and that no case needs answered. Name them once and they stop leading every answer:
+
+```json
+"cases": {
+  "knownNoise": [
+    "this host has no network: GET /api/v1/apps/",
+    "react-native-blob-util",
+    "/SCREEN_CORNER_RADIUS$/"
+  ]
+}
+```
+
+Each entry is words the reason holds (letter case aside) or a regular expression between slashes. A reason of `why`, or of a failure in a `case run` answer, that matches one is left out and counted on one line (`· 2 reason(s) cases.knownNoise names left out`); `verbose` shows them all. A native value a run reads and no host answers (`Module.CONSTANT`) that matches one is not listed after the run either. Reports keep every reason.
+
+Without this setting, a reason already given in full in the same process (one MCP session, one CLI command) comes back on one line after the others: `· said earlier in this session, left out (verbose repeats them): …`. When the app's own backend on this machine answers, a request that a host with no network could not send to another host is said after the other reasons.
 
 ### `cases.appEvents`
 

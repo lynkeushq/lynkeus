@@ -29,6 +29,10 @@
 
 ### Added
 
+- `cases.knownNoise` in `lynkeus.config.json`: words or `/regex/` that a reason `why` or a failure gives may hold (a third-party host the host has no network for, a native HTTP client the app depends on), and native values a run reads unanswered. Those reasons are left out and counted in one line, and those native values are not listed after the run.
+- `contains: true` with a `testId` in `app.see` and `app.press` finds the element whose testID holds it (`{ testId: "-account-0", contains: true }`). A text that only a testID holds fails saying so.
+- `lynkeus mock <route> --patch <json>` and `app.mock: { route, patch }` let the request reach the server and merge the object into the JSON body of its answer (objects key by key, anything else replaces), so a case changes one field of a real answer. The agent does it in the app on every target (`netpatch`, lynkeus-agent 0.7.7); a request it changed is marked `patched`, and a patch that changed nothing is a warning with the reason.
+- `smoke --read-only` (`read_only`): requests other than GET, HEAD and OPTIONS are answered 403 by a mock rule before they leave the app, so the screens it opens write nothing. Without it the answer counts the writes the screens sent, and the tool description says a jump runs each screen's own requests.
 - `app.see: { value }` checks what a text field holds: the target's field, or any field on screen (`contains: true` for a part). On the headless host a field reads its `value` prop, so an uncontrolled one may not show what was typed.
 - `record` runs on Lynkeus FastSim when its kit traces touches (`touch-trace` among its capabilities); other FastSim kits are still refused with the same message.
 - A run on FastSim or headless that stops on a `417` or `426` after launch names the values the app likely sends as its version (its own native constants, react-native-device-info, expo-application), which the host guessed, and the `nativeMocks` entry that sets them.
@@ -90,6 +94,16 @@
 
 ### Changed
 
+- `cases.interruptions` fire the same way whenever the thing they clear comes up. A step that names an interruption's `see` (a wait for it, a see, a press on it) leaves it alone at every look; a wait for it used to clear it when it came up after the wait's first second. Each time one runs, the case's output says so (`⤷ cases.interruptions[0] (#unlock) was on screen: ran app.unlock`). A step that fails says which ran during it, or which was on screen and left alone because the step names it or matches its `unless`.
+- A step of a flow (`app.run`) that fails is named in the case's failure, as a macro's is (`in app.passcode step 1/2 app.run …, in keypad.json step 3/3 waitFor …: …`); `lynkeus run` answers the same line.
+- A request wait or `app.see { request }` that finds none says when a matching request answered before the step before it began (requests count only from there), and when no request the app made matches, the closest ones it did make.
+- `why` and a run's failures give a reason this process already gave in full (in one MCP session) in one line after the rest. A request a host with no network could not send to a third-party host comes after the other reasons when the app's own backend on this machine answered.
+- Event changes leave out events that come and go between passes of the same case (a support-chat SDK's call sent in one pass and not the next) and name them in one line. The first time an event goes missing is still said.
+- `crawl` takes for a toggle, and leaves alone unless `--toggles`, a control inside a component named as one (`Checkbox`, `ThemeToggle`, `RadioButton`), seen by `lynkeus-agent` from this version, and a control whose testID or label says so as a word (`toggle-debug-button`).
+- The "frame of a moving screen" warning points to `cases.stillIgnore` for an element that moves by itself.
+- `case impact` notes, under a case it lists by a changed text, another key of the same string table that shows the same text on that screen: the change may not make that case fail.
+- The minimum-release-age hint of `init` and `headless init` on Yarn leads with the one-off `YARN_NPM_MINIMAL_AGE_GATE=0 …` command, and every exception it proposes names both `lynkeus-agent` and `lynkeus-headless`.
+- The headless camera error says where `visionCamera` comes from: `import { installDefaultMocks, visionCamera } from 'lynkeus-headless/mocks'`.
 - `headless init` writes the entry to `lynkeus.headless.tsx` at the app's root, outside the cases folder. An entry an earlier version wrote (`qa/headless.tsx`, `<cases.dir>/headless.tsx`) is still found and used.
 - `case coverage` adds one line under its figure that says why it can differ from a team's own count: walked screens only, of the reachable ones, in this branch's route graph.
 - On the headless host a request to a host outside `networkHosts` fails as an offline request does on a device, a `TypeError` that starts `Network request failed`, so SDKs that handle having no network go on.
@@ -109,6 +123,8 @@
 
 ### Fixed
 
+- `case run --dry-run` with `--jobs` (`case_run` with `dry_run` and `jobs`) no longer asks for a driver port per job: a dry run starts no host.
+- A request written as one regular expression with its method (`^GET .*/cards$`) matches; the `^` was read as part of the method, so it never did.
 - A mock rule that never matched names the real reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request. It no longer blames a native client or a relaunch by default.
 - `app.wait: { anyOf: [...] }` treats a dotted name (`Welcome.Main`) as a route, and reads the screen on show before deciding a capitalized word is a text, so route names work before a crawl writes the route map.
 - `case impact` counts the screens of the cases a string-table change reaches (the route each is on where it checks the text), not 0.

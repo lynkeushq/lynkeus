@@ -34,22 +34,31 @@ Simulator, emulator or phone runs the app before the case: there, start with
 | `app.press` | target, or `{ target, within?, nth?, optional?, hold?, timeoutMs? }` | Waits for the control to be there and enabled. `optional` presses only if it is on screen. |
 | `app.type` | `{ text, target?, submit?, clear?, timeoutMs? }` | `target` is tapped first, once it is there (`timeoutMs` is how long that may take); `submit` ends with the return key. |
 | `app.swipe` | `{ direction, target?, distance? }` or `{ from, to }` | |
-| `app.wait` | route, target, ms, `{ target, scroll?, enabled? }`, `{ anyOf: [target, ...] }` or `{ request, status? }` | `scroll` swipes until the target is in the window. `enabled` waits until the target is there, enabled and taking touches (not inert). `anyOf` accepts the first target present; an item is a string, `{ testId }` or `{ text, nth? }`, and `gone` cannot go with it. A `request` is `METHOD /path`, and a trailing slash on either side does not matter; it is waited for until it answers 2xx unless `status` names another. |
-| `app.see` | target, or `{ testId?, text?, contains?, route?, request?, event?, layer?, browser?, absent?, timeoutMs? }` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (`textTransform`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it: as whole words first, then inside a word, and a press that matched by part names the element it pressed, as a warning); `contains: true` finds it inside a longer text, a paragraph say. `{ text }` on its own finds it inside any text. |
+| `app.wait` | route, target, ms, `{ target, scroll?, enabled? }`, `{ anyOf: [target, ...] }` or `{ request, status? }` | `scroll` swipes until the target is in the window. `enabled` waits until the target is there, enabled and taking touches (not inert). `anyOf` accepts the first target present; an item is a string, `{ testId }` or `{ text, nth? }`, and `gone` cannot go with it. A `request` is `METHOD /path`, and a trailing slash on either side does not matter; `*` stands for one path segment, `**` for any number, a path that starts with `^` is a regular expression, and so is a whole line that starts with one (`^GET .+/cards$`: the method, then a regex of the path). It is waited for until it answers 2xx unless `status` names another. Only requests the app started after the step before the wait began count, as for `app.see { request }`: a matching one answered earlier does not, and the failure says it answered before. When no request the app made matches at all, the failure names the closest ones it did make. |
+| `app.see` | target, or `{ testId?, text?, contains?, route?, request?, event?, layer?, browser?, absent?, timeoutMs? }` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (`textTransform`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it: as whole words first, then inside a word, and a press that matched by part names the element it pressed, as a warning); `contains: true` finds it inside a longer text, a paragraph say; with a `testId` it finds the element whose testID holds it (`{ testId: "-account-0", contains: true }`), which `app.press` takes too. A text never matches a testID: when only a testID holds the words, the failure says so. `{ text }` on its own finds it inside any text. |
 | `app.nav` | route, or `{ route, params }` | A teleport, for getting to where the case starts. A screen inside a nested navigator can be named alone (`app.nav: OrderList`): Lynkeus finds its parents from the path a run last saw it at, else from the route graph. `params: { screen: Inner }` names the nested screen of a navigator route. The step then waits for the screen it lands on; a navigator's own name counts as reached once the focused screen is inside it. |
 | `app.back` | | |
 | `app.requests` | `mark` | A `request` counts only what the app asked for after the step before it began; this marks further back, until a step has looked for a request. |
 | `app.call` | `{ command, params?, expect?, as? }` | A command the app registered: `qa.register('reset', async (params) => { … })`, with `qa` from `lynkeus-agent`. What the function returns is what `expect` and `as` read. Right after the app attached (a launch, a relaunch) a command it has not registered yet is asked for again for up to 5 s; then it fails, naming those it did. |
 | `app.relaunch` | | Starts the app again as a fresh case finds it: on a Simulator or emulator the app is terminated and launched, a host the run started for the case (`host_command`) is started again, and a headless host the run keeps for its cases (`--host`, `keep_hosts`) or any other host mounts the app again. The case's mocks go with it; set them after. |
 | `app.notification` | `{ data?, title?, body?, url?, id?, cold? }` | A push notification the person taps. Without `cold` the app is running and each notification library it uses (React Native Firebase messaging, expo-notifications, notifee, PushNotificationIOS) hears its open event; the step fails when none had a listener yet. `cold: true` launches the app from it: the app starts again and each library's initial-notification call answers it once (headless and FastSim; unsupported on a device). See [Opening a push notification](#opening-a-push-notification). |
-| `app.run` | `{ flow, vars? }` | A Lynkeus flow, from the flows folder. |
+| `app.run` | `{ flow, vars? }` | A Lynkeus flow, from the flows folder. A flow step that fails is named in the case's failure, as a macro's is: `in keypad.json step 3/3 waitFor {…}: …`. |
 | `app.events` / `app.event` | `clear` / `{ name, props?, sdk?, absent? }` | What the app told its analytics: its `qa.event` calls, what its analytics SDKs were told, and what a JavaScript SDK sent. |
 | `app.<command>` | its arguments by name | Any other Lynkeus command: `app.mock`, `app.network`, `app.appstate`, `app.deeplink`… |
 
 ```yaml
   - app.mock: { route: "POST /api/orders", lost: true, times: 1 }      # the server gets it and acts; the app never hears back
   - app.mock: { route: "GET /api/profile", status: 500 }
+  - app.mock: { route: "GET /api/user", patch: { can_serve: "no" } }  # the server answers; this is merged into its JSON
 ```
+
+`patch` lets the request reach the server and merges the object into the JSON
+body of its answer before the app reads it: objects key by key, anything else
+(a list, `null`) replaces what was there, and the status and headers stay the
+server's. The agent does it in the app (a device, FastSim, the headless host),
+so it needs `lynkeus-agent` 0.7.7 or later. A request it changed is marked
+`patched`; a patch that matched and changed nothing (an answer that is not a
+JSON object) is a warning with the reason.
 
 A request a mock answered (or whose answer it lost) is marked `mocked`: a failed
 case's evidence says `(mocked)` after it, and its reasons never blame the
@@ -161,6 +170,22 @@ the `inspect` fixture and checks one path of its answer with `equals`,
 `includes`, `gte`, `lte`, `near`, `matches`, `present` or `absent`.
 `exec: { run: "…", as? }` runs a shell command and keeps its JSON output.
 
+These steps are not kept to `setup`. A fixture, an `assert` or an `exec` in the
+middle of `steps` runs at that point, between the app steps around it: it can
+move the backend on while the app is on a screen (approve the application the
+app shows as pending) or check what the app's last step did there. The app sees
+a change once it asks the backend again: a refresh, the screen opened again,
+`app.relaunch`.
+
+```yaml
+steps:
+  - app.wait: Application.Pending
+  - approve_application: { user: u }
+  - app.press: "#refresh"
+  - app.wait: Application.Approved
+  - assert: { user: u, path: application.status, equals: approved }
+```
+
 Before the first case Lynkeus asks the fixtures command what it answers
 (`{"command": "lynkeus.describe"}`). A server that replies with
 `{"commands": ["create_user", …]}` has every case checked against that list,
@@ -198,8 +223,15 @@ lock screen, a consent sheet — and the steps that get past it:
 "interruptions": [{ "see": "#unlock-keypad", "do": ["app.unlock"], "unless": "keypad" }]
 ```
 
-It runs before a press, a type, a swipe or a see finds it there; a step whose
-own words match `unless` is about it, and is left alone.
+Lynkeus looks for it before each press, type, swipe and see, at every look a
+wait takes (about once a second) and once more after the wait, and never while
+its own `do` steps run. A step that names its `see` (`app.wait: "#unlock-keypad"`,
+a press on it) or whose own words match `unless` is about it: it is left alone
+at every look, so whether it runs never depends on how soon it came up. Each
+time one runs the case's output has a line for it
+(`⤷ cases.interruptions[0] (#unlock-keypad) was on screen: ran app.unlock`), and
+a step that fails says which interruption ran during it, or which was on
+screen and left alone, and why.
 
 Cases and fixtures often live in a repository of their own: `LYNKEUS_CONFIG`
 names a second configuration file, read over the app's, and the paths under
@@ -449,8 +481,13 @@ line and writes a line: a Node script, a Rails runner, a container.
 the fixture is asked after each app step with `{ since }` and answers
 `{ events: [{ name, props, provider? }] }`, the backend's own analytics),
 `appEvents` (`{ provider }`: the service the app's own events go to, so a report
-names it instead of "App") and `nativeMocks` ([HEADLESS.md](HEADLESS.md): what a native SDK answers, and the
-values of native constants the host does not know). The
+names it instead of "App"), `nativeMocks` ([HEADLESS.md](HEADLESS.md): what a native SDK answers, and the
+values of native constants the host does not know), `stillIgnore` (elements that move by themselves, as
+`#testId` or text, left out when a frame is judged still) and `knownNoise` (words or `/regex/`: a reason `why`
+or a failure gives that holds one is left out and counted in a line, and a native value a run reads
+unanswered that matches one is not listed after it; for a third-party host the host has no network for, a
+native HTTP client note, a constant nobody needs answered). Without `knownNoise` a reason already given in
+full in the same process, one MCP session, is given again in one line after the others. The
 defaults are `dir: "cases"`, `flows: "flows"` and `inspect: "inspect"`.
 
 ## What a run leaves

@@ -169,7 +169,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `text` | string | | In place of `target`: the element with that text. Used only when neither `target` nor `testId` is given. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
-| `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. |
+| `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. With `testId`: press the first element whose `testID` contains it, such as `{ testId: "-account-0", contains: true }` for `savings-account-0-item`. A text never matches a `testID`; when only a `testID` holds the words, the error says so and shows this form. |
 | `scroll` | boolean | | Leave it out and a target that is not listed, or is outside the window, is scrolled to as `app.see` does. `scroll: true` also makes an `optional` press look down the page before it skips the step. `scroll: false` presses only what is already there, without scrolling. |
 | `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. A target that is not in the tree at all is decided absent within a second, even on a screen that keeps changing, and the run says it was skipped as absent. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
@@ -272,9 +272,15 @@ On a simulator or emulator, a wait for a route also lets the new screen finish a
 
 A trailing slash does not matter when a request is matched: `GET /api/items` meets a call to `/api/items/`.
 
-A path that changes with each run (an id in the middle) takes wildcards: `*` stands for one segment or part of one, `**` for any number of segments. `GET /api/v3/orders/*/status` meets `/api/v3/orders/8812/status`, and `GET /api/v3/**/receipt` meets any receipt under `/api/v3/`. A path that starts with `^` is a regular expression on the whole path, as in [`app.mock`](#mocked-answers). The same holds for `app.see: { request }`.
+A path that changes with each run (an id in the middle) takes wildcards: `*` stands for one segment or part of one, `**` for any number of segments. `GET /api/v3/orders/*/status` meets `/api/v3/orders/8812/status`, and `GET /api/v3/**/receipt` meets any receipt under `/api/v3/`. A path that starts with `^` is a regular expression on the whole path, as in [`app.mock`](#mocked-answers). A whole line written as one regular expression, `^GET .+/cards(\?.*)?$`, is read as its method and a regular expression on the path. The same holds for `app.see: { request }`.
 
-A `request` counts only the requests the app started after the previous acting step began, so an earlier screen's request to the same path does not pass for the one you mean. See [`app.requests`](#apprequests) to mark further back.
+A `request` counts only the requests the app started after the previous acting step began, so an earlier screen's request to the same path does not pass for the one you mean. A screen that loads its data as it opens has often been answered before the wait for it begins: wait for what the data puts on screen, or put [`app.requests`](#apprequests) before the step that opens the screen to mark further back. When such a wait runs out, the error says so:
+
+```text
+no 2xx GET /api/cards within 10000 ms; GET /api/cards answered 200 before the action before this step began, and a request step counts only requests started after that
+```
+
+When no request the app made matches the pattern at all, the error names the closest ones it did make, so a typo or a different path shows at once (`no request the app made matches it, the closest: GET /api/v3/card/42`).
 
 :::caution
 A one-word label that starts with a capital letter, such as `Continue`, is read as a route by `app.wait`. Wait for such a control by its `testID`, or put the text in quotes of its own so that it is always a text: `app.wait: '"Continue"'`. See [Quoted targets](#quoted-targets). When such a wait fails and the app has no route of that name that Lynkeus knows of, but the word (or one close to it) is on screen, the error says so and suggests the quotes; `lynkeus why Continue` says the same.
@@ -307,7 +313,7 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | `within` | target | | Among several matches, take the one nearest this target. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `text` | string | | With a target: the element, or an element inside it, must contain this text. Alone: some element on screen must contain it. |
-| `contains` | boolean | `false` | With a target that is a text: an element whose text contains it matches, inside `within` when given; `nth` counts among those. |
+| `contains` | boolean | `false` | With a target that is a text: an element whose text contains it matches, inside `within` when given; `nth` counts among those. With `testId`: the element whose `testID` contains it. A text never matches a `testID`. |
 | `route` | string | | The app must be on this route. |
 | `layer` | boolean or string | | `true`: a layer (a sheet, a dialog) is open over the screen. `false`: none is. A string: one is open and its `testID` contains the string. |
 | `value` | string | | What a text field holds. With a target: that field, or the field inside it. Alone: some field on screen. The whole value matches unless `contains: true`. It reads text fields only, never another component's props (a QR code's `value`). On the headless host a field reads what its `value` prop says, so an uncontrolled field may not show what was typed into it. |
@@ -454,6 +460,8 @@ Runs a flow: a JSON file of steps, as `lynkeus run` replays it.
 | `flow` | string | The flow file, relative to `cases.flows` (default `flows`). A plain string value is the flow. |
 | `vars` | object | Optional. The flow's variables. |
 
+When a step of the flow fails, the case's error names it the way it names a macro's step, inside whatever macro ran the flow: `in app.passcode step 1/2 app.run {…}, in keypad.json step 3/3 waitFor {…}: …`.
+
 ### `app.event` and `app.events`
 
 Assert on, or clear, what the app told its analytics.
@@ -509,7 +517,7 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 ### Mocked answers
 
-`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`.
+`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`.
 
 `times` is how many requests the rule answers, a whole number from 1. Leave it out for a rule that answers every matching request. `times: 0` is refused, in a run and in `--dry-run`, because such a rule would answer nothing. A rule that never matched is named after the run with the likely reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request.
 
@@ -521,6 +529,15 @@ A rule a case sets lasts until the case ends, on every target: an app reset insi
 - app.mock: { route: "POST /api/checkout", lost: true }
 - app.mock: clear
 ```
+
+To change one field of a real answer and keep the rest, patch it. The request reaches the server, and the object is merged into the JSON body of its answer before the app reads it:
+
+```yaml
+- app.mock: { route: "GET /api/user", patch: { can_serve: "no" } }
+- app.mock: { route: "GET /api/user", patch: { data: { limits: { daily: 0 } } }, times: 1 }
+```
+
+Objects merge key by key, so a nested field is reached by nesting. Any other value, a list or `null` included, replaces what was there. The server's status and headers stay. A patch cannot go with `status`, `body`, `delay`, `lost`, `hold` or `release`. The agent applies it inside the app, wherever it runs (a device, FastSim, the headless host), so it needs `lynkeus-agent` 0.7.7 or later; an older agent answers that it predates `mock --patch`. A request a patch changed is marked `patched` in the request log. A patch that matched requests and changed none (the answer was not a JSON object, or a mock had answered it) is a warning after the case, with the reason; one that never matched is reported as any other rule is.
 
 To keep a loading state on screen, hold the request, check the screen, then release it:
 
@@ -558,6 +575,17 @@ setup:
 Parameters named in `cases.refs` are rewritten before they are sent. With `"refs": { "user": "user_id" }`, `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered. A step that names no `user` gets the `user_id` of the latest answer that had one, listed in the request's `implied`; `user: false` sends none.
 
 A fixture that answers `"ok": false` fails the step with its `error`. A case that names a fixture the fixtures command did not list is refused before anything runs.
+
+A fixture is not kept to `setup`. Put one between two app steps and it runs at that point: it moves the backend on while the app is on a screen, such as approving an application the app shows as pending. The app sees the change once it asks the backend again, after a refresh, with the screen opened again or after `app.relaunch`. `assert` and `exec` work in `steps` the same way.
+
+```yaml
+steps:
+  - app.wait: Application.Pending
+  - approve_application: { user: u }
+  - app.press: "#refresh"
+  - app.wait: Application.Approved
+  - assert: { user: u, path: application.status, equals: approved }
+```
 
 ### `assert`
 
@@ -815,7 +843,17 @@ An **interruption** is something the app may put in the way of any step: a lock 
 | `do` | list of steps | The steps that get past it. Macros are allowed. |
 | `unless` | string | Optional. A regular expression, matched without regard to case against the step's own value. A step that matches is about the interruption itself, and is left alone. |
 
-The runner checks for interruptions before a press, a type, a swipe or a see, while an `app.wait` is waiting, and once more right after any `app.wait` ends, whether it waited for a route, a request or a time. A wait is where a sheet a screen opens on arrival shows up most. The check after a wait leaves alone an interruption the wait itself named. If the steps in `do` fail but the interruption is gone anyway, the case goes on.
+The runner checks for interruptions before a press, a type, a swipe or a see, at every look an `app.wait` takes (about once a second), and once more right after any `app.wait` ends, whether it waited for a route, a request or a time. A wait is where a sheet a screen opens on arrival shows up most. It never checks while an interruption's own `do` steps run. If the steps in `do` fail but the interruption is gone anyway, the case goes on.
+
+A step that names an interruption's `see` (`app.wait: "#unlock-keypad"`, a press on it) or whose value matches its `unless` is about it, and leaves it alone at every look. Whether an interruption runs therefore never depends on how soon it came up during a wait. Mind what `unless` matches: `"unless": "pin"` also matches a wait for `Profile.ChangePin`.
+
+Each time an interruption runs, the case's output has a line for it:
+
+```text
+  ⤷ cases.interruptions[0] (#unlock-keypad) was on screen: ran app.unlock
+```
+
+A step that fails says, after its error, which interruption ran during it, or which one was on screen and left alone and why (`this step names it`, `this step's words match its unless /keypad/`).
 
 ## Retries
 

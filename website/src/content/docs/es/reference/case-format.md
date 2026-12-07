@@ -154,7 +154,7 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `text` | texto | ninguno | En lugar de `target`: el texto del control. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
-| `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. |
+| `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. Con `testId`, busca un pedazo del `testID`: `{ testId: "-account-0", contains: true }` pulsa `savings-account-0-item`. Un texto nunca se compara con un `testID`, y si las palabras solo aparecen en uno, el error te lo indica. |
 | `scroll` | booleano | ninguno | Si no lo indicas, un objetivo que no está en el listado o queda fuera de la ventana se busca desplazando la página, igual que en `app.see`. Con `scroll: true`, un `optional` también baja por la página a buscarlo antes de omitir el paso. Con `scroll: false` solo se pulsa lo que ya está a la vista, sin desplazarse. |
 | `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. Si el control no está en el árbol de la app, el paso lo da por ausente en un segundo, aunque la pantalla siga cambiando, y la corrida avisa que se omitió por ausente. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
@@ -260,7 +260,9 @@ Con una petición:
 | `status` | número | cualquier `2xx` | El estado HTTP esperado. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
 
-Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. `app.see` con `request` funciona igual.
+Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. También puedes escribir la línea entera como una sola expresión, con el método adelante: en `^GET .+/cards$`, `GET` es el método y lo que sigue es la expresión de la ruta. `app.see` con `request` funciona igual.
+
+Si la espera vence, el error explica por qué no encontró nada. Cuando la petición sí llegó, pero antes del paso desde el que se cuenta, lo dice: `GET /v1/cards answered 200 before the action before this step began`. Suele pasar con una pantalla que carga sus datos al abrirse: espera lo que esos datos muestran, o pon `app.requests: mark` antes del paso que la abre. Cuando ninguna petición de la app coincide con lo escrito, el error lista las más parecidas que sí hizo, para que una ruta mal tipeada se vea enseguida.
 
 Una petición solo cuenta si empezó después de que comenzara el paso de acción anterior. La sección [Qué peticiones cuentan](#qué-peticiones-cuentan) lo explica.
 
@@ -284,7 +286,7 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `target` | objetivo | ninguno | Un elemento que tiene que estar en pantalla. También como `testId`. |
-| `contains` | booleano | `false` | Con un objetivo de texto: alcanza con que el texto de un elemento lo contenga. Respeta `within`, y `nth` cuenta entre esos elementos. |
+| `contains` | booleano | `false` | Con un objetivo de texto: alcanza con que el texto de un elemento lo contenga. Respeta `within`, y `nth` cuenta entre esos elementos. Con `testId`: alcanza con que el `testID` lo contenga. Un texto no se busca en los `testID`. |
 | `within`, `nth` | | | Eligen entre varias coincidencias. |
 | `text` | texto | ninguno | Solo: algún elemento presentado contiene ese texto. Con `target`: el texto del elemento, o el de un elemento que tiene dentro, lo contiene. |
 | `route` | texto | ninguno | La ruta actual es esta. |
@@ -405,6 +407,8 @@ Ejecuta un flow de Lynkeus desde la carpeta de flows (`cases.flows`).
 - app.run: { flow: login.json, vars: { phone: "1155550123" } }
 ```
 
+Si falla un paso del flow, el error del caso lo nombra igual que a un paso de macro, con la macro que lo llamó delante: `in app.passcode step 1/2 app.run {…}, in keypad.json step 3/3 waitFor {…}: …`. Así sabes qué paso del flow se rompió sin abrirlo.
+
 ### `app.requests`
 
 ```yaml
@@ -464,6 +468,14 @@ Algunas opciones tienen un nombre alternativo, más claro dentro de un caso:
 
 `app.mock` responde una petición antes de que llegue a la red. La ruta se escribe `MÉTODO /ruta`; sin método coincide con cualquiera, y se compara por contenido (con `^` al principio, como expresión regular).
 
+Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con el JSON que respondió antes de que la app lo lea. Sirve para cambiar un campo de una respuesta real sin escribirla entera:
+
+```yaml
+- app.mock: { route: "GET /api/user", patch: { can_serve: "no" } }
+```
+
+Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo.
+
 `times` limita cuántas peticiones contesta la regla y tiene que ser un entero desde 1. Para que conteste todas las que coincidan, no lo pongas. `times: 0` se rechaza, al ejecutar y con `--dry-run`, porque esa regla no contestaría ninguna. Si una regla nunca coincidió, al final de la ejecución aparece con el motivo más probable: su `times`, un cliente HTTP nativo que las reglas no contestan, o un reinicio o relanzamiento entre el mock y la petición.
 
 Una regla que pone un caso dura hasta que el caso termina, en cualquier destino: si dentro del caso se reinicia la app (por ejemplo, una macro de inicio de sesión que llama al `reset` de la app), la regla sigue. Cada caso empieza y termina sin reglas. Una regla puesta a mano con `lynkeus mock` sí se pierde cuando un host reinicia la app, salvo que sea `--sticky`.
@@ -510,6 +522,17 @@ Los **fixtures** son los datos de prueba que un caso prepara en el backend: un u
 | todo lo demás | Llega al servidor tal como está escrito. |
 
 Antes del primer caso, Lynkeus le pregunta al servidor qué fixtures responde. Si un caso nombra uno que no está en esa lista, se rechaza antes de ejecutar nada, en lugar de fallar a la mitad con el backend ya modificado. El protocolo completo está en la guía de [Fixtures](/es/guides/fixtures/).
+
+Un fixture puede ir en cualquier lugar de `steps`, no solo en `setup`. Entre dos pasos de la app se ejecuta en ese momento: sirve para avanzar el backend mientras la app muestra una pantalla, por ejemplo aprobar una solicitud que la app muestra como pendiente. La app ve el cambio la próxima vez que consulta al backend: al refrescar, al volver a abrir la pantalla o tras `app.relaunch`. `assert` y `exec` también van en `steps`.
+
+```yaml
+steps:
+  - app.wait: Application.Pending
+  - approve_application: { user: u }
+  - app.press: "#refresh"
+  - app.wait: Application.Approved
+  - assert: { user: u, path: application.status, equals: approved }
+```
 
 Si el proyecto no declara `cases.fixtures`, un paso así falla con `<nombre> is not a step Lynkeus has, and the project declares no fixtures (cases.fixtures in lynkeus.config.json)`.
 
@@ -743,7 +766,11 @@ Una **interrupción** es algo que la app puede poner en medio de cualquier paso:
 | `do` | Los pasos que la resuelven. Pueden ser macros. |
 | `unless` | Opcional. Una expresión regular, sin distinción de mayúsculas. Si el valor del paso en curso coincide, ese paso trata justamente de la interrupción y se deja en paz. |
 
-Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, mientras un `app.wait` espera y otra vez justo cuando termina cualquier `app.wait`, sea de una ruta, de una petición o de un tiempo fijo. Es al terminar una espera cuando más suele aparecer la hoja que una pantalla abre al llegar. Esa última revisión no toca una interrupción que la propia espera nombró. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
+Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, en cada vistazo de un `app.wait` (más o menos una vez por segundo) y otra vez justo cuando termina cualquier `app.wait`, sea de una ruta, de una petición o de un tiempo fijo. Es al terminar una espera cuando más suele aparecer la hoja que una pantalla abre al llegar. Mientras corren los pasos `do` de una interrupción no busca otras. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
+
+Un paso que nombra el `see` de una interrupción (esperarla, pulsarla, comprobarla) o cuyo valor coincide con su `unless` se ocupa de ella, y Lynkeus no la toca en ningún vistazo de ese paso. Así, que se dispare o no nunca depende de cuánto tardó en aparecer. Cuidado con lo que abarca `unless`: `"unless": "pin"` también coincide con una espera de `Profile.ChangePin`.
+
+Cada vez que una interrupción se ejecuta, la salida del caso lo anota (`⤷ cases.interruptions[0] (#unlock-keypad) was on screen: ran app.unlock`). Y si el paso falla, el error agrega entre paréntesis qué interrupción se ejecutó durante él, o cuál estaba en pantalla y quedó sin tocar, y por qué.
 
 En el ejemplo, `unless: "keypad"` evita un ciclo: un caso que prueba el teclado de desbloqueo con `app.press: "#unlock-keypad-1"` no se interrumpe a sí mismo.
 

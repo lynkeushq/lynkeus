@@ -13,3 +13,5 @@
 ```
 
 `when` runs a block only if the case passed that parameter (or `"x=value"`), `unless` the opposite, `on` keeps it to one target; `do` is one step or a list.
+- A failing step inside a macro or an `app.run` flow is named: `in app.pin step 1/2 …, in keypad.json step 3/3 waitFor …`.
+- Fixtures, `assert` and `exec` also run between app steps (move the backend on while a screen is open, then refresh).
