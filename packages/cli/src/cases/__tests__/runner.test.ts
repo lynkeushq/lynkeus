@@ -1242,19 +1242,22 @@ test('a request wait no request matches names the closest the app made; a whole-
   assert.deepEqual(splitRoute('^GET .*/v3/cards(\\?.*)?$'), ['GET', '^.*/v3/cards(\\?.*)?$']);
   assert.deepEqual(splitRoute('post /api/x'), ['POST', '/api/x']);
   assert.deepEqual(splitRoute('^/api/x$'), ['*', '^/api/x$']);
+  assert.deepEqual(splitRoute('^(PUT|POST|PATCH) .+/cards/.+pin.*'), ['PUT|POST|PATCH', '^.+/cards/.+pin.*']);
+  assert.deepEqual(splitRoute('(?:put|post) /cards/*/pin'), ['PUT|POST', '/cards/*/pin']);
   const made = [
     { id: 1, method: 'GET', url: 'http://x/api/v3/card/42', status: 200, startedAt: 0 },
     { id: 2, method: 'GET', url: 'http://x/api/points', status: 200, startedAt: 0 },
   ];
   assert.deepEqual(closestRequests('GET /api/v3/cards', made), ['GET /api/v3/card/42', 'GET /api/points']);
   const c = parseCase(
-    '---\nid: t\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "^GET .*/api/point(s)?$", timeoutMs: 100 }\n  - app.wait: { request: "GET /api/cards", timeoutMs: 100 }\n',
+    '---\nid: t\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "^GET .*/api/point(s)?$", timeoutMs: 100 }\n  - app.wait: { request: "GET /api/cards", timeoutMs: 100 }\n  - app.wait: { request: "^(POST|GET) .+/point.*", timeoutMs: 100 }\n',
     't.md',
   );
   const { base } = fakeApp();
   const report = await runCase(c, { base, config, fixtures, continue: true });
   assert.equal(report.steps[1]!.status, 'passed', report.steps[1]!.error);
   assert.match(report.steps[2]!.error!, /^no 2xx GET \/api\/cards within 100 ms; no request the app made matches it, the closest: GET \/api\/points$/);
+  assert.equal(report.steps[3]!.status, 'passed', report.steps[3]!.error);
 });
 
 test('a mark made by hand holds across the actions after it until a step has looked for a request', async () => {

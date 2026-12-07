@@ -860,13 +860,14 @@ const sightingNote = (trail: Trail | undefined): string => {
 
 /**
  * `METHOD /path` as its method and route; a bare path is any method's. A whole line written as one regular expression
- * (`^GET .+/cards$`) is its method and a regex of the path: the `^` belongs to the line, not to the method.
+ * (`^GET .+/cards$`) is its method and a regex of the path: the `^` belongs to the line, not to the method. Several
+ * methods are an alternation, `^(PUT|POST) .+/pin` or `(?:PUT|POST) /pin`, answered as `PUT|POST`.
  */
 export const splitRoute = (wanted: string): [method: string, route: string] => {
-  const parts = /^(\^?)([A-Za-z]+|\*)\s+(\S.*)$/.exec(wanted.trim());
+  const parts = /^(\^?)([A-Za-z]+|\*|\((?:\?:)?[A-Za-z]+(?:\|[A-Za-z]+)*\))\s+(\S.*)$/.exec(wanted.trim());
   if (!parts) return ['*', wanted.trim()];
   const [, anchored, method, route] = parts;
-  return [method!.toUpperCase(), anchored && !route!.startsWith('^') ? `^${route}` : route!];
+  return [method!.replace(/^\((?:\?:)?|\)$/g, '').toUpperCase(), anchored && !route!.startsWith('^') ? `^${route}` : route!];
 };
 
 const requestMatches = (event: RequestRecord, wanted: string, status?: number): boolean => {
@@ -878,7 +879,7 @@ const requestMatches = (event: RequestRecord, wanted: string, status?: number): 
   } catch {
     pathname = event.url.split('?')[0]!;
   }
-  if (method !== '*' && event.method.toUpperCase() !== method!.toUpperCase()) return false;
+  if (method !== '*' && !method.split('|').includes(event.method.toUpperCase())) return false;
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
   const normalizedRoute = route!.replace(/\/+$/, '') || '/';
   if (!pathMatches(normalizedPath, normalizedRoute)) return false;
