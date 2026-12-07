@@ -185,11 +185,11 @@ Relaunch the app and wait for the agent
 |---|---|
 | `--clean` | run the app's reset command first, if it is attached |
 
-### `lynkeus why [target] [--route <Route>] [--case <id>] [--on <lane>]`
+### `lynkeus why [target] [--route <Route>] [--case <id>] [--run <run>] [--on <lane>]`
 
 Why the last thing failed: screen, requests and trace read as rules
 
-Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. `--case <id>` explains the last failure of that case instead, from any run this process kept: on an MCP server several agents share, the last run may be another agent's. Give it what you were looking for to read the app now and sharpen the answer.
+Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. `--case <id>` explains the last failure of that case instead, from any run this process kept: on an MCP server several agents share, the last run may be another agent's. `--run <name or folder>` reads an earlier run from its folder (a name under .lynkeus/runs, or an `--out` folder): its last failed case, or with `--case` that case's failure there. Give it what you were looking for to read the app now and sharpen the answer.
 
 | Argument | |
 |---|---|
@@ -199,6 +199,7 @@ Runs by itself after a failed press, wait, type, swipe or nav. With no target it
 |---|---|
 | `--route <Route>` | the route that was expected |
 | `--case <id>` | explain the last failure of this case (its id), from any run kept here |
+| `--run <run>` | explain a failure of an earlier run, read from its folder's cases.jsonl: a name under .lynkeus/runs or a folder (with case, that case's failure there) |
 | `--on <lane>` | the lane to explain: ios, android, fastsim:ios, fastsim:android, headless (default: the last run's last failed case, else the attached app) |
 
 ### `lynkeus lint [--strict] [--no-contrast] [--save <file>] [--baseline <file>]`

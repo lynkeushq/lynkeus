@@ -151,7 +151,7 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 |---|---|---|---|
 | `target` | objetivo | obligatorio, salvo que des `testId` o `text` | Lo que se pulsa. |
 | `testId` | texto | ninguno | En lugar de `target`: el `testID` del control, sin `#`. |
-| `text` | texto | ninguno | En lugar de `target`: el texto del control. |
+| `text` | texto | ninguno | En lugar de `target`: el texto del control. Si además das `target` o `testId`, busca ese texto dentro de ese objetivo, como hace `within`: `{ target: "#card-0", text: "Pagar" }` pulsa el botón Pagar de la primera tarjeta. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
 | `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. Con `testId`, busca un pedazo del `testID`: `{ testId: "-account-0", contains: true }` pulsa `savings-account-0-item`. Un texto nunca se compara con un `testID`, y si las palabras solo aparecen en uno, el error te lo indica. |
@@ -171,6 +171,8 @@ Si el control sigue tapado cuando se acaba la espera, el paso falla en vez de pu
 Un punto en coordenadas (`app.press: "390,450"`) se pulsa tal cual: no se busca, no se desplaza la página ni se espera a que nada lo destape, aunque lo cubra algo (el fondo de un menú lateral, por ejemplo). Si un paso tarda más de 3 s en encontrar su objetivo, pase o no, el caso lo anota entre sus advertencias con el tiempo que tardó.
 
 Sin `target`, `testId` ni `text`, el paso falla con `app.press needs a target`.
+
+Si la pantalla tiene peticiones en curso, el toque espera hasta 1,5 s a que terminen. Cuando llega la respuesta la pantalla se vuelve a dibujar, y un toque que cae justo en ese momento puede dar en un control que se está reemplazando y no hacer nada. Si una pantalla sigue cargando pasado ese tiempo (porque consulta el servidor todo el rato, por ejemplo), en ese caso ya no se la vuelve a esperar. Y si el toque igual cayó mientras cargaba y después no pasó nada (ni pantalla nueva, ni petición nueva, ni un texto distinto), las advertencias del caso lo dicen, y si falla el paso siguiente, el error empieza por ese toque.
 
 ### `app.type`
 
@@ -248,7 +250,7 @@ Con una ruta o un objetivo:
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
 | `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. Un nombre con punto, como `Welcome.Main`, siempre es una ruta. La pantalla que se ve en ese momento ya cuenta como ruta conocida, aunque todavía no haya mapa de rutas porque nadie corrió `crawl`. No se combina con `gone`. |
-| `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
+| `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar, medido con el reloj real. En Lynkeus FastSim el reloj de la app se adelanta mientras anima o duerme, y antes una espera de 15 s podía vencer a los pocos cientos de milisegundos; ya no. |
 
 En un simulador o emulador, después de que aparece la ruta el paso espera a que la pantalla termine de entrar. La transición nativa no pasa por React, así que no hay render que la muestre: el paso termina cuando la app lleva medio segundo sin renderizar. Si la pantalla sigue renderizando sin moverse (un saldo que va subiendo, por ejemplo), alcanza con que todos los elementos sigan en el mismo lugar durante ese medio segundo y no haya nada cargando. Nunca espera más de 8 s.
 
@@ -260,7 +262,7 @@ Con una petición:
 | `status` | número | cualquier `2xx` | El estado HTTP esperado. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
 
-Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. También puedes escribir la línea entera como una sola expresión, con el método adelante: en `^GET .+/cards$`, `GET` es el método y lo que sigue es la expresión de la ruta. `app.see` con `request` funciona igual.
+Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. También puedes escribir la línea entera como una sola expresión, con el método adelante: en `^GET .+/cards$`, `GET` es el método y lo que sigue es la expresión de la ruta. Para aceptar varios métodos, sepáralos con `|` entre paréntesis: `^(PUT|POST|PATCH) .+/cards/.+/pin` coincide con cualquiera de los tres. `app.see` con `request` funciona igual.
 
 Si la espera vence, el error explica por qué no encontró nada. Cuando la petición sí llegó, pero antes del paso desde el que se cuenta, lo dice: `GET /v1/cards answered 200 before the action before this step began`. Suele pasar con una pantalla que carga sus datos al abrirse: espera lo que esos datos muestran, o pon `app.requests: mark` antes del paso que la abre. Cuando ninguna petición de la app coincide con lo escrito, el error lista las más parecidas que sí hizo, para que una ruta mal tipeada se vea enseguida.
 
@@ -294,7 +296,8 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 | `status` | número | cualquier respuesta | Con `request`: la petición respondió con ese estado. `status: 0` comprueba justamente una petición que no tuvo respuesta. |
 | `answered` | booleano | `true` | Con `request`: con `false` alcanza con que la petición se haya enviado, tenga respuesta o no. |
 | `event` | texto | ninguno | La app envió un evento de analítica con ese nombre. |
-| `props` | objeto | ninguno | Con `event`: el evento lleva estas propiedades con estos valores. |
+| `props` | objeto | ninguno | Con `event`: el evento lleva estas propiedades con estos valores. Sin `event` el paso falla, porque `props` es de un evento de analítica y no dice nada de un control. |
+| `enabled` | booleano | ninguno | Con `target` o `testId`: `false` comprueba que el control está y está deshabilitado; `true`, que está habilitado. |
 | `layer` | booleano o texto | ninguno | `true`: hay una capa abierta sobre la pantalla (un modal, una hoja). `false`: no hay ninguna. Un texto: hay una capa abierta cuyo `testID` lo contiene. |
 | `value` | texto | ninguno | Lo que tiene escrito un campo de texto. Con `target`: ese campo o el campo que tiene dentro. Solo: algún campo de la pantalla. Compara el valor entero; con `contains: true` alcanza con una parte. Solo lee campos de texto: la prop `value` de otro componente, como un código QR, no se ve. En el host sin pantalla el campo muestra lo que dice su prop `value`, así que en un campo no controlado puede no aparecer lo que se tecleó. |
 | `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
@@ -308,7 +311,8 @@ Dos comportamientos que conviene conocer:
 - En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Dentro de una hoja inferior o de un modal nunca sube más de lo que bajó, porque si el scroll de la hoja pasa de su borde superior la hoja se cierra. Si aun así la búsqueda cierra la hoja o cambia de pantalla, el paso se detiene ahí y el fallo muestra la pantalla como estaba antes de buscar. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`. Headless calcula la pantalla solo de forma aproximada y no se desplaza: ahí, un paso con `scroll: false` sobre algo que su cálculo deja fuera de la ventana queda como no soportado.
 - Ahí no cuenta lo que una persona no puede ver: un elemento tapado por una vista que la app no lista (un encabezado, una vista nativa) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
 - Distinto es el caso de un elemento que tiene encima un control que la app sí lista, por ejemplo un pressable transparente sobre una tarjeta. Se sigue viendo, así que el paso pasa. Eso sí, las advertencias del caso dicen qué lo tapa (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), porque un toque ahí caería en ese control.
-- Una clave que el paso no lee es un error, tanto al correr como en `--dry-run`. Antes, `app.see: { testId: continue-button, disabled: true }` pasaba con el botón activo o inactivo; ahora falla con `app.see has no disabled`. `app.see` no mira el estado de un control: para eso está `app.wait: { target: "#continue-button", enabled: true }`, que espera a que el control esté, esté activo y reciba toques. `app.event` hace lo mismo con lo que no sea `name`, `props`, `sdk`, `absent` o `timeoutMs`.
+- Una clave que el paso no lee es un error, tanto al correr como en `--dry-run`. Antes, `app.see: { testId: continue-button, disabled: true }` pasaba con el botón activo o inactivo; ahora falla con `app.see has no disabled`. Lo mismo `props` (o `sdk`) sin `event`: `app.see: { testId: continue-button, props: { disabled: true } }` antes no comprobaba nada. El estado de un control se mira con `enabled`, por ejemplo `app.see: { testId: continue-button, enabled: false }`, y `app.wait: { target: "#continue-button", enabled: true }` espera a que el control esté, esté activo y reciba toques. `app.event` hace lo mismo con lo que no sea `name`, `props`, `sdk`, `absent` o `timeoutMs`.
+- Para buscar, el paso desliza por una franja de la ventana donde ni el comienzo ni el final del gesto caen sobre un control o una lista que se mueve de costado, así el arrastre no se toma como un toque sobre una tarjeta. Si aun así la búsqueda saca a la app de la pantalla (otra ruta, o se cerró la hoja en la que buscaba), el paso falla ahí mismo y dice adónde fue: `scrolling to look for it left Services.Apps (now on TV.Main), so the search stopped there`. `app.press` se detiene igual.
 - La búsqueda con desplazamiento se rinde tras dos deslizamientos seguidos que no mueven nada. Así, una pantalla que no se desplaza, o en la que solo cambia un contador o un carrusel que avanza solo, no recibe decenas de deslizamientos antes de que el paso falle.
 
 ### `app.nav`
@@ -550,7 +554,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 
 | Parámetro | Qué hace |
 |---|---|
-| `path` | Obligatorio. La ruta del campo, con puntos: `a.b.0.c`. Un número es una posición en una lista. `a.*.b` reúne el campo `b` de cada elemento de la lista `a`. |
+| `path` | Obligatorio. La ruta del campo, con puntos: `a.b.0.c`. Un número es una posición en una lista. `a.*.b` reúne el campo `b` de cada elemento de la lista `a`. Terminada en `length`, da cuántos elementos tiene una lista (o cuántos caracteres un texto): `{ path: accounts.length, equals: 2 }`. |
 | un comparador | Obligatorio. Uno de la tabla de abajo. |
 | todo lo demás | Se le pasa al fixture de inspección, con las mismas reglas de `refs` que cualquier fixture. |
 
@@ -561,7 +565,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 | `gte` | El valor es un número mayor o igual. |
 | `lte` | El valor es un número menor o igual. |
 | `includes` | El texto contiene al esperado. En una lista, algún elemento lo contiene. |
-| `matches` | El valor, como texto, coincide con la expresión regular. |
+| `matches` | El valor, como texto, coincide con la expresión regular. Una lista o un objeto se lee como su JSON: `["usd","eur"]`, `{"state":"approved"}`. |
 | `present` | Con `true`, el campo existe y no es `null`. |
 | `absent` | Con `true`, el campo no existe o es `null`. |
 

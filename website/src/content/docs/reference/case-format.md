@@ -166,7 +166,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 |---|---|---|---|
 | `target` | target | required, unless `testId` or `text` is given | What to press. A plain string value is the target. |
 | `testId` | string | | In place of `target`: the element with that `testID`. Since 0.3.0. |
-| `text` | string | | In place of `target`: the element with that text. Used only when neither `target` nor `testId` is given. Since 0.3.0. |
+| `text` | string | | In place of `target`: the element with that text. With `target` or `testId`: the element with that text inside that target, as `within` reads it, so `{ target: "#card-0", text: "Pay" }` presses the Pay button of the first card. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. With `testId`: press the first element whose `testID` contains it, such as `{ testId: "-account-0", contains: true }` for `savings-account-0-item`. A text never matches a `testID`; when only a `testID` holds the words, the error says so and shows this form. |
@@ -186,6 +186,8 @@ A target still covered once the wait for it to clear has run out fails the step 
 A point (`app.press: "390,450"`) is pressed where it is: the step does not look for it, scroll or wait for anything to clear, whatever covers the point (a drawer's overlay, say). A step that spends more than 3 s finding its target, passed or not, is named in the case's warnings with the time, so a slow target shows up before it slows the whole suite.
 
 A step that names nothing to press fails with `app.press needs a target`.
+
+While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first.
 
 ### `app.type`
 
@@ -266,13 +268,13 @@ Waits for something. The value decides for what.
 | `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. The swipe goes straight up or down the page and starts off any carousel. A target on another page of a horizontal pager (tabs swiped sideways, a carousel of slides) is looked for down this page first, since the same control may be further down it; then the pager is dragged a page at a time towards the target, up to 10 pages. When that does not bring it, the step fails with a note to open that page first. |
 | `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. |
 | `status` | number | any 2xx | With `request`: the status the answer must have. |
-| `timeoutMs` | number (ms) | `10000` | Give up after this long. |
+| `timeoutMs` | number (ms) | `10000` | Give up after this long, on the wall clock. On Lynkeus FastSim the app's own clock runs ahead while it animates or sleeps; a wait no longer runs out after a few hundred real milliseconds there. |
 
 On a simulator or emulator, a wait for a route also lets the new screen finish arriving: a native transition draws nothing React renders, so the step ends once the app has gone 0.5 s without rendering. A screen that keeps rendering in place, such as a balance that counts up, ends it once every element has stayed where it was for that long and nothing is loading. Either way the wait stops after 8 s.
 
 A trailing slash does not matter when a request is matched: `GET /api/items` meets a call to `/api/items/`.
 
-A path that changes with each run (an id in the middle) takes wildcards: `*` stands for one segment or part of one, `**` for any number of segments. `GET /api/v3/orders/*/status` meets `/api/v3/orders/8812/status`, and `GET /api/v3/**/receipt` meets any receipt under `/api/v3/`. A path that starts with `^` is a regular expression on the whole path, as in [`app.mock`](#mocked-answers). A whole line written as one regular expression, `^GET .+/cards(\?.*)?$`, is read as its method and a regular expression on the path. The same holds for `app.see: { request }`.
+A path that changes with each run (an id in the middle) takes wildcards: `*` stands for one segment or part of one, `**` for any number of segments. `GET /api/v3/orders/*/status` meets `/api/v3/orders/8812/status`, and `GET /api/v3/**/receipt` meets any receipt under `/api/v3/`. A path that starts with `^` is a regular expression on the whole path, as in [`app.mock`](#mocked-answers). A whole line written as one regular expression, `^GET .+/cards(\?.*)?$`, is read as its method and a regular expression on the path. Several methods are written as an alternation: `^(PUT|POST|PATCH) .+/cards/.+/pin` matches any of the three. The same holds for `app.see: { request }`.
 
 A `request` counts only the requests the app started after the previous acting step began, so an earlier screen's request to the same path does not pass for the one you mean. A screen that loads its data as it opens has often been answered before the wait for it begins: wait for what the data puts on screen, or put [`app.requests`](#apprequests) before the step that opens the screen to mark further back. When such a wait runs out, the error says so:
 
@@ -321,7 +323,8 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | `status` | number | any answer | With `request`: the status the answer must have. `status: 0` checks for a request that got no answer. |
 | `answered` | boolean | `true` | With `request`: `false` accepts a request that was only sent, answered or not. |
 | `event` | string | | The app must have reported this analytics event. |
-| `props` | object | | With `event`: properties the event must carry. Values are compared as text. |
+| `props` | object | | With `event`: properties the event must carry. Values are compared as text. Without `event` the step fails: `props` checks an analytics event, never a control. |
+| `enabled` | boolean | | With `target` or `testId`: `false` checks that the control is there and disabled, `true` that it is enabled. |
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser, so this step checks the URL the app asked to open. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. With `text`, any text that contains the words keeps the step failing, so `{ text: "Card", absent: true }` fails while "Card settings" is on screen; the failure names that text. To check that one element went away, name it by `testId`. |
@@ -331,9 +334,9 @@ On a device, and on a host that lists only what its window shows, `app.see` look
 
 There, what a person cannot see does not count: an element under a view the app does not list (a header, a native view), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. An element under a control the app lists, such as a transparent pressable laid over a card, is still in view, so the step passes. The case's warnings then name what covers it (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), because a press would land on that control. `absent` still asks only whether the app lists it.
 
-A key the step does not read is an error, in a run and in a dry run: `app.see: { testId: continue-button, disabled: true }` fails with `app.see has no disabled`, where it used to pass whatever the button's state. `app.see` checks no state; `app.wait: { target: "#continue-button", enabled: true }` waits until a control is present, enabled and taking touches. `app.event` refuses keys outside its own (`name`, `props`, `sdk`, `absent`, `timeoutMs`) the same way.
+A key the step does not read is an error, in a run and in a dry run: `app.see: { testId: continue-button, disabled: true }` fails with `app.see has no disabled`, where it used to pass whatever the button's state. So does `props` (or `sdk`) without `event`: `app.see: { testId: continue-button, props: { disabled: true } }` checked nothing before. A control's state is checked with `enabled`: `app.see: { testId: continue-button, enabled: false }`. `app.wait: { target: "#continue-button", enabled: true }` waits until a control is present, enabled and taking touches. `app.event` refuses keys outside its own (`name`, `props`, `sdk`, `absent`, `timeoutMs`) the same way.
 
-A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
+A scroll search swipes in a column of the window where neither end lands on a control or a list that scrolls sideways, so a drag is not taken as a tap on a tile. If a search still leaves the screen (another route, or the sheet it searched closed), the step fails there, naming where the app went: `scrolling to look for it left Services.Apps (now on TV.Main), so the search stopped there`. `app.press` stops the same way. A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
 
 ### `app.nav`
 
@@ -601,7 +604,7 @@ Reads the backend through the `inspect` fixture (or the one named in `cases.insp
 
 | Parameter | Type | Meaning |
 |---|---|---|
-| `path` | string | Required. Where to look in the answer, with dots: `orders.0.status`. A number indexes a list. `list.*.field` collects `field` from every item of the list. |
+| `path` | string | Required. Where to look in the answer, with dots: `orders.0.status`. A number indexes a list. `list.*.field` collects `field` from every item of the list. `list.length` is how many items the list holds (and a text's length): `{ path: accounts.length, equals: 2 }`. |
 | One matcher | | Required. See the table below. |
 | Anything else | any | Sent to the `inspect` fixture as its params, after `cases.refs`. |
 
@@ -612,7 +615,7 @@ Reads the backend through the `inspect` fixture (or the one named in `cases.insp
 | `gte: x` | Is a number greater than or equal to `x`. |
 | `lte: x` | Is a number less than or equal to `x`. |
 | `includes: x` | Contains `x` as text. For a list: some item contains it. |
-| `matches: "regex"` | Matches the regular expression. |
+| `matches: "regex"` | Matches the regular expression. A list or an object is matched as its JSON (`["usd","eur"]`, `{"state":"approved"}`). |
 | `present: true` | Exists. |
 | `absent: true` | Does not exist. |
 

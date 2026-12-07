@@ -268,68 +268,68 @@
     "now": "8af1c859266a8dc5"
   },
   "detect/empty/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "eab17e5e9a296c45"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "9694b97cca8b76eb"
   },
   "detect/expo app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "975bf28098d32c3c"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "575dcf87080b0cf1"
   },
   "detect/node package, no react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "41df54db7c0756a1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "ae315aef958663f5"
   },
   "detect/pubspec.yaml app beside a broken package.json/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "928ba16c790a561a"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "1fb5956c57027151"
   },
   "detect/pubspec.yaml app beside a package.json without react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "928ba16c790a561a"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "1fb5956c57027151"
   },
   "detect/pubspec.yaml app with a tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "3ee3c1651de79cf4"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "ff8c362cccacd638"
   },
   "detect/pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "8d907562efa65297"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "9daf4c8dffdb99d7"
   },
   "detect/pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "8d907562efa65297"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "9daf4c8dffdb99d7"
   },
   "detect/pubspec.yaml package without an sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "8d907562efa65297"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "9daf4c8dffdb99d7"
   },
   "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "8d907562efa65297"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "9daf4c8dffdb99d7"
   },
   "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "928ba16c790a561a"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "1fb5956c57027151"
   },
   "detect/react-native beside a pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "928ba16c790a561a"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "1fb5956c57027151"
   },
   "detect/react-native dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "41df54db7c0756a1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "ae315aef958663f5"
   },
   "detect/react-native dev dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "41df54db7c0756a1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "ae315aef958663f5"
   },
   "detect/react-native peer dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "41df54db7c0756a1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "ae315aef958663f5"
   },
   "detect/react-native with tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification",
-    "now": "840d8ac6e3e3313b"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "516987e21de4699a"
   },
   "wire/compare-run-frames": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",

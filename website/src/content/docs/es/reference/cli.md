@@ -306,7 +306,7 @@ Vuelve a abrir la app y espera a que el agente se conecte.
 ### `lynkeus why`
 
 ```bash
-lynkeus why [target] [--route <Route>] [--on <lane>] [--case <id>]
+lynkeus why [target] [--route <Route>] [--on <lane>] [--case <id>] [--run <run>]
 ```
 
 Explica por qué falló lo último que intentaste. Lee la pantalla, las últimas peticiones y la traza, y les aplica una serie de reglas: el objetivo está tapado, la sesión venció, el backend respondió 500. Las reglas sobre el backend (5xx, 401, 403, 429) leen solo lo que el servidor respondió: una respuesta que dio un mock tuyo no se le atribuye al backend.
@@ -315,11 +315,15 @@ Se ejecuta solo después de un `press`, `wait`, `type`, `swipe` o `nav` que fall
 
 Sin argumentos, `why` se ocupa del último caso que falló en el `case run` más reciente, sin importar dónde corrió: en un host de FastSim, en el host headless o en un simulador, emulador o teléfono. La respuesta empieza por ese carril (`[FastSim iOS]`) y muestra lo que la corrida leyó en el momento del fallo; el host que levantó la corrida ya no existe cuando preguntas. Si después de la corrida diste un comando tú (`press`, `wait`), `why` vuelve a hablar de ese comando y de la app conectada. Si la última corrida no tuvo fallos, lo dice, en vez de rescatar un fallo anterior.
 
-Un servidor MCP lo comparten todos los agentes de una sesión, subagentes incluidos. Por eso "la última corrida" puede ser la de otro agente. Con `--case <id>` (`case` por MCP), `why` explica la última falla de ese caso en cualquier corrida que el proceso tenga guardada, y `--on` la limita a un carril. Si el caso pasó la última vez que corrió, la respuesta lo dice.
+Un servidor MCP lo comparten todos los agentes de una sesión, subagentes incluidos. Por eso "la última corrida" puede ser la de otro agente. Con `--case <id>` (`case` por MCP), `why` explica la última falla de ese caso en cualquier corrida que el proceso tenga guardada, y `--on` la limita a un carril. Si el caso pasó la última vez que corrió, la respuesta lo dice y sugiere `--run` para mirar la corrida en la que falló.
+
+Con `--run <run>`, `why` lee una corrida anterior desde lo que dejó escrito: el nombre de una carpeta de `.lynkeus/runs` o la carpeta que se pasó en `--out`. Toma el último caso que falló en esa corrida (o, con `--case`, el último intento fallido de ese caso) y muestra lo que la corrida guardó: la pantalla, las peticiones, los errores de la app y el motivo. Sirve aunque el servidor MCP se haya reiniciado, y para una corrida que lanzó otro proceso.
 
 Si lo que falta es un importe (`$500`) y en pantalla hay otro en la misma moneda, `why` nombra el más cercano: `"$500" is not on screen; "$50.00001738" (#balance) is (the amount may have changed)`. Una pantalla que muestra algo así recibió sus datos, de modo que ahí no se proponen los errores propios de la app como causa más probable.
 
 Cuando un texto desapareció y nada en pantalla se le parece (`"Log Out"` pasó a `"Sign Out"`), `why` ofrece los controles del mismo tipo que son nuevos en la pantalla, primero el más cercano a donde estaba el anterior si Lynkeus guardó su marco (`.lynkeus/screens`): `maybe it is now: "Sign Out" (button, same place)`.
+
+Si el control que se buscaba ya no está y en pantalla hay un `testID` que difiere en pocas letras (`#activity-button` en lugar de `#activities-button`), o su texto cambió, eso va primero en la respuesta (`the testID may have been renamed`), antes que cualquier error que la app haya reportado mientras tanto. Antes, un error sin relación con el paso se quedaba con la primera línea.
 
 `why` le echa la culpa a una petición fallida solo si tiene que ver con la pantalla. Si falló antes de que la app llegara ahí (antes del último cambio de ruta o del toque que la llevó), la nombra como probablemente ajena, para no culpar a una llamada de una pantalla anterior.
 
@@ -335,6 +339,7 @@ Si el caso que falló cambió desde la última vez que pasó en ese carril, la r
 |---|---|
 | `--route <Route>` | La ruta que esperabas. |
 | `--case <id>` | Explica la última falla de ese caso, de cualquier corrida guardada, en lugar de la de la última corrida. |
+| `--run <run>` | Explica una falla de una corrida anterior leyendo su carpeta: un nombre dentro de `.lynkeus/runs` o una ruta. Con `--case`, la falla de ese caso en esa corrida. |
 | `--on <lane>` | Qué carril explicar: `ios`, `android`, `fastsim:ios`, `fastsim:android` o `headless`. Sirve cuando la corrida pasó por varios, o cuando dos apps comparten el puerto. |
 
 Las reglas que aplica están en [Solución de problemas](/es/troubleshooting/).
@@ -406,6 +411,8 @@ Lo que hace depende del proyecto:
 | Expo con expo-router | Escribe un `index.js` que monta el agente y después carga el enrutador, y apunta `main` de `package.json` a ese archivo. |
 
 El agente se instala con el gestor de paquetes del proyecto (el del archivo de bloqueo que encuentre; en Expo, `npx expo install`). Como el agente trae código nativo, hay que compilar la app de nuevo después, y arrancar Metro con `--reset-cache`.
+
+Una versión preliminar de Lynkeus siempre es más nueva que la antigüedad mínima que pide Yarn (`npmMinimalAgeGate`), así que Yarn la rechaza. Cuando eso pasa con la versión preliminar de este mismo CLI, `init` agrega `lynkeus-agent` y `lynkeus-headless` a `npmPreapprovedPackages` en `.yarnrc.yml`, sin tocar el resto del archivo, vuelve a instalar y avisa qué cambió. La excepción vale solo para esos dos paquetes. Conviene subir el archivo al repositorio para que CI también pueda instalarlos. Con una versión normal, o con otro gestor de paquetes, `init` no cambia nada y te dice qué excepción agregar.
 
 El token queda en `.lynkeus/token`, fuera de git. El CLI, el servidor MCP y el plugin de Babel lo leen de ahí, así que no hace falta definir `LYNKEUS_TOKEN` en cada terminal; si la variable existe, gana sobre el archivo.
 
@@ -1301,7 +1308,7 @@ Corre los casos guardando todo lo que una persona revisa (una captura después d
 
 Por debajo es `case run --out <carpeta> --screenshots --video`, en los destinos que diga `--on` (igual que en [`case run`](#lynkeus-case-run)), en la app conectada, o sin pantalla con `--host`. La corrida queda en `.lynkeus/runs/evidence/<hora>` salvo que `--out` diga otra cosa, y ahí mismo se guarda la respuesta completa de la corrida en `answer.txt`.
 
-Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas reducidas y numeradas por paso, lo bastante liviana para que un agente la lea en lugar de las capturas (requiere `sharp`, que se instala por defecto donde compila).
+Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas reducidas y numeradas por paso, lo bastante liviana para que un agente la lea en lugar de las capturas (requiere `sharp`, que se instala por defecto donde compila). Si un caso se reintentó, cada intento queda en su carpeta (el segundo en `<caso>.2/`), con su propia hoja de contacto y su propia película; antes, las capturas del primer intento terminaban guardadas junto a las del reintento. La respuesta muestra solo las primeras capturas marcadas, y `answer.txt` las tiene todas, de todos los intentos. La cuenta de capturas marcadas que da la respuesta también incluye todos los intentos.
 
 Los casos corren de a uno. Con `--jobs <n>` corren varios a la vez, como en `case run --jobs`, cada uno en su propio host; por eso hace falta `--on` con un destino de FastSim o headless, o `--host`. Un simulador o emulador incluido en `--on` sigue corriendo de a un caso.
 
@@ -1396,7 +1403,7 @@ La cifra se calcula sobre las pantallas a las que una persona puede llegar. Las 
 
 Si tres o más archivos de casos abren su `setup` o sus pasos con los mismos pasos de la app (dos como mínimo; da igual el orden de las claves, los espacios y `timeoutMs`), termina con un aviso: qué casos, cuántos pasos y la entrada para `cases.macros` que los reúne en un paso. Si una macro declarada ya tiene esos pasos, el aviso la nombra. Sin repetición no hay aviso.
 
-Si menos del 80 % de las pantallas se alcanzan caminando, en lugar de las listas simples termina con qué recorrer después, empezando por lo más barato. Cada línea junta las pantallas sin tocar o alcanzadas con un salto que están a uno, dos o tres toques de una misma pantalla a la que ya se llega caminando (si todavía no hay casos, de `cases.start` o de la primera pantalla), según el grafo de rutas y los caminos que registró `crawl`, y nombra la macro que deja la app en esa pantalla. Debajo de `walk it:` da, para cada una, los toques que llevan hasta ella desde una pantalla caminada, los mismos que da [`map plan --to <Ruta>`](#lynkeus-map-plan). No escribe ningún caso. Al final van las pantallas a las que no se conoce camino: `crawl` desde una pantalla cubierta encuentra los toques, y las que necesitan datos o un estado del backend que no puedes generar son las que hay que informar. La última línea recuerda que `smoke` abre todas las pantallas en una sola ejecución, para cuando solo importa que cada una abra. Con `--json` lo mismo va en `next`. Después vienen las pantallas que parecen depender de un estado del backend. Para cada una dice qué petición de las últimas corridas (la de `smoke` más reciente o los pasos de las corridas de casos más nuevas) respondió con error o sin nada que mostrar, como `[]` o un objeto con todas sus listas vacías, sea en esa pantalla o en una cuyo archivo la abre. También sugiere los fixtures cuyo nombre, resumen o `produces` comparten las palabras menos comunes de la pantalla, de sus archivos y de esa petición. Es una suposición que conviene revisar con `fixtures describe`; en `--json` va bajo `needs`.
+Si menos del 80 % de las pantallas se alcanzan caminando, en lugar de las listas simples termina con qué recorrer después, empezando por lo más barato. Cada línea junta las pantallas sin tocar o alcanzadas con un salto que están a uno, dos o tres toques de una misma pantalla a la que ya se llega caminando (si todavía no hay casos, de `cases.start` o de la primera pantalla), según el grafo de rutas y los caminos que registró `crawl`, y nombra la macro que deja la app en esa pantalla. Debajo de `walk it:` da, para cada una, los toques que llevan hasta ella desde una pantalla caminada, los mismos que da [`map plan --to <Ruta>`](#lynkeus-map-plan). No escribe ningún caso. Al final van las pantallas a las que no se conoce camino: `crawl` desde una pantalla cubierta encuentra los toques, y las que necesitan datos o un estado del backend que no puedes generar son las que hay que informar. La última línea recuerda que `smoke` abre todas las pantallas en una sola ejecución, para cuando solo importa que cada una abra. Con `--json` lo mismo va en `next`. Después vienen las pantallas que parecen depender de un estado del backend. Para cada una dice qué petición de las últimas corridas (la de `smoke` más reciente o los pasos de las corridas de casos más nuevas) respondió con error o sin nada que mostrar, como `[]` o un objeto con todas sus listas vacías, sea en esa pantalla o en una cuyo archivo la abre. También sugiere los fixtures cuyo nombre, resumen o `produces` comparten las palabras menos comunes de la pantalla, de sus archivos y de esa petición. Es una suposición que conviene revisar con `fixtures describe`; en `--json` va bajo `needs`. Cuando el texto corta una lista, dice cuántas faltan y cómo verlas todas: con `--json`, o por MCP pasándole `json: true` a la herramienta `case_coverage`, que devuelve el mismo objeto.
 
 | Opción | Qué hace |
 |---|---|
@@ -1811,7 +1818,7 @@ API_URL=http://127.0.0.1:3000/ npx lynkeus headless start
 lynkeus headless init [--entry <file>] [--component <App.tsx>] [--api-env <NAME>] [--auto] [--force] [--no-install]
 ```
 
-Escribe el archivo de entrada del host: los mocks por defecto y la entrada propia de tu app (`registerRootComponent` o `AppRegistry`). La barrera de red del host, no la entrada, mantiene a la app lejos de los hosts que no son locales.
+Escribe el archivo de entrada del host: los mocks por defecto y la entrada propia de tu app (`registerRootComponent` o `AppRegistry`). La barrera de red del host, no la entrada, mantiene a la app lejos de los hosts que no son locales. Si Yarn frena una versión preliminar de Lynkeus por su antigüedad mínima, la aprueba en `.yarnrc.yml` y vuelve a instalar, igual que [`init`](#lynkeus-init).
 
 | Opción | Qué hace |
 |---|---|
@@ -1874,6 +1881,8 @@ Sirve los comandos como herramientas MCP por la entrada y salida estándar, para
 | `--full` | Sirve todos los comandos. Cuesta bastante más tokens por turno. |
 
 La guía [Agentes de IA](/es/guides/ai-agents/) explica cómo conectarlo.
+
+Cada herramienta recibe las opciones de su comando por nombre (`timeout`, `what`). También acepta los nombres con que se escriben en un paso de un caso: `timeoutMs` en lugar de `timeout` y, en las herramientas cuyo primer argumento es un objetivo (`wait`, `press`), `target` o `testId`. Así, `wait { target: "#pay", timeoutMs: 8000 }` funciona tal como se escribiría en el caso.
 
 ### `lynkeus help`
 

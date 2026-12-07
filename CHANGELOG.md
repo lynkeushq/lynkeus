@@ -4,6 +4,7 @@
 
 ### Breaking
 
+- `app.see` with `props` (or `sdk`) but no `event` fails, in a run and in `--dry-run`: `props` checks an analytics event's properties, so `app.see: { testId: pay, props: { disabled: true } }` passed whatever the button's state. Check a control's state with `enabled: false`, below.
 - `app.mock` with `times: 0` (and `lynkeus mock --times 0`) is refused, in a run and in `--dry-run`: such a rule answered no request. Leave `times` out for a rule with no limit.
 - A case that calls, through `app.call` or a macro, a command the app's source never registers with `qa.register` fails before its first step (`the app registers no command X (its source registers a, b, …)`), in a run and in `--dry-run`. It used to run until that step. Register the command or drop the step; a source that builds names at run time is not checked.
 - `lynkeus relay` forwards every path and every request header except hop-by-hop ones by default; pass `--prefix <path>` to limit the paths and `--headers <list>` to limit the headers.
@@ -29,6 +30,15 @@
 
 ### Added
 
+- `app.see: { target, enabled: false }` (or `true`) checks that a control is there and disabled (or enabled).
+- `lynkeus why --run <run>` (`run` over MCP) explains a failure of an earlier run from its folder: a name under `.lynkeus/runs` or an `--out` folder; with `--case`, that case's failure there. It works after the MCP server restarted.
+- `case_coverage` over MCP takes `json: true` and answers the whole result as JSON; a list the text cuts short says so.
+- MCP tools take a case step's spelling of an argument: `timeoutMs` for `timeout`, and `target` or `testId` for a tool whose first argument is a target (`wait { target, timeoutMs }`).
+- `app.press: { target, text }` presses that text inside the target, as `within` does. It was refused.
+- `assert` reads `path: list.length` (a list's or a text's length), and `matches` reads a list or an object as its JSON.
+- A request in `app.wait` and `app.see` written as one regular expression takes several methods: `^(PUT|POST|PATCH) .+/pin`.
+- With Yarn, `init` and `headless init` let this CLI's own pre-release through `npmMinimalAgeGate` themselves: they add `lynkeus-agent` and `lynkeus-headless` to `npmPreapprovedPackages` in `.yarnrc.yml` (nothing else, keeping the file), install again and say so. They used to stop and name the setting.
+- On FastSim, a request header that carries a native value the host does not know (`X-BundleVersion: undefined`, which a FastSim kit newer than 2026.12.06 logs) is listed after the run, under the failed case and in `why`, with the `nativeMocks` entry that sets it. A constant read as `undefined` is said to reach such requests; older kits' `readAs` values read as before.
 - `cases.knownNoise` in `lynkeus.config.json`: words or `/regex/` that a reason `why` or a failure gives may hold (a third-party host the host has no network for, a native HTTP client the app depends on), and native values a run reads unanswered. Those reasons are left out and counted in one line, and those native values are not listed after the run.
 - `contains: true` with a `testId` in `app.see` and `app.press` finds the element whose testID holds it (`{ testId: "-account-0", contains: true }`). A text that only a testID holds fails saying so.
 - `lynkeus mock <route> --patch <json>` and `app.mock: { route, patch }` let the request reach the server and merge the object into the JSON body of its answer (objects key by key, anything else replaces), so a case changes one field of a real answer. The agent does it in the app on every target (`netpatch`, lynkeus-agent 0.7.7); a request it changed is marked `patched`, and a patch that changed nothing is a warning with the reason.
@@ -94,6 +104,10 @@
 
 ### Changed
 
+- A press on a screen with requests in flight waits up to 1.5 s for them to land first (once per screen that keeps polling). A press that still came while the screen loaded and changed nothing (no new screen, request or text) is a warning, and the next step's failure names it.
+- `why` ranks a testID a few letters off the one sought (`the testID may have been renamed`) and a changed text ahead of an error the app reported meanwhile.
+- `case run` names each screen cases grouped as failing alike stopped on, where it gave the first case's screen for all.
+- A scroll search swipes in a column of the window clear of controls and sideways lists, so a drag is not taken as a tap on a tile.
 - `cases.interruptions` fire the same way whenever the thing they clear comes up. A step that names an interruption's `see` (a wait for it, a see, a press on it) leaves it alone at every look; a wait for it used to clear it when it came up after the wait's first second. Each time one runs, the case's output says so (`⤷ cases.interruptions[0] (#unlock) was on screen: ran app.unlock`). A step that fails says which ran during it, or which was on screen and left alone because the step names it or matches its `unless`.
 - A step of a flow (`app.run`) that fails is named in the case's failure, as a macro's is (`in app.passcode step 1/2 app.run …, in keypad.json step 3/3 waitFor …: …`); `lynkeus run` answers the same line.
 - A request wait or `app.see { request }` that finds none says when a matching request answered before the step before it began (requests count only from there), and when no request the app made matches, the closest ones it did make.
@@ -123,6 +137,10 @@
 
 ### Fixed
 
+- `evidence` keeps each attempt of a retried case in its own folder (`<case>.2/` for the retry), each with its own contact sheet and film; the first attempt's frames were filed under the retry. `answer.txt` holds every flagged frame of every attempt, and the answer's count of flagged frames agrees with it.
+- Waits on FastSim are held to the wall clock: the app's clock runs ahead there, and a wait could give up after a few hundred real milliseconds of its `timeoutMs`. When the agent's deadline passes early, it is asked again for the time left.
+- A request regular expression whose method is an alternation (`^(PUT|POST) /x`) never matched: the method was read as a word.
+- An `app.see` or `app.press` scroll search that leaves the screen (another route, or the sheet it searched closed) stops there and says where the app went, instead of searching on the new screen.
 - `assert` with `includes` given an object matches it field by field against the record (or each record of a list). It used to compare both as "[object Object]", so any object passed.
 - `evidence` with a case file that does not exist answers `✗ evidence: no such case file: …` and says no case ran. It used to answer that no report.html was written and that no frame looked wrong.
 - `why` with `case` always gives the screen at the failure and the failing step's own cause, as the run read them, before its reasons. A reason said before in the session still folds to one line, but the answer is never only that line.
