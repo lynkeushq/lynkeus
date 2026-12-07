@@ -156,18 +156,29 @@ const sameKind = (sought: string, texts: string[]): string[] => {
  * When nothing closer says what happened, the controls on screen that come nearest to the sought one (shared words,
  * edits), or the first few when none does, so the reader need not ask for the screen.
  */
+// Words that say what kind of control an id names, not which: `#card-limits-button` is nearer `#limits-item` than
+// `#header-back-button`.
+const CONTROL_WORDS = new Set(['button', 'btn', 'item', 'input', 'field', 'icon', 'view', 'container', 'row', 'cell', 'label', 'link', 'wrapper', 'touchable', 'pressable']);
+const telling = (all: Set<string>): Set<string> => {
+  const kept = new Set([...all].filter((w) => !CONTROL_WORDS.has(w)));
+  return kept.size ? kept : all;
+};
+
 const nearestControls = (sought: string, els: Element[]): { near: boolean; renamed: boolean; named: string[] } => {
   const want = fold(sought);
-  const wanted = words(want);
+  const wanted = telling(words(want));
   const controls = els.filter((el) => (!el.hidden || el.hidden === 'inert') && el.kind !== 'scroll' && (el.text ?? el.accessibilityLabel ?? el.testId));
   const named = (el: Element) =>
     `${el.testId ? `#${el.testId}` : JSON.stringify(clip(el.text ?? el.accessibilityLabel!))}${el.kind === 'text' ? '' : ` (${el.kind})`}`;
+  const wordsOf = (el: Element) => [el.text, el.accessibilityLabel, el.testId].map((t) => (t ? telling(words(fold(t))) : undefined));
+  // A shared word many controls hold (`card` on a card screen) says less than one only a single control holds.
+  const holders = new Map([...wanted].map((w) => [w, controls.filter((el) => wordsOf(el).some((h) => h?.has(w))).length]));
   const score = (el: Element) =>
     Math.max(
-      ...[el.text, el.accessibilityLabel, el.testId].flatMap((t) => {
+      ...[el.text, el.accessibilityLabel, el.testId].flatMap((t, i) => {
         if (!t) return [0];
-        const have = words(fold(t));
-        const shared = [...wanted].filter((x) => have.has(x)).length;
+        const have = wordsOf(el)[i]!;
+        const shared = [...wanted].filter((x) => have.has(x)).reduce((n, x) => n + 1 / Math.max(1, holders.get(x) ?? 1), 0);
         return [closeness(fold(t), want), shared ? shared / Math.max(wanted.size, have.size) : 0];
       }),
     );

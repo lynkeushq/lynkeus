@@ -345,6 +345,22 @@ test('a missing item whose kind is on screen says the case points at another ite
   assert.ok(!rules(explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Log Out' } })).includes('same-kind'));
 });
 
+test("a missing control's nearest ones share the words that say which control, not the kind it is", () => {
+  const s = screen(
+    [
+      el({ kind: 'button', testId: 'header-back-button' }, 0),
+      el({ kind: 'button', testId: 'header-chat-button' }, 1),
+      el({ kind: 'button', testId: 'show-card-details' }, 2),
+      el({ kind: 'button', testId: 'freeze-card-item' }, 3),
+      el({ kind: 'button', testId: 'limits-item' }, 4),
+    ],
+    'Card.Main',
+  );
+  const found = explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'card-limits-button' } });
+  assert.match(found.find((f) => f.rule === 'on-screen' || f.rule === 'renamed-id')?.message ?? '', /nearest there: #limits-item \(button\)/);
+  assert.doesNotMatch(found.map((f) => f.message).join('\n'), /header-back-button/);
+});
+
 test('a missing control names the nearest ones on screen, so why needs no verbose', () => {
   const s = screen(
     [el({ kind: 'button', text: 'Log Out' }, 0), el({ kind: 'text', text: 'Welcome' }, 1), el({ kind: 'button', text: 'Settings' }, 2)],
