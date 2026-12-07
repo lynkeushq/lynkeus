@@ -99,6 +99,8 @@ export type Command = {
   mcpDetails?: string;
   /** Flag defaults over MCP when they differ from the terminal's: a walk an agent did not ask to be long stays short. */
   mcpDefaults?: Record<string, number | string | boolean>;
+  /** Over MCP the tool takes `json: true` and answers its structured result (the CLI's `--json`) instead of its text. */
+  mcpJson?: boolean;
   /** Runnable from a session line (default: when it needs the app or the graph). */
   session?: boolean;
   /** The usage line, when the generated one would mislead. */

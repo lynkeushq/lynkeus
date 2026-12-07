@@ -157,7 +157,32 @@ export const schemaFor = (c: Command) => {
     if (p.required) required.push(key);
   }
   for (const [name, f] of Object.entries(c.flags ?? {})) if (!c.mcpOmit?.includes(name)) properties[identifier(name)] = propertyFor(f, c.mcpDefaults?.[name]);
+  if (c.mcpJson) properties.json = { type: 'boolean', description: 'answer the whole result as JSON (the lists in full) instead of the text' };
   return { type: 'object' as const, properties, ...(required.length ? { required } : {}) };
+};
+
+/**
+ * A tool's arguments as a case step spells them, read as the tool's own: `timeoutMs` for `timeout`, `target` (or a
+ * `testId`) for the target the tool calls `what`. A model that writes cases calls the tools with the step's words.
+ */
+export const stepSpelling = (c: Command, given: Record<string, unknown>): Record<string, unknown> => {
+  const known = Object.keys(schemaFor(c).properties);
+  const input = { ...given };
+  if ('timeoutMs' in input && !known.includes('timeoutMs') && known.includes('timeout') && !('timeout' in input)) {
+    input.timeout = input.timeoutMs;
+    delete input.timeoutMs;
+  }
+  const first = c.positionals?.[0] ? identifier(c.positionals[0].name) : undefined;
+  if (first && first !== 'target' && c.positionals![0]!.help.includes('#testId') && !(first in input)) {
+    if (typeof input.target === 'string' && !known.includes('target')) {
+      input[first] = input.target;
+      delete input.target;
+    } else if (typeof input.testId === 'string' && !known.includes('testId')) {
+      input[first] = `#${input.testId}`;
+      delete input.testId;
+    }
+  }
+  return input;
 };
 
 /** Back to an argv, so the same runtime serves both surfaces. */
@@ -254,7 +279,7 @@ export const serve = async (session: Session, options: { full?: boolean } = {}) 
     if (request.params.name === 'app_locale' && locale) return text(locale);
     const c = byName.get(request.params.name);
     if (!c) return { ...text(`✗ no tool ${request.params.name}`), isError: true };
-    const input = (request.params.arguments ?? {}) as Record<string, unknown>;
+    const input = stepSpelling(c, (request.params.arguments ?? {}) as Record<string, unknown>);
     // An argument the tool does not take is dropped by argvFor; a run would then go on without it (every case
     // instead of the one named), so it is refused, with what the tool does take.
     const known = Object.keys(schemaFor(c).properties);
@@ -280,9 +305,12 @@ export const serve = async (session: Session, options: { full?: boolean } = {}) 
     // The app it drives changed since the last answer, or another app on the port is turned away: said once.
     const note = c.needs === 'app' && !r.lane ? ctx.appNote?.() : undefined;
     const noted = (said: string) => (note ? `(${note})\n${said}` : said);
+    const structured = c.mcpJson && input.json === true && r.json !== undefined;
     const answer = r.error
       ? `✗ ${fromLane(lane, noted(r.error))}${r.why ? `\n\nwhy:\n${r.why}` : ''}`
-      : fromLane(lane, noted(r.text || (r.json !== undefined ? JSON.stringify(r.json, null, 2) : 'ok')));
+      : structured
+        ? JSON.stringify(r.json, null, 2)
+        : fromLane(lane, noted(r.text || (r.json !== undefined ? JSON.stringify(r.json, null, 2) : 'ok')));
     notePrinted(answer);
     if (r.error) return { ...text(answer), isError: true };
     const body = text(answer);

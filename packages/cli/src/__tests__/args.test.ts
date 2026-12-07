@@ -240,3 +240,16 @@ test('os language takes the app, as the CLI flag does', () => {
   assert.ok(language?.flags?.app);
   assert.ok(!language.mcpOmit?.includes('app'));
 });
+
+test("over MCP a tool takes a case step's spelling, and case coverage answers its whole result as JSON when asked", async () => {
+  const { stepSpelling } = await import('../mcp/server.js');
+  const { coverageCommands } = await import('../commands/coverage.js');
+  const wait = driveCommands.find((c) => c.name === 'wait')!;
+  assert.deepEqual(argvFor(wait, stepSpelling(wait, { target: 'Pay.Success', timeoutMs: 15000 })), ['wait', 'Pay.Success', '--timeout', '15000']);
+  assert.deepEqual(argvFor(wait, stepSpelling(wait, { testId: 'done' })), ['wait', '#done']);
+  assert.deepEqual(stepSpelling(wait, { what: 'Home', timeout: 1 }), { what: 'Home', timeout: 1 });
+  const coverage = coverageCommands.find((c) => c.name === 'case coverage')!;
+  assert.equal(schemaFor(coverage).properties.json?.type, 'boolean');
+  assert.deepEqual(argvFor(coverage, { json: true }), ['case', 'coverage']);
+  assert.equal(schemaFor(wait).properties.json, undefined);
+});

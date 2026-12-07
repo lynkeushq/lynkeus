@@ -293,6 +293,7 @@ export const coverageCommands = [
     needs: 'graph',
     session: false,
     mcp: 'core',
+    mcpJson: true,
     run: async (ctx) => {
       const read = coverageFor(ctx, ctx.flags.seen);
       if (typeof read === 'string') return { text: read, code: 1 };
@@ -357,7 +358,7 @@ export const coverageCommands = [
         // The ranked list below names them, by where they are reached from: not listed twice.
         `${uncovered.length} screen${uncovered.length === 1 ? '' : 's'} no case touches${uncovered.length && !next ? ':' : ''}`,
         ...(next ? [] : uncovered.slice(0, 30).map((r) => `  ${r}`)),
-        ...(!next && uncovered.length > 30 ? [`  … ${uncovered.length - 30} more (--json)`] : []),
+        ...(!next && uncovered.length > 30 ? [`  … ${uncovered.length - 30} more (all of them: --json, or json: true over MCP)`] : []),
         ...(coverage.navigators.length ? [`not counted, navigators whose screens are counted instead: ${coverage.navigators.join(', ')}`] : []),
         ...describeLeftOut(reach, told),
       ];
