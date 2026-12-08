@@ -28,8 +28,8 @@
     "now": "94d025072022a332"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away.",
-    "now": "d376d5ff97119c7e"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "f1d44ec9828ba834"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -60,12 +60,12 @@
     "now": "d16bb231e0ad20fe"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first",
-    "now": "5cc58af95e3dbd70"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "0103419521aca3eb"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first",
-    "now": "52ff705db71e8da9"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "8319c25cfcb529cb"
   },
   "surface/help/evidence": {
     "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.",

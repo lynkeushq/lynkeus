@@ -1202,8 +1202,9 @@ Opciones para ejecutar en paralelo:
 |---|---|
 | `--jobs <n>` | Cuántos casos a la vez, cada uno en su propio host. Requiere `--ports`. Por defecto `1`. Un caso con `exclusive: true` en su encabezado corre solo: [más abajo](#casos-que-corren-solos). |
 | `--ports <list>` | El puerto del driver para cada job, separados por comas: es adonde se conecta su host. |
-| `--host-command <command>` | Un comando que arranca un host nuevo para cada caso y lo detiene después. `{port}` se reemplaza por el puerto al que se conecta el host, `{job}` por el número de job y `{seed}`, `{locale}`, `{time-zone}` y `{epoch}` por los [datos de arranque](#datos-de-arranque) de la ejecución (vacíos si no los fijaste). |
+| `--host-command <command>` | Un comando que arranca un host nuevo para cada caso y lo detiene después. `{port}` se reemplaza por el puerto al que se conecta el host, `{job}` por el número de job, `{lynkeus}` por esta misma CLI y `{seed}`, `{locale}`, `{time-zone}` y `{epoch}` por los [datos de arranque](#datos-de-arranque) de la ejecución (vacíos si no los fijaste). Con `{lynkeus}`, `LYNKEUS_PORT={port} {lynkeus} headless start` funciona aunque el proyecto no tenga `lynkeus` instalado, por ejemplo cuando corre con `npx -y lynkeus@…`. |
 | `--keep-hosts` | Con `--host-command`: en lugar de un host por caso, arranca el host de cada job una sola vez y lo conserva para todos los casos del job. Antes de cada caso lo revisa y lo arranca de nuevo si terminó, si su app dejó de contestar o si su heap pasó de `--host-heap`. Un caso que falló porque su host murió lo dice. Con Lynkeus FastSim cada caso sigue teniendo su propio host. |
+| `--fresh-hosts` | Arranca un host headless para cada caso. Sin esta opción, `--host` y `--on headless` conservan el host de cada job y lo reinician entre casos, pero lo que la app guarda a nivel de módulo (un store, una caché, una bandera que se fija al importar) pasa al caso siguiente. Es más lento. Si un caso falla en un host conservado después de que otro corrió ahí, la corrida lo avisa y sugiere esta opción. |
 | `--host-timeout <ms>` | Cuánto puede tardar en conectarse un host que arranca la ejecución, conservado o de un solo caso (un host headless primero compila la app, y eso es lo lento). Si no se conecta a tiempo, su job termina y los casos que faltaban no corren. Por defecto `600000`. |
 | `--in-order` | Con `--jobs`: toma los casos en el orden dado, en lugar de empezar por los más largos. |
 | `--ahead <n>` | Prepara hasta esa cantidad de `setup` por adelantado mientras otros casos corren. `0` significa ninguno. Por defecto `0`. |
@@ -1222,7 +1223,7 @@ lynkeus case run --out run --screenshots --video --push
 
 # Cuatro casos a la vez, cada uno en su host
 lynkeus case run --jobs 4 --ports 8123,8124,8125,8126 \
-  --host-command 'LYNKEUS_PORT={port} npx lynkeus headless start'
+  --host-command 'LYNKEUS_PORT={port} {lynkeus} headless start'
 ```
 
 Si mezclas opciones que dependen unas de otras, el comando lo dice y no ejecuta nada. Estos son los mensajes:

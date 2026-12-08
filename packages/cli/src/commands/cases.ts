@@ -265,9 +265,11 @@ export const resetSharedHost = async (base: Base, log: (line: string) => void): 
   }
 };
 
+/** This same CLI as a command line: `{lynkeus}` in a host command, so a host started by `npx -y lynkeus@…` matches it. */
+const selfCli = (): string => `${JSON.stringify(process.execPath)} ${JSON.stringify(process.argv[1] ?? 'lynkeus')}`;
+
 /** The command a run uses to start a headless host of its own on a port: this same CLI, so the host matches it. */
-export const selfHeadlessCommand = (): string =>
-  `LYNKEUS_PORT={port} ${JSON.stringify(process.execPath)} ${JSON.stringify(process.argv[1] ?? 'lynkeus')} headless start`;
+export const selfHeadlessCommand = (): string => `LYNKEUS_PORT={port} ${selfCli()} headless start`;
 
 /** A host command that starts a headless host (ours, `npx lynkeus headless start`, …), whose agent is always on. */
 export const startsHeadless = (command: string | undefined): boolean => command !== undefined && /\bheadless(\s+start)?\b/.test(command);
@@ -499,14 +501,18 @@ const prepareAhead = async (cases: Case[], o: PrepareOptions): Promise<{ made: n
 const spawnHost = (command: string, port: number, job: number, cwd: string, env: NodeJS.ProcessEnv, launch?: RunLaunch, logFile?: string): ChildProcess => {
   // The run's own headless hosts (`--host` with jobs) keep a log, as the single `--host` does; a project's command logs where it says.
   const out = logFile ? fs.openSync(logFile, 'w') : 'ignore';
-  const host = spawn('/bin/sh', ['-c', fillLaunch(command.replaceAll('{port}', String(port)).replaceAll('{job}', String(job)), launch)], {
-    cwd,
-    env: { ...env, ...launchEnv(launch) },
-    // stdin stays open for the host's life: a host that serves until its stdin closes stops with the case.
-    // Without a log of its own, its errors are kept here, so an exit says more than its code.
-    stdio: ['pipe', out, typeof out === 'number' ? out : 'pipe'],
-    detached: true,
-  });
+  const host = spawn(
+    '/bin/sh',
+    ['-c', fillLaunch(command.replaceAll('{port}', String(port)).replaceAll('{job}', String(job)).replaceAll('{lynkeus}', selfCli()), launch)],
+    {
+      cwd,
+      env: { ...env, ...launchEnv(launch) },
+      // stdin stays open for the host's life: a host that serves until its stdin closes stops with the case.
+      // Without a log of its own, its errors are kept here, so an exit says more than its code.
+      stdio: ['pipe', out, typeof out === 'number' ? out : 'pipe'],
+      detached: true,
+    },
+  );
   if (typeof out === 'number') {
     fs.closeSync(out);
     lastWords.set(host, () => `exited (${host.exitCode ?? host.signalCode}) (its log: ${logFile})`);
@@ -1052,6 +1058,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
   let loadNote: string | undefined;
+  // Cases that failed on a kept headless host after another case ran on it: what the app keeps in module scope outlives
+  // the reset between cases, and may be why.
+  const afterAnother: string[] = [];
   // An app on a device relaunched to load newer source, said again with the summary.
   let staleJs: string | undefined;
   let freshJs: Promise<boolean> | undefined;
@@ -1073,7 +1082,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       ctx.err(
         '--keep-hosts: each case still gets a FastSim host of its own, as nothing would reset the app a kept one holds (storage, navigation, module scope); --keep-hosts is for headless hosts, which are reset between cases',
       );
-    const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts;
+    const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts && !ctx.flags['fresh-hosts'];
     const headlessHosts = startsHeadless(hostCommand);
     // Beside other targets the run over all of them says it, for all their hosts at once.
     loadNote = !as.target && hostCommand && !dry ? hostsLoadNote(hostsAtOnce(jobs, [cases.length]), 1, undefined, !!ctx.flags.video) : undefined;
@@ -1542,6 +1551,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                   onStep: (p) =>
                     emit({ type: 'step', at: now(), id: c.id, job: index, ...p, ...(before ? { index: p.index + early, steps: p.steps + early } : {}) }),
                 });
+                if (reset && report.result === 'failed') afterAnother.push(c.id);
                 // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
                 if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);
                 const mine = keepHosts ? kept[index] : host;
@@ -1764,6 +1774,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
     ...(loadNote ? [loadNote] : []),
+    ...(afterAnother.length
+      ? [
+          `⚠ ${afterAnother.join(', ')} failed on a headless host another case ran on first: it is reset between cases, but what the app keeps in module scope (a store, a cache, a flag set at import) carries over. If ${afterAnother.length === 1 ? 'it passes' : 'they pass'} alone, run with --fresh-hosts (a host for each case)`,
+        ]
+      : []),
     ...(copiesNote ? [copiesNote] : []),
     ...(nativeHttp ? [`⚠ ${httpKnown ? knownLine(nativeHttp) : nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
@@ -2229,7 +2244,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     // A FastSim host is up in well under a second: one whose app has not come in this long will not come.
     const timeout = t.startsWith('fastsim') && ctx.flags['host-timeout'] === undefined ? { 'host-timeout': FASTSIM_ATTACH_MS } : {};
     // A headless host takes seconds to start and is reset between cases; a FastSim host is started for each case.
-    const keep = t === 'headless' ? { 'keep-hosts': true } : {};
+    const keep = t === 'headless' && !ctx.flags['fresh-hosts'] ? { 'keep-hosts': true } : {};
     return { flags: { ...own(t), 'host-command': command, ...keep, ports: ports.join(','), jobs, ...timeout }, jobs };
   };
   // `ios` and `android` each attach their own platform's app on the same port, side by side (the driver hands each app
@@ -2285,7 +2300,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     if (t === 'headless') {
       const check = (await runtimeAt(ctx.root)).headlessCheck(ctx.root, headlessEntryOf(ctx.root, ctx.config));
       if (!check.ok) return { unavailable: `not set up${check.fix ? `: ${check.fix}` : ''}` };
-      return onHosts(t, `LYNKEUS_PORT={port} ${JSON.stringify(process.execPath)} ${JSON.stringify(process.argv[1] ?? 'lynkeus')} headless start`);
+      return onHosts(t, selfHeadlessCommand());
     }
     const found = await fastsimTarget(ctx.root, {
       bundle: typeof ctx.flags.bundle === 'string' ? ctx.flags.bundle : undefined,
@@ -2439,12 +2454,16 @@ export const caseCommands = [
       ports: { type: 'string', help: 'the driver port of each job, comma-separated: where its host dials in (default: free ones)', value: 'list' },
       'host-command': {
         type: 'string',
-        help: 'starts a fresh host for every case and stops it after; {port} is where the host dials, {job} the job',
+        help: 'starts a fresh host for every case and stops it after; {port} is where the host dials, {job} the job, {lynkeus} this same CLI (LYNKEUS_PORT={port} {lynkeus} headless start)',
         value: 'command',
       },
       'keep-hosts': {
         type: 'boolean',
         help: 'with a headless --host-command: start each job’s host once and keep it for the job’s cases, reset between them, starting it again when it exits, its app stops answering or its heap passes --host-heap percent (a FastSim host is started for every case all the same)',
+      },
+      'fresh-hosts': {
+        type: 'boolean',
+        help: 'start a headless host for every case instead of keeping one per job and resetting it between cases (--host, --keep-hosts, --on headless): slower, but nothing the app keeps in module scope carries over to the next case',
       },
       'host-timeout': {
         type: 'number',

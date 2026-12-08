@@ -1230,8 +1230,9 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--prepared <dir>` | | Where `case prepare` leaves setups made ahead. A case found there skips its setup. |
 | `--jobs <n>` | `1` | How many cases run at once, each on its own host. Needs `--ports`. |
 | `--ports <list>` | | The driver port of each job, comma-separated: where its host dials in. |
-| `--host-command <command>` | | A command that starts a fresh host for every case; Lynkeus stops it afterwards. `{port}` is replaced by the port the host must dial, `{job}` by the job's number, and `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` by the run's [launch facts](#launch-facts) (empty when the run sets none). |
+| `--host-command <command>` | | A command that starts a fresh host for every case; Lynkeus stops it afterwards. `{port}` is replaced by the port the host must dial, `{job}` by the job's number, `{lynkeus}` by this same CLI (so `LYNKEUS_PORT={port} {lynkeus} headless start` works where the project does not install `lynkeus`, as under `npx -y lynkeus@…`), and `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` by the run's [launch facts](#launch-facts) (empty when the run sets none). |
 | `--keep-hosts` | | With `--host-command`: start each job's host once and keep it for that job's cases, instead of a fresh host per case. It is started again before a case when it exited, its app stopped answering, or its heap is past `--host-heap`. A case that failed because its host died says so. A FastSim host (`fastsim-run`) is started for every case anyway, since nothing would reset the app a kept one holds. |
+| `--fresh-hosts` | | Start a headless host for every case instead of keeping one per job and resetting it between cases, as `--host` and `--on headless` do. Slower, but nothing the app keeps in module scope (a store, a cache, a flag set at import) carries over to the next case. A run whose case failed on a kept host after another case ran there says so and names this flag. |
 | `--host-timeout <ms>` | `600000` | How long a host this run starts may take to attach, kept or started for a case (a headless host builds the app first, which is the slow part). One that doesn't attach in time ends its job, and the cases left are not run. |
 | `--in-order` | | With `--jobs`: take the cases in the order given, not the longest first. |
 | `--ahead <n>` | `0` | Make up to this many setups ahead of their cases while others run. `0` makes none. |
@@ -1251,7 +1252,7 @@ A notice that comes back unchanged run after run (a native HTTP client the app d
 ```bash
 lynkeus case run cases/gift.md --host
 lynkeus case run --out run --screenshots --video --push
-lynkeus case run --jobs 2 --ports 8123,8124 --host-command 'LYNKEUS_PORT={port} npx lynkeus headless start'
+lynkeus case run --jobs 2 --ports 8123,8124 --host-command 'LYNKEUS_PORT={port} {lynkeus} headless start'
 ```
 
 #### Progress
