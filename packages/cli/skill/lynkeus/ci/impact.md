@@ -11,4 +11,4 @@ It crosses the screens the diff touches or imports with the screens each case co
 
 A base git cannot diff against (unknown ref, shallow checkout) is an error, never "nothing changed": fetch it (`git fetch --unshallow`) or pass the right `--base`.
 
-The Lynkeus setup itself (the agent's mount, `lynkeus.headless.tsx`, the configuration) is what every case runs with: while it is uncommitted, or missing from the base, a diff against that base reaches every case, and the answer says so (`… changed, which the cases run with (it is not committed …)`). Commit the setup first, on its own branch or the base's, or pass as `--base` a commit that holds it; then only what the change reaches is listed.
+Commit the Lynkeus setup first (agent mount, `lynkeus.headless.tsx`, config): uncommitted or missing from the base, it reaches every case.
