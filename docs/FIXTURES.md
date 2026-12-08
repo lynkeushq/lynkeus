@@ -45,8 +45,18 @@ what it can do:
 ```json
 {
   "protocol": 1,
+  "catalog": [
+    {
+      "name": "set_subscription",
+      "summary": "Puts the user's subscription in a state",
+      "params": { "user": "the user it applies to", "state": "active, expired or grace" },
+      "produces": ["expired subscription", "subscription in grace"],
+      "example": { "state": "expired" }
+    }
+  ],
   "commands": [
     "inspect",
+    "set_subscription",
     {
       "name": "create_user",
       "summary": "A user who can sign in, with the given role and status",
@@ -63,6 +73,15 @@ what it can do:
 ```
 
 - `commands` lists names, descriptions (`FixtureCommand`), or both. A server that lists names only is valid.
+- `catalog` is the way to describe them while `commands` stays a list of names (what older Lynkeus versions read):
+  one entry per command, `{ "name", "summary", "params": { "NAME": "what it is" }, "produces": [...], "example" }`.
+  A param may be a one-line description or a `FixtureParam` object. An entry adds to the command of that name in
+  `commands`, and one `commands` does not name is added. Describe every command: a list of bare names tells a model
+  nothing about which one builds the state a screen needs, and it stops using them.
+- `produces` lists the backend states a command leaves behind, in the words a screen or a request would use (`loan
+  history`, `expired membership`). `case coverage` and `case new` match them, and the summary and name, against the
+  screen's route, the files it imports and the request that answered empty, to suggest a fixture (a hint, never
+  applied by itself).
 - With the list, a case that names a command nobody answers is refused before anything runs, instead of failing
   halfway with the backend already changed.
 - A description lets whoever writes a case (a person, `lynkeus case new`, a model over MCP) choose a setup without
@@ -84,7 +103,8 @@ database's host and name before the first command, and refuse to run inside a we
 
 ```sh
 npx lynkeus fixtures check      # does it answer lynkeus.describe as this page says? changes nothing
-npx lynkeus fixtures describe   # each command, its summary and parameters
+npx lynkeus fixtures describe   # each command, its summary, parameters, what it produces and an example
+npx lynkeus fixtures describe --search subscription   # only the commands about these words
 ```
 
 Both are MCP tools too, so a model writing cases can read what the backend can do. What a server last described

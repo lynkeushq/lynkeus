@@ -66,12 +66,17 @@ export const candidates = (s: Screen, neverPress?: RegExp, backs?: RegExp, close
   });
 };
 
+// A testID or label that calls the control a toggle (`toggle-debug-button`, `notifications-switch`), as a word.
+const TOGGLE_WORDS = /(?:^|[-_.\s])(?:toggle|switch|checkbox|check-box|radio)(?:$|[-_.\s])/i;
+
 /**
  * A control that flips a setting rather than going somewhere: one the agent marks (role switch, checkbox, radio or
- * togglebutton, a checked state), or a row that holds a native switch. What it changes can stay changed on the device.
+ * togglebutton, a checked state, a component named as one), one whose testID or label says so, or a row that holds a
+ * native switch. What it changes can stay changed on the device.
  */
 export const isToggle = (s: Screen, e: Element): boolean => {
   if (e.toggle) return true;
+  if (TOGGLE_WORDS.test(e.testId ?? '') || TOGGLE_WORDS.test(e.accessibilityLabel ?? '')) return true;
   return s.elements.some((inner) => {
     if (inner.kind !== 'switch' && !inner.toggle) return false;
     for (let p = inner.parent; p !== undefined; p = s.elements[p]?.parent) if (p === e.i) return true;

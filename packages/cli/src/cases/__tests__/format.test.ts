@@ -48,6 +48,16 @@ test('a mock route that is a full URL is refused when the case is read, with the
   assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: "POST /login"\n', 'x.md').steps.length, 1);
 });
 
+test('a mock times of 0 is refused when the case is read, saying to leave it out for no limit', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /cards", times: 0, body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock's times is 0: .*whole number from 1\. Leave times out for a rule that answers every matching request/,
+  );
+  assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: 1.5 }\n', 'x.md'), /times is 1\.5/);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: 2 }\n', 'x.md').steps.length, 1);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: "{{n}}" }\n', 'x.md').steps.length, 1);
+});
+
 test('a path reads into lists, and a star collects from every element', () => {
   const json = { accounts: [{ code: 'usd' }, { code: 'eur' }], user: { id: 7 } };
   assert.equal(dig(json, 'accounts.1.code'), 'eur');
@@ -63,13 +73,36 @@ test('a reference alone keeps its type; inside text it is text; a missing one sa
   assert.throws(() => interpolate('{{u.phone}}', scope), /\{\{u\.phone\}\} is empty/);
 });
 
+test('a named random value is one value for the whole case; an unnamed one is drawn at each use', () => {
+  const scope = {};
+  const typed = interpolate('{{random.letters.title}}', scope);
+  assert.match(typed, /^[a-z]{6}$/);
+  assert.equal(interpolate('Title {{random.letters.title}}', scope), `Title ${typed}`);
+  assert.notEqual(interpolate('{{random.digits.code}}', scope), undefined);
+  assert.equal(interpolate('{{random.digits.code}}', scope), interpolate('{{random.digits.code}}', scope));
+  const draws = new Set(Array.from({ length: 5 }, () => interpolate('{{random.letters}}', scope)));
+  assert.ok(draws.size > 1);
+});
+
 test('matchers compare numbers as numbers and lists by any element', () => {
   assert.equal(matches('25.0', { equals: 25 }), true);
   assert.equal(matches('abc', { equals: 'abc' }), true);
   assert.equal(matches(['usd', 'bridge_usd'], { includes: 'bridge' }), true);
+  // An object is matched field by field, never as "[object Object]".
+  const apps = [{ state: 'approved', kind: 'primary' }];
+  assert.equal(matches(apps, { includes: { state: 'approved' } }), true);
+  assert.equal(matches(apps, { includes: { state: 'not_a_state' } }), false);
+  assert.equal(matches({ owner: { id: 7 } }, { includes: { owner: { id: '7' } } }), true);
+  assert.equal(matches(apps, { includes: 'approved' }), true);
   assert.equal(matches(9, { gte: 10 }), false);
   assert.equal(matches(null, { absent: true }), true);
   assert.equal(matches('AUTORIZADO', { matches: '^AUT' }), true);
+  // A list or an object is matched as its JSON, and a path ending in length counts a list.
+  assert.equal(matches(apps, { matches: '"state":"approved"' }), true);
+  assert.equal(matches(['usd', 'eur'], { matches: '^\\["usd","eur"\\]$' }), true);
+  assert.equal(dig({ accounts: [{ id: 1 }, { id: 2 }] }, 'accounts.length'), 2);
+  assert.equal(dig({ name: 'Ana' }, 'name.length'), 3);
+  assert.equal(dig({ accounts: [{ length: 9 }] }, 'accounts.0.length'), 9);
   assert.deepEqual(matcherOf({ path: 'a', equals: 1, user: 'u' }), { equals: 1 });
   assert.equal(matcherOf({ path: 'a' }), undefined);
 });

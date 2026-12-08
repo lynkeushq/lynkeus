@@ -54,6 +54,23 @@ const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[], t
   return moves;
 };
 
+// A control named as the way back (`header-back-button`, "Back", "Go back"): it goes where the app came from.
+const BACK = /(^|[^a-z])(go-?)?back([^a-z]|$)/i;
+
+/**
+ * The edges a plan can rely on. A back control goes where the app came from, which a press seen once records as a fixed
+ * place (`Offer.Intro --#intro-back-button--> Profile.Main`); so does any control that has led from one
+ * place to several. Neither is a way to any one of them.
+ */
+export const fixedEdges = (observed: ObservedEdge[]): ObservedEdge[] => {
+  const places = new Map<string, Set<string>>();
+  for (const e of observed) {
+    const key = `${edgeFrom(e)} ${e.via}`;
+    places.set(key, (places.get(key) ?? new Set()).add(edgeTo(e)));
+  }
+  return observed.filter((e) => !BACK.test(e.via.replace(/^text:/, '')) && (places.get(`${edgeFrom(e)} ${e.via}`)?.size ?? 0) < 2);
+};
+
 /** Breadth-first over places. A bare route as the destination accepts arriving with something open over it. */
 export const plan = (
   graph: ScreenGraph,
@@ -64,7 +81,7 @@ export const plan = (
   o: { triggered?: boolean } = {},
 ): PlanStep[] | null => {
   const byNode = new Map<string, ObservedEdge[]>();
-  for (const e of observed) {
+  for (const e of fixedEdges(observed)) {
     const list = byNode.get(edgeFrom(e));
     if (list) list.push(e);
     else byNode.set(edgeFrom(e), [e]);

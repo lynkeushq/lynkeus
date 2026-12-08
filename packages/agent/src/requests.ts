@@ -1,6 +1,7 @@
 import type { Exchange, RequestRecord } from './protocol';
 import { record as trace } from './trace';
 import { answer, heldCount, holdFor, installNetmock, loseAnswer, mockFor } from './netmock';
+import { installNetpatch, PATCHED_HEADER, patchingFetch, patchResponse, patchXhr } from './netpatch';
 import { redactString, redactText, SENSITIVE, sensitiveKey } from './redact';
 
 const KEEP = 200;
@@ -126,6 +127,7 @@ const track = (method: string, url: string, startedAt = Date.now()) => {
       ms: record.ms,
       error: record.error,
       ...(record.mocked ? { mocked: true } : {}),
+      ...(record.patched ? { patched: true } : {}),
     });
   };
   return { record, finish };
@@ -154,8 +156,9 @@ const trackFetch = (): void => {
       record.request = exchange(headers, init?.body);
     }
     try {
-      const response = await original(input, init);
+      const response = await patchResponse(method, url, await original(input, init));
       if (response.headers?.get?.(MOCKED_HEADER)) record.mocked = true;
+      if (response.headers?.get?.(PATCHED_HEADER)) record.patched = true;
       finish(response.status);
       if (bodies) {
         const headers: Record<string, string> = {};
@@ -181,7 +184,7 @@ const trackFetch = (): void => {
   }) as typeof fetch;
   g.fetch = tracked;
   // What a Node host's fetch-backed XMLHttpRequest sends through: its requests are already counted.
-  (g as { __lynkeusUntrackedFetch?: typeof fetch }).__lynkeusUntrackedFetch = original;
+  (g as { __lynkeusUntrackedFetch?: typeof fetch }).__lynkeusUntrackedFetch = patchingFetch(original);
 };
 
 // In React Native every request, fetch included, goes through XMLHttpRequest.
@@ -214,6 +217,7 @@ const trackXhr = (): void => {
       if (bodies) record.request = exchange(sentHeaders.get(this) ?? {}, args[0]);
       this.addEventListener('loadend', () => {
         if (this.getResponseHeader?.(MOCKED_HEADER)) record.mocked = true;
+        if (this.getResponseHeader?.(PATCHED_HEADER)) record.patched = true;
         finish(this.status);
         if (!bodies) return;
         let body: unknown;
@@ -244,6 +248,10 @@ const trackXhr = (): void => {
       } else if (rule && request && answer(this, rule, request[1])) {
         if (tracked) tracked.mocked = true;
         return;
+      } else if (request) {
+        patchXhr(this, ...request, () => {
+          if (tracked) tracked.patched = true;
+        });
       }
       return send.apply(this, args);
     };
@@ -279,6 +287,7 @@ export const trackRequests = (): void => {
   if (installed) return;
   installed = true;
   installNetmock();
+  installNetpatch();
   if (typeof XMLHttpRequest === 'undefined') {
     trackFetch();
     return;

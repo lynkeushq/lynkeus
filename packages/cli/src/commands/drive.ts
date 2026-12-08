@@ -13,10 +13,11 @@ import { describeFindings, lintScreen } from '../knowledge/lint.js';
 import { leafOf, nestedNavigate, routeChain } from '../knowledge/nesting.js';
 import { describePerf, summarize, visitsFrom } from '../knowledge/perf.js';
 import { coverName } from '../knowledge/why.js';
+import { foldWhy } from '../knowledge/whyNoise.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptFailure, laneLabel, onPhone, platformOf, whyFor, whyScope } from '../runtime.js';
+import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, runFailure, targetLane, whyFor, whyScope } from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -452,10 +453,13 @@ export const driveCommands = [
       ...SCOPE_FLAGS,
       anyOf: { type: 'list', help: 'accept any of these targets (repeatable)', value: 'target' },
       gone: { type: 'boolean', help: 'until it leaves the screen' },
-      scroll: { type: 'boolean', help: 'scroll until it is in the window and not covered (by a tab bar, a header); a pager of tabs is never swiped' },
+      scroll: {
+        type: 'boolean',
+        help: 'scroll until it is in the window and not covered (by a tab bar, a header); a target on another page of a pager turns the pager to it, after this page is scrolled through',
+      },
       enabled: {
         type: 'boolean',
-        help: 'until it is present, enabled and taking touches (a form button that waits on its fields, a pager whose last page has not landed)',
+        help: 'until it is present and enabled too (a form button that waits on its fields); a control is always waited for until it takes touches, as a press needs',
       },
       timeout: { type: 'number', help: 'give up after', default: 10000, value: 'ms' },
       since: { type: 'number', help: 'a trace mark: a route reached after it counts, even if already left', value: 'seq' },
@@ -636,14 +640,20 @@ export const driveCommands = [
     mcp: 'core',
     mcpOmit: ['route'],
     mcpDetails:
-      'Runs by itself after a failed step. With nothing given it explains the last failed case of the last case_run, on whichever lane it ran (FastSim, headless or a device), and names the lane; give what you looked for to read the app now.',
+      "Runs by itself after a failed step. With nothing given it explains the last failed case of the last case_run, on whichever lane it ran (FastSim, headless or a device), and names the lane; give what you looked for to read the app now. One server is shared by every agent of a session (subagents too), so the last run may be another agent's: give case (its id) to explain the last failure of your own case, and run (a run's name or folder) to explain a failure of an earlier run.",
     group: 'drive',
     summary: 'Why the last thing failed: screen, requests and trace read as rules',
     details:
-      'Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. Give it what you were looking for to read the app now and sharpen the answer.',
+      "Runs by itself after a failed press, wait, type, swipe or nav. With no target it explains the last failed case of the last `case run`, on whichever lane it ran (a FastSim host, the headless host, a Simulator, emulator or phone), named in the answer, as the run read it at the failure; after a command of yours, that command. `--case <id>` explains the last failure of that case instead, from any run this process kept: on an MCP server several agents share, the last run may be another agent's. `--run <name or folder>` reads an earlier run from its folder (a name under .lynkeus/runs, or an `--out` folder): its last failed case, or with `--case` that case's failure there. Give it what you were looking for to read the app now and sharpen the answer.",
     positionals: [{ name: 'target', help: `what was expected: Route | ${TARGET_HELP}` }],
     flags: {
       route: { type: 'string', help: 'the route that was expected', value: 'Route' },
+      case: { type: 'string', help: 'explain the last failure of this case (its id), from any run kept here', value: 'id' },
+      run: {
+        type: 'string',
+        help: "explain a failure of an earlier run, read from its folder's cases.jsonl: a name under .lynkeus/runs or a folder (with case, that case's failure there)",
+        value: 'run',
+      },
       on: {
         type: 'string',
         help: `the lane to explain: ${WHY_LANES.join(', ')} (default: the last run's last failed case, else the attached app)`,
@@ -654,12 +664,33 @@ export const driveCommands = [
     run: async (ctx) => {
       const on = ctx.flags.on as string | undefined;
       if (on !== undefined && !WHY_LANES.includes(on)) return { text: `--on takes ${WHY_LANES.join(', ')}, not ${on}`, code: 2 };
+      const caseId = ctx.flags.case as string | undefined;
+      const run = ctx.flags.run as string | undefined;
+      if (run !== undefined) {
+        const read = runFailure(ctx.root, run, caseId, on);
+        if (typeof read === 'string') return { text: read, code: 1 };
+        // Headed by the run's own lane: the app attached here may run on another one.
+        return {
+          text: describeKept(read, true, ctx.config.cases?.knownNoise).replace('(as the run read it at the failure)', `(as ${run} kept it)`),
+          lane: read.target ? targetLane(read.target) : (read.lane ?? run),
+        };
+      }
+      if (caseId !== undefined) {
+        const kept = keptCaseFailure(caseId, on);
+        if (kept && kept !== 'passed') return { text: describeKept(kept, true, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
+        return {
+          text: kept
+            ? `${caseId} passed when it last ran${on ? ` on ${on}` : ''}: there is no failure of it to explain here; an earlier run's failure is read from its folder (run: <name or folder>)`
+            : `no run of ${caseId}${on ? ` on ${on}` : ''} is kept here: run it (case_run), then ask again`,
+          ...(kept ? {} : { code: 1 }),
+        };
+      }
       const asked = ctx.args[0] !== undefined || ctx.flags.route !== undefined;
       // An answer about the last run on a lane is that lane's, not the attached app's.
       const withLane = (text: string) => (on ? { text, lane: HOST_LANE_NAMES[on] ?? on } : text);
       // A FastSim or headless host a run started is gone: what the run read at its last failure is the answer.
       const kept = asked ? undefined : keptFailure(on);
-      if (kept && 'case' in kept) return { text: describeKept(kept), ...(kept.lane ? { lane: kept.lane } : {}) };
+      if (kept && 'case' in kept) return { text: describeKept(kept, false, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
       if (kept) {
         const { cases, lanes, unrun } = kept.passed;
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;
@@ -681,7 +712,7 @@ export const driveCommands = [
         const failed = asked ? keptFailure(on) : undefined;
         if (failed && 'case' in failed)
           return {
-            text: `only a host still running can be read for ${ctx.args[0] ?? `route ${String(ctx.flags.route)}`}; what the run kept of its failure there:\n${describeKept(failed)}`,
+            text: `only a host still running can be read for ${ctx.args[0] ?? `route ${String(ctx.flags.route)}`}; what the run kept of its failure there:\n${describeKept(failed, false, ctx.config.cases?.knownNoise)}`,
             lane: failed.lane ?? HOST_LANE_NAMES[on]!,
           };
         return {
@@ -714,7 +745,9 @@ export const driveCommands = [
         const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
         const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
         const word = ctx.args[0] ? await bareWordOnScreen(base, device, ctx.args[0]) : undefined;
-        const text = [failed, word && `  • ${word}`, read].filter(Boolean).join('\n') || '(no evidence available)';
+        const text =
+          [failed, word && `  • ${word}`, read && foldWhy(read, { noise: ctx.config.cases?.knownNoise })].filter(Boolean).join('\n') ||
+          '(no evidence available)';
         // Named by the app it read: with --on that may not be the app the session drives, whose lane heads answers.
         const lane = on ? laneLabel(device.server.hello, device.info?.type) : undefined;
         return lane ? { text, lane } : text;

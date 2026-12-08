@@ -87,8 +87,47 @@ export const appStamp = (root: string, excluded: string[] = [], watched: string[
   }
   return hash.digest('hex').slice(0, 12);
 };
-/** `version`: what the case ran when these runs were kept (`caseVersion`); another version starts the history again. */
-export type Ledger = Record<string, { runs: number; failed: number; retried: number; last: Outcome[]; version?: string }>;
+/**
+ * `version`: what the case ran when these runs were kept (`caseVersion`); another version starts the history again.
+ * `passed`: its last pass, whatever version that was, with the steps it ran then, so a failure after an edit can say what
+ * the edit changed.
+ */
+export type Ledger = Record<
+  string,
+  { runs: number; failed: number; retried: number; last: Outcome[]; version?: string; passed?: { at: string; version?: string; steps: string[] } }
+>;
+
+const MAX_STEP_CHANGES = 6;
+const clipStep = (step: string) => JSON.stringify(step.length > 90 ? `${step.slice(0, 89)}…` : step);
+
+/** The steps one list has and the other lacks, in order, as a longest common subsequence leaves them. */
+const stepChanges = (before: string[], after: string[]): string[] => {
+  const n = before.length;
+  const m = after.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) lcs[i]![j] = before[i] === after[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && before[i] === after[j]) {
+      i++;
+      j++;
+    } else if (i < n && j < m && lcs[i + 1]![j + 1] === lcs[i]![j]) {
+      out.push(`step ${j + 1} was ${clipStep(before[i]!)}, now ${clipStep(after[j]!)}`);
+      i++;
+      j++;
+    } else if (j < m && (i >= n || lcs[i]![j + 1]! >= lcs[i + 1]![j]!)) {
+      out.push(`step ${j + 1} added: ${clipStep(after[j]!)}`);
+      j++;
+    } else {
+      out.push(`removed ${clipStep(before[i]!)}`);
+      i++;
+    }
+  }
+  return out;
+};
 
 /**
  * What a case runs, as a hash: its steps and the macros they call (from the project's config, which changes without the
@@ -180,8 +219,12 @@ export class Flakes {
   ): void {
     const kept = this.ledger[report.id];
     // Runs of another version of the case (or of a ledger that kept no version) are not this case's history.
-    const entry = kept && (version === undefined || kept.version === version) ? kept : { runs: 0, failed: 0, retried: 0, last: [] };
+    const entry: Ledger[string] =
+      kept && (version === undefined || kept.version === version)
+        ? kept
+        : { runs: 0, failed: 0, retried: 0, last: [], ...(kept?.passed ? { passed: kept.passed } : {}) };
     if (version !== undefined) entry.version = version;
+    if (report.result === 'passed') entry.passed = { at: at.toISOString(), ...(version ? { version } : {}), steps: report.steps.map((s) => s.step) };
     this.ledger[report.id] = entry;
     const broke = report.steps.find((s) => s.status === 'failed');
     const infrastructure = report.result === 'failed' && infrastructureFailure(broke?.error?.split('\n')[0]);
@@ -203,6 +246,21 @@ export class Flakes {
         ...(ran.evidence ? { evidence: true } : {}),
       },
     ].slice(-KEPT);
+  }
+
+  /**
+   * For a case that failed: when its steps (or a macro they call) changed since it last passed, a line saying when that
+   * pass was and which steps differ; undefined when it never passed here or runs what it passed with.
+   */
+  changedSincePass(id: string, version: string, steps: string[]): string | undefined {
+    const passed = this.ledger[id]?.passed;
+    if (!passed?.version || passed.version === version) return undefined;
+    const changes = stepChanges(passed.steps, steps);
+    const when = `${passed.at.slice(0, 16).replace('T', ' ')} UTC`;
+    const what = changes.length
+      ? `${changes.slice(0, MAX_STEP_CHANGES).join('; ')}${changes.length > MAX_STEP_CHANGES ? `; and ${changes.length - MAX_STEP_CHANGES} more` : ''}`
+      : 'its steps read the same, so a macro it calls changed (lynkeus.config.json)';
+    return `this case changed since it last passed here (${when}, version ${passed.version} → ${version}): ${what}. If the edit is what broke it, the edit is where to look first`;
   }
 
   /** Whether the ledger has the case on a Simulator, emulator or phone already. */

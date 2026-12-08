@@ -14,6 +14,6 @@ Reports follow your plan (https://lynkeus.io/pricing); Lynkeus enables FastSim p
 | What a change reaches; coverage | `case_impact`, `case_coverage` | |
 | Backend traces, analytics events | `case_run` with `traces`, `lynkeus events`, `lynkeus funnel check` | OpenTelemetry for traces |
 | Fast, repeatable runs and frames | `fastsim_install`, `fastsim_start` | enabled per organization |
-| Fake the outside | `mock`, `os_deeplink`, `os_language`, `os_appstate`, `call` | |
+| Fake the outside | `mock`, `os_deeplink`, `os_notification`, `os_language`, `os_appstate`, `call` | |
 
-Not covered: physical iPhones, Expo Go, non-React Native apps, load testing. Headless draws no pixels, nor camera, push or WebView content.
+Not covered: physical iPhones, Expo Go, non-React Native apps, load testing. Headless: no pixels, camera, push or WebView.

@@ -52,9 +52,11 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
     return inner.flatMap((s, j) => blockSteps(s, `${where}.do[${j}]`, on));
   }
   const step = stepOf(item, where);
-  const url =
-    step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : (step.value as { route?: unknown } | null)?.route) : undefined;
+  const mock = step.verb === 'app.mock' && step.value && typeof step.value === 'object' ? (step.value as { route?: unknown; times?: unknown }) : undefined;
+  const url = step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : mock?.route) : undefined;
   if (url) throw new Error(`${where}: ${url}`);
+  const times = mockTimesProblem(mock?.times);
+  if (times) throw new Error(`${where}: ${times}`);
   return [{ ...step, ...(outer ? { on: outer } : {}) }];
 };
 
@@ -72,6 +74,18 @@ export const fullUrlRoute = (route: unknown): string | undefined => {
   if (!url) return undefined;
   const path = url[1]!.startsWith('/') ? url[1]! : `/${url[1]}`;
   return `the mock route ${JSON.stringify(route)} is a full URL, and a rule matches a request by its path and query, never its address, so it would match nothing: write ${JSON.stringify(`${method ? `${method} ` : ''}${path}`)} (it matches that path on any host)`;
+};
+
+/**
+ * Why a mock's `times` is refused: it counts the requests the rule answers, so 0 (or less, or a fraction) would let it
+ * answer none and the request would go to the server without a word. Undefined when it is absent or a whole number from 1.
+ */
+export const mockTimesProblem = (times: unknown): string | undefined => {
+  if (times === undefined || times === null) return undefined;
+  // A value filled in at run time (`{{count}}`) is checked when the step runs.
+  if (typeof times === 'string' && times.includes('{{')) return undefined;
+  if (typeof times === 'number' && Number.isInteger(times) && times >= 1) return undefined;
+  return `the mock's times is ${JSON.stringify(times)}: it counts the requests the rule answers, so it must be a whole number from 1. Leave times out for a rule that answers every matching request`;
 };
 
 const stepsOf = (list: unknown, file: string, section: string): Step[] => {
@@ -198,7 +212,9 @@ export const dig = (json: unknown, dotted: string): unknown => {
   }
   let current: unknown = json;
   for (const key of dotted.split('.')) {
-    if (Array.isArray(current)) current = current[Number(key)];
+    // `accounts.length`: how many a list (or a text) holds, as in JavaScript.
+    if (key === 'length' && (Array.isArray(current) || typeof current === 'string')) current = current.length;
+    else if (Array.isArray(current)) current = current[Number(key)];
     else if (current && typeof current === 'object') current = (current as Record<string, unknown>)[key];
     else return undefined;
   }
@@ -226,15 +242,19 @@ export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = 
     const body = macros[step.verb];
     if (!body || within.includes(step.verb)) return [step];
     const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
-    const open = (raw: unknown): unknown[] => {
+    // A block's `on` stays on its steps, joined with the macro step's own as blockSteps joins nested blocks.
+    const open = (raw: unknown, outer?: string): { raw: unknown; on?: string }[] => {
       const entry = raw as Record<string, unknown> | null;
-      return entry && typeof entry === 'object' && 'do' in entry ? (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap(open) : [raw];
+      if (!entry || typeof entry !== 'object' || !('do' in entry)) return [{ raw, on: outer }];
+      const on = typeof entry.on === 'string' ? (outer ? `${outer}&${entry.on}` : entry.on) : outer;
+      return (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap((d) => open(d, on));
     };
     const inner = body.flatMap((raw) => {
-      return open(raw).flatMap((item) => {
+      return open(raw, step.on).flatMap((item) => {
         try {
-          const sub = stepOf(item);
-          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(step.on ? { on: step.on } : {}) }];
+          const sub = stepOf(item.raw);
+          const on = [item.on, sub.on].filter(Boolean).join('&');
+          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(on ? { on } : {}) }];
         } catch {
           return [];
         }
@@ -272,9 +292,15 @@ const random = (kind: string, scope: Scope): string | undefined => {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  if (kind === 'letters') return Array.from({ length: 6 }, () => LETTERS[Math.floor(next() * 26)]).join('');
-  if (kind === 'digits') return Array.from({ length: 6 }, () => Math.floor(next() * 10)).join('');
-  return undefined;
+  // A name after the kind (`letters.title`) is one value for the whole case: typed in one step, checked in another.
+  const [base, name] = kind.split(/\.(.+)/);
+  const kept = name === undefined ? undefined : `~random.${kind}`;
+  if (kept && typeof scope[kept] === 'string') return scope[kept] as string;
+  let drawn: string | undefined;
+  if (base === 'letters') drawn = Array.from({ length: 6 }, () => LETTERS[Math.floor(next() * 26)]).join('');
+  else if (base === 'digits') drawn = Array.from({ length: 6 }, () => Math.floor(next() * 10)).join('');
+  if (kept && drawn !== undefined) scope[kept] = drawn;
+  return drawn;
 };
 
 /** `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. */
@@ -328,6 +354,15 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// An object is held by a record whose fields equal it, key by key (nested objects the same way): as text both would
+// read "[object Object]", and any object would hold any other.
+const holds = (v: unknown, want: unknown): boolean => {
+  if (isRecord(want)) return isRecord(v) && Object.entries(want).every(([k, w]) => (isRecord(w) ? holds(v[k], w) : matches(v[k], { equals: w })));
+  return (isRecord(v) || Array.isArray(v) ? JSON.stringify(v) : String(v ?? '')).includes(String(want));
+};
+
 /** Whether a value read from the backend is what the case said it would be. */
 export const matches = (got: unknown, m: Matcher): boolean => {
   if ('equals' in m) {
@@ -340,7 +375,8 @@ export const matches = (got: unknown, m: Matcher): boolean => {
   if ('lte' in m) return num(got) !== undefined && num(got)! <= (num(m.lte) ?? Number.NaN);
   if ('present' in m) return m.present ? got !== undefined && got !== null : got === undefined || got === null;
   if ('absent' in m) return m.absent ? got === undefined || got === null : got !== undefined && got !== null;
-  if ('includes' in m) return Array.isArray(got) ? got.some((v) => String(v).includes(String(m.includes))) : String(got ?? '').includes(String(m.includes));
-  if ('matches' in m) return new RegExp(m.matches!).test(String(got ?? ''));
+  if ('includes' in m) return Array.isArray(got) ? got.some((v) => holds(v, m.includes)) : holds(got, m.includes);
+  // A list or an object is matched as its JSON: as text it read "a,b" or "[object Object]".
+  if ('matches' in m) return new RegExp(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
   return false;
 };

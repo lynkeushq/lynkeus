@@ -56,3 +56,34 @@ test('a keypad key that never settles fails the step and says why', async () => 
   assert.match(report.steps[0]!.error!, /keypad key #numpad-1-button is moving after 50 ms/);
   assert.deepEqual(pressed, []);
 });
+
+test('a clean launch on a FastSim host resets and relaunches through the host, with no app id', async () => {
+  const calls: string[] = [];
+  const hello = { platform: 'ios', native: true, commands: ['clock', 'relaunch', 'reset'] };
+  const listeners: ((h: unknown) => void)[] = [];
+  const device = {
+    appId: null,
+    server: {
+      connected: true,
+      hello,
+      listen: async () => undefined,
+      on: (event: string, listener: (h: unknown) => void) => {
+        if (event === 'hello') listeners.push(listener);
+      },
+      off: () => undefined,
+      expectBack: () => undefined,
+    },
+    command: async (name: string) => {
+      calls.push(name);
+      if (name === 'relaunch') for (const l of listeners) l(hello);
+      return {};
+    },
+    launchApp: async () => {
+      throw new Error('a host has no app to launch by id');
+    },
+    idle: async () => ({ idle: true }),
+  } as unknown as Device;
+  const report = await runFlow({ name: 'login', steps: [{ launch: { clean: true } }] }, { device });
+  assert.equal(report.ok, true, report.steps[0]?.error);
+  assert.deepEqual(calls, ['reset', 'relaunch']);
+});

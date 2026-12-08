@@ -25,7 +25,7 @@ For a value that can come from three places, flags win over the environment, and
 | App id | `--app` | `LYNKEUS_APP_ID` | `app` | none |
 | Attach timeout | `--attach-timeout` | `LYNKEUS_ATTACH_TIMEOUT_MS` | `attachTimeout` | `15000` |
 | Driver port | none | `LYNKEUS_PORT` | `port` | `8123` |
-| Headless entry | `--entry` | none | `entry` | an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` |
+| Headless entry | `--entry` | none | `entry` | `lynkeus.headless.tsx`, or an existing `qa/headless.tsx` or `<cases.dir>/headless.tsx` |
 | API variable | `--api-env` | none | `apiEnv` | the one the app's source reads, if any |
 | Lint baseline | `--baseline` | none | `lintBaseline` | none |
 
@@ -33,7 +33,7 @@ For a value that can come from three places, flags win over the environment, and
 
 ```json title="lynkeus.config.json"
 {
-  "entry": "cases/headless.tsx",
+  "entry": "lynkeus.headless.tsx",
   "apiEnv": "EXPO_PUBLIC_API_URL",
   "apiUrl": "http://127.0.0.1:3000/",
   "port": 8123,
@@ -147,7 +147,7 @@ With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `entry` | string | an existing `qa/headless.tsx`, else `<cases.dir>/headless.tsx` | The headless entry: the file that exports your `App` for `lynkeus headless start`. |
+| `entry` | string | `lynkeus.headless.tsx`, or an existing `qa/headless.tsx` or `<cases.dir>/headless.tsx` | The headless entry: the file that exports your `App` for `lynkeus headless start`. |
 | `apiEnv` | string | detected | The environment variable your app reads its API base from. Lynkeus finds it by reading the app's source; set this only to override that. An app that reads none gets none. |
 | `apiUrl` | string | none | The local backend `headless start` gives the app under `apiEnv` when neither the environment nor `build.env` sets that variable. A FastSim bundle Lynkeus makes gets it the same way. Useful when an AI agent starts the host over MCP, since it cannot export a variable. Since 0.4.0. |
 | `live` | string[] | none | Regular expressions for the `testID`s of controls whose content changes on its own: a ticking clock, a countdown. Their text stops counting as a commit. Without this, `idle` waits out its whole timeout on every screen that shows one. |
@@ -259,13 +259,68 @@ Everything under `cases` configures `lynkeus case run`. The file format itself i
 | `cases.refs` | object of strings | none | Which step parameters point at what an earlier step made. See below. |
 | `cases.start` | string | none | The route a case begins on, such as the first screen a signed-in person sees. `lynkeus case new` draws its way to the case's screen from here when `--from` is not given. |
 | `cases.macros` | object | none | Steps of your own: a name, and the list of steps it stands for. |
+| `cases.coverage` | object | none | What `lynkeus case coverage` counts in its figure: `include` and `exclude`. See below. |
 | `cases.interruptions` | array | none | What the app may put in the way of any step, and the steps that get past it. |
 | `cases.ignoreErrorHosts` | array of strings | none | Hosts (subdomains included) whose failed requests a run does not list among a passing case's new errors, such as a geo-IP lookup or an analytics endpoint. A failure on any other host besides the app's backend (local, or `apiUrl`'s host) counts as new only once two passes in a row met it. |
 | `cases.nativeHttp` | object | none | The shape of a native HTTP client's answer, so `app.mock` answers its calls. |
 | `cases.nativeMocks` | object | none | What native SDKs answer on a host that cannot run them, and the values of native constants the host does not know. |
 | `cases.nativeViews` | object | none | Native views Lynkeus FastSim does not have, drawn as a host component it knows (`"TextInput"`). |
+| `cases.stillIgnore` | array of strings | none | Elements that move on their own (`#testId` or text), left out when a host run checks that a step's frame is still. |
+| `cases.knownNoise` | array of strings | none | Words or `/regex/` for reasons `why` and failures should leave out, and native values nobody needs answered. |
 | `cases.serverEvents` | object | none | A fixture that says what the backend told its own analytics during each step, for reports. |
 | `cases.appEvents` | object | none | The service the app's own event list feeds, so a report names it instead of "App". |
+
+### `cases.coverage`
+
+`lynkeus case coverage` gives its figure out of the screens a person can actually reach. A screen nothing opens is left out of it and listed with the evidence: **dead** when no navigation call, deep link, tab or drawer item opens it and no run has ever gone there, **dev-only** when the navigator registers it only in a development build (under `__DEV__`, or a check of the environment such as `ENV !== 'production'`) or only a development-only branch opens it, and **dev-menu** when only an item of React Native's dev menu (`DevSettings.addMenuItem`) does. The JSON output keeps them under `unreachable`.
+
+Nothing leaves the figure silently, and you decide in the end:
+
+```json
+{
+  "cases": {
+    "coverage": {
+      "include": ["Promo.Landing"],
+      "exclude": { "Legacy.Checkout": "kept only for app versions before 4.0; removed next quarter" }
+    }
+  }
+}
+```
+
+- `include` counts routes back that Lynkeus found no way into: one the app opens from a value computed at runtime, such as a push notification's payload or a server answer. When the app navigates to such computed routes, the coverage output says where.
+- `exclude` leaves routes out of the figure, each with a reason, and lists them with it. An entry without a reason is still counted, and the output says so.
+
+### `cases.stillIgnore`
+
+After each step on a FastSim host, the run checks that the screen has stopped moving before it keeps the frame. Some screens never stop: a balance that ticks, a pulsing badge, a looping animation. Every step on such a screen is reported as a frame of a moving screen, even though the case is fine.
+
+List those elements in `stillIgnore` and the check leaves them out:
+
+```json
+"cases": { "stillIgnore": ["#balance-ticker", "Live"] }
+```
+
+An entry that starts with `#` is a `testId`; any other entry is the text the element shows. When the host says the screen is still moving, the run takes two screenshots a moment apart and compares them everywhere except over the listed elements. If nothing else changed, the frame counts as still. If the listed elements cover more than a quarter of the screen, they are not left out, because a check that skips most of the picture proves nothing. Devices and the headless host do not use this setting.
+
+When a step's frame still moves, the warning after the case says where: the run compares two screenshots taken a moment apart, and names each place that changed by the element there and its box in points, `#balance ("$12.30") (x 16, y 120, 200×40 pt)`, with the entry to add here. An element with no `testID` whose text changes as it moves cannot be matched by its text; give it a `testID`. When `stillIgnore` is set, the warning also says which entries matched an element on that screen and that the screen moved outside them, or that none matched, so a guess that changed nothing shows as one.
+
+### `cases.knownNoise`
+
+Some reasons come up under every failure of a project and never explain one: a support-chat SDK that calls its own servers, which a FastSim host has no network for; the note that the app depends on a native HTTP client; a native constant the app reads and that no case needs answered. Name them once and they stop leading every answer:
+
+```json
+"cases": {
+  "knownNoise": [
+    "this host has no network: GET /api/v1/apps/",
+    "react-native-blob-util",
+    "/SCREEN_CORNER_RADIUS$/"
+  ]
+}
+```
+
+Each entry is words the reason holds (letter case aside) or a regular expression between slashes. A reason of `why`, or of a failure in a `case run` answer, that matches one is left out and counted on one line (`· 2 reason(s) cases.knownNoise names left out`); `verbose` shows them all. A native value a run reads and no host answers (`Module.CONSTANT`) that matches one is not listed after the run either. Reports keep every reason.
+
+Without this setting, a reason an earlier answer of the same process (one MCP session, one CLI session) already gave in full comes back on one line after the others. Only what an answer showed counts: a run on a target of `--on`, or the run under `evidence`, whose answers cut each case to one line, does not count as having said it. `why --case` always gives the failing step's own cause and the screen at the failure before its reasons, so it is never only that line: `· said earlier in this session, left out (verbose repeats them): …`. When the app's own backend on this machine answers, a request that a host with no network could not send to another host is said after the other reasons.
 
 ### `cases.appEvents`
 
@@ -308,7 +363,7 @@ Each entry has three keys.
 |---|---|---|
 | `see` | string | A target. When it is on screen, the interruption is in the way. |
 | `do` | array of steps | The steps that get past it. |
-| `unless` | string | Optional. A regular expression (case-insensitive). A step whose own words match it is about the interruption, and is left alone. |
+| `unless` | string | Optional. A regular expression (case-insensitive). A step whose own words match it is about the interruption, and is left alone. Its words are its targets, texts and testIDs, not the routes it names (`Profile.ChangePin` in a wait does not match `pin`). |
 
 ### `cases.nativeHttp`
 
@@ -343,6 +398,19 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 | `screen.subtitle` | string | Optional. A second line. |
 | `screen.image` | string | Optional. An image URI. |
 | `screen.buttons` | object | Buttons, as label to result. Each one can be pressed as `#native-mock-<label>`. |
+| `restart` | boolean | On Lynkeus FastSim, `true` makes the call restart the app's JavaScript in the same host, keeping its storage, as the app's own restart module does on a device. `result` may go with it, for what the call answers. |
+
+#### An app's own restart module
+
+Some apps restart themselves after a change of language, theme or account, through a native module of their own (`AppRestart.restart()`). FastSim has no such module, so the call goes nowhere and the case waits for a screen that never comes. Map it to a restart:
+
+```json
+"nativeMocks": {
+  "AppRestart.restart": { "restart": true }
+}
+```
+
+The app then starts again from its entry with what it saved (storage, MMKV, keychain), and the case goes on with the screen it opens on. FastSim already restarts by itself on React Native's `DevSettings.reload()`, `react-native-restart`'s `RNRestart.restart()` and `expo-updates`' `reloadAsync()`; those need no entry. `restart` is `true` or `false`, its key is `Module.method`, and beside it an entry takes only `result` and `sync`: a constant's keys (`value`, `ios`, `android`, `absent`) or a `screen` stop the run before it starts, naming the entry. The headless host does not restart.
 
 The mocks are sent to the app at the start of every case, so one case cannot leak its changes into the next. A step changes them during a case with `app.call: { command: nativeMocks, params: { set: { … } } }`; a value of `null` takes a key's mock away.
 
@@ -350,7 +418,7 @@ Native mocks need a host whose app answers the `nativeMocks` command. Where it d
 
 #### Native constants
 
-A key can also name a constant instead of a method: `Module.name`, read as `NativeModules.Module.name`. Lynkeus FastSim and the headless host do not know every value a device gives its apps. A property nothing answers may read as `true` on Lynkeus FastSim and reads as `undefined` on headless, and either can send the app down the wrong path: a tablet layout, a skipped animation.
+A key can also name a constant instead of a method: `Module.name`, read as `NativeModules.Module.name`. Lynkeus FastSim and the headless host do not know every value a device gives its apps. A property nothing answers may read as `true` on Lynkeus FastSim and reads as `undefined` on headless, and either can send the app down the wrong path: a tablet layout, a skipped animation. A FastSim kit newer than 2026.12.06 reads an uppercase constant (`BUNDLE_VERSION`) as `undefined` instead; one the app sends on, such as a version in a request header, reaches the backend as `"undefined"`, and the run names the header and the request.
 
 After a run, both hosts say which properties the app read that they could not answer. The summary names them in one line, once even when several targets read the same; `--verbose` lists each one with what it read as and a `nativeMocks` snippet to paste, and `run.json` keeps the list as `nativeValues`. A property that FastSim answered with a function the app then called is a call to native code and is not listed. One the app read and never called is either a constant that read as `true` or a method the app only took a reference to (`setFocusTo: Native.setFocusTo`), which is fine. Lynkeus tells them apart by the module's TurboModule spec, found where codegen finds it (`codegenConfig.jsSrcsDir` in the library's `package.json`): a method there is not listed, and a constant there is listed as one. A property no spec covers is listed as possibly either, and its snippet is meant for a constant only, since a method given a value can no longer be called.
 

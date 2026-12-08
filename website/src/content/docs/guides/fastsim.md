@@ -56,11 +56,17 @@ The bundle is a release bundle, so `__DEV__` is false in it. The agent turns its
 
 The [MCP server](/guides/ai-agents/) has the same steps as tools. `fastsim_install` installs it, and `case_run` with `on` set to `fastsim:ios` or `fastsim:android` runs cases. To look around the app first, the agent calls `fastsim_start` (with `platform`, or a bundle folder, which it makes first when it holds no bundle yet); `screen`, `press` and `type` then drive the app on FastSim, and `fastsim_stop` ends it. Every answer about the app starts with the lane it came from, such as `[FastSim iOS]` or `[iOS Simulator]`.
 
+`fastsim_start` launches the app with the same `launch` values a case run uses (locale, time zone, seed and clock from `lynkeus.config.json`), so the texts you see while exploring are the ones your cases check. Its answer lists the values it applied. If the installed FastSim cannot set the app's language, the answer says so with a `⚠` line and the app shows the host's language instead.
+
+The FastSim software keyboard stays open after typing, as on a phone, and covers what is below the field. When a step fails with `the software keyboard is up`, add `app.call: { command: dismissKeyboard }` before it, or press something outside the field.
+
 ## Limits
 
 - JavaScript-only libraries, React Native's core components and the most common native libraries work.
 - A native module FastSim does not support reads as absent, as on a phone without it. If your app reads constants from its own native modules while it loads, give them values in [`cases.nativeMocks`](/reference/configuration/).
 - Native views such as maps, web views and camera previews take their place and size but show nothing.
+- A restart the app asks for through React Native's `DevSettings.reload()`, `react-native-restart` or `expo-updates`' `reloadAsync()` restarts its JavaScript in the same host, keeping storage. One through the app's own native module goes nowhere until you map it: `"AppRestart.restart": { "restart": true }` in [`cases.nativeMocks`](/reference/configuration/#an-apps-own-restart-module).
+- FastSim reaches only this machine. A call to a third-party service (an auth SDK, analytics, a remote image) gets no answer; a failed case names those hosts in one line and does not count them among its requests.
 
 Test each platform on its own: an iOS run tells you nothing about Android.
 
@@ -80,7 +86,13 @@ Test each platform on its own: an iOS run tells you nothing about Android.
 
 **`[FastSim: X.getConstants() answered nothing …]` … `"main" has not been registered`.** The app read a constant of its native module `X` while it loaded, and FastSim had no value for it. The message names the package and the constants. Give them a value in `cases.nativeMocks`, for example `"DeviceInfo.model": { "value": "Pixel 8" }`, and run again. The FastSim kit 2026.12.06 and older gave those values to `X.model` but not to `X.getConstants()`, so an app that destructures `getConstants()` at import still got nothing, and a stand-in's own constants (a version number, for one) won over yours there. Install a newer kit with `lynkeus fastsim install --platform <ios|android>`.
 
+**`⚠ the host answered nothing for CameraDevices.getConstants(), … (said only in its log)`.** FastSim writes these hints to its own log (`hosts/<port>.err` in the bundle folder), and the app often reads the empty answer much later as an error that names nothing native, such as `Cannot read property 'filter' of undefined`. `case run` reads each case's host log and lists every call there, with how to answer it in `cases.nativeMocks`, the cases that hit it and, for constants, the keys the module's package declares. A failed case and `why` list the ones of that case. Answer each with the value a device gives: an empty list of cameras, for example, is `"CameraDevices.availableCameraDevices": { "value": [] }`.
+
 **`[FastSim: X.load() answered nothing …]`, or `Object is not a function` after you gave `X.load` a value.** `load` is a method, so it needs an answer, not a value: `"X.load": { "result": { "ready": true }, "sync": true }`. Leave out `sync` when the method returns a Promise on a device. A `value` replaces the method with that value, and the app's call then fails. FastSim 2026.12.06 and newer has the answer before the bundle's first module runs, so a config library's `getConfig()` at import gets it.
+
+**`a native value the host does not know reaches what the app sends`, with `X-BundleVersion: undefined (in a request to …)`.** A FastSim kit newer than 2026.12.06 reads an uppercase constant no stand-in knows (`RNDeviceInfo.BUNDLE_VERSION`, say) as `undefined`, and logs each request whose header carries `undefined` or `[native code]`. `case run` lists those headers after the run, under the failed case, and in `why`, with the `nativeMocks` entry that gives the value. A backend that checks such a header (an app version gate) refuses the request, and the case fails far from the cause: give the constant a value a device would.
+
+**A wait or a check that gave up long before its `timeoutMs`.** The app's clock on FastSim runs ahead while it animates or sleeps, and before 0.7.7 the agent measured `timeoutMs` on that clock, so a 15 s wait could end in a few hundred real milliseconds. Waits are held to the wall clock now; when the agent's deadline passes early, Lynkeus asks it again for the time left.
 
 **`nativeMocks not in place when the app read them on Lynkeus FastSim`.** `cases.nativeMocks` sets those constants, yet FastSim did not have them when the app read them. Lynkeus hands every FastSim host the mocks in its environment as the host starts (`case run`, `ci` and `fastsim start` alike), before the bundle's first module runs. A host started some other way does not get them; an older kit may not apply them all. Run the cases through Lynkeus on the latest kit (`lynkeus fastsim install --platform <ios|android>`).
 

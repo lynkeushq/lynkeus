@@ -12,14 +12,15 @@ import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
-import { type CaseReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
+import { type CaseReport, type StepReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
 import { type SuiteReport, targetSlug, type TargetName } from '../cases/onTargets.js';
+import type { RunCase } from 'lynkeus-protocol';
 import { define } from '../registry.js';
 import { execute, onPhone } from '../runtime.js';
 
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 // A step that should change what is on screen; one whose frame is the same as the step before's did nothing visible.
-const ACTS = /^app\.(press|type|swipe|back|nav|deeplink)\b/;
+const ACTS = /^app\.(press|type|swipe|back|nav|deeplink|notification)\b/;
 const MAX_SUSPECTS = 8;
 
 export type TargetRun = { label: string; reports: SuiteReport[]; unavailable?: string; dir: string };
@@ -62,6 +63,37 @@ export const suspectFrames = (runs: TargetRun[], hash: (file: string) => string 
         if ([FRAME_NOT_APP, FRAME_MOVING, FRAME_MISSING, FRAME_UNCHANGED].some((kind) => w.startsWith(kind))) out.push(`${run.label} ${report.id}: ${w}`);
     }
   return out;
+};
+
+/**
+ * The frame flags of attempts the report no longer holds (a failed first try of a case that passed when run again),
+ * read from the run's cases.jsonl, so the count the answer gives is the one that file gives.
+ */
+export const earlierAttemptFlags = (run: Pick<TargetRun, 'dir' | 'label'>): string[] => {
+  let lines: { id: string; attempt?: number; warnings?: string[] }[] = [];
+  try {
+    lines = fs
+      .readFileSync(path.join(run.dir, 'cases.jsonl'), 'utf8')
+      .split('\n')
+      .flatMap((l) => {
+        try {
+          return l.trim() ? [JSON.parse(l) as { id: string; attempt?: number; warnings?: string[] }] : [];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+  const last = new Map<string, number>();
+  for (const c of lines) last.set(c.id, Math.max(last.get(c.id) ?? 0, c.attempt ?? 1));
+  return lines
+    .filter((c) => (c.attempt ?? 1) < last.get(c.id)!)
+    .flatMap((c) =>
+      (c.warnings ?? [])
+        .filter((w) => [FRAME_NOT_APP, FRAME_MOVING, FRAME_MISSING, FRAME_UNCHANGED].some((kind) => w.startsWith(kind)))
+        .map((w) => `${run.label} ${c.id} (attempt ${c.attempt ?? 1}): ${w}`),
+    );
 };
 
 const ROWS = 160;
@@ -183,13 +215,49 @@ export const caseResults = (runs: TargetRun[]): string[] => {
   });
 };
 
-/** A contact sheet per case beside its frames, and the line that points at them. */
+type AttemptFrames = { dir: string; failed: boolean; steps: Pick<StepReport, 'screenshot' | 'status'>[] };
+
+/**
+ * Every attempt of every case, each with its own folder (`<case>/`, then `<case>.2/` for a retry) and its frames, as
+ * the run's cases.jsonl lists them. The report keeps only a case's last attempt, so a sheet made from it alone put a
+ * retry's frames in the first attempt's folder, where whoever opened the failed attempt saw a passing run.
+ */
+export const attemptFrames = (run: Pick<TargetRun, 'dir' | 'reports'>): AttemptFrames[] => {
+  const folder = (id: string, attempt: number) => path.join(run.dir, `${caseArtifactId(id)}${attempt > 1 ? `.${attempt}` : ''}`);
+  let lines: string[] = [];
+  try {
+    lines = fs.readFileSync(path.join(run.dir, 'cases.jsonl'), 'utf8').split('\n');
+  } catch {
+    // A run without its line file (an older one) has only the reports.
+  }
+  const out: AttemptFrames[] = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const c = JSON.parse(line) as Pick<RunCase, 'id' | 'attempt' | 'result' | 'steps'>;
+      out.push({
+        dir: folder(c.id, c.attempt ?? 1),
+        failed: c.result === 'failed',
+        steps: c.steps.map((s) => ({ status: s.status, ...(s.screenshot ? { screenshot: path.resolve(run.dir, s.screenshot) } : {}) })),
+      });
+    } catch {
+      // A line cut short by a run that stopped mid-write leaves that attempt without a sheet.
+    }
+  }
+  if (out.length) return out;
+  return run.reports.map((report) => {
+    const shot = report.steps.find((s) => s.screenshot)?.screenshot;
+    return { dir: shot ? path.dirname(shot) : folder(report.id, 1), failed: report.result === 'failed', steps: report.steps };
+  });
+};
+
+/** A contact sheet per case attempt beside its frames, and the line that points at them. */
 const contactSheets = async (runs: TargetRun[]): Promise<{ files: string[]; line?: string }> => {
   const made: { file: string; bytes: number; failed: boolean }[] = [];
   for (const run of runs)
-    for (const report of run.reports) {
-      const sheet = await contactSheet(report, path.join(run.dir, caseArtifactId(report.id)));
-      if (sheet) made.push({ file: sheet.file, bytes: sheet.bytes, failed: report.result === 'failed' });
+    for (const attempt of attemptFrames(run)) {
+      const sheet = await contactSheet(attempt, attempt.dir);
+      if (sheet) made.push({ file: sheet.file, bytes: sheet.bytes, failed: attempt.failed });
     }
   if (!made.length) return { files: [] };
   const kb = Math.round(made.reduce((n, s) => n + s.bytes, 0) / made.length / 1024);
@@ -209,7 +277,7 @@ export const evidenceCommands = [
     group: 'runs',
     summary: 'Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong',
     details:
-      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
+      "The evidence a person reviews, in one call: `case run` with `--out`, `--screenshots` and `--video` (unless `--no-video`), on the targets `--on` names (as `case run --on`), the attached app, or headless with `--host`. The answer is short: the report's path per target, a line per case with its result on each target, and the frames that look wrong: an action whose frame is identical to the step before's (it changed nothing on screen), an action whose frame was taken while the app's screen still read as before the step and whose picture is the step before's too (a second after it; a tap whose effect arrives later than that, or that changed nothing; a keypad's dots drawn without a change the app lists do not count), a frame taken while a system view or another app was in front, and one a host took while its screen still moved; and, for a case run on two targets, the first step whose screen sits lower on one, as if a band (a navigation header) is drawn on one only. The run's whole answer is in answer.txt beside the report. Cases run one at a time unless `--jobs` (with `--on` or `--host`) runs them side by side, as `case run --jobs`. Filming and a frame per step load the host: a case whose waits are tight can fail under evidence and pass under `case run`. Each case also gets a contact sheet (`<case>/contact.jpg`): its frames, downscaled and numbered by step.",
     positionals: [{ name: 'files', help: 'case files (default: every case in cases.dir)', rest: true }],
     flags: {
       on: { type: 'string', help: 'as case run --on (default: the attached app)', value: 'targets' },
@@ -219,18 +287,28 @@ export const evidenceCommands = [
       push: { type: 'boolean', help: 'upload to the reports service (by itself with report.push.evidence)' },
       'no-push': { type: 'boolean', help: 'do not upload, whatever report.push says' },
       budget: { type: 'number', help: 'as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none)', value: 's' },
+      jobs: {
+        type: 'number',
+        help: 'as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one)',
+        value: 'n',
+      },
     },
     needs: 'nothing',
     session: false,
     mcp: 'core',
     mcpDefaults: { budget: 1500 },
     mcpDetails:
-      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action whose screen and picture both stayed as before it, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames.',
+      'case_run with frames, film and report.html. Answers only the report path, a line per case with its result per target, frames that look wrong (an action whose screen and picture both stayed as before it, a system view in front) and a small contact sheet per case: to look at the screens, read the sheet, not the frames. One case at a time unless `jobs` (with `on` or `host`). Filming loads the host: a tight wait that passes in case_run can fail here.',
     run: async (ctx) => {
       const out = path.resolve(ctx.root, typeof ctx.flags.out === 'string' ? ctx.flags.out : path.join(runsDir(ctx.root), 'evidence', stamp()));
       const on = typeof ctx.flags.on === 'string' ? ctx.flags.on : undefined;
       if (on && ctx.flags.host) return { text: 'evidence: on starts each target itself; leave out host', code: 2 };
       if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
+      const jobs = ctx.flags.jobs !== undefined ? Math.floor(Number(ctx.flags.jobs)) : undefined;
+      if (jobs !== undefined && !(jobs >= 1)) return { text: 'evidence: jobs is a whole number of 1 or more', code: 2 };
+      // The attached app is one app: cases side by side need a host each, which on or host starts.
+      if (jobs !== undefined && jobs > 1 && !on && !ctx.flags.host)
+        return { text: 'evidence: jobs needs on (a FastSim or headless target) or host: the attached app runs one case at a time', code: 2 };
       const push = !ctx.flags['no-push'] && (!!ctx.flags.push || pushes(ctx.config, 'evidence'));
       const argv = [
         'case',
@@ -245,6 +323,7 @@ export const evidenceCommands = [
         // Said either way when case runs push by themselves, so evidence's own setting is the one followed.
         ...(push ? ['--push'] : ctx.flags['no-push'] || pushes(ctx.config, 'caseRun') ? ['--no-push'] : []),
         ...(ctx.flags.budget !== undefined ? ['--budget', String(ctx.flags.budget)] : []),
+        ...(jobs !== undefined ? ['--jobs', String(jobs)] : []),
       ];
       const r = await execute(argv, ctx);
       fs.mkdirSync(out, { recursive: true });
@@ -259,11 +338,29 @@ export const evidenceCommands = [
             dir: path.join(out, targetSlug(t.target)),
           }))
         : [{ label: 'run', reports: (r.json ?? []) as CaseReport[], dir: out }];
+      // A run that refused before any case (a case file that does not exist, no cases) has no frames to judge:
+      // a verdict on them would read as success.
+      if (!runs.some((run) => run.reports.length)) {
+        const said = (r.text ?? '').split('\n').find((l) => l.trim()) ?? 'no case ran';
+        return {
+          text: [
+            `✗ evidence: ${said.replace(/^[✗✓○]\s*/, '')}`,
+            ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
+            `no case ran, so there is no report.html, film or frame (whole answer: ${answer})`,
+          ].join('\n'),
+          json: { out, reports: [], suspects: [], contactSheets: [] },
+          code: r.code || 1,
+        };
+      }
       const reports = runs
         .map((run) => ({ run, file: path.join(run.dir, REPORT_FILE) }))
         .filter(({ file }) => fs.existsSync(file))
         .map(({ run, file }) => `report${on ? ` ${run.label}` : ''}: ${file}`);
-      const suspects = [...suspectFrames(runs), ...(await bandSuspects(runs.filter((run) => !run.unavailable)))];
+      const suspects = [
+        ...suspectFrames(runs),
+        ...runs.filter((run) => !run.unavailable).flatMap(earlierAttemptFlags),
+        ...(await bandSuspects(runs.filter((run) => !run.unavailable))),
+      ];
       const sheets = await contactSheets(runs.filter((run) => !run.unavailable));
       // Only a host can tell its screen still moved: a Simulator's or emulator's native transition goes unseen.
       const unchecked = on
@@ -278,22 +375,25 @@ export const evidenceCommands = [
         .split('\n')
         .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
         .slice(0, 8);
-      const lines = [
+      const frames = (all: boolean) =>
+        suspects.length
+          ? [
+              `frames that look wrong (${suspects.length}):`,
+              ...(all ? suspects : suspects.slice(0, MAX_SUSPECTS)).map((s) => `  ${s}`),
+              ...(!all && suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more (all of them in ${answer})`] : []),
+            ]
+          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`];
+      const head = [
         ...(reports.length ? reports : [`no report.html was written (whole answer: ${answer})`]),
         ...pushed,
         ...caseResults(runs.filter((run) => !run.unavailable)),
         ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
         ...(ctx.flags['no-video'] ? [] : [filmLine(runs.filter((run) => !run.unavailable))].filter((line): line is string => !!line)),
         ...(sheets.line ? [sheets.line] : []),
-        ...(suspects.length
-          ? [
-              `frames that look wrong (${suspects.length}):`,
-              ...suspects.slice(0, MAX_SUSPECTS).map((s) => `  ${s}`),
-              ...(suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more`] : []),
-            ]
-          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`]),
-        `whole answer: ${answer}`,
       ];
+      const lines = [...head, ...frames(false), `whole answer: ${answer}`];
+      // The file holds the whole answer: this one with every flagged frame, then the run's own.
+      fs.writeFileSync(answer, [...head, ...frames(true), '', 'the run:', r.text ?? ''].join('\n'));
       // A recorder that ran and left nothing that plays makes the evidence incomplete, however the cases did.
       const filmFailed = runs.some((run) => run.reports.some((c) => !c.video && c.warnings?.some((w) => w.startsWith(NO_FILM))));
       return { text: lines.join('\n'), json: { out, reports, suspects, contactSheets: sheets.files }, code: r.code || (filmFailed ? 1 : 0) };

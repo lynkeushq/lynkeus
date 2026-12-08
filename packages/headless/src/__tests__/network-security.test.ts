@@ -30,6 +30,13 @@ test('a redirect cannot send the app to a host outside networkHosts', async () =
   await expect(fetch(`http://127.0.0.1:${redirect}/`)).rejects.toThrow('example.test');
 });
 
+test('a host outside networkHosts fails as a device with no network does: a TypeError, "Network request failed"', async () => {
+  installDefaultMocks({ network: 'real', networkHosts: ['127.0.0.1'] });
+  const refused = await fetch('https://auth.example.test/api/config').catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(TypeError);
+  expect((refused as Error).message).toMatch(/^Network request failed: lynkeus headless: network to auth\.example\.test is off \(networkHosts\)$/);
+});
+
 test('an allowed TCP websocket still connects', async () => {
   const server = createServer();
   servers.push(server);

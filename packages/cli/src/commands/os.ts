@@ -3,9 +3,11 @@
  * hosted in Node (lynkeus stands in for the OS) or runs on a simulator (simctl
  * and adb do it); each command's summary says which it supports.
  */
-import { fullUrlRoute } from '../cases/format.js';
+import { fullUrlRoute, mockTimesProblem } from '../cases/format.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
+import { startAppAgain } from '../device/driver.js';
+import { launchFromNotification, openNotification, PHONE_COLD, pushOpenOf } from '../device/notifications.js';
 import { appIdsOf } from '../device/devMenu.js';
 import { pickAgentDevice } from '../device/devices.js';
 import { simulatorCommand } from './device.js';
@@ -15,6 +17,32 @@ const deviceFlag = {
   help: 'the simulator (udid or name) or the emulator or phone (adb serial) to act on (default: the one the app is attached to)',
   value: 'udid|name|serial',
 } as const;
+
+/**
+ * `mock --patch`: the JSON object to merge, or why it is refused. A patch keeps the server's answer, so nothing that
+ * answers in its place (a status, a body, a delay, a lost answer) or holds the request goes with it.
+ */
+export const patchProblem = (given: string, flags: Ctx['flags']): { json: Record<string, unknown> } | { text: string; code: number } => {
+  const others = (['status', 'body', 'delay', 'lost', 'hold', 'release'] as const).filter(
+    (f) => flags[f] !== undefined && flags[f] !== false && !(f === 'status' && flags[f] === 200),
+  );
+  if (others.length) {
+    return {
+      text: `--patch keeps the server's answer and changes its JSON: --${others.join(', --')} cannot go with it (a rule answers instead of the server, a hold is a mock of its own)`,
+      code: 2,
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(given);
+  } catch (error) {
+    return { text: `--patch takes a JSON object, like '{"key":"value"}': ${(error as Error).message}`, code: 2 };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { text: `--patch takes a JSON object, merged into the JSON body of the answer, not ${JSON.stringify(parsed)}`, code: 2 };
+  }
+  return { json: parsed as Record<string, unknown> };
+};
 
 /** A command the agent answers in place of the OS, with parameters taken from the context. */
 const agent =
@@ -41,6 +69,9 @@ const simulator = (sub: string) => async (ctx: Ctx) => {
   return { text: lines.join('\n'), json: { ran: lines }, lane: laneLabel({ platform: info.platform, native: true }, info.type) };
 };
 
+const PUSH_DETAILS =
+  'What a person’s tap on a notification hands the app, for the notification libraries apps use: @react-native-firebase/messaging (onNotificationOpenedApp, getInitialNotification), expo-notifications (addNotificationResponseReceivedListener, getLastNotificationResponse(Async)), @notifee/react-native (onForegroundEvent with EventType.PRESS, getInitialNotification) and @react-native-community/push-notification-ios (the `localNotification` event with userInteraction, getInitialNotification), in the shapes their native code builds. Without --cold the app is running: each event is raised where the library listens (React Native’s device event emitter, or an Expo module’s own emitter), by the app’s agent, on every target; it answers the libraries that heard it, and fails when none did (the app subscribes only once that code runs, after a sign-in, say). With --cold the tap launches the app: the host keeps the notification for the next launch, the app starts again, and each library’s initial-notification call answers it once, as after a real tap; a Simulator, emulator or phone opens an app from a notification only when a person taps one, so --cold is unsupported there. --url is a link the notification carries: opened as the OS hands one to the app (Linking’s `url` event), and with --cold the URL the app is launched with (Linking.getInitialURL). --data is JSON; Firebase gets each value as text, as FCM carries data.';
+
 export const osCommands = [
   define({
     name: 'os deeplink',
@@ -53,6 +84,33 @@ export const osCommands = [
     run: async (ctx) => {
       await (await ctx.device()).openUrl(ctx.args[0]!);
       return { json: { opened: ctx.args[0] } };
+    },
+  }),
+  define({
+    name: 'os notification',
+    group: 'os',
+    mcp: 'core',
+    summary:
+      'A push notification the person opens: the app’s notification listeners hear it as the tap delivers it, or with --cold it launches the app (headless and Lynkeus FastSim)',
+    details: PUSH_DETAILS,
+    flags: {
+      data: { type: 'string', help: 'the payload’s custom keys, the ones the app’s handler reads', value: 'json' },
+      title: { type: 'string', help: 'the notification’s title', value: 'text' },
+      body: { type: 'string', help: 'the notification’s text', value: 'text' },
+      url: { type: 'string', help: 'a link it carries, opened as the OS hands a link to the app', value: 'url' },
+      id: { type: 'string', help: 'its id (default: one made up)', value: 'id' },
+      cold: { type: 'boolean', help: 'the tap launches the app: it starts again and opens from the notification' },
+    },
+    aliases: ['notification'],
+    needs: 'app',
+    run: async (ctx) => {
+      const n = pushOpenOf(ctx.flags);
+      const device = await ctx.device();
+      if (!ctx.flags.cold) return { json: await openNotification(device, n) };
+      if (onPhone(device.server)) throw new Error(`Unknown method notificationLaunch ${PHONE_COLD}`);
+      await launchFromNotification(device, n);
+      await startAppAgain(device, device.appId ?? undefined);
+      return { json: { launched: true, ...n } };
     },
   }),
   define({
@@ -184,27 +242,32 @@ export const osCommands = [
     name: 'mock',
     group: 'os',
     summary:
-      'Answer a request before the network, or hold it until you release it (--hold, --release): a host stands in for the network, on a device the agent does it in the app (--sticky survives a host reset)',
+      "Answer a request before the network, change the server's real answer (--patch), or hold it until you release it (--hold, --release): a host stands in for the network, on a device the agent does it in the app (--sticky survives a host reset)",
     details:
-      "With a route and no other flag, the matching requests are answered by a rule (`--status`, `--body`, `--delay`, `--times`, `--lost`). `--hold` is a gate instead: matching requests wait, as far as the app can tell still in flight, so a loading state stays on screen as long as you want; `--release [route]` lets the held ones go on, to a rule or to the network, oldest first, and the gate stays for the next requests (`--times n` holds only the first n). `--clear` drops every rule and gate and lets whatever is held go; so does an app reset on a host, unless the hold is `--sticky`. `--list` also shows what is held and for how long. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight`. Works wherever `--status` does (headless, a device with the agent, Lynkeus FastSim); a host that has no netmock answers `Unknown method`.",
+      "With a route and no other flag, the matching requests are answered by a rule (`--status`, `--body`, `--delay`, `--times`, `--lost`). `--patch <json>` lets the request reach the server instead and deep-merges the JSON object into the JSON body of its real answer before the app reads it (objects merge key by key; anything else, a list or null included, replaces what was there); status and headers stay the server's, an answer that is no JSON object reaches the app unchanged, and `--list` shows each patch's hits, how many answers it changed and why the last one was left alone. `--hold` is a gate instead: matching requests wait, as far as the app can tell still in flight, so a loading state stays on screen as long as you want; `--release [route]` lets the held ones go on, to a rule or to the network, oldest first, and the gate stays for the next requests (`--times n` holds only the first n). `--clear` drops every rule, patch and gate and lets whatever is held go; so does an app reset on a host, unless the hold is `--sticky`. `--list` also shows what is held and for how long. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight`. Works wherever `--status` does (headless, a device with the agent, Lynkeus FastSim); a host that has no netmock answers `Unknown method`.",
     mcpDetails:
-      'Answer a request from a rule instead of the server (status, body, delay, times, lost), or hold requests with `hold` and let them go with `release`: for a loading state that must stay on screen while you look at it. Held requests wait before any rule or the network sees them; `release` (optionally with a route) sends them on, `clear` drops everything and lets them go. `list` shows what is held.',
+      "Answer a request from a rule instead of the server (status, body, delay, times, lost), change the server's real JSON answer with `patch` (a JSON object deep-merged into it; status and headers stay the server's), or hold requests with `hold` and let them go with `release`: for a loading state that must stay on screen while you look at it. Held requests wait before any rule or the network sees them; `release` (optionally with a route) sends them on, `clear` drops everything, patches included, and lets them go. `list` shows what is held and each patch's hits.",
     positionals: [{ name: 'route', help: "'GET /path' (a bare path matches any method; a path and query, never a full URL, which is refused)" }],
     mcp: 'core',
     flags: {
       status: { type: 'number', help: 'HTTP status to answer', default: 200, value: 'code' },
       body: { type: 'string', help: 'JSON body', value: 'json' },
+      patch: {
+        type: 'string',
+        help: "let the request reach the server and deep-merge this JSON object into the JSON body of its answer (status and headers stay the server's)",
+        value: 'json',
+      },
       delay: { type: 'number', help: 'answer after', value: 'ms' },
-      times: { type: 'number', help: 'only this many times', value: 'n' },
+      times: { type: 'number', help: 'only this many times (1 or more; leave it out for no limit)', value: 'n' },
       sticky: { type: 'boolean', help: 'keep the rule across an app reset' },
       lost: { type: 'boolean', help: 'let the request reach the server and fail it on the way back' },
       hold: { type: 'boolean', help: 'hold matching requests where they are until --release (the route is required; --times holds only the first n)' },
       release: { type: 'boolean', help: 'let held requests go on: all of them, or those matching the route' },
-      clear: { type: 'boolean', help: 'drop every rule and gate, and let held requests go' },
-      list: { type: 'boolean', help: 'show the rules, the gates and what is held' },
+      clear: { type: 'boolean', help: 'drop every rule, patch and gate, and let held requests go' },
+      list: { type: 'boolean', help: 'show the rules, the patches, the gates and what is held' },
     },
     example:
-      "mock 'GET /path' [--status 500] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] | mock 'GET /path' --hold [--times <n>] [--sticky] | mock --release ['GET /path'] | --clear | --list",
+      "mock 'GET /path' [--status 500] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] | mock 'GET /path' --patch '{\"key\":\"value\"}' [--times <n>] | mock 'GET /path' --hold [--times <n>] [--sticky] | mock --release ['GET /path'] | --clear | --list",
     needs: 'app',
     run: async (ctx) => {
       // A lost request never gets an answer to shape: a status, a body or a delay would be dropped without a word.
@@ -217,10 +280,19 @@ export const osCommands = [
           ? (['status', 'body', 'delay', 'lost'] as const).filter((f) => ctx.flags[f] !== undefined && !(f === 'status' && ctx.flags[f] === 200))
           : [];
       if (alone.length) return { text: `--${held[0]} takes no answer to shape: --${alone.join(', --')} would be dropped`, code: 2 };
+      const patch = ctx.flags.patch === undefined ? undefined : patchProblem(String(ctx.flags.patch), ctx.flags);
+      if (patch && 'text' in patch) return patch;
       const url = fullUrlRoute(ctx.args[0]);
       if (url) return { text: url, code: 2 };
+      const times = mockTimesProblem(ctx.flags.times);
+      if (times) return { text: times.replace("the mock's times", '--times').replace('Leave times out', 'Leave --times out'), code: 2 };
       const device = await ctx.device();
-      if (ctx.flags.clear) return { json: await device.command('netmock', { action: 'clear' }) };
+      if (ctx.flags.clear) {
+        const cleared = (await device.command('netmock', { action: 'clear' })) as object;
+        // An agent older than --patch has no patches to clear.
+        const patches = await device.command('netpatch', { action: 'clear' }).catch(() => undefined);
+        return { json: { ...cleared, ...(patches as object | undefined) } };
+      }
       const gate = (): { method: string; path: string } | undefined => {
         if (!ctx.args[0]) return undefined;
         const [method, path] = ctx.args[0].includes(' ') ? ctx.args[0].split(/\s+/, 2) : ['*', ctx.args[0]];
@@ -232,11 +304,26 @@ export const osCommands = [
         return { json: await device.command('netmock', { action: 'hold', ...gate(), times: ctx.flags.times, sticky: ctx.flags.sticky || undefined }) };
       }
       if (ctx.flags.list) {
-        const rules = await device.command('netmock', { action: 'list' });
+        const rules = {
+          ...((await device.command('netmock', { action: 'list' })) as object),
+          ...((await device.command('netpatch', { action: 'list' }).catch(() => undefined)) as object | undefined),
+        };
         return { text: JSON.stringify(rules, null, 2), json: rules };
       }
       if (!ctx.args[0]) throw new Error("mock needs 'METHOD /path' (or --clear, --list)");
       const [method, route] = ctx.args[0].includes(' ') ? ctx.args[0].split(/\s+/, 2) : ['*', ctx.args[0]];
+      if (patch) {
+        // Patched in the app's own agent on every host: a host's netmock answers before the network and never sees the server's answer.
+        const added = await device
+          .command('netpatch', { action: 'add', method, path: route, patch: patch.json, times: ctx.flags.times })
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            throw /Unknown method netpatch|no command netpatch/.test(message)
+              ? new Error("this app's lynkeus-agent predates mock --patch: update lynkeus-agent")
+              : error;
+          });
+        return { json: added };
+      }
       return {
         json: await device.command('netmock', {
           action: 'add',

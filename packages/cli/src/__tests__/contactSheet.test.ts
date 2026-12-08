@@ -44,3 +44,35 @@ test('a frame shared by looking steps is shown once with their numbers, and a ca
   assert.ok(sheet.bytes < 400_000, `${sheet.bytes} B`);
   assert.equal(await contactSheet({ steps: [] }, path.join(dir, 'none')), undefined);
 });
+
+test("each attempt of a retried case gets its frames in its own folder, not the last attempt's", async () => {
+  const { attemptFrames } = await import('../commands/evidence.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-attempts-'));
+  const line = (attempt: number, result: string, shot: string) =>
+    JSON.stringify({ id: 'card-request', attempt, result, steps: [{ step: 'x', status: result, ms: 1, screenshot: shot }] });
+  fs.writeFileSync(path.join(dir, 'cases.jsonl'), `${line(1, 'failed', 'card-request/01.avif')}\n${line(2, 'passed', 'card-request.2/01.avif')}\n`);
+  const attempts = attemptFrames({ dir, reports: [] });
+  assert.deepEqual(
+    attempts.map((a) => [path.relative(dir, a.dir), a.failed, path.relative(dir, a.steps[0]!.screenshot!)]),
+    [
+      ['card-request', true, 'card-request/01.avif'],
+      ['card-request.2', false, 'card-request.2/01.avif'],
+    ],
+  );
+});
+
+test('the frame flags of an attempt the report no longer holds are counted from cases.jsonl, so the answer and the file agree', async () => {
+  const { earlierAttemptFlags } = await import('../commands/evidence.js');
+  const { FRAME_MOVING } = await import('../cases/runner.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flags-'));
+  const line = (attempt: number, warnings: string[]) => JSON.stringify({ id: 'card', attempt, result: 'passed', steps: [], warnings });
+  fs.writeFileSync(
+    path.join(dir, 'cases.jsonl'),
+    [
+      line(1, [`${FRAME_MOVING} at step 3`, 'a mock nothing asked for']),
+      line(2, [`${FRAME_MOVING} at step 4`]),
+      JSON.stringify({ id: 'once', attempt: 1, warnings: [`${FRAME_MOVING} at step 1`] }),
+    ].join('\n'),
+  );
+  assert.deepEqual(earlierAttemptFlags({ dir, label: 'fastsim:ios' }), [`fastsim:ios card (attempt 1): ${FRAME_MOVING} at step 3`]);
+});

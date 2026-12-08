@@ -1,5 +1,7 @@
 import { Linking } from 'react-native';
 
+import { openNotification } from './notifications';
+
 import { type Backend, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
 import { openedSince } from './opened';
@@ -24,6 +26,9 @@ const LAYOUT_MAX_MS = 1000;
 const MOMENTUM_MS = 2000;
 // Looks in a row with the target within half a point: the scroll under it has stopped, not only slowed.
 const MOMENTUM_STILL_LOOKS = 5;
+// How many pages a press turns a pager towards its target before it gives up, and the time each turn adds to a wait.
+const PAGES_MAX = 10;
+const PAGE_TURN_MS = 1500;
 
 // How well an element answers a target: 0 = no, higher = better. Exact text
 // on a control beats the same text in a paragraph, and a substring of a
@@ -137,6 +142,13 @@ export const pick = (elements: Element[], target: Target): Element | undefined =
 const describeTarget = (target: Target): string => JSON.stringify(target);
 
 /**
+ * A wait for what can be touched is a wait to act on it: an inert one (under a view that takes no touches, on a pager
+ * page that has not landed) is not there yet, as a press or a swipe would refuse it. That is anything but a text or an
+ * image, which are read: a slider drawn by a gesture handler is a plain view, and a swipe on it is refused all the same.
+ */
+const actsOn = (element: Element): boolean => element.kind !== 'text' && element.kind !== 'image';
+
+/**
  * A target that was there while a press waited for it to hold still, and then was not: the list it is in kept
  * coasting after a scroll, or a view animated away. Said as such, so a wait that found it and a press that did not
  * do not read as two different ways of matching.
@@ -214,6 +226,33 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const { w, h } = backend.window();
     const { x, y } = centre(e);
     return !e.offscreen && x >= 0 && y >= 0 && x <= w && y <= h;
+  };
+
+  // In a pager, to the left or right of the window: on another page, which only turning the pager brings in.
+  const besideWindow = (e: Element): boolean => {
+    if (!e.across?.pager) return false;
+    const { x } = centre(e);
+    return x < 0 || x > backend.window().w;
+  };
+
+  // The page towards a target on another page of a pager, as a drag across the pager's own frame (a carousel has no
+  // tab to press), from the target found peeking in or from what the pager holds outside the window.
+  const pageTowards = (found: Element | undefined, aside: Element[] | undefined, target: Target) => {
+    const off = found ?? (aside ? pick(aside, target) : undefined);
+    if (!off || !besideWindow(off)) return undefined;
+    const pager = off.across!.frame;
+    const { w, h } = backend.window();
+    const forward = centre(off).x > w;
+    const y = Math.round(Math.min(Math.max(pager.y + pager.h / 2, 1), h - 1));
+    const inside = (x: number) => Math.round(Math.min(Math.max(x, 8), w - 8));
+    return {
+      forward,
+      // Only a pager whose middle is in the window can be dragged.
+      reachable: pager.y + pager.h / 2 > 0 && pager.y + pager.h / 2 < h,
+      y,
+      from: inside(pager.x + pager.w * (forward ? 0.85 : 0.15)),
+      to: inside(pager.x + pager.w * (forward ? 0.15 : 0.85)),
+    };
   };
 
   // A host that is not a device moves a view per frame, which it runs on a timer of its own (the headless host's
@@ -384,8 +423,11 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     if (mode === 'js') return pressJs(target);
     // A finger cannot reach what is outside the window, so bring it in first. A host's
     // geometry is only an estimate, so there the case has to ask for it (`wait --scroll`).
-    const known = 'x' in target || !backend.native ? undefined : find(target);
-    if (known && !known.hidden && !inWindow(known)) await waitFor({ target, scroll: true, timeoutMs: 5000 });
+    const shot = 'x' in target || !backend.native ? undefined : backend.snapshot();
+    const known = shot ? pick(shot.elements, target) : undefined;
+    // On another page of a pager (a carousel's next slide): the wait turns the pager to it, as a person swipes there.
+    const aside = shot && !known ? pick(shot.aside ?? [], target) : undefined;
+    if ((known && !known.hidden && !inWindow(known)) || (aside && besideWindow(aside))) await waitFor({ target, scroll: true, timeoutMs: 5000 });
     try {
       return await pressNative(target, holdMs ?? 50);
     } catch (error) {
@@ -413,6 +455,20 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
   const focusMissed = async (target: Target): Promise<boolean> => {
     for (let looks = 0; backend.native && looks < FOCUS_LOOKS && otherFocused(target); looks++) await sleep(stillLookMs);
     return otherFocused(target) !== undefined;
+  };
+
+  // A press on something that is no field and holds none, after which no field has the focus (a device gives it a few
+  // looks to arrive): keys typed now reach nothing.
+  const noFieldTook = async (pressed: Element): Promise<boolean> => {
+    if (pressed.kind === 'input') return false;
+    const holdsField = (all: Element[]) => all.some((e) => e.kind === 'input' && insideOf(all, e, pressed.i));
+    for (let looks = 0; looks < FOCUS_LOOKS; looks++) {
+      const all = elements();
+      if (all.some((e) => e.focused) || holdsField(all)) return false;
+      if (!backend.native) return true;
+      await sleep(stillLookMs);
+    }
+    return true;
   };
 
   const type = async (params: CoreMethods['type']['params']) => {
@@ -449,6 +505,10 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         if (other)
           throw new Error(
             `${describeTarget(params.target)} did not take the focus: ${other.testId ? `#${other.testId}` : JSON.stringify(other.text ?? other.accessibilityLabel ?? 'another field')} still has it, so nothing was typed (a view or the keyboard covers the field)`,
+          );
+        if (element && (await noFieldTook(element)))
+          throw new Error(
+            `${describeTarget(params.target)} is no text field (a ${element.kind}, with none inside it), and no field took the focus when it was pressed: the keys would go nowhere, so nothing was typed. A keypad drawn as buttons takes presses: press each key (app.press "1", then "2", …)`,
           );
       }
     }
@@ -522,8 +582,8 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const side = target ? centre(target) : undefined;
     if (target && side && (side.x < 0 || side.x > win.w) && side.y >= 0 && side.y <= win.h) {
       // The finger travels along the target's own row, inside the list that scrolls sideways: a drag anywhere else
-      // may belong to something else. A pager is never swiped: that changes the page (another tab), and the same
-      // control on this page may be further down.
+      // may belong to something else. A pager is not swiped here: that changes the page (another tab), and the same
+      // control on this page may be further down. The wait turns it only once this page is searched.
       if (target.across && !target.across.pager) {
         const row = target.across.frame;
         const mid = row.x + row.w / 2;
@@ -592,8 +652,13 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const shape = (all: Element[]) => all.map((e) => `${e.testId ?? e.text ?? ''}@${Math.round(e.frame.y)}`).join('|');
     if (params.anyOf && params.gone) throw new Error('waitFor: gone takes one target, not anyOf');
     let drawer = false;
+    // Once this page is scrolled through without the target, a target on another page of a pager turns it a page at a
+    // time towards it: never first, as the same control may be further down this page (tabs that share it).
+    let paging = false;
+    let pages = 0;
+    let paged = '';
     const started = Date.now();
-    const deadline = started + (params.timeoutMs ?? 5000);
+    let deadline = started + (params.timeoutMs ?? 5000);
     while (true) {
       // What a swipe closed is not where the target was looked for: found or not, the wait fails and says so.
       if (drawer && !backend.drawerOpen?.())
@@ -601,12 +666,16 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       const route = navigation.currentRoute()?.name;
       // A navigator's own name (a tab or stack nested in the root) is reached once the focused screen is inside it.
       const routeOk = params.route === undefined || route === params.route || navigation.path().includes(params.route);
-      const all = params.target || params.anyOf ? elements() : [];
+      const shot = params.target || params.anyOf ? backend.snapshot() : undefined;
+      const all = shot?.elements ?? [];
       const found = params.target ? (params.scroll ? pickInView(all, params.target) : pick(all, params.target)) : undefined;
+      const page = params.scroll && params.target && !params.gone ? pageTowards(found, shot?.aside, params.target) : undefined;
       // Enabled means it takes a touch now: a control under a view that blocks touches (a pager whose last page has
       // not landed) reads as enabled but inert, and a swipe or press on it would be refused.
       const stateOk = (element: Element | undefined) =>
-        element !== undefined && (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.hidden !== 'inert')));
+        element !== undefined &&
+        (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.hidden !== 'inert'))) &&
+        (params.gone || params.enabled === false || !actsOn(element) || element.hidden !== 'inert');
       // A scroll wait is for a press: the target must be in the window and not under a bar or a sheet.
       const present = params.target ? stateOk(found) && !(params.scroll && (!inWindow(found!) || found!.covered)) : true;
       const targetOk = params.gone ? !present : present;
@@ -628,20 +697,57 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         if (reached) return { route, waitedMs: Date.now() - started, passed: true };
       }
       if (Date.now() > deadline) {
-        const side = found ? centre(found).x : undefined;
+        const off = found ?? (params.target && shot?.aside ? pick(shot.aside, params.target) : undefined);
+        const side = off ? centre(off).x : undefined;
+        const pager = off?.across?.pager ? off.across.frame : undefined;
+        // A drag across the pager's own frame, a page's width towards the target: a carousel has no tab to press.
+        const across =
+          pager && side !== undefined
+            ? {
+                y: Math.round(pager.y + pager.h / 2),
+                from: Math.round(pager.x + pager.w * (side > 0 ? 0.85 : 0.15)),
+                to: Math.round(pager.x + pager.w * (side > 0 ? 0.15 : 0.85)),
+              }
+            : undefined;
         const elsewhere =
-          params.scroll && found?.across?.pager && side !== undefined && (side < 0 || side > backend.window().w)
-            ? ': it is on another page of a pager (tabs swiped sideways), which a scroll does not change; open that page first (press its tab)'
+          params.scroll && pager && across && side !== undefined && (side < 0 || side > backend.window().w)
+            ? `: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time)${pages ? `, and turning the pager ${pages} page${pages === 1 ? '' : 's'} towards it did not bring it` : ', which a scroll does not change'}; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "${across.from},${across.y}", to: "${across.to},${across.y}" }) once per page`
+            : '';
+        const inert =
+          !params.gone && found?.hidden === 'inert' && actsOn(found)
+            ? ': it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press or a swipe on it would be refused'
             : '';
         throw new Error(
-          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}`,
+          `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}${inert}`,
         );
       }
       // The next swipe waits for the scroll to stop, so that whether one more is needed is decided where it
       // ends, not on its way.
+      if (paging && still && Date.now() - lastSwipe > (backend.native ? 400 : 50)) {
+        // A turn that changed nothing is the pager's last page, or a pager that does not turn under a drag.
+        if (!page?.reachable || pages >= PAGES_MAX || (pages > 0 && shape(all) === paged)) {
+          paging = false;
+          swipes = 30;
+          continue;
+        }
+        paged = shape(all);
+        swipedAt = Date.now();
+        await backend.swipe({ x: page.from, y: page.y }, { x: page.to, y: page.y }, 250);
+        pages += 1;
+        lastSwipe = Date.now();
+        deadline = Math.max(deadline, lastSwipe + PAGE_TURN_MS);
+        continue;
+      }
       if (params.scroll && params.target && !params.gone && swipes < 30 && still && Date.now() - lastSwipe > (backend.native ? 400 : 50)) {
-        if (!found && swipes > 0 && shape(all) === before) {
-          if (back) swipes = 30;
+        if ((!found || page) && swipes > 0 && shape(all) === before) {
+          if (back) {
+            swipes = 30;
+            if (page) {
+              paging = true;
+              deadline = Math.max(deadline, Date.now() + PAGE_TURN_MS);
+              continue;
+            }
+          }
           back = true;
         }
         before = shape(all);
@@ -725,6 +831,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       await Linking.openURL(params.url);
       return { opened: params.url };
     },
+    notificationOpen: (params) => openNotification(params),
     requests: (params) => ({ inFlight: requestsInFlight(), held: requestsHeld(), requests: recentRequests(params?.since) }),
     trace: (params) => ({ last: lastSeq(), events: traceSince(params?.since), now: Date.now() }),
     dismissKeyboard: async () => {

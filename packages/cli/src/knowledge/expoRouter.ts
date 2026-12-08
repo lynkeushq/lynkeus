@@ -74,12 +74,20 @@ export const expoRouterScreens = (root: string, dir: SourcePath): { screens: Scr
             file: own,
             declaredIn: layout ?? path.join(dir, '_layout'),
             declaredBy: 'default',
+            opensBy: 'url',
           });
         walk(at, own ? at : layoutDir, own ?? layout);
         continue;
       }
       if (!ROUTE_FILE.test(e.name) || /^[_+]/.test(e.name) || /\.(test|spec)\.[jt]sx?$/.test(e.name) || e.name.endsWith('.d.ts')) continue;
-      screens.push({ route: routeName(layoutDir, at), component: 'default', file: at, declaredIn: layout ?? path.join(dir, '_layout'), declaredBy: 'default' });
+      screens.push({
+        route: routeName(layoutDir, at),
+        component: 'default',
+        file: at,
+        declaredIn: layout ?? path.join(dir, '_layout'),
+        declaredBy: 'default',
+        opensBy: 'url',
+      });
     }
   };
   walk(dir, dir, top);

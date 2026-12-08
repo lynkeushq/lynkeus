@@ -208,7 +208,7 @@ export const coverageOf = (
 
 export type Impact = {
   /** Each case to run, with the reached routes it touches, nearest first. */
-  cases: { id: string; file: string; routes: string[]; distance: number; via: string }[];
+  cases: { id: string; file: string; routes: string[]; distance: number; via: string; note?: string }[];
   /** Routes the change reaches that no case touches. */
   untested: string[];
   /** Routes a changed string reaches that cases touch, none of them checking that string: none of them runs. */
@@ -309,19 +309,48 @@ export const withIdCases = (impact: Impact, cases: Case[], ids: IdentifierNarrow
   return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };
 };
 
+/**
+ * The screen a case stands on at its step `at` (counted over setup and steps): the last route a step up to it goes to,
+ * waits for or checks, its macros' steps included. A case that names none there counts every screen it covers, so a
+ * changed string that reaches cases by their text still reaches screens.
+ */
+const screenAtStep = (
+  c: Case,
+  at: number,
+  macros: Record<string, unknown[]> | undefined,
+  known: ReadonlySet<string>,
+  coverage?: Pick<Coverage, 'byRoute'>,
+): string[] => {
+  const before = [...c.setup, ...c.steps].slice(0, at + 1);
+  const named = expandMacros(before, macros ?? {})
+    .map((s) => routeOf(s, known.size ? known : undefined))
+    .filter((r): r is string => !!r);
+  if (named.length) return [named.at(-1)!];
+  return coverage ? Object.keys(coverage.byRoute).filter((r) => coverage.byRoute[r]!.includes(c.id)) : [];
+};
+
 /** The impact, with the cases that check a changed string's old or new text (`casesNamingText`) among those to run. */
 export const withTextCases = (
   impact: Impact,
   cases: Case[],
   texts: StringNarrowing['texts'],
   macros?: Record<string, unknown[]>,
-  coverage?: Pick<Coverage, 'covered' | 'uncovered' | 'navigators' | 'unknown'>,
+  coverage?: Pick<Coverage, 'covered' | 'uncovered' | 'navigators' | 'unknown' | 'byRoute'>,
 ): Impact => {
   if (impact.reason || !texts.length) return impact;
   const ids = new Set(impact.cases.map((c) => c.id));
   const routes = new Set(coverage ? [...coverage.covered, ...coverage.uncovered, ...coverage.navigators, ...coverage.unknown] : []);
   const added = casesNamingText(cases, texts, macros, routes)
     .filter((hit) => !ids.has(hit.case.id))
-    .map((hit) => ({ id: hit.case.id, file: hit.case.file, routes: [], distance: 0, via: `${JSON.stringify(hit.text)} in ${hit.file}` }));
+    .map((hit) => ({
+      id: hit.case.id,
+      file: hit.case.file,
+      routes: screenAtStep(hit.case, hit.at, macros, routes, coverage),
+      distance: 0,
+      via: `${JSON.stringify(hit.text)} in ${hit.file}, named by its step ${hit.step}: ${JSON.stringify(hit.named)}`,
+      ...(hit.alsoShownBy
+        ? { note: `another key on this screen shows the same text: ${hit.alsoShownBy.slice(0, 3).join(', ')}${hit.alsoShownBy.length > 3 ? ', …' : ''}` }
+        : {}),
+    }));
   return { ...impact, cases: [...added, ...impact.cases].sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id)) };
 };

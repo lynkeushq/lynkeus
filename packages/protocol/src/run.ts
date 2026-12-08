@@ -235,8 +235,13 @@ export type RunManifest = {
   launch?: RunLaunch;
   /** The native properties the app read that its host could not answer, over every case of the run. */
   nativeValues?: RunNativeValue[];
-  /** Cases by their last attempt. */
-  totals?: { cases: number; passed: number; failed: number; unsupported: number; retried: number };
+  /**
+   * Cases by their last attempt. `cases` counts those that ran; `skipped`, those of a run on several targets whose own
+   * `targets:` leave this one out, which are in no other count (absent when there were none).
+   */
+  totals?: { cases: number; passed: number; failed: number; unsupported: number; retried: number; skipped?: number };
+  /** The cases counted in `totals.skipped`, with why. */
+  skipped?: { id: string; why: string }[];
   /** Cases that passed whose events or errors differ from their last pass on this target. */
   eventChanges?: RunEventChange[];
 };

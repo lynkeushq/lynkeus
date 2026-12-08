@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { packageName } from '../config.js';
+import { describeShadow, nativeMockShadows } from './appEnv.js';
 
 // What lynkeus-headless mocks, read out of the installed package when there is one (importing it would pull in
 // React Native); this copy is only right for the version it shipped with.
@@ -327,7 +328,7 @@ export const allowLynkeus = (text: string): string | undefined => {
   return `${text.slice(0, list + 3)}lynkeus-[^/]+/|${text.slice(list + 3)}`;
 };
 
-export const doctor = (root: string, entry: string, options: { fix?: boolean } = {}): string[] => {
+export const doctor = (root: string, entry: string, options: { fix?: boolean; nativeMocks?: Record<string, unknown> } = {}): string[] => {
   let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } = {};
   try {
     pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -347,6 +348,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
   const uncovered = refs.filter((r) => !covered(r));
 
   const lines: string[] = [];
+  const changed: string[] = [];
   lines.push(`lynkeus headless doctor — headless readiness for ${packageName(root)}\n`);
 
   const rntl = rntlLine(root);
@@ -397,7 +399,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
       const fixed = options.fix ? allowLynkeus(text) : undefined;
       if (fixed) {
         fs.writeFileSync(jestConfig, fixed);
-        lines.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
+        changed.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
       } else {
         lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
         lines.push(
@@ -406,6 +408,13 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
       }
       lines.push('');
     }
+  }
+  const jestText = jestConfig ? fs.readFileSync(jestConfig, 'utf8') : '';
+  const shadows = nativeMockShadows(root, jestText, options.nativeMocks);
+  if (shadows.length) {
+    lines.push("nativeMocks the app's unit-test mocks answer first under jest (FastSim and devices read the values):");
+    for (const s of shadows) lines.push(`  ${s.kind === 'mapper' && !s.real ? '⚠' : '✓'} ${describeShadow(s)}`);
+    lines.push('');
   }
   lines.push("Native modules your app's source references:");
   if (refs.length === 0) {
@@ -449,7 +458,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
       const at = text.search(/^(\/\/ The app's own entry runs|\/\/ Whatever the app's entry|const \{[^}]*\bApp\b[^}]*\} = require|const App = )/m);
       fs.writeFileSync(entryPath, at >= 0 ? `${text.slice(0, at) + block.trimStart()}\n${text.slice(at)}` : text + block);
       const stubs = packages.length + (nitroStub ? 1 : 0);
-      lines.push(
+      changed.push(
         `--fix: wrote ${stubs} stub(s)${nitroStub ? ` (${NITRO}, for ${nitroThrows.map((a) => a.name).join(', ')})` : ''} and ${local.length} TODO(s) into ${entry}`,
       );
     } else {
@@ -457,5 +466,8 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
     }
   }
 
+  // What --fix changed, without the report it read before changing it (that report is the one a run without --fix
+  // printed, and it no longer holds); what is left is the next run's to say.
+  if (changed.length) return [lines[0]!, ...changed, '', '`lynkeus headless doctor` (headless_doctor) says what is left.'];
   return lines;
 };

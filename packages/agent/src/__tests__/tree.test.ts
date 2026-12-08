@@ -127,6 +127,24 @@ describe('snapshotElements', () => {
     ]);
   });
 
+  it("marks the pressable of a component named as a toggle (an app's own Checkbox), not the buttons inside it", () => {
+    function Checkbox() {
+      return null;
+    }
+    const named = (type: () => null, children: FakeFiber[]): FakeFiber =>
+      link({ tag: 0, type, stateNode: null, memoizedProps: {}, child: null, sibling: null, return: null }, children);
+    install(
+      composite([
+        named(Checkbox, [host('RCTView', {}, [0, 0, 400, 40], [host('RCTView', { testID: 'debug', onClick: () => null }, [10, 10, 30, 30])])]),
+        host('RCTView', { testID: 'next', onClick: () => null }, [10, 60, 300, 40]),
+      ]),
+    );
+    expect(snapshotElements().elements.map((e) => [e.testId, e.toggle ?? false])).toEqual([
+      ['debug', true],
+      ['next', false],
+    ]);
+  });
+
   it('gives a button holding several texts their frames, without listing them as elements', () => {
     install(
       composite([
@@ -180,6 +198,34 @@ describe('snapshotElements', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     install(composite([host('RCTText', {}, [420, 100, 100, 20], [text('next page')])]));
     expect(snapshotElements().elements).toEqual([]);
+  });
+
+  it('keeps what a pager holds on its other pages apart, for a press to turn it there (iOS and Android)', () => {
+    for (const os of ['ios', 'android'] as const) {
+      jest.replaceProperty(Platform, 'OS', os);
+      const slides = host(
+        'RCTScrollView',
+        { horizontal: true, pagingEnabled: true },
+        [0, 200, 400, 300],
+        [
+          host('RCTView', { testID: 'slide-0', onClick: () => null }, [20, 250, 360, 200], [host('RCTText', {}, [30, 260, 100, 20], [text('Basic')])]),
+          host('RCTView', { testID: 'slide-1', onClick: () => null }, [420, 250, 360, 200], [host('RCTText', {}, [430, 260, 100, 20], [text('Gold')])]),
+        ],
+      );
+      install(composite([slides]));
+      jest.spyOn(touch, 'frames').mockImplementation((tags) => tags.map(() => undefined as never));
+      const { elements, aside } = snapshotElements();
+      expect(elements.map((e) => e.testId)).toEqual(['slide-0']);
+      expect(aside?.map((e) => [e.testId, e.text, e.frame.x, e.across?.pager, e.offscreen])).toEqual([['slide-1', 'Gold', 420, true, true]]);
+      jest.restoreAllMocks();
+      jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 400, height: 800, scale: 2, fontScale: 1 });
+    }
+  });
+
+  it('keeps nothing apart outside the window when no pager holds it', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    install(composite([host('RCTView', { testID: 'beside', onClick: () => null }, [420, 100, 100, 40])]));
+    expect(snapshotElements().aside).toBeUndefined();
   });
 
   it('keeps a snapshot when a native view disappears during the read', () => {

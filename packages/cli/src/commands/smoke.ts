@@ -2,11 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { lynkeusDir } from '../config.js';
+import { emptyAnswer } from '../cases/stateHints.js';
+import { edgesFile, lynkeusDir } from '../config.js';
 import { androidInFront } from '../device/devices.js';
 import { type Device, logboxDismissed, startAppAgain } from '../device/driver.js';
 import { writeJson } from '../files.js';
+import { load as loadEdges } from '../knowledge/edges.js';
 import { navigatorRoutes, nestedNavigate, routeChain } from '../knowledge/nesting.js';
+import { fixedEdges } from '../knowledge/plan.js';
 import { problemsOf } from '../knowledge/problems.js';
 import { type RouteParamsInfo, readRouteParams } from '../knowledge/route-params.js';
 import * as screens from '../knowledge/screens.js';
@@ -24,6 +27,9 @@ export type SmokeResult = {
   problems: string[];
   screen?: string;
   screenshot?: string;
+  /** Requests other than GET, HEAD and OPTIONS the screen sent while it opened, and how many of them read-only mode answered itself. */
+  writes?: number;
+  blocked?: number;
 };
 
 /**
@@ -57,6 +63,8 @@ export type SmokeOptions = {
   routeParams?: RouteParamsInfo[];
   /** After each relaunch: what gets the app past what it shows on launch (a lock screen, a sign-in). */
   afterRelaunch?: () => Promise<void>;
+  /** Answers every request other than GET, HEAD and OPTIONS with a 403 through the network layer (`netmock`), so no screen writes. */
+  readOnly?: boolean;
   /** `dismiss` keeps React Native's LogBox closed for the whole run, a relaunch included; each error it showed is a problem of its route. */
   logbox?: 'dismiss';
   /** Why the app went away, from its host's log (a fatal JavaScript error), when the connection only says it left. */
@@ -87,6 +95,8 @@ const NOT_MOUNTED = /No mounted navigator has a screen named/;
 const CRASHED = /App disconnected mid-call|the app is gone/;
 // Parents tried for a nested screen the route graph cannot place: enough for a tab bar, not a walk of every route.
 const MAX_PARENTS = 6;
+// Known presses tried for a screen no navigate opens, the most seen first.
+const MAX_PRESS_WAYS = 3;
 // A deny button of a system alert or permission prompt, in the words it lists: the system writes them in the device's
 // language, so the common ones are here in the languages a test device is most often set to.
 const DENY_WORDS = [
@@ -121,6 +131,23 @@ const ASKS_FOR: [string, RegExp][] = [
 ];
 // What `os permissions grant` takes (granted after the prompt showed, a Simulator still queues it: before the run).
 const GRANTABLE = new Set(['camera', 'photos', 'microphone', 'location', 'contacts', 'calendar', 'reminders', 'motion', 'notifications']);
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+// 403 rather than a 2xx or a network error: the app sees a server that refused, which every screen already has a path
+// for, where a fake success would let it show state that was never saved and a lost request reads as an outage.
+const READ_ONLY_BODY = JSON.stringify({ error: 'blocked: smoke runs read-only' });
+
+/** Rules that answer each write method before the network; clearing first keeps a rule a reset did not drop from doubling. */
+const blockWrites = async (device: Device): Promise<void> => {
+  try {
+    await device.command('netmock', { action: 'clear' });
+    // `^` is a regex that matches every path.
+    for (const method of WRITE_METHODS) await device.command('netmock', { action: 'add', method, path: '^', status: 403, body: READ_ONLY_BODY });
+  } catch (error) {
+    throw new Error(`--read-only needs the network layer (netmock), and this host did not take it: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
 
 const EARLIER = ', in an earlier smoke run; name the route to open it again';
 
@@ -170,7 +197,29 @@ const stillShot = async (device: Device, file: string): Promise<void> => {
   }
 };
 
+/**
+ * Routes that cannot be opened by name: their params type requires one, their screen reads `route.params` with no
+ * default, or an earlier smoke run in `smokeDir` saw them throw or crash the app without params. Each with why.
+ */
+export const routesNeedingParams = (read: RouteParamsInfo[], smokeDir: string): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const p of read) if (!p.free) out.set(p.route, p.why ?? `its params type requires one: ${p.shape}`);
+  for (const [route, why] of earlierSkips(path.join(smokeDir, 'none'))) if (!out.has(route)) out.set(route, why);
+  return out;
+};
+
 export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
+  if (!options.readOnly) return runSmoke(options);
+  await blockWrites(options.device);
+  try {
+    return await runSmoke(options);
+  } finally {
+    // A rule left behind would refuse the app's own writes in every command after the run.
+    if (options.device.server.connected) await options.device.command('netmock', { action: 'clear' }).catch(() => undefined);
+  }
+};
+
+const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   const { device, graph } = options;
   const read = options.routeParams ?? readRouteParams(options.appRoot, options.paramsFile, graph);
   const params = new Map(read.map((p) => [p.route, p]));
@@ -208,9 +257,11 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   // The target, while the app is still attached: a phone's app is relaunched by its id, a host's through the agent.
   const phone = onPhone(device.server);
 
+  // Also asks for the answers' bodies: a screen whose request answered an empty list is one that needs a backend state.
   const keepLogBoxOut = async () => {
     if (options.logbox === 'dismiss' && device.server.hello?.commands?.includes('logbox'))
       await device.command('logbox', { keepOut: true }).catch(() => undefined);
+    if (device.server.hello?.commands?.includes('networkBodies')) await device.command('networkBodies', { on: true }).catch(() => undefined);
   };
 
   // A crash that took the agent with it leaves nobody to ask for a relaunch: the host itself is started again then.
@@ -236,6 +287,7 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     if (!back) await startAgain();
     await keepLogBoxOut();
     await clearOverlayIfShown(device, options.overlay);
+    if (options.readOnly) await blockWrites(device);
   };
 
   // What took the app's screens away, from its log: the last error it printed, first line.
@@ -279,7 +331,10 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       await startAgain();
       await keepLogBoxOut();
       await clearOverlayIfShown(device, options.overlay);
+      // The sign-in after a relaunch writes: it runs with the rules down, and they go back up before the next route.
+      if (options.readOnly) await device.command('netmock', { action: 'clear' });
       await options.afterRelaunch?.();
+      if (options.readOnly) await blockWrites(device);
     } catch (error) {
       return `relaunching the app after its screens unmounted failed: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -296,6 +351,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   await clearOverlayIfShown(device, options.overlay);
   start = (await device.screen().catch(() => undefined))?.route;
   const observed = screens.observed(lynkeusDir(options.appRoot));
+  // The presses runs saw lead somewhere (edges.jsonl): a screen no navigate opens may open from a press, as cases reach it.
+  const walked = fixedEdges(loadEdges(edgesFile(options.appRoot)));
   let thrown: string | undefined;
   let same = 0;
   for (const [n, route] of routes.entries()) {
@@ -361,6 +418,8 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     const note = stuckPrompt(left);
     stopped = stopped ? { ...stopped, why: `${stopped.why}; ${note}` } : { why: note, untried: [] };
   }
+  if (device.server.connected && device.server.hello?.commands?.includes('networkBodies'))
+    await device.command('networkBodies', { on: false }).catch(() => undefined);
   const run: SmokeRun = { results, skipped, ...(navigators.length ? { navigators } : {}), ...(stopped ? { stopped } : {}) };
   writeJson(path.join(options.outDir, 'summary.json'), run);
   return run;
@@ -420,12 +479,44 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     const declaring = Object.values(graph.screens).filter((s) => s.route !== route && s.file !== null && s.file === declaredIn);
     const parents = (declaring.length ? declaring.map((s) => s.route) : navigatorRoutes(graph).filter((r) => r !== route)).slice(0, MAX_PARENTS);
     for (const parent of parents) {
-      const call = nestedNavigate([...(routeChain(parent, { graph, observed }) ?? [parent]), route]);
+      // A tab whose own stack holds the route (an object-built navigator) comes between the parent and the route.
+      const call = nestedNavigate([...(routeChain(parent, { graph, observed }) ?? [parent]), ...(graph.screens[route]?.nestedIn ?? []), route]);
       try {
         await device.navigate(call.name, call.params);
       } catch {
         continue;
       }
+      const now = await settledScreen(device, 800).catch(() => undefined);
+      if (now && (now.route === route || now.path.includes(route))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Opens a route no navigate reaches (a tab of a tab bar that is not open, which the app opens only from its own tab
+   * press) the way runs reached it: on the screen a known press leads from, that press. True once the app shows it.
+   */
+  async function throughPresses(route: string): Promise<boolean> {
+    const ways = walked
+      .filter((e) => e.to === route && e.from !== route && !e.fromLayer && !e.toLayer && !e.typed && !e.via.startsWith('text:'))
+      .sort((a, b) => b.seen - a.seen)
+      .slice(0, MAX_PRESS_WAYS);
+    for (const way of ways) {
+      const chain = routeChain(way.from, { graph, observed });
+      const call = chain && chain.length > 1 ? nestedNavigate(chain) : { name: way.from };
+      const there = await device.navigate(call.name, call.params).then(
+        () => true,
+        () => throughParents(way.from),
+      );
+      if (!there) continue;
+      const pressed = await device
+        .waitFor({ target: { testId: way.via }, timeoutMs: 1500 })
+        .then(() => device.press({ testId: way.via }))
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!pressed) continue;
       const now = await settledScreen(device, 800).catch(() => undefined);
       if (now && (now.route === route || now.path.includes(route))) return true;
     }
@@ -451,20 +542,40 @@ export const smoke = async (options: SmokeOptions): Promise<SmokeRun> => {
         await device.navigate(call.name, call.params);
       } catch (error) {
         // A screen in a tab or stack not open yet: through the navigators that may hold it, as nav would be told to.
-        if (!(error instanceof Error && NOT_MOUNTED.test(error.message) && (await throughParents(route)))) throw error;
+        // Then as runs reached it, by a press.
+        if (!(error instanceof Error && NOT_MOUNTED.test(error.message))) throw error;
+        if (!((await throughParents(route)) || (await throughPresses(route)))) {
+          // A screen its navigator declares under a condition (a feature, a kind of user) is not there in this session.
+          const when = graph.screens[route]?.when;
+          throw when
+            ? new Error(`no mounted navigator has it: its navigator declares it only when ${when}, which does not hold for this session's user`)
+            : error;
+        }
       }
       // A screen still sliding in reads its controls as covered.
       const screen = await settledScreen(device, 1500);
       const { requests } = await device.requests(before.requests.at(-1)?.id);
       result.reached = screen.route;
+      const writes = requests.filter((r) => !READ_METHODS.has(r.method.toUpperCase()));
+      if (writes.length) {
+        result.writes = writes.length;
+        if (options.readOnly) result.blocked = writes.filter((r) => r.mocked).length;
+      }
       result.elements = screen.elements.length;
       if (screen.route !== route && !screen.path.includes(route))
         result.problems.push(screen.route === from ? `could not open it: still on ${from ?? '?'}` : `landed on ${screen.route ?? '?'}`);
       if (screen.elements.length && screen.elements.every((e) => e.kind === 'text' || !e.enabled)) result.problems.push('nothing to interact with');
-      result.problems.push(...problemsOf(screen, requests, options.errorCopy));
+      // FastSim reaches only this machine: a remote image it could not load is no problem of the screen.
+      const noNetwork = !!device.server.hello?.native && !!device.server.hello.commands?.includes('clock');
+      result.problems.push(...problemsOf(screen, requests, options.errorCopy, { noNetwork }));
       const slug = route.replace(/[^\w.]+/g, '_');
       result.screen = path.join(options.outDir, `${slug}.json`);
-      writeJson(result.screen, { screen, requests });
+      // Bodies are not kept: only whether an answer held nothing to show, for case coverage's state hints.
+      const kept = requests.map(({ request: _sent, response, ...r }) => {
+        const empty = r.status !== undefined && r.status < 300 ? emptyAnswer(response?.body) : undefined;
+        return empty ? { ...r, empty } : r;
+      });
+      writeJson(result.screen, { screen, requests: kept });
       if (options.screenshots) {
         result.screenshot = path.join(options.outDir, `${slug}.png`);
         await (onPhone(device.server) ? stillShot(device, result.screenshot) : device.screenshot(result.screenshot));

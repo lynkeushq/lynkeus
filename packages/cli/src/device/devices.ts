@@ -5,6 +5,9 @@ import type { LynkeusConfig } from '../config.js';
 
 const run = promisify(execFile);
 
+// A wedged CoreSimulator or adb server would hold every caller (an app's attach waits on this listing) for good.
+const LIST_TIMEOUT_MS = 30_000;
+
 export type Platform = 'ios' | 'android';
 
 export type DeviceInfo = {
@@ -27,7 +30,7 @@ export const bootedSimulators = async (): Promise<DeviceInfo[]> => {
   // No Xcode (Linux, CI) means no simulators, not a crash: the app may be hosted headless.
   let stdout: string;
   try {
-    ({ stdout } = await run('xcrun', ['simctl', 'list', 'devices', 'booted', '-j']));
+    ({ stdout } = await run('xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], { timeout: LIST_TIMEOUT_MS }));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
@@ -62,7 +65,7 @@ export const parseAdbDevices = (stdout: string): DeviceInfo[] =>
 
 export const androidDevices = async (): Promise<DeviceInfo[]> => {
   try {
-    return parseAdbDevices((await run('adb', ['devices'])).stdout);
+    return parseAdbDevices((await run('adb', ['devices'], { timeout: LIST_TIMEOUT_MS })).stdout);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;

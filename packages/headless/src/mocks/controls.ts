@@ -5,12 +5,18 @@ import { countHeldFrom, qa } from 'lynkeus-agent';
 import { AppState, Linking } from 'react-native';
 
 import { log, onReset } from '../runtime.js';
-import { cameras, pickerQueue, sensor, webviews, type BiometricOutcome } from './factories.js';
+import { cameras, keychainItems, pickerQueue, sensor, webviews, type BiometricOutcome } from './factories.js';
 
 type Listener = (payload: unknown) => void;
 const listeners = { url: new Set<Listener>(), appState: new Set<Listener>() };
 
 export const listenerCounts = () => ({ url: listeners.url.size, appState: listeners.appState.size });
+
+// The link the app was launched with by a notification it was opened from (notifications.ts), for that launch only.
+let launchUrl: string | null = null;
+export const setLaunchUrl = (url: string | null): void => {
+  launchUrl = url;
+};
 
 // The jest preset's Linking is jest.fn()s, so an opened URL would reach no one.
 const installLinking = (initialUrl: string | null) => {
@@ -20,7 +26,7 @@ const installLinking = (initialUrl: string | null) => {
     return { remove: () => listeners.url.delete(handler) };
   };
   linking.removeEventListener = (_type: string, handler: Listener) => listeners.url.delete(handler);
-  linking.getInitialURL = () => Promise.resolve(initialUrl);
+  linking.getInitialURL = () => Promise.resolve(launchUrl ?? initialUrl);
   linking.canOpenURL = () => Promise.resolve(true);
   linking.openURL = (url: string) => {
     log(`deep link: ${url} → ${listeners.url.size} listener(s)`);
@@ -622,7 +628,7 @@ const installDevices = () => {
     const camera = cameras[cameras.length - 1];
     if (!camera)
       throw new Error(
-        "scan: no camera mounted (is the scanner open? react-native-vision-camera needs the opt-in mock: installDefaultMocks({ overrides: { 'react-native-vision-camera': visionCamera } }))",
+        "scan: no camera mounted (is the scanner open? react-native-vision-camera needs the opt-in mock: in lynkeus.headless.tsx, import { installDefaultMocks, visionCamera } from 'lynkeus-headless/mocks' and call installDefaultMocks({ overrides: { 'react-native-vision-camera': visionCamera } }))",
       );
     const scanner = camera.props.codeScanner;
     if (!scanner?.onCodeScanned) throw new Error('scan: the mounted camera has no codeScanner');
@@ -630,6 +636,19 @@ const installDevices = () => {
     scanner.onCodeScanned([{ value: p.value, type, frame: { x: 0, y: 0, width: 100, height: 100 } }], { width: 1080, height: 1920 });
     log(`scan: ${type} "${p.value.slice(0, 60)}" → codeScanner`);
     return { scanned: p.value, cameras: cameras.length };
+  });
+  // What the keychain holds before the app reads it, as on a phone that already has it (a session an SDK keeps there):
+  // `set` is service to password, or to `{ username, password }`, and `null` takes one out. Storage, so a relaunch
+  // keeps it and the reset between cases empties it.
+  qa.register('keychain', (params) => {
+    const p = (params ?? {}) as { set?: Record<string, string | { username?: string; password: string } | null> };
+    for (const [service, item] of Object.entries(p.set ?? {})) {
+      if (item === null) keychainItems.delete(service);
+      else if (typeof item === 'string') keychainItems.set(service, { username: service, password: item });
+      else if (item && typeof item.password === 'string') keychainItems.set(service, { username: item.username ?? service, password: item.password });
+      else throw new Error(`keychain: ${service} needs a password (a string, or { username?, password })`);
+    }
+    return { services: [...keychainItems.keys()].sort() };
   });
   qa.register('gallery', (params) => {
     const p = (params ?? {}) as { uri?: string; cancel?: boolean; fileName?: string; type?: string; width?: number; height?: number };

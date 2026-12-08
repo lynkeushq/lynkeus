@@ -1,6 +1,7 @@
 import { installRuntime, log, onMounted, resolvable } from '../runtime.js';
 import { installAnalytics } from './analytics.js';
 import { installNativeMocks } from './native.js';
+import { installNotifications } from './notifications.js';
 import { installNativeValues } from './nativeValues.js';
 import { connectivityControls, installControls, netControls, pathOf } from './controls.js';
 import {
@@ -122,6 +123,13 @@ const ownErrors = (response: unknown): unknown => {
   return response;
 };
 
+/**
+ * A request to a host the fence keeps out fails as one with no network does on a device: a TypeError that starts
+ * "Network request failed", as React Native's fetch throws it, which SDKs (an auth provider loading its config at
+ * start) take as offline and go on without. An Error of another kind can read as a bug to them and stall the start.
+ */
+const refusedError = (host: string): TypeError => new TypeError(`Network request failed: lynkeus headless: network to ${host} is off (networkHosts)`);
+
 const REDIRECTS = [301, 302, 303, 307, 308];
 const MAX_REDIRECTS = 5;
 
@@ -147,7 +155,7 @@ const followAllowed = async (
     if (!location) return response;
     const next = new URL(location, r.url || url).toString();
     const refusedNext = refuse(next);
-    if (refusedNext) throw new Error(`lynkeus headless: network to ${refusedNext} is off (networkHosts)`);
+    if (refusedNext) throw refusedError(refusedNext);
     if (mode === 'manual') return response;
     if (mode === 'error') throw new TypeError('Network request failed: unexpected redirect');
     if (hop >= MAX_REDIRECTS) throw new TypeError(`Network request failed: more than ${MAX_REDIRECTS} redirects`);
@@ -203,7 +211,7 @@ const fencedFetch = (fetchImpl: Fetch, hosts: string[]): Fetch => {
     if (rule && !rule.lost)
       return netControls.respond(rule, (globalThis as unknown as { Response: Parameters<typeof netControls.respond>[1] }).Response).then(ownErrors);
     const refused = refuse(url);
-    if (refused) return Promise.reject(new Error(`lynkeus headless: network to ${refused} is off (networkHosts)`));
+    if (refused) return Promise.reject(refusedError(refused));
     if (connectivityControls.offline()) return Promise.reject(new TypeError('Network request failed'));
     if (rule?.lost) {
       const lost = (response?: unknown) => {
@@ -528,6 +536,7 @@ export const installDefaultMocks = (options: InstallOptions = {}): string[] => {
   installControls(options.initialUrl ?? null);
   const recorders = installAnalytics();
   installNativeMocks();
+  installNotifications();
   installNativeValues();
   installNetInfo();
   installExpoConfig();

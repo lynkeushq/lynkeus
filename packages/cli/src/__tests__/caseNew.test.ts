@@ -331,9 +331,14 @@ test('case coverage lists the next screens in place of the plain list only when 
     return { root, config: { cases: { dir: 'cases' } }, graph: () => graph, err: () => undefined, args: [], flags: {}, passthrough: [] } as unknown as Ctx;
   };
   const low = ((await coverage.run(ctx([]))) as Result).text ?? '';
-  assert.match(low, /^2 screens no case touches$/m);
+  // Nothing opens DemoShowroom: left out of the figure with why, not ranked as a screen to walk to.
+  assert.match(low, /^1 of 2 reachable screens walked to by a case \(50%\).*1 of the app's 3 left out, listed below$/m);
+  assert.match(low, /^why it can differ from a count of your own: only screens walked to count .*in this branch's route graph \(3 routes\)$/m);
+  assert.match(low, /^1 screen no case touches$/m);
   assert.match(low, /^ {2}1 press from Welcome: About$/m);
-  assert.match(low, /no path known \(1\): DemoShowroom/);
+  assert.match(low, /^1 left out of the figure, no way in: dead or dev-only/m);
+  assert.match(low, /^ {2}DemoShowroom: dead, declared in app\/AppNavigator\.tsx, and no navigation/m);
+  assert.doesNotMatch(low, /no path known/);
   const full = ((await coverage.run(ctx(['about', 'showroom']))) as Result).text ?? '';
   assert.doesNotMatch(full, /^next/m);
   assert.doesNotMatch(full, /smoke/);
@@ -348,7 +353,7 @@ test('case coverage counts screens walked to, and lists those only jumped to wit
   const ctx = { root, config: { cases: { dir: 'cases' } }, graph: () => graph, err: () => undefined, args: [], flags: {}, passthrough: [] } as unknown as Ctx;
   const answer = (await coverage.run(ctx)) as Result;
   const text = answer.text ?? '';
-  assert.match(text, /^1 of \d+ screens walked to by a case/m);
+  assert.match(text, /^1 of \d+ reachable screens walked to by a case/m);
   assert.match(text, /^1 more only jumped to \(the target of an app\.nav/m);
   assert.match(text, /^ {2}About \(now only jumped to\): from Welcome press #about-button → About$/m);
   const json = answer.json as { walked: string[]; jumped: string[] };

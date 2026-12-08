@@ -6,7 +6,7 @@
  */
 import type { RequestRecord } from 'lynkeus-protocol';
 
-export type MockRule = { method?: string; path?: string };
+export type MockRule = { method?: string; path?: string; times?: number };
 
 /** When a rule was set: the app's last request id then, and whether it was set again after the app started anew. */
 export type RuleSetAt = { from: number | undefined; again?: boolean };
@@ -67,8 +67,18 @@ export const describeMockMiss = (label: string, rule: MockRule, requests: Reques
     return `${head}: its path names a scheme and host (${rule.path}), and a rule matches the path and query of a request only, whatever its host: write it from the path on`;
   }
   const fitsAfter = after.filter(fits);
+  // A rule allowed no answer at all: nothing else is wrong with it (an older host took `times: 0` as given).
+  if (rule.times !== undefined && rule.times < 1) {
+    const sent = fitsAfter.length ? `; ${list(fitsAfter)} fits it and went to the network` : '';
+    return `${head}: its times is ${rule.times}, so it may answer no request${sent}. Leave times out for a rule that answers every matching request`;
+  }
   if (fitsAfter.length) {
-    return `${head}, though ${list(fitsAfter)} went to the network after it was set and fits it by method and path: the request did not pass through the rules (a native HTTP client the agent does not answer for, or a host that started the app again and lost them)`;
+    const native = fitsAfter.filter((r) => r.via);
+    if (native.length === fitsAfter.length) {
+      return `${head}, though ${list(fitsAfter)} went to the network after it was set and fits it by method and path: the app sent it through a native HTTP client (${[...new Set(native.map((r) => r.via))].slice(0, 3).join(', ')}), which the rules do not answer unless the project describes that client's answer (nativeHttp)`;
+    }
+    // The request went through fetch or XMLHttpRequest, where the rules answer: the rule was not in place at that moment.
+    return `${head}, though ${list(fitsAfter.filter((r) => !r.via))} went to the network after it was set, through fetch, and fits it by method and path, yet no rule answered it: the rule was most likely not in place when it was sent (an app reset or a relaunch between the mock and the request dropped it before it was given again). Check the steps between the two`;
   }
   const fitsBefore = before.filter(fits);
   if (fitsBefore.length) {

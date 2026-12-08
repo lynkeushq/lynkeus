@@ -17,6 +17,8 @@ import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
 import { describeWhy, explain } from './knowledge/why.js';
+import { foldWhy } from './knowledge/whyNoise.js';
+import { COMPACT, screenGist } from './cases/screenGist.js';
 import { type Base, helpFor, parseFor, resolve } from './registry.js';
 import { runtimeAt } from './runtimes/index.js';
 import { type Expected, expectedOf } from './targets.js';
@@ -145,10 +147,23 @@ export type KeptFailure = {
   target?: string;
   why?: string;
   requests?: string[];
+  /** The failing step's whole error, of which `failed` holds the first line. */
+  error?: string;
+  /** The screen listing at the failure. */
+  screen?: string;
+  /** The native calls the host's log says it answered nothing for, with how to answer them. */
+  hostHints?: string[];
+  /** The request headers the host's log says carry a native value it does not know. */
+  nativeRequests?: string[];
 };
 type Unrun = { case: string; target?: string; stopped: string };
 type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
 let lastRun: KeptRun | undefined;
+// Each case's last outcome on each lane, across runs: on a server several agents share, the last run may be another
+// agent's, and `why` with a case names whose failure to explain. A pass drops the case's failure on that lane.
+const byCase = new Map<string, KeptFailure | 'passed'>();
+const CASES_KEPT = 500;
+const caseKey = (id: string, target: string | undefined) => `${id}\n${target ?? ''}`;
 
 /** A `case run` begins: what `why` keeps of the run before it is dropped. Call the function it returns when the run ends. */
 export const noteRunStart = (at = Date.now()): (() => void) => {
@@ -175,6 +190,21 @@ export const noteCaseEnd = (
   if (c.lane) lastRun.lanes.add(c.lane);
   lastRun.failed = lastRun.failed.filter((f) => f.case !== c.case || f.target !== c.target);
   if (failure) lastRun.failed.push({ ...failure, ...c });
+  const key = caseKey(c.case, c.target);
+  byCase.delete(key);
+  byCase.set(key, failure ? { ...failure, ...c } : 'passed');
+  if (byCase.size > CASES_KEPT) byCase.delete(byCase.keys().next().value!);
+};
+
+/**
+ * The last failure of one case, on `on` when given (else on whichever lane failed last), from any run on this server;
+ * `passed` when it last passed everywhere it ran, undefined when it never ran here.
+ */
+export const keptCaseFailure = (id: string, on?: string): KeptFailure | 'passed' | undefined => {
+  const outcomes = [...byCase.entries()].filter(([key]) => key.split('\n')[0] === id && (!on || key.split('\n')[1] === on)).map(([, o]) => o);
+  if (!outcomes.length) return undefined;
+  const failures = outcomes.filter((o): o is KeptFailure => o !== 'passed');
+  return failures.reduce<KeptFailure | undefined>((a, f) => (!a || f.at >= a.at ? f : a), undefined) ?? 'passed';
 };
 
 /**
@@ -190,11 +220,107 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
   return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes], unrun: lastRun.unrun.filter((u) => !on || u.target === on) } };
 };
 
-export const describeKept = (kept: KeptFailure): string => {
-  const head = `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''}) failed at ${kept.failed}`;
-  const why = kept.why?.trim() ? kept.why : describeWhy([]);
+const SLUG_LANES: Record<string, string> = { 'fastsim-ios': 'FastSim iOS', 'fastsim-android': 'FastSim Android', headless: 'headless' };
+/** How an answer is headed for a run's target (`fastsim:android` → `FastSim Android`). */
+export const targetLane = (target: string): string => SLUG_LANES[target.replace(':', '-')] ?? target;
+
+/**
+ * A failure read back from a run's folder (`why --run`): the process keeps only each case's latest outcome, so a
+ * failure an earlier run kept on disk (`runs/<name>`, or an `--out` folder) is read from its cases.jsonl. The run's
+ * own folder, or one folder per target in it. The failure of `id` when given, else the run's last failed case, on `on`.
+ */
+export const runFailure = (root: string, run: string, id?: string, on?: string): KeptFailure | string => {
+  const dir = [path.resolve(root, run), path.join(lynkeusDir(root), 'runs', run)].find((d) => fs.existsSync(d) && fs.statSync(d).isDirectory());
+  if (!dir) return `no run folder ${run}: give a folder (an evidence or case run --out) or a name under ${path.join(lynkeusDir(root), 'runs')}`;
+  const slug = on?.replace(':', '-');
+  // A target's own folder (`<run>/fastsim-android`) says its target in run.json, so its failure is named by that lane.
+  const ownTarget = (): string | undefined => {
+    const named = SLUG_LANES[path.basename(dir)] ? path.basename(dir) : undefined;
+    try {
+      const t = (JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as { target?: unknown }).target;
+      return typeof t === 'string' && t ? t : named;
+    } catch {
+      return named;
+    }
+  };
+  const files = [
+    ...(fs.existsSync(path.join(dir, 'cases.jsonl')) ? [{ file: path.join(dir, 'cases.jsonl'), target: ownTarget() }] : []),
+    ...fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'cases.jsonl')))
+      .map((e) => ({ file: path.join(dir, e.name, 'cases.jsonl'), target: e.name })),
+  ].filter((f) => !slug || f.target === slug);
+  if (!files.length) return `${dir} holds no cases.jsonl${on ? ` for ${on}` : ''}: not a run folder${on ? ' on that target' : ''}`;
+  type Line = {
+    id: string;
+    result: string;
+    startedAt?: string;
+    steps?: { step: string; status: string; error?: string }[];
+    evidence?: { screen?: string; requests?: string[]; why?: string };
+    diagnosis?: string[];
+  };
+  const failed = files.flatMap(({ file, target }) =>
+    fs
+      .readFileSync(file, 'utf8')
+      .split('\n')
+      .flatMap((l) => {
+        try {
+          const c = l.trim() ? (JSON.parse(l) as Line) : undefined;
+          return c && c.result === 'failed' && (!id || c.id === id) ? [{ c, target }] : [];
+        } catch {
+          return [];
+        }
+      }),
+  );
+  const last = failed.reduce<(typeof failed)[number] | undefined>((a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a), undefined);
+  if (!last) return `${id ? `${id} did not fail` : 'no case failed'} in ${dir}${on ? ` on ${on}` : ''}: there is no failure there to explain`;
+  const { c, target } = last;
+  const rel = path.relative(root, dir);
+  // A folder outside the project (`/tmp/…`) reads better whole than as a climb of `../`.
+  const where = !rel ? dir : rel.startsWith('..') ? dir : rel;
+  const broke = c.steps?.find((s) => s.status === 'failed');
+  const why = c.evidence?.why ?? (c.diagnosis?.length ? c.diagnosis.map((d) => `  • ${d}`).join('\n') : undefined);
+  return {
+    at: Date.parse(c.startedAt ?? '') || 0,
+    case: c.id,
+    failed: broke ? `${broke.step}: ${(broke.error ?? '').split('\n')[0]}` : 'a step (the run kept no failed step)',
+    ...(target
+      ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${where}` }
+      : { lane: where }),
+    ...(broke?.error ? { error: broke.error } : {}),
+    ...(c.evidence?.screen ? { screen: c.evidence.screen } : {}),
+    ...(why ? { why } : {}),
+    ...(c.evidence?.requests?.length ? { requests: c.evidence.requests } : {}),
+  };
+};
+
+export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonly string[]): string => {
+  const head = `${asked ? `the last failure of ${kept.case}${kept.lane ? ` on ${kept.lane}` : ''}` : `the last failed case of the last run (${kept.case}${kept.lane ? `, on ${kept.lane}` : ''})`} failed at ${kept.failed}`;
+  // The step's own cause and the screen come whole every time: the run's answer may have cut them (brief, a target of
+  // `on`), and only the reasons after them repeat from one failure to the next.
+  const cause = (kept.error ?? '')
+    .split('\n')
+    .slice(1)
+    .filter((l) => l.trim());
+  const shownCause = cause.slice(0, COMPACT.errorLines);
+  const screen = kept.screen?.trim() ? ['  screen at the failure:', ...screenGist(kept.screen).map((l) => `    ${l}`)] : [];
+  const why = kept.why?.trim() ? foldWhy(kept.why, { noise }) : describeWhy([]);
   const requests = kept.requests?.length ? `  requests: ${kept.requests.join(', ')}` : undefined;
-  return [head, why, requests, '  (as the run read it at the failure)'].filter(Boolean).join('\n');
+  return [
+    head,
+    ...shownCause.map((l) => `    ${l}`),
+    ...(cause.length > shownCause.length ? [`    … ${cause.length - shownCause.length} more lines`] : []),
+    ...screen,
+    why,
+    ...(kept.hostHints?.length ? ['  the host answered nothing for (its log):', ...kept.hostHints.map((h) => `    ${h}`)] : []),
+    ...(kept.nativeRequests?.length
+      ? ['  a native value the host does not know reaches what the app sends (its log):', ...kept.nativeRequests.map((h) => `    ${h}`)]
+      : []),
+    requests,
+    '  (as the run read it at the failure)',
+  ]
+    .filter(Boolean)
+    .join('\n');
 };
 
 type Printed = { at: number; level: string; text: string };
@@ -260,8 +386,16 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     const branch = diffBase();
     const sourceDiff = expected?.text ? changesSinceBase(base.root, branch) : undefined;
     const lastSeen = expected?.text && screen.route ? screens.lastRead(lynkeusDir(base.root), screen.route) : undefined;
+    const textInSource = expected?.text && !expected.contains ? sourceHolds(base.root, expected.text) : undefined;
     const during = duringCommand(requests.requests, startedAt);
     const logs = await printedSince(device, startedAt).catch(() => []);
+    // Read, not taken: a run takes them after the step, for the step's report.
+    const sdkEvents = device.server.hello?.commands?.includes('analytics')
+      ? await device.command('analytics').then(
+          (raw) => (Array.isArray(raw) ? (raw as { name?: unknown }[]) : []).flatMap((e) => (typeof e?.name === 'string' ? [e.name] : [])),
+          () => [],
+        )
+      : [];
     const events = since === undefined ? fromStart(trace.events, startedAt, (e) => e.t) : trace.events;
     return describeWhy(
       explain({
@@ -276,12 +410,40 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
+        ...(textInSource === undefined ? {} : { textInSource }),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
+        ...(sdkEvents.length ? { sdkEvents: sdkEvents.slice(-40) } : {}),
         ...(nativeHttpClients(base.root).length ? { nativeHttp: nativeHttpNote(nativeHttpClients(base.root)) } : {}),
       }),
     );
   } catch {
     return '';
+  }
+};
+
+/**
+ * Whether a tracked file of the app holds the longest word of `text` (letter case aside), so a text the source no
+ * longer has is told from one the screen failed to show. Undefined when it cannot be told: no word long enough to mean
+ * something, a word that reads as data (digits), outside a git checkout, or git too slow.
+ */
+export const sourceHolds = (root: string, text: string): boolean | undefined => {
+  const word = text
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 4 && !/\d/.test(w))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!word) return undefined;
+  try {
+    // Cases, their config and tests quote the old text themselves: only what the app ships counts.
+    const quoting = [':!*.lock', ':!.lynkeus', ':!*.md', ':!*.snap', ':!*.test.*', ':!*.spec.*', ':!**/__tests__/**', ':!lynkeus.config.json'];
+    execFileSync('git', ['grep', '-q', '-I', '-i', '-F', '--untracked', '-e', word, '--', '.', ...quoting], {
+      cwd: root,
+      timeout: 3000,
+      stdio: 'ignore',
+    });
+    return true;
+  } catch (error) {
+    // 1: no match. Anything else (not a checkout, a timeout) says nothing.
+    return (error as { status?: number }).status === 1 ? false : undefined;
   }
 };
 

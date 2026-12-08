@@ -25,8 +25,8 @@ test('static-config screens are found, with quoted and bare keys', () => {
   `),
   );
   assert.deepEqual(decls, [
-    { route: 'Settings.Notifications', component: 'SettingsNotifications' },
-    { route: 'Settings', component: 'SettingsMain' },
+    { route: 'Settings.Notifications', component: 'SettingsNotifications', declaredBy: 'Tabs', byNavigator: true },
+    { route: 'Settings', component: 'SettingsMain', declaredBy: 'Tabs', byNavigator: true },
   ]);
 });
 
@@ -45,7 +45,7 @@ test('an object with a screen key inside a spread still counts', () => {
     const tabs = { ...(hide ? {} : { 'Settings.Main': { screen: SettingsMain } }) }
   `),
   );
-  assert.deepEqual(decls, [{ route: 'Settings.Main', component: 'SettingsMain' }]);
+  assert.deepEqual(decls, [{ route: 'Settings.Main', component: 'SettingsMain', declaredBy: 'tabs' }]);
 });
 
 test('navigate params that name a screen are not declarations', () => {
@@ -214,4 +214,47 @@ test('Expo Router routes are read from the folder the app hands ExpoRoot, named 
   assert.deepEqual(routeChain('index', { graph }), ['index']);
   assert.equal(graph.screens.index?.file, 'app/routes/index.tsx');
   assert.ok(!graph.warnings.some((w) => w.includes('(authenticated)" has no resolvable component')), graph.warnings.join('\n'));
+});
+
+test('a route in the stack of a tab of an object-built navigator names that tab, and its navigator variable', () => {
+  const decls = screenDeclarations(
+    file(`
+    const ShopTabs = createAppTabs({
+      tabsName: 'Shop.Tabs',
+      tabs: {
+        'Shop.Orders': { titleKey: 'tabs.orders', stack: { 'Orders.Main': { screen: OrdersMain }, 'Orders.Detail': OrdersDetail } },
+        'Shop.Cart': { screen: CartMain },
+      },
+    })
+    const Root = createStack({ groups: { SignedIn: { screens: { Home: { screen: HomeMain } } } } })
+  `),
+  );
+  assert.deepEqual(decls, [
+    { route: 'Orders.Main', component: 'OrdersMain', declaredBy: 'ShopTabs', nestedIn: ['Shop.Orders'], byNavigator: true },
+    { route: 'Shop.Cart', component: 'CartMain', declaredBy: 'ShopTabs', byNavigator: true },
+    { route: 'Home', component: 'HomeMain', declaredBy: 'Root' },
+  ]);
+});
+
+test('a JSX screen declared under a condition says which', () => {
+  const decls = screenDeclarations(
+    file(`
+    const Root = () => (
+      <Stack.Navigator>
+        <Stack.Screen name="Home" component={Home} />
+        {isTester && <Stack.Screen name="Labs" component={Labs} />}
+        {signedIn ? <Stack.Screen name="Account" component={Account} /> : <Stack.Screen name="Login" component={Login} />}
+      </Stack.Navigator>
+    )
+  `),
+  );
+  assert.deepEqual(
+    decls.map((d) => [d.route, d.when]),
+    [
+      ['Home', undefined],
+      ['Labs', '`isTester` (Nav.tsx:5)'],
+      ['Account', '`signedIn` (Nav.tsx:6)'],
+      ['Login', '`!signedIn` (Nav.tsx:6)'],
+    ],
+  );
 });

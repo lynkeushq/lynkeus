@@ -10,6 +10,7 @@ import { osCommands } from '../commands/os.js';
 import { describeCrawl } from '../commands/crawl.js';
 import { runsCommands } from '../commands/runs.js';
 import { argvFor, schemaFor } from '../mcp/server.js';
+import { argvFor as stepArgv } from '../cases/runner.js';
 
 const FLAGS = {
   direct: { type: 'boolean' as const, help: '' },
@@ -89,6 +90,7 @@ test('MCP serves a small core by default and everything else on request', () => 
     'os appstate',
     'os deeplink',
     'os language',
+    'os notification',
     'press',
     'record',
     'screen',
@@ -170,8 +172,84 @@ test('mock refuses a full URL before it reaches the app, and names the path to w
   await assert.rejects(Promise.resolve(mock.run(ctx('GET /v1/me'))), /no app/);
 });
 
+test('mock --patch takes a JSON object and nothing that answers in place of the server', async () => {
+  const mock = osCommands.find((c) => c.name === 'mock')!;
+  const sent: unknown[] = [];
+  const ctx = (flags: Record<string, unknown>, answer: (method: string, params: unknown) => unknown = () => ({ patches: 1 })) =>
+    ({
+      args: ['GET /api/user'],
+      flags: { status: 200, ...flags },
+      device: async () => ({
+        command: async (method: string, params: unknown) => {
+          sent.push([method, params]);
+          return answer(method, params);
+        },
+      }),
+    }) as unknown as Parameters<typeof mock.run>[0];
+  const run = async (flags: Record<string, unknown>) => (await mock.run(ctx(flags))) as { code?: number; text?: string; json?: unknown };
+
+  for (const [flags, named] of [
+    [{ status: 500 }, '--status'],
+    [{ body: '{}' }, '--body'],
+    [{ lost: true }, '--lost'],
+    [{ hold: true }, '--hold'],
+    [{ release: true }, '--release'],
+  ] as const) {
+    const refused = await run({ patch: '{"can_serve":"no"}', ...flags });
+    assert.equal(refused.code, 2, named);
+    assert.match(refused.text ?? '', new RegExp(`--patch keeps the server's answer.*${named}`));
+  }
+  assert.match((await run({ patch: '[1]' })).text ?? '', /takes a JSON object/);
+  assert.match((await run({ patch: '{can_serve: no}' })).text ?? '', /takes a JSON object, like/);
+  assert.deepEqual(sent, []);
+
+  assert.deepEqual((await run({ patch: '{"can_serve":"no"}', times: 2, sticky: true })).json, { patches: 1 });
+  assert.deepEqual(sent, [['netpatch', { action: 'add', method: 'GET', path: '/api/user', patch: { can_serve: 'no' }, times: 2 }]]);
+
+  const older = () => {
+    throw new Error('Unknown method netpatch');
+  };
+  await assert.rejects(Promise.resolve(mock.run(ctx({ patch: '{"a":1}' }, older))), /predates mock --patch: update lynkeus-agent/);
+  // --clear and --list take in the patches, and still work with an agent that has none.
+  sent.length = 0;
+  const cleared = await mock.run(ctx({ clear: true }, (method) => (method === 'netpatch' ? older() : { rules: 0 })));
+  assert.deepEqual((cleared as { json: unknown }).json, { rules: 0 });
+  assert.deepEqual(
+    sent.map((s) => (s as [string])[0]),
+    ['netmock', 'netpatch'],
+  );
+  const listed = await mock.run(
+    ctx({ list: true }, (method) => (method === 'netpatch' ? { patches: [{ path: '/api/user', hits: 1 }] } : { rules: [], holds: [] })),
+  );
+  assert.deepEqual((listed as { json: unknown }).json, { rules: [], holds: [], patches: [{ path: '/api/user', hits: 1 }] });
+});
+
+test("a case's app.mock with a patch becomes mock --patch with the patch as JSON", () => {
+  const mock = osCommands.find((c) => c.name === 'mock')!;
+  assert.deepEqual(stepArgv(mock, { route: 'GET /api/user', patch: { can_serve: 'no' }, sticky: true }), [
+    'mock',
+    'GET /api/user',
+    '--patch',
+    '{"can_serve":"no"}',
+    '--sticky',
+  ]);
+});
+
 test('os language takes the app, as the CLI flag does', () => {
   const language = osCommands.find((c) => c.name === 'os language');
   assert.ok(language?.flags?.app);
   assert.ok(!language.mcpOmit?.includes('app'));
+});
+
+test("over MCP a tool takes a case step's spelling, and case coverage answers its whole result as JSON when asked", async () => {
+  const { stepSpelling } = await import('../mcp/server.js');
+  const { coverageCommands } = await import('../commands/coverage.js');
+  const wait = driveCommands.find((c) => c.name === 'wait')!;
+  assert.deepEqual(argvFor(wait, stepSpelling(wait, { target: 'Pay.Success', timeoutMs: 15000 })), ['wait', 'Pay.Success', '--timeout', '15000']);
+  assert.deepEqual(argvFor(wait, stepSpelling(wait, { testId: 'done' })), ['wait', '#done']);
+  assert.deepEqual(stepSpelling(wait, { what: 'Home', timeout: 1 }), { what: 'Home', timeout: 1 });
+  const coverage = coverageCommands.find((c) => c.name === 'case coverage')!;
+  assert.equal(schemaFor(coverage).properties.json?.type, 'boolean');
+  assert.deepEqual(argvFor(coverage, { json: true }), ['case', 'coverage']);
+  assert.equal(schemaFor(wait).properties.json, undefined);
 });

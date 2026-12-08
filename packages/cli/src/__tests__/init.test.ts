@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { ageGateHint, headlessMissing, init, installFailure, mountAgent, setupChecks } from '../commands/init.js';
+import { ageGateHint, headlessMissing, init, installFailure, mountAgent, preapproveLynkeus, setupChecks } from '../commands/init.js';
 import { LYNKEUS_GITIGNORE } from '../config.js';
 import { explainError } from '../knowledge/errors.js';
 
@@ -132,6 +132,17 @@ test('a bare React Native app gets the plugin that carries the token into the bu
   assert.ok(notes.some((n) => n.includes('added lynkeus-agent/babel to babel.config.js')));
   assert.ok(notes.some((n) => n.includes('--reset-cache')));
 
+  // A list of one entry per line gets the plugin on a line of its own, with no space left at a line's end.
+  const multiline = tmpApp();
+  fs.writeFileSync(
+    path.join(multiline, 'babel.config.js'),
+    "module.exports = {\n  plugins: [\n    [\n      'babel-plugin-react-compiler',\n      {},\n    ],\n  ],\n};\n",
+  );
+  mountAgent(multiline);
+  const written = fs.readFileSync(path.join(multiline, 'babel.config.js'), 'utf8');
+  assert.match(written, /^ {2}plugins: \[\n {4}'lynkeus-agent\/babel',\n {4}\[\n/m);
+  assert.doesNotMatch(written, /[ \t]$/m);
+
   const presetsOnly = tmpApp();
   fs.writeFileSync(path.join(presetsOnly, 'babel.config.js'), "module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n};\n");
   mountAgent(presetsOnly);
@@ -203,13 +214,13 @@ test('a release held back by the package manager’s minimum age says the except
     ['lynkeus-agent@1.2.3'],
     ['yarn', 'add', 'lynkeus-agent@1.2.3'],
   );
-  assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent"\]` to \.yarnrc\.yml/);
-  assert.match(yarn ?? '', /YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3/);
+  assert.match(yarn ?? '', /: run it once as `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3`/);
+  assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent", "lynkeus-headless"\]` to \.yarnrc\.yml/);
   assert.match(yarn ?? '', /older than that age/);
   const pnpm = ageGateHint('pnpm', 'ERR_PNPM_NO_MATURE_MATCHING_VERSION No matching version found', ['lynkeus-headless@1.2.3'], []);
-  assert.match(pnpm ?? '', /minimumReleaseAgeExclude: \["lynkeus-headless"\]` to pnpm-workspace\.yaml/);
+  assert.match(pnpm ?? '', /minimumReleaseAgeExclude: \["lynkeus-headless", "lynkeus-agent"\]` to pnpm-workspace\.yaml/);
   const npm = ageGateHint('npm', 'No matching version found for lynkeus-agent@1.2.3 with a date before 12/1/2026', ['lynkeus-agent@1.2.3'], []);
-  assert.match(npm ?? '', /min-release-age-exclude\[\]=lynkeus-agent` to \.npmrc/);
+  assert.match(npm ?? '', /min-release-age-exclude\[\]=lynkeus-agent` and `min-release-age-exclude\[\]=lynkeus-headless` to \.npmrc/);
   // Any other failure is the package manager's own to explain.
   assert.equal(ageGateHint('yarn', 'YN0035: │ lynkeus-agent@npm:1.2.3: Package not found', ['lynkeus-agent@1.2.3'], []), undefined);
 });
@@ -272,4 +283,18 @@ test('the cases README says what app.relaunch keeps, as the guide does', async (
   const { FORMAT } = await import('../cases/templates.js');
   assert.doesNotMatch(FORMAT, /mocks go with it/);
   assert.match(FORMAT, /so do the case's mocks/);
+});
+
+test("Lynkeus's packages are preapproved in .yarnrc.yml past Yarn's age gate, keeping what the file had", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-yarnrc-'));
+  const file = path.join(root, '.yarnrc.yml');
+  fs.writeFileSync(file, '# the project settings\nnodeLinker: node-modules\nnpmMinimalAgeGate: 3d\nnpmPreapprovedPackages:\n  - left-pad\n');
+  assert.match(preapproveLynkeus(root) ?? '', /^added lynkeus-agent, lynkeus-headless to npmPreapprovedPackages in \.yarnrc\.yml/);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^# the project settings\nnodeLinker: node-modules\nnpmMinimalAgeGate: 3d\n/);
+  assert.match(text, /npmPreapprovedPackages:\n {2}- left-pad\n {2}- lynkeus-agent\n {2}- lynkeus-headless\n/);
+  assert.equal(preapproveLynkeus(root), undefined);
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-yarnrc-'));
+  preapproveLynkeus(fresh, ['lynkeus-agent']);
+  assert.equal(fs.readFileSync(path.join(fresh, '.yarnrc.yml'), 'utf8'), 'npmPreapprovedPackages:\n  - lynkeus-agent\n');
 });

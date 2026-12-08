@@ -115,6 +115,30 @@ test('a table holding a list still narrows a changed string; one it cannot read 
   assert.deepEqual(counted.notes, ['src/strings.ts: not read as a string table (strings.max is a number), so every importer counts']);
 });
 
+test('a changed text another key of the table also holds is said, for the key used on the same screen', async () => {
+  const strings = (retry: string) => `export const strings = {\n  books: { retry: '${retry}', again: 'Retry', other: 'Retry' },\n};\n`;
+  const app = graph(
+    { 'src/strings.ts': [], 'src/Books.tsx': ['src/strings.ts'], 'src/Tips.tsx': ['src/strings.ts'] },
+    { Books: 'src/Books.tsx', Tips: 'src/Tips.tsx' },
+  );
+  const screens = {
+    'src/Books.tsx': '<Button title={strings.books.retry} /><Button title={strings.books.again} />',
+    'src/Tips.tsx': '<Text>{strings.books.other}</Text>',
+  };
+  const narrowed = await narrowStringTables(
+    ['src/strings.ts'],
+    app,
+    reading({ ...screens, 'src/strings.ts': strings('Try again') }, { 'src/strings.ts': strings('Retry') }),
+  );
+  const before = narrowed.texts.find((t) => t.text === 'Retry');
+  // books.other is named only on another screen: not the one showing the changed key.
+  assert.deepEqual(before?.alsoShownBy, ['books.again']);
+  assert.equal(narrowed.texts.find((t) => t.text === 'Try again')?.alsoShownBy, undefined);
+  const cases = [kase('retry', [{ verb: 'app.see', value: 'Retry' }])];
+  const impact = withTextCases(impactOf([], coverageOf(cases, ['Books'])), cases, narrowed.texts);
+  assert.equal(impact.cases[0]!.note, 'another key on this screen shows the same text: books.again');
+});
+
 test('a diff of two readings names the strings added, removed and rewritten', () => {
   const e = (key: string, value: string) => ({ table: 'en', key: key.split('.'), value });
   assert.deepEqual(diffStringTables([e('a.b', 'One'), e('a.c', 'Two'), e('d', 'Gone')], [e('a.b', 'One'), e('a.c', 'Deux'), e('n', 'New')]), [
@@ -246,7 +270,15 @@ test('impact adds the cases that check a changed text, and only those, to the on
   );
   const coverage = coverageOf(cases, ['Welcome', 'Community', 'Articles']);
   const impact = withTextCases(impactOf([], coverage), cases, texts);
-  assert.deepEqual(impact.cases, [{ id: 'demo-tabs', file: 'cases/demo-tabs.md', routes: [], distance: 0, via: '"Community" in app/i18n/en.ts' }]);
+  assert.deepEqual(impact.cases, [
+    {
+      id: 'demo-tabs',
+      file: 'cases/demo-tabs.md',
+      routes: [],
+      distance: 0,
+      via: '"Community" in app/i18n/en.ts, named by its step app.see: "Community"',
+    },
+  ]);
   // The whole app is reached already: nothing to add.
   assert.equal(withTextCases(impactOf([], coverage, 'index.ts starts the app'), cases, texts).cases.length, 3);
 });
@@ -328,6 +360,19 @@ test('a route a case waits for, or a testID, is no text: it does not make the ca
   assert.deepEqual(
     casesNamingText(cases, texts, {}, routes).map((hit) => hit.case.id),
     ['books-error'],
+  );
+});
+
+test("a fixture's arguments name no text on screen: a word of a changed title in them does not make the case check it", () => {
+  const step = (verb: string, value: unknown) => ({ verb, value });
+  const cases = [
+    { id: 'card', file: 'card.md', setup: [step('create_card', { user: 'u', card_type: 'virtual' })], steps: [step('app.press', '#card-open')] },
+    { id: 'account', file: 'account.md', setup: [], steps: [step('app.see', { text: 'Virtual account in the US' })] },
+  ];
+  const hits = casesNamingText(cases, [{ text: 'Virtual account in the US', file: 'app/i18n/en.json' }]);
+  assert.deepEqual(
+    hits.map((h) => [h.case.id, h.step, h.named]),
+    [['account', 'app.see', 'Virtual account in the US']],
   );
 });
 

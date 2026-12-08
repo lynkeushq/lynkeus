@@ -458,6 +458,15 @@ test('pushing again after a failure goes on with the same report', async () => {
   assert.equal(service.asked.filter((a) => a === 'POST /v1/runs').length, 1);
 });
 
+test('a finish the service answers with a 500 once is tried again, and the push succeeds without a second run', async () => {
+  let fails = 1;
+  const service = serviceThat((_, url) => (url.pathname.endsWith('/finish') && fails-- > 0 ? [500, { error: 'internal' }] : undefined));
+  const pushed = await pushRun(runDir(), to(service.fake));
+  assert.ok(pushed.url);
+  assert.equal(service.asked.filter((a) => a === 'POST /v1/runs/r1/finish').length, 2);
+  assert.equal(service.asked.filter((a) => a === 'POST /v1/runs').length, 1);
+});
+
 test('pushing a folder that already went up goes on with its report, unless a newer run wrote into it', async () => {
   const service = serviceThat(() => undefined);
   const dir = runDir();

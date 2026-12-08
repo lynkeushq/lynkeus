@@ -236,6 +236,26 @@ A server that is running but cannot serve, because its database is down for exam
 | `example` | The params of one call that works, as a case would write them. |
 | `answers` | What its answer carries that a later step reads, such as `user_id`. |
 | `changes` | `false` for a fixture that only reads. |
+| `produces` | The backend states it leaves behind, in the words a screen or a request would use: `["loan history", "expired membership"]`. |
+
+If you would rather keep `commands` a plain list of names, which every Lynkeus version reads, describe the commands in a `catalog` beside it. Each entry is merged into the command of the same name, and a param can be just a sentence:
+
+```json
+{
+  "commands": ["create_user", "set_subscription", "inspect"],
+  "catalog": [
+    {
+      "name": "set_subscription",
+      "summary": "Puts the user's subscription in a state",
+      "params": { "user": "the user it applies to", "state": "active, expired or grace" },
+      "produces": ["expired subscription", "subscription in grace"],
+      "example": { "state": "expired" }
+    }
+  ]
+}
+```
+
+Describe every command, not just a few. An agent that writes cases for you sees only what the server tells it: with fifty bare names it cannot tell which one builds the state a screen needs, so it guesses or gives up on fixtures. With a summary and `produces`, `lynkeus case coverage` can point at a fixture when a screen sits behind a backend state (it matches the words of the screen, the files it imports and the request that came back empty), and `lynkeus case new` lists the likely ones with what they do. Those are suggestions; whoever writes the case decides.
 
 `protocol` is the version of the fixtures protocol the server speaks, `1` today. A server that leaves it out is taken to speak this one.
 
@@ -243,6 +263,7 @@ Two commands read the description:
 
 ```bash
 npx lynkeus fixtures describe   # every fixture, with its summary and parameters
+npx lynkeus fixtures describe --search loan   # only the fixtures whose name, summary, params or produces mention it
 npx lynkeus fixtures check      # whether the server keeps the protocol
 ```
 
@@ -260,6 +281,47 @@ npx lynkeus fixtures check      # whether the server keeps the protocol
 | `cwd` | `.` | Where to start it, relative to the configuration file. |
 | `env` | none | Extra environment variables for the command. |
 | `timeoutMs` | `120000` | How long to wait for one answer. |
+
+## Use a server that is already running
+
+`cases.fixtures` is always a command: Lynkeus does not dial a socket or a URL itself. When your fixtures live in a process that is already up (a warm daemon that keeps a database connection, an admin service on a port), the command is a small bridge: it reads each line Lynkeus writes, passes it to the server, and writes the server's answer back as one line. The server keeps its warm state; only the bridge starts with each run.
+
+```js title="cases/fixtures.mjs"
+#!/usr/bin/env node
+// Forwards each step to a fixtures server listening on a Unix socket.
+import net from 'node:net';
+import readline from 'node:readline';
+
+const SOCKET = process.env.FIXTURES_SOCKET ?? '/tmp/fixtures.sock';
+
+const ask = (line) =>
+  new Promise((resolve, reject) => {
+    const socket = net.createConnection(SOCKET);
+    let buffer = '';
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(`${line}\n`));
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      const end = buffer.indexOf('\n');
+      if (end >= 0) {
+        socket.destroy();
+        resolve(buffer.slice(0, end));
+      }
+    });
+    socket.on('error', reject);
+  });
+
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const answer = await ask(line).catch((error) => JSON.stringify({ ok: false, error: `fixtures server: ${error.message}` }));
+  process.stdout.write(`${answer}\n`);
+}
+```
+
+For a server on HTTP, post each line instead (`fetch(url, { method: 'POST', body: line })`) and write the response body back. Keep in mind:
+
+- The server gets Lynkeus's own `lynkeus.describe` too (see [the describe handshake](#the-describe-handshake)); one that does not know it can answer `{"commands": []}`.
+- With `--jobs`, each job starts the command once, so the server gets that many connections at a time.
+- A server that is down makes every step fail with the bridge's error. Say so in the answer (`fixtures server: connect ENOENT /tmp/fixtures.sock`), so a failure reads as the server being down, not as the case.
 
 ## Make setups ahead of time
 

@@ -6,7 +6,9 @@ import { test } from 'node:test';
 
 import type { RunNativeValue } from 'lynkeus-protocol';
 
-import { describeNativeValues, mergeNativeValues, nativeValuesEnv, readsOf, shortNotice } from '../nativeValues.js';
+import { execFileSync } from 'node:child_process';
+
+import { describeNativeValues, mergeNativeValues, nativeValuesEnv, ownVersionConstants, readsOf, shortNotice, versionGateNote } from '../nativeValues.js';
 import { RunFile } from '../runfile.js';
 
 const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativeValue => ({
@@ -40,6 +42,22 @@ test('the host gets the constants and call results of nativeMocks, and none of t
     'RNFoo.region': { value: 'eu' },
   });
   assert.equal(nativeValuesEnv(undefined), undefined);
+});
+
+test('a restart entry goes to the host as a call, with its result when it has one; a wrong one is refused', () => {
+  assert.deepEqual(
+    JSON.parse(nativeValuesEnv({ 'AppUpdater.restart': { restart: true }, 'AppUpdater.reload': { restart: true, result: null, sync: true } }) ?? ''),
+    {
+      'AppUpdater.restart': { restart: true },
+      'AppUpdater.reload': { result: null, sync: true, restart: true },
+    },
+  );
+  assert.throws(() => nativeValuesEnv({ 'AppUpdater.restart': { restart: 'yes' } }), /nativeMocks AppUpdater\.restart: restart is true or false, not "yes"/);
+  assert.throws(
+    () => nativeValuesEnv({ AppUpdater: { restart: true } }),
+    /restart marks a call, named Module\.method; write "AppUpdater\.restart": \{ "restart": true \}/,
+  );
+  assert.throws(() => nativeValuesEnv({ 'AppUpdater.restart': { restart: true, value: 1 } }), /value is not a call's/);
 });
 
 test('a getConstants entry gives each of its constants by name too, under the entries a constant has of its own', () => {
@@ -296,4 +314,45 @@ test('the in-app browser sign-in callback, keyed by the native class, reaches th
       'ASWebAuthenticationSession.prefersEphemeral': { ios: true },
     },
   );
+});
+
+test('a 417 or 426 after FastSim guessed version values names them, and the nativeMocks that set them', () => {
+  const requests = [
+    { status: 200, method: 'GET', url: 'http://localhost:3006/api/config' },
+    { status: 417, method: 'POST', url: 'http://localhost:3006/api/session?x=1' },
+  ];
+  const note = versionGateNote(requests, {
+    own: ['AppUpdater.BUNDLE_VERSION'],
+    dependencies: ['react-native-device-info', 'react'],
+    nativeMocks: { 'RNDeviceInfo.buildNumber': { value: '1' } },
+    host: 'fastsim',
+  });
+  assert.match(note ?? '', /^417 POST \/api\/session refused the app as too old \(an "update required" gate\), and Lynkeus FastSim guessed/);
+  assert.match(note ?? '', /AppUpdater\.BUNDLE_VERSION \(no value: the host does not know it\); RNDeviceInfo\.appVersion \(a stand-in's guess/);
+  assert.doesNotMatch(note ?? '', /buildNumber/);
+  assert.match(note ?? '', /"nativeMocks":\{"AppUpdater\.BUNDLE_VERSION":\{"value":/);
+  // No gate, or every candidate already set: nothing to say.
+  assert.equal(versionGateNote([requests[0]!], { own: ['AppUpdater.BUNDLE_VERSION'], host: 'fastsim' }), undefined);
+  assert.equal(
+    versionGateNote(requests, { own: ['AppUpdater.BUNDLE_VERSION'], nativeMocks: { 'AppUpdater.BUNDLE_VERSION': { value: 9 } }, host: 'fastsim' }),
+    undefined,
+  );
+  assert.match(versionGateNote([{ ...requests[1]!, status: 426 }], { own: ['A.VERSION'], host: 'headless' }) ?? '', /or mock the module in the headless entry/);
+});
+
+test("the app's own native version constants are read from the files that name one native module", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-own-version-'));
+  try {
+    fs.mkdirSync(path.join(root, 'services'));
+    fs.writeFileSync(
+      path.join(root, 'services', 'updater.ts'),
+      "import { NativeModules } from 'react-native'\nexport const { BUNDLE_VERSION } = NativeModules.AppUpdater\n",
+    );
+    fs.writeFileSync(path.join(root, 'services', 'two.ts'), 'NativeModules.A; NativeModules.B; const MIN_VERSION = 1\n');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '.'], { cwd: root });
+    assert.deepEqual(ownVersionConstants(root), ['AppUpdater.BUNDLE_VERSION']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -15,6 +15,8 @@ import { lifecycleFor, type PlatformLifecycle, type Recording } from './platform
 
 // The OS brings an app back to the front in well under a second; a suspended one may take a few to answer again.
 const FOREGROUND_MS = 8000;
+// A wait the agent gave up on with more than this left on the wall clock is asked again, this long after.
+const WALL_RETRY_MS = 100;
 
 /** Whether the app says it is in front again within the time, from an AppState event or the hello of a reconnect. */
 const untilActive = (server: AgentServer, timeoutMs: number): { done: Promise<boolean>; cancel: () => void } => {
@@ -66,6 +68,7 @@ const OBSERVING = new Set([
   'still',
   'nativeValues',
   'netmock',
+  'netpatch',
   'nativeMocks',
   'nativeHttp',
 ]);
@@ -398,11 +401,27 @@ export class Device {
     await this.server.call('navigate', { name, params });
   }
 
-  // The agent's own timeout governs; the transport waits a little longer so it hears the agent's answer.
+  /**
+   * The agent's own timeout governs, held to the wall clock: on a host with a clock of its own (Lynkeus FastSim) the
+   * app's `Date.now` jumps ahead while it animates or sleeps, so a 15 s wait ran out after a few hundred real ms. A
+   * wait that gave up early is asked again for the time left. A scroll wait gives up on its own once scrolling
+   * changes nothing, which no clock decides. The transport waits a little longer so it hears the agent's answer.
+   */
   async waitFor(params: CoreMethods['waitFor']['params']): Promise<CoreMethods['waitFor']['result']> {
-    const result = await this.server.call<CoreMethods['waitFor']['result']>('waitFor', params, (params.timeoutMs ?? 5000) + 2000);
-    if (!result?.passed) this.#walk?.routed(result?.route);
-    return result;
+    const timeoutMs = params.timeoutMs ?? 5000;
+    const started = Date.now();
+    for (let tries = 1; ; tries++) {
+      const left = Math.max(timeoutMs - (Date.now() - started), 1);
+      try {
+        const result = await this.server.call<CoreMethods['waitFor']['result']>('waitFor', { ...params, timeoutMs: left }, left + 2000);
+        if (!result?.passed) this.#walk?.routed(result?.route);
+        return result && tries > 1 ? { ...result, waitedMs: Date.now() - started } : result;
+      } catch (error) {
+        const early = timeoutMs - (Date.now() - started) > WALL_RETRY_MS;
+        if (params.scroll || !early || !(error instanceof Error) || !error.message.startsWith('Timed out waiting for')) throw error;
+        await new Promise((r) => setTimeout(r, WALL_RETRY_MS));
+      }
+    }
   }
 
   idle(params?: CoreMethods['idle']['params']): Promise<CoreMethods['idle']['result']> {

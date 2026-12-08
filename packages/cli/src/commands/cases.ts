@@ -1,6 +1,7 @@
 import { nativeViewHints, nativeViewsEnv, nativeViewsProblem } from '../cases/nativeViews.js';
 import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
+import { fatalJsError, hintedCall, unansweredCall } from '../cases/hostCrash.js';
 import { nativeModuleOwner } from '../cases/nativeSpecs.js';
 import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import { Fixtures } from '../cases/fixtures.js';
 import { askedByFlag, caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
+import { COMPACT, screenGist } from '../cases/screenGist.js';
 import { caseArtifactId, duplicateIds, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import {
@@ -41,9 +43,11 @@ import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
-import { compareWithLastPass, describeEventChanges } from '../knowledge/eventChanges.js';
+import { compareWithLastPass, describeEventChanges, describeFlapping } from '../knowledge/eventChanges.js';
+import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
+import { foldWhy, knownNoiseProblem, noisy, saidThisSession } from '../knowledge/whyNoise.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
 import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
 import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
@@ -300,41 +304,6 @@ export const stopHost = async (host: ChildProcess): Promise<void> => {
   clearTimeout(late);
 };
 
-// What a failed case shows of itself unless asked for everything: an agent reads it after every run, and pays for
-// each line on every turn after. The whole of it stays in the run's cases.jsonl and the --json answer.
-const COMPACT = { errorLines: 8, screenLines: 20 };
-
-/**
- * The lines of a screen listing a reader acts on first. Rows of a list (lines alike but for their numbers) show the
- * first two and how many more; then what has a testID or can be pressed or typed in comes before texts, in their order.
- */
-const screenGist = (listing: string): string[] => {
-  const [header = '', ...rest] = listing.split('\n');
-  const cover = rest[0]?.startsWith('! ') ? [rest.shift()!] : [];
-  const cut = rest.at(-1)?.startsWith('… ') ? Number(/\d+/.exec(rest.pop()!)?.[0] ?? 0) : 0;
-  const shapes = new Map<string, number>();
-  const lines: string[] = [];
-  const alike = new Map<string, number>();
-  for (const l of rest) {
-    const shape = l.replace(/\d+/g, '0');
-    const n = (shapes.get(shape) ?? 0) + 1;
-    shapes.set(shape, n);
-    if (n <= 2) lines.push(l);
-    else alike.set(shape, n - 2);
-  }
-  const named = (l: string) => / #\S/.test(l) || /^(\d+ )?(button|input|switch|link)\b/.test(l);
-  const keep = new Set<number>();
-  for (const pass of [named, () => true]) for (const [i, l] of lines.entries()) if (keep.size < COMPACT.screenLines && pass(l)) keep.add(i);
-  const shown = lines.flatMap((l, i) => {
-    if (!keep.has(i)) return [];
-    const more = alike.get(l.replace(/\d+/g, '0'));
-    // After the second row of a kind, the count of the rest.
-    return more && lines.findLastIndex((x) => x.replace(/\d+/g, '0') === l.replace(/\d+/g, '0')) === i ? [l, `… ${more} more like it`] : [l];
-  });
-  const left = lines.length - keep.size + cut;
-  return [header, ...cover, ...shown, ...(left > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
-};
-
 // A request worth a look: one that failed, never answered or was answered by the case's own mock.
 const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mocked)');
 
@@ -343,7 +312,7 @@ const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mo
  * keeps all of it; otherwise the screen is cut to what a check can name and only requests worth a look are listed.
  * `headline: false` leaves out the result line, for a summary that already names the case.
  */
-export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean } = {}): string => {
+export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean; saidWhy?: Set<string>; noise?: readonly string[] } = {}): string => {
   const counts = { passed: 0, failed: 0, skipped: 0, unsupported: 0 };
   for (const s of report.steps) counts[s.status] += 1;
   const headline = { passed: '✅ PASSED', failed: '❌ FAILED', unsupported: '🚫 NOT ON THIS HOST' }[report.result];
@@ -368,7 +337,15 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   if (screen) lines.push('— screen at the failure:', ...(o.verbose ? screen.split('\n') : screenGist(screen)).map((l) => `    ${l}`));
   const requests = o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable);
   if (requests?.length) lines.push(o.verbose ? '— requests:' : '— requests that failed or were mocked:', ...requests.map((l) => `    ${l}`));
-  if (report.evidence?.why) lines.push('— why:', ...report.evidence.why.split('\n').map((l) => `    ${l}`));
+  if (report.evidence?.why) {
+    // A reason an earlier case (of this answer or an earlier one in the session) gave in the same words, or one the
+    // project calls noise, is left out: said under every failure, it buries the rest.
+    const folded = foldWhy(report.evidence.why, { noise: o.noise, verbose: o.verbose, session: o.saidWhy ?? new Set() });
+    if (folded.trim()) lines.push('— why:', ...folded.split('\n').map((l) => `    ${l}`));
+  }
+  // Said only in the host's own log, and often the cause of an error that names nothing native.
+  if (report.hostHints?.length) lines.push('— the host answered nothing for (its log):', ...report.hostHints.map((h) => `    ${h}`));
+  if (report.nativeRequests?.length) lines.push(`— ${NATIVE_REQUESTS_HEAD}:`, ...report.nativeRequests.map((h) => `    ${h}`));
   if (report.warnings?.length) lines.push(...report.warnings.map((w) => `⚠ ${w}`));
   return lines.join('\n');
 };
@@ -782,12 +759,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           : undefined;
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
+  const skippedHere: { id: string; why: string }[] = [...(ctx.skippedHere ?? [])];
   const read = files.flatMap(readCases);
   const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
-    if (skip) left.push(`⏭️ ${c.id}: ${skip}`);
+    if (skip) {
+      left.push(`⏭️ ${c.id}: ${skip}`);
+      skippedHere.push({ id: c.id, why: skip.replace(/^skipped on [^:]+: /, '') });
+    }
     return !skip;
   });
   const dry = !!ctx.flags['dry-run'];
@@ -800,7 +781,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   if (copiesNote) ctx.err(copiesNote);
   const interruptions = interruptionsProblem(config.interruptions);
   if (interruptions) return { text: `${interruptions} (lynkeus.config.json)`, code: 2 };
-  const views = nativeViewsProblem(config.nativeViews);
+  const views = nativeViewsProblem(config.nativeViews) ?? knownNoiseProblem(config.knownNoise);
   if (views) return { text: `${views} (lynkeus.config.json)`, code: 2 };
   // A run asked for other launch facts than the project's (a locale checked once) is not compared with its usual runs.
   const usual = resolveLaunch({}, ctx.config);
@@ -976,6 +957,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Each case's last attempt as the run folder keeps it, to compare with its last pass.
   const lastLines = new Map<string, RunCase>();
   let eventChanges: RunEventChange[] = [];
+  const flapped = new Map<string, number>();
   // A line the report cannot take (a frame named outside the run folder) leaves the whole upload to the end, not the run.
   const addLive = (line: Parameters<LiveRun['add']>[0]) => {
     try {
@@ -1208,7 +1190,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       if (halt.signal.aborted) return undefined;
       return hostGone(host, port) ?? `the host on port ${port} did not bring its app within ${waitMs / 1000} s${noAppWhy(port)}`;
     };
-    if ((jobs > 1 || hostCommand) && (ports.length < jobs || ports.some((p) => !Number.isInteger(p)) || !ctx.forPort))
+    // A dry run starts no host and reaches no app: its jobs need no port.
+    if (!dry && (jobs > 1 || hostCommand) && (ports.length < jobs || ports.some((p) => !Number.isInteger(p)) || !ctx.forPort))
       return { text: `--jobs and --host-command need a driver port per job: --ports with ${jobs}`, code: 2 };
     // One simulator or emulator, one log: with several jobs a line could not be told to its case.
     const native: NativeLogs | undefined =
@@ -1369,11 +1352,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                 perCase.add(host);
                 hostPids.add(host);
               }
+              // A dry run reaches no app: asking for one (the hello after each case) would wait out the attach
+              // timeout per case, on an app nobody started.
               const scoped =
                 checked ??
-                (port !== undefined && ctx.forPort
-                  ? ctx.forPort(port, hostCommand ? { ended } : undefined)
-                  : { base: ctx as Base, stop: async () => undefined });
+                (dry
+                  ? { base: appless('a dry run reaches no app'), stop: async () => undefined }
+                  : port !== undefined && ctx.forPort
+                    ? ctx.forPort(port, hostCommand ? { ended } : undefined)
+                    : { base: ctx as Base, stop: async () => undefined });
               if (host && port !== undefined) {
                 const down = await hostAttached(scoped.base, host, port);
                 if (down || halt.signal.aborted) {
@@ -1473,11 +1460,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                       : {}),
                   ...(hostCommand && port !== undefined
                     ? {
-                        relaunch: async () => {
+                        relaunch: async (extra?: Record<string, string>) => {
                           const attached = nextHello((await scoped.base.device()).server, HOST_RELAUNCH_MS);
                           swapping = true;
                           try {
-                            const env = await caseEnv();
+                            const env = { ...(await caseEnv()), ...extra };
                             if (keepHosts) {
                               if (kept[index]) await stopHost(kept[index]!);
                               kept[index] = spawnHost(hostCommand, port, index, ctx.root, env, launch);
@@ -1534,6 +1521,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             // What a stopped case did after the stop is not a result: it ran only until its step ended.
             if (!firstTry || halt.signal.aborted) break;
             firstTry.report.version = version;
+            // A case edited since it last passed says so first: the edit is the likeliest cause, and why reads only the app.
+            const edited =
+              firstTry.report.result === 'failed' && firstTry.hello
+                ? ledger?.changedSincePass(
+                    c.id,
+                    version,
+                    firstTry.report.steps.map((s) => s.step),
+                  )
+                : undefined;
+            if (edited) firstTry.report.diagnosis = [edited, ...(firstTry.report.diagnosis ?? [])];
             let { report, startedAt, hello }: { report: SuiteReport; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } =
               firstTry;
             seen ??= hello;
@@ -1568,6 +1565,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               if (!again || halt.signal.aborted) break;
               const firstTry = again.report.result === 'passed' ? retryNote(report, again.report) : undefined;
               report = { ...again.report, retried: true, version, ...(firstTry ? { firstTry } : {}) };
+              if (edited && report.result === 'failed') report.diagnosis = [edited, ...(report.diagnosis ?? [])];
               startedAt = again.startedAt;
               emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
               log(describe(report, { verbose }));
@@ -1623,6 +1621,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           [...lastLines.values()],
           { at: out.current.startedAt, commit: out.current.git?.commit },
           { own: backendHosts(ctx.config.apiUrl), ignore: ctx.config.cases?.ignoreErrorHosts },
+          flapped,
         );
       out.finish({
         platform: seen?.platform,
@@ -1630,6 +1629,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         target,
         nativeValues: mergeNativeValues(reports.map((r) => r.nativeValues)),
         eventChanges,
+        skipped: skippedHere,
       });
     }
     native?.stop();
@@ -1673,7 +1673,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     ...(uploaded?.url ? { report: uploaded.url } : {}),
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });
-  const nativeReads = mergeNativeValues(reports.map((r) => r.nativeValues));
+  // A native value the project accepts unanswered (cases.knownNoise) is not said run after run.
+  const nativeReads = mergeNativeValues(reports.map((r) => r.nativeValues)).filter(
+    (r) => !noisy(`${r.module}${r.property ? `.${r.property}` : ''}`, config.knownNoise),
+  );
   const nativeNotice = [
     ...describeNativeValues(nativeReads, {
       entry: headlessEntryOf(ctx.root, ctx.config),
@@ -1691,9 +1694,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const nativeHttp = cases.some((c) => /"verb":"app\.(mock|requests)"|"request":/.test(JSON.stringify([...c.setup, ...c.steps])))
     ? nativeHttpNote(nativeHttpClients(ctx.root))
     : undefined;
+  // Said in full once; a later run says it in a line, unless verbose.
+  const httpKnown = !!nativeHttp && !verbose && saidBefore(ctx.root, nativeHttp);
+  // An event change is said in full the first run it shows; one that holds again run after run is counted, not repeated.
+  const changeKey = (line: string) => `${ranOn ?? ''} ${line.replace(/ \(compared with its pass of [^)]*\)$/, '')}`;
+  const changeLines = eventChanges.map((c) => ({ id: c.id, line: describeEventChanges([c])[0]! }));
+  const freshChanges = verbose ? changeLines : changeLines.filter((c) => !saidBefore(ctx.root, changeKey(c.line)));
+  const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
     ...(copiesNote ? [copiesNote] : []),
-    ...(nativeHttp ? [`⚠ ${nativeHttp}`] : []),
+    ...(nativeHttp ? [`⚠ ${httpKnown ? knownLine(nativeHttp) : nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
       ? [`launch: ${notApplied.join(', ')} not applied on this target (run.json lists them under launch.unsupported)`]
@@ -1724,6 +1734,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         })
       : []),
     ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
+    ...hostHintsNote(reports),
+    ...nativeRequestsNote(reports),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
     ...infrastructureNote(reports),
     ...(ledger ? ledger.flaky(reports.map((r) => r.id)) : []),
@@ -1734,8 +1746,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       rerun: ranOnDevice,
       framesOnChange: !!ctx.flags['frames-on-change'],
     }),
-    ...describeEventChanges(eventChanges),
+    ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
+    ...describeFlapping(flapped),
+    ...(knownChanges.length
+      ? [
+          `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
+            .slice(0, 5)
+            .map((c) => c.id)
+            .join(', ')}${knownChanges.length > 5 ? ` and ${knownChanges.length - 5} more` : ''}); verbose repeats them`,
+        ]
+      : []),
   ];
+  if (!dry) noteSaid(ctx.root, [...(nativeHttp ? [nativeHttp] : []), ...changeLines.map((c) => changeKey(c.line))]);
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
   const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);
   // A dry run ran nothing: each case is said parsed, and its steps opened only where one cannot run (or verbose asks):
@@ -1745,18 +1767,39 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     const steps = listed.filter((l) => /^\s+\d+\. /.test(l)).length;
     return verbose || listed.some((l) => l.includes('✗')) ? `\n${listed.join('\n')}` : ` (${steps} step${steps === 1 ? '' : 's'}; verbose lists them)`;
   };
+  // A warning several passing cases give word for word (a press on part of a label in a shared login) is said under
+  // the first; the others are named once at the end.
+  const warnedBy = new Map<string, string>();
+  const warnedAgain = new Set<string>();
+  const ownWarnings = (r: (typeof reports)[number]): string[] =>
+    (r.warnings ?? []).filter((w) => {
+      const first = warnedBy.get(w);
+      if (first === undefined) warnedBy.set(w, r.id);
+      else if (!verbose && first !== r.id) warnedAgain.add(r.id);
+      return verbose || first === undefined || first === r.id;
+    });
+  // Reasons said in full once in this process (an MCP session) are said in a line after, run after run. This answer's
+  // own copy: what it says counts for the session only if it reaches the caller (a target of `on` is cut to a line).
+  const saidWhy = new Set(saidThisSession());
   const summary = [
-    ...reports.map(
-      (r) =>
+    ...reports.map((r) => {
+      const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
+      return (
         `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
         (ctx.attached && r.result !== 'passed'
-          ? `\n${describe(r, { verbose, headline: false })}`
-          : r.warnings?.length
-            ? `\n${r.warnings.map((w) => `  ⚠ ${w}`).join('\n')}`
+          ? `\n${describe(r, { verbose, headline: false, saidWhy, noise: config.knownNoise })}`
+          : warned.length
+            ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
-        (dry ? dryLines(r.id) : ''),
-    ),
+        (dry ? dryLines(r.id) : '')
+      );
+    }),
+    ...(warnedAgain.size
+      ? [
+          `⚠ ${[...warnedAgain].slice(0, 8).join(', ')}${warnedAgain.size > 8 ? ` and ${warnedAgain.size - 8} more` : ''} gave a warning said above in the same words (verbose repeats it under each)`,
+        ]
+      : []),
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
@@ -1776,32 +1819,55 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   return { text: summary, json: reports, code, reports, notes: told };
 };
 
-// Frames of Metro's module loader, which every error at module init passes through: they name nothing of the app's.
-const LOADER_FRAMES = new Set(['anonymous', 'loadModuleImplementation', 'guardedLoadModule', 'metroRequire', 'global']);
+export const NATIVE_REQUESTS_HEAD = 'a native value the host does not know reaches what the app sends (its log)';
 
 /**
- * The fatal JavaScript error React Native's error handler logged (`[onJsError called]: ProcessedError { .message …
- * .stack … .isFatal 1 }`), as its message and the first frames that are not Metro's loader; undefined when none.
- * A library that throws at module init may leave nothing else in the log (no "has not been registered").
+ * The request headers the hosts of a run said carry a native value they do not know, on one line (what `brief` keeps),
+ * then each with the cases it came up in. Such a request may be refused by the backend (a version gate's 417): the
+ * constant is the cause of every failure after it.
  */
-export const fatalJsError = (said: string): string | undefined => {
-  const fatal = /\.isFatal\s+(?:1|true)\b/.exec(said);
-  // A host that prints the error before React Native's handler does (or without it): Hermes throws before the
-  // runtime is ready, so nothing of the app runs after it.
-  const early = /\[runtime not ready\]:\s*([^\n]+)/.exec(said)?.[1]?.trim();
-  if (!fatal) return early ? early.slice(0, 300) : undefined;
-  const start = said.lastIndexOf('ProcessedError {', fatal.index);
-  if (start < 0) return undefined;
-  const block = said.slice(start, fatal.index);
-  const message = /\.message = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1]?.replace(/^\[runtime not ready\]:\s*/, '');
-  if (!message) return undefined;
-  const frames: string[] = [];
-  for (const [, name] of block.matchAll(/\.methodName = "([^"]*)"/g)) {
-    if (!name || LOADER_FRAMES.has(name) || frames.at(-1) === name) continue;
-    frames.push(name);
-    if (frames.length === 3) break;
-  }
-  return `${message.slice(0, 300)}${frames.length ? ` (at ${frames.join(' ← ')})` : ''}`;
+export const nativeRequestsNote = (reports: Pick<CaseReport, 'id' | 'nativeRequests'>[]): string[] => {
+  const said = new Map<string, { hint: string; cases: string[] }>();
+  for (const r of reports)
+    for (const hint of r.nativeRequests ?? []) {
+      const header = hint.slice(0, hint.indexOf(':'));
+      const seen = said.get(header) ?? { hint, cases: [] };
+      seen.cases.push(r.id);
+      said.set(header, seen);
+    }
+  if (!said.size) return [];
+  return [
+    [
+      `⚠ ${[...said.keys()].join(', ')} carr${said.size === 1 ? 'ies' : 'y'} a native value the host does not know (said only in its log): give the constant in cases.nativeMocks, or the backend may refuse every request`,
+      ...[...said.values()].map(
+        ({ hint, cases }) => `  ${hint} (${cases.length > 3 ? `${cases.slice(0, 3).join(', ')} and ${cases.length - 3} more` : cases.join(', ')})`,
+      ),
+    ].join('\n'),
+  ];
+};
+
+/**
+ * The native calls the hosts of a run said, in their own logs only, that they answered nothing for: their names on the
+ * first line (what `brief` keeps), then each with how to answer it in cases.nativeMocks.
+ */
+export const hostHintsNote = (reports: Pick<CaseReport, 'id' | 'hostHints'>[]): string[] => {
+  const hints = new Map<string, { hint: string; cases: string[] }>();
+  for (const r of reports)
+    for (const hint of r.hostHints ?? []) {
+      const call = hintedCall(hint);
+      const seen = hints.get(call) ?? { hint, cases: [] };
+      seen.cases.push(r.id);
+      hints.set(call, seen);
+    }
+  if (!hints.size) return [];
+  return [
+    [
+      `⚠ the host answered nothing for ${[...hints.keys()].join(', ')} (said only in its log): give their values in cases.nativeMocks`,
+      ...[...hints.values()].map(
+        ({ hint, cases }) => `  ${hint} (${cases.length > 3 ? `${cases.slice(0, 3).join(', ')} and ${cases.length - 3} more` : cases.join(', ')})`,
+      ),
+    ].join('\n'),
+  ];
 };
 
 /**
@@ -1833,22 +1899,6 @@ export const appNeverStarted = (log: string | undefined, root?: string, since?: 
     ? `; ${unanswered} is ${owner.pkg}'s native module (spec ${owner.spec}${owner.constants.length ? `; its constants: ${owner.constants.join(', ')}` : ''}): give FastSim their values in cases.nativeMocks, as "${unanswered}.${owner.constants[0] ?? 'name'}": { "value": … }`
     : '';
   return `${call.line(fatal ?? thrown ?? registered).slice(0, 300)} (the app's JavaScript failed before it registered${owned}${call.hint}; the host's log: ${log})`;
-};
-
-/**
- * A native call FastSim named as answering nothing (a config library's getConfig() at import), and how to answer it.
- * FastSim up to 2026.12.06 suggests `{ "value": … }` for it, which makes the method a value the app cannot call: that
- * suggestion is taken out of the line.
- */
-const unansweredCall = (said: string): { line: (text: string) => string; hint: string } => {
-  const found = /\[FastSim: ([\w$]+)\.([\w$]+)\(\) answered nothing/.exec(said);
-  const key = found ? `${found[1]}.${found[2]}` : '';
-  // A FastSim that suggests the result form itself needs nothing added.
-  if (!found || found[2] === 'getConstants' || said.includes(`"${key}": { "result"`)) return { line: (text) => text, hint: '' };
-  return {
-    line: (text) => text.replace(/: give its values in lynkeus\.config\.json's cases\.nativeMocks, e\.g\. "[\w$.<>]+": \{ "value": \.\.\. \}/, ''),
-    hint: `; ${key}() is a call: answer it in cases.nativeMocks with "${key}": { "result": …, "sync": true } (without "sync" when it returns a Promise), not "value", which leaves nothing to call; a FastSim from 2026.12.06 on has that answer before the bundle's first module runs`,
-  };
 };
 
 /**

@@ -157,6 +157,9 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 const UNMATCHED_MOCK = /^mock (rule|hold) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
 const TELLING = [UNMATCHED_MOCK, /^app\.press .* matched only part of /];
+// A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
+// the case's line on every target, brief or not.
+const UNDONE = /^teardown .* failed: /;
 
 /**
  * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
@@ -205,6 +208,9 @@ const stopPlans = (planned: { plan: TargetPlan }[]) =>
 
 const wants = (c: OnTargetsOptions['cases'][number], t: TargetName) => !c.targets || c.targets.includes(t);
 
+// Skipped cases are in no count: said beside the count, so `91/98 passed` does not read as counting them as passed.
+const skippedNote = (n: number) => (n ? `, ${n} skipped (not among their targets, out of the count)` : '');
+
 const BRIEF_NOTE = 160;
 
 /** A note in `brief`: its first line, and of a long one its first clause, the rest left for a run without brief. */
@@ -217,9 +223,10 @@ export const briefNote = (note: string): string => {
 export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Result> => {
   const startedAt = Date.now();
   const casesOn = (t: TargetName) => o.cases.filter((c) => wants(c, t));
-  const skipped = (o.declared ? [] : o.targets).flatMap((t) =>
-    o.cases.filter((c) => !wants(c, t) && c.targets).map((c) => `skipped on ${t}: ${c.id}, its targets are ${c.targets!.join(', ')}`),
-  );
+  // Under `--on targets` a case runs where it declares, which is no skip.
+  const skippedOnTarget = (t: TargetName) =>
+    o.declared ? [] : o.cases.filter((c) => !wants(c, t) && c.targets).map((c) => ({ id: c.id, why: `its targets are ${c.targets!.join(', ')}` }));
+  const skipped = o.targets.flatMap((t) => skippedOnTarget(t).map((c) => `skipped on ${t}: ${c.id}, ${c.why}`));
   // A target no case asks for is not even planned: planning one can start a connection or ask for a grant.
   const asked = o.targets.filter((t) => casesOn(t).length > 0);
   const planned = await Promise.all(
@@ -312,6 +319,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           ...ctx,
           ...(lane.base ? { device: lane.base.device, forPort: lane.base.forPort, forApp: lane.base.forApp, shares: lane.base.shares } : {}),
           ...(lane.files ? { args: lane.files } : {}),
+          skippedHere: skippedOnTarget(lane.target),
           // The run's budget is kept here, for every target at once.
           flags: { ...ctx.flags, on: undefined, bundle: undefined, budget: undefined, progress: 'none', ...lane.flags },
           err: (line) => ctx.err(indent(line, `${lane.label}: `)),
@@ -357,8 +365,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       const report = result.reports?.find((r) => r.id === c.id);
       if (!report) continue;
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
-      const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)));
-      if (o.brief && report.result === 'passed' && !report.retried) {
+      const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)) || UNDONE.test(w));
+      const undone = telling.some((w) => UNDONE.test(w));
+      if (o.brief && report.result === 'passed' && !report.retried && !undone) {
         if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
         continue;
       }
@@ -372,12 +381,36 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         lines.push(
           `${MARK.failed} ${lane.label.padEnd(width)}  ${alike.length} cases${line.slice(line.indexOf(' — '))}: ${shown.join(', ')}${alike.length > shown.length ? ` and ${alike.length - shown.length} more` : ''}`,
         );
-        if (o.verbose) lines.push(indent(o.detail(report), '    '));
-        else if (screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
+        if (o.verbose) {
+          // Alike in their error is not alike on screen: verbose shows each case whose detail differs, under its id.
+          const reports = alike.map((id) => result.reports?.find((r) => r.id === id)).filter((r): r is SuiteReport => !!r);
+          const said = new Set<string>();
+          for (const one of reports) {
+            const detail = o.detail(one);
+            if (said.has(detail)) continue;
+            said.add(detail);
+            lines.push(...(reports.length > 1 ? [`  ${one.id}:`] : []), indent(detail, '    '));
+          }
+        } else {
+          // Alike in their error, not always on the same screen: each screen once, with the cases that failed on it.
+          const screens = new Map<string, string[]>();
+          for (const id of alike) {
+            const one = result.reports?.find((r) => r.id === id);
+            const at = one ? screenLine(one) : undefined;
+            if (at) screens.set(at, [...(screens.get(at) ?? []), id]);
+          }
+          if (screens.size === 1) lines.push(`    screen: ${[...screens.keys()][0]}`);
+          else
+            for (const [at, ids] of screens)
+              lines.push(`    screen: ${at} (${ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : ids.join(', ')})`);
+        }
         continue;
       }
       lines.push(line);
-      if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
+      if (o.brief && report.result === 'passed' && !report.retried) {
+        lines.push(...telling.filter((w) => UNDONE.test(w)).map((w) => `    ⚠ ${w}`));
+        if (telling.some((w) => !UNDONE.test(w))) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+      } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
       else {
         // Where the app stood when it failed, in one line: the route, the layer over it.
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
@@ -415,7 +448,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),

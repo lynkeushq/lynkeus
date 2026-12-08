@@ -3,10 +3,11 @@
  * RunNativeValue), and the `nativeMocks` that set them. The host reports them; here they are kept per run, told to
  * the person and handed to the host as configuration.
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { RunNativeValue } from 'lynkeus-protocol';
+import type { RequestRecord, RunNativeValue } from 'lynkeus-protocol';
 
 import { appIdsOf } from '../device/devMenu.js';
 
@@ -16,20 +17,45 @@ import { type NativeSpecs, readSyncMethods } from './nativeSpecs.js';
 const isConstant = (entry: unknown): boolean =>
   typeof entry === 'object' && entry !== null && ['value', 'ios', 'android', 'absent'].some((key) => Object.hasOwn(entry, key));
 
-/** Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"DeviceKit.isSplitScreen": { "result": … }`). */
-const isCall = (entry: unknown): entry is { result: unknown; sync?: unknown } =>
-  typeof entry === 'object' && entry !== null && Object.hasOwn(entry, 'result') && !Object.hasOwn(entry, 'screen');
+/**
+ * Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"DeviceKit.isSplitScreen": { "result": … }`),
+ * or that the call restarts the app (`"AppUpdater.restart": { "restart": true }`).
+ */
+const isCall = (entry: unknown): entry is { result?: unknown; sync?: unknown; restart?: unknown } =>
+  typeof entry === 'object' &&
+  entry !== null &&
+  (Object.hasOwn(entry, 'result') || (entry as { restart?: unknown }).restart === true) &&
+  !Object.hasOwn(entry, 'screen');
+
+/**
+ * What is wrong with the `restart` of `nativeMocks` entries: it is `true` or `false`, on a call (`Module.method`), and
+ * never beside a constant's keys or a stand-in screen. Thrown, as a host given it could not apply it.
+ */
+export const restartProblems = (mocks: Record<string, unknown> | undefined): void => {
+  for (const [key, entry] of Object.entries(mocks ?? {})) {
+    if (typeof entry !== 'object' || entry === null || !Object.hasOwn(entry, 'restart')) continue;
+    const { restart } = entry as { restart: unknown };
+    const form = `write "${key.includes('.') ? key : `${key}.restart`}": { "restart": true }, with "result" for what the call answers`;
+    if (typeof restart !== 'boolean') throw new Error(`nativeMocks ${key}: restart is true or false, not ${JSON.stringify(restart)}; ${form}`);
+    if (!key.includes('.')) throw new Error(`nativeMocks ${key}: restart marks a call, named Module.method; ${form}`);
+    const beside = ['value', 'ios', 'android', 'absent', 'screen'].filter((k) => Object.hasOwn(entry, k));
+    if (beside.length)
+      throw new Error(`nativeMocks ${key}: restart marks a call, and ${beside.join(', ')} ${beside.length === 1 ? 'is' : 'are'} not a call's; ${form}`);
+  }
+};
 
 /**
  * The constants and call results of the cases config's `nativeMocks`, as JSON for the host's environment
  * (`LYNKEUS_NATIVE_VALUES`): a host reads them when it starts, before the app's first read of a native module. A call
  * result goes as `{ "result": r }`, which a FastSim host answers as a Promise, or with `"sync": true` as the value
  * itself: what the module's TurboModule spec declares under `root` (a method that returns no Promise, such as
- * an app module's isSplitScreen), unless the entry sets `sync`. Undefined when there are none.
+ * an app module's isSplitScreen), unless the entry sets `sync`. `"restart": true` goes along: FastSim restarts the
+ * app's JavaScript when the call is made. Undefined when there are none.
  */
 export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root?: string): string | undefined => {
+  restartProblems(mocks);
   const entries = Object.entries(mocks ?? {});
-  const calls = entries.filter((pair): pair is [string, { result: unknown; sync?: unknown }] => isCall(pair[1]));
+  const calls = entries.filter((pair): pair is [string, { result?: unknown; sync?: unknown; restart?: unknown }] => isCall(pair[1]));
   const unsaid = calls.filter(([, e]) => typeof e.sync !== 'boolean').map(([key]) => key.slice(0, Math.max(0, key.indexOf('.'))));
   const declared = root && unsaid.length ? readSyncMethods(root, unsaid.filter(Boolean)) : new Map<string, Set<string>>();
   // getConstants is synchronous on every module, spec or not.
@@ -40,7 +66,12 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
   const out: Record<string, unknown> = {};
   for (const [key, entry] of entries) {
     if (isConstant(entry)) out[key] = entry;
-    else if (isCall(entry) && key.includes('.')) out[key] = { result: entry.result, ...(syncOf(key, entry) ? { sync: true } : {}) };
+    else if (isCall(entry) && key.includes('.'))
+      out[key] = {
+        ...(Object.hasOwn(entry, 'result') ? { result: entry.result } : {}),
+        ...(syncOf(key, entry) ? { sync: true } : {}),
+        ...(entry.restart === true ? { restart: true } : {}),
+      };
   }
   // Each constant of a getConstants entry also goes as its own entry: a FastSim kit up to 2026.12.07 applies constants
   // only by name and left the module's getConstants() and properties without them.
@@ -162,7 +193,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
           : 'its spec declares it a constant, and it read as true (a function)'
         : r.property === undefined
           ? 'the module is not there: it read as undefined'
-          : 'it read as undefined';
+          : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? ', a constant: one the app sends on (a version in a request header) reaches the backend as "undefined", which may refuse it' : ''}`;
     return `  • your app read ${what} on ${r.platform}, which ${HOST[r.host]} does not know; ${outcome}`;
   });
   const properties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];
@@ -304,4 +335,92 @@ export const appFacts = (root: string, configured?: string): Parameters<typeof d
     ...((text(expo.version) ?? pkg.version) ? { version: text(expo.version) ?? pkg.version } : {}),
     ...(ios || android ? { build: { ...(ios ? { ios } : {}), ...(android ? { android } : {}) } } : {}),
   };
+};
+
+/** The statuses a backend answers when it wants a newer app: expectation failed (417) and upgrade required (426). */
+const VERSION_GATE = new Set([417, 426]);
+const VERSIONISH = /version|build|bundle|release/i;
+
+/** Where libraries keep the app's version, as a host's stand-in answers it rather than the app's own build. */
+const LIBRARY_VERSIONS: Record<string, string[]> = {
+  'react-native-device-info': ['RNDeviceInfo.appVersion', 'RNDeviceInfo.buildNumber'],
+  'expo-application': ['ExpoApplication.nativeApplicationVersion', 'ExpoApplication.nativeBuildVersion'],
+};
+
+const MODULE_REF =
+  /NativeModules\.(\w+)|NativeModules\[['"](\w+)['"]\]|TurboModuleRegistry\.get(?:Enforcing)?\s*(?:<[^>]*>)?\(\s*['"](\w+)['"]|\{\s*(\w+)\s*\}\s*=\s*NativeModules(?!\s*[.[\w])/g;
+const VERSION_CONSTANT = /\b([A-Z][A-Z0-9_]*VERSION[A-Z0-9_]*)\b/g;
+
+/**
+ * The version constants the app's own native modules hold (`NativeModules.AppUpdater` beside `BUNDLE_VERSION`), as
+ * `Module.CONSTANT`: no host knows them, so they read as nothing there. From a file that names one native module and
+ * such a constant; none outside a git checkout.
+ */
+export const ownVersionConstants = (root: string): string[] => {
+  let files: string[];
+  try {
+    files = execFileSync('git', ['grep', '-l', '-I', '-E', 'NativeModules|TurboModuleRegistry', '--', '*.ts', '*.tsx', '*.js', '*.jsx'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 3000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\n')
+      .filter(Boolean)
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+  const found = new Set<string>();
+  for (const file of files) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(root, file), 'utf8');
+    } catch {
+      continue;
+    }
+    const modules = [...new Set([...text.matchAll(MODULE_REF)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]).filter((n): n is string => !!n))];
+    if (modules.length !== 1) continue;
+    for (const m of text.matchAll(VERSION_CONSTANT)) found.add(`${modules[0]}.${m[1]}`);
+  }
+  return [...found].sort();
+};
+
+/**
+ * For a failed case whose requests a backend refused as from an app too old (417, 426), on a host that answers native
+ * values itself (FastSim, headless): the values the app may have read its version from, which the host answered with a
+ * stand-in or nothing, and the `nativeMocks` that set them. `reads` are what the host reported it could not answer;
+ * `own` the app's native version constants (`ownVersionConstants`); `dependencies` the app's packages. Undefined when no
+ * request was refused so, or every candidate is set in `nativeMocks` already.
+ */
+export const versionGateNote = (
+  requests: Pick<RequestRecord, 'status' | 'method' | 'url'>[],
+  o: { reads?: RunNativeValue[]; own?: string[]; dependencies?: string[]; nativeMocks?: Record<string, unknown>; host: 'fastsim' | 'headless' },
+): string | undefined => {
+  const gated = requests.filter((r) => r.status !== undefined && VERSION_GATE.has(r.status));
+  if (!gated.length) return undefined;
+  const set = (key: string) => o.nativeMocks?.[key] !== undefined;
+  const unanswered = [
+    ...new Set(
+      (o.reads ?? [])
+        .filter((r) => r.property !== undefined && !r.called && VERSIONISH.test(`${r.module}.${r.property}`))
+        .map((r) => `${r.module}.${r.property}`),
+    ),
+  ];
+  const nothing = [...new Set([...unanswered, ...(o.own ?? [])])].filter((k) => !set(k));
+  const standIn = Object.entries(LIBRARY_VERSIONS)
+    .filter(([pkg]) => o.dependencies?.includes(pkg))
+    .flatMap(([, keys]) => keys)
+    .filter((k) => !set(k));
+  if (!nothing.length && !standIn.length) return undefined;
+  const asked = [...new Set(gated.map((r) => `${r.status} ${r.method.toUpperCase()} ${r.url.replace(/^\w+:\/\/[^/]+/, '').split('?')[0]}`))].slice(0, 2);
+  const parts = [
+    ...(nothing.length ? [`${list(nothing, 4)} (no value: the host does not know ${nothing.length === 1 ? 'it' : 'them'})`] : []),
+    ...(standIn.length ? [`${list(standIn, 4)} (a stand-in's guess, not your build's)`] : []),
+  ];
+  const mocks = JSON.stringify({
+    nativeMocks: Object.fromEntries([...nothing, ...standIn].slice(0, 4).map((k) => [k, { value: '<a version the backend accepts>' }])),
+  });
+  const where = o.host === 'headless' ? ' (or mock the module in the headless entry)' : '';
+  return `${asked.join(', ')} refused the app as too old (an "update required" gate), and ${HOST[o.host]} guessed the values the app may send as its version: ${parts.join('; ')}. Set them in the cases config${where}: ${mocks}`;
 };

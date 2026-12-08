@@ -53,7 +53,17 @@ const server = createServer((request, response) => {
       });
     if (url.pathname === '/v1/runs' && request.method === 'GET')
       return reply(200, {
-        runs: fake.projects.map((project) => ({ project, platform: 'ios', totals: { cases: 1, passed: 1 }, createdAt: '2026-11-28T10:00:00Z', url: report })),
+        runs: fake.projects
+          .filter((project) => !url.searchParams.get('project') || url.searchParams.get('project') === project)
+          .map((project) => ({
+            project,
+            platform: 'ios',
+            totals: { cases: 1, passed: 1 },
+            createdAt: '2026-11-28T10:00:00Z',
+            ...(project === 'shop' ? { startedAt: '2026-11-28T09:52:00Z' } : {}),
+            changes: { events: [{ id: 'pay', gone: ['intercom: updateUser'] }] },
+            url: report,
+          })),
       });
     if (url.pathname === '/v1/runs') {
       fake.created.push((JSON.parse(body) as { project: string }).project);
@@ -291,4 +301,39 @@ test('the reports tool sets up and reads; billing is not one of its actions', as
   assert.match((await execute(['reports', 'flaky'], base())).text ?? '', /every case passed at the first try in the last 3 runs/);
   assert.equal((await execute(['reports', 'history'], base())).code, 2);
   assert.notEqual((await execute(['reports', 'plan'], base())).code, 0);
+});
+
+test('report list shows this project unless asked for all, dated by when the run ran; push takes a folder per target', async () => {
+  const root = project();
+  const base = (): Base => ({
+    root,
+    config: loadConfig(root),
+    attached: true,
+    err: () => undefined,
+    graph: () => {
+      throw new Error('no graph');
+    },
+    device: () => Promise.reject(new Error('no app')),
+  });
+  assert.equal((await execute(['reports', 'setup', '--push-on', 'evidence'], base())).code, 0);
+  paste(root);
+  fake.projects = ['shop', 'other-app'];
+  try {
+    const mine = (await execute(['report', 'list'], base())).text ?? '';
+    assert.match(mine, /^2026-11-28 09:52 {2}shop ios {2}1\/1 passed .* · 1 event change\(s\)$/m);
+    assert.doesNotMatch(mine, /other-app/);
+    assert.match((await execute(['report', 'list', '--all'], base())).text ?? '', /other-app/);
+  } finally {
+    fake.projects = [];
+  }
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-targets-'));
+  for (const target of ['fastsim-ios', 'fastsim-android']) {
+    fs.mkdirSync(path.join(run, target));
+    fs.writeFileSync(path.join(run, target, 'run.json'), JSON.stringify({ schema: 1, startedAt: `2026-11-28T09:5${target.length % 10}:00Z` }));
+    fs.writeFileSync(path.join(run, target, 'cases.jsonl'), `${JSON.stringify({ id: 'pay', result: 'passed', steps: [] })}\n`);
+  }
+  const pushed = await execute(['report', 'push', run], base());
+  assert.equal(pushed.code ?? 0, 0, pushed.text ?? pushed.error);
+  assert.match(pushed.text ?? '', /^fastsim-android: http/m);
+  assert.match(pushed.text ?? '', /^fastsim-ios: http/m);
 });

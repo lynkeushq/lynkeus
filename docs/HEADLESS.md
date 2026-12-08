@@ -73,8 +73,9 @@ same for an error you paste.
 ## The entry
 
 Your entry exports `App` and, optionally, a `navigation` adapter. It is the one
-place that knows your app. An existing `qa/headless.tsx` is kept; otherwise the
-entry goes next to the cases, in `<cases.dir>/headless.tsx`. `entry` in
+place that knows your app. It is `lynkeus.headless.tsx` at the app's root, out of
+the cases folder; one an earlier version wrote (`qa/headless.tsx` or
+`<cases.dir>/headless.tsx`) is still found and kept. `entry` in
 `lynkeus.config.json` or `--entry` choose it explicitly. The generated one runs
 the app's own entry (`registerRootComponent` or `AppRegistry`) and finds React
 Navigation by itself. It does not check the API address: the network fence
@@ -267,7 +268,8 @@ The host runs the app's JavaScript against a real backend, with the native
 layer mocked. That leaves out, on purpose: the real camera and the decoder
 (`lynkeus os scan` hands the open scanner a value), complex native gestures (a
 swipe is driven through the gesture handler, not a finger), push delivery
-(the simulator can be pushed from outside with `lynkeus os push`), what a
+(no notification is shown; `app.notification` opens one, with the app running or
+launching it, and a simulator can show one from outside with `lynkeus os push`), what a
 WebView renders (the seam is testable: what the app sends it and what it
 does with the messages back), native crashes, and pixels (`lynkeus snapshot
 --pixels` needs a simulator; the tree baseline works under the host). For

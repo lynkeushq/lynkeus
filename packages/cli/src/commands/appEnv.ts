@@ -193,3 +193,120 @@ export const setupMocks = (root: string, config: string): string[] => {
   }
   return [...mocks];
 };
+
+const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Whether code reads the native module `name`: by its quoted name (the registry, Expo), off NativeModules, or destructured from it. */
+const readsNativeModule = (text: string, name: string): boolean => {
+  const n = escaped(name);
+  return new RegExp(`(['"\`])${n}\\1|NativeModules\\??\\.${n}\\b|\\{[^}]*\\b${n}\\b[^}]*\\}\\s*=\\s*NativeModules\\b`).test(text);
+};
+
+const packageReads = (dir: string, modules: string[], limit = 600): string[] => {
+  const found = new Set<string>();
+  let seen = 0;
+  const walk = (at: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (seen >= limit || found.size === modules.length) return;
+      const full = path.join(at, e.name);
+      if (e.isDirectory()) {
+        if (!['node_modules', 'android', 'ios', 'windows', 'macos', '__tests__'].includes(e.name) && !e.name.startsWith('.')) walk(full);
+      } else if (CODE.test(e.name) && !e.name.endsWith('.d.ts')) {
+        seen += 1;
+        let text: string;
+        try {
+          text = fs.readFileSync(full, 'utf8');
+        } catch {
+          continue;
+        }
+        for (const m of modules) if (!found.has(m) && readsNativeModule(text, m)) found.add(m);
+      }
+    }
+  };
+  walk(dir);
+  return [...found];
+};
+
+/** The `moduleNameMapper` entries a jest config written as JavaScript or JSON gives, read statically: pattern → path. */
+export const moduleNameMappings = (config: string): [string, string][] => {
+  const at = config.search(/moduleNameMapper['"]?\s*:\s*\{/);
+  if (at < 0) return [];
+  const open = config.indexOf('{', at);
+  let depth = 0;
+  let end = open;
+  for (; end < config.length; end++) {
+    if (config[end] === '{') depth++;
+    else if (config[end] === '}' && --depth === 0) break;
+  }
+  const block = withoutComments(config.slice(open + 1, end));
+  const unquote = (s: string) => s.replace(/\\(.)/g, '$1');
+  return [...block.matchAll(/(['"])((?:\\.|(?!\1).)*)\1\s*:\s*(['"])((?:\\.|(?!\3).)*)\3/g)].map((m) => [unquote(m[2]!), unquote(m[4]!)]);
+};
+
+/**
+ * A native module the cases config's `nativeMocks` sets that the app's jest setup answers with a unit-test mock first:
+ * a file in the `__mocks__` folder beside node_modules, which jest uses for that package with no `jest.mock`, or a
+ * `moduleNameMapper` entry that sends the app's own wrapper of the module to a mock file. Neither mock reads the native
+ * module, so the values never reached the headless host, while FastSim and a device run the library or the wrapper over
+ * them (an "update required" gate then refused headless alone). `real` is the app's wrapper the mapper hides, when one
+ * file of the app's source is it.
+ */
+export type NativeMockShadow =
+  | { module: string; kind: 'package'; name: string; mock: string }
+  | { module: string; kind: 'mapper'; pattern: string; mock: string; real?: string };
+
+export const nativeMockShadows = (root: string, config: string, nativeMocks: Record<string, unknown> | undefined): NativeMockShadow[] => {
+  const modules = [...new Set(Object.keys(nativeMocks ?? {}).map((k) => k.split('.')[0]!))].filter(Boolean);
+  if (!modules.length) return [];
+  const shadows: NativeMockShadow[] = [];
+  const mocksDir = path.join(root, '__mocks__');
+  const mockFiles: [string, string][] = [];
+  try {
+    for (const e of fs.readdirSync(mocksDir, { withFileTypes: true })) {
+      if (e.isFile() && CODE.test(e.name)) mockFiles.push([e.name.replace(CODE, ''), path.join('__mocks__', e.name)]);
+      else if (e.isDirectory() && e.name.startsWith('@'))
+        for (const f of fs.readdirSync(path.join(mocksDir, e.name)))
+          if (CODE.test(f)) mockFiles.push([`${e.name}/${f.replace(CODE, '')}`, path.join('__mocks__', e.name, f)]);
+    }
+  } catch {
+    // no __mocks__ folder
+  }
+  for (const [name, mock] of mockFiles) {
+    const dir = path.join(root, 'node_modules', name);
+    if (!fs.existsSync(path.join(dir, 'package.json'))) continue;
+    for (const module of packageReads(dir, modules)) shadows.push({ module, kind: 'package', name, mock });
+  }
+  const mappers = moduleNameMappings(config).filter(([, target]) => /(^|\/)__mocks__\/|mock/i.test(target));
+  if (mappers.length) {
+    const sources = sourceFiles(root).map((file) => ({ file, rel: path.relative(root, file).replace(/\\/g, '/') }));
+    for (const [pattern, target] of mappers) {
+      let re: RegExp;
+      try {
+        re = new RegExp(pattern);
+      } catch {
+        continue;
+      }
+      const wrappers = sources.filter((s) => re.test(s.rel.replace(CODE, '')));
+      for (const module of modules) {
+        const real = wrappers.filter((s) => readsNativeModule(fs.readFileSync(s.file, 'utf8'), module));
+        if (!real.length && !re.test(module)) continue;
+        shadows.push({ module, kind: 'mapper', pattern, mock: target.replace('<rootDir>/', ''), ...(real.length === 1 ? { real: real[0]!.rel } : {}) });
+      }
+    }
+  }
+  return shadows;
+};
+
+/** What a shadow costs and what the host does about it, for the host's start and `headless doctor`. */
+export const describeShadow = (s: NativeMockShadow): string =>
+  s.kind === 'package'
+    ? `${s.module} (nativeMocks): ${s.mock} stands in for ${s.name} in the app's jest setup and never reads ${s.module}; the host takes it back, so ${s.name} runs over the values as on FastSim`
+    : s.real
+      ? `${s.module} (nativeMocks): the jest config maps ${s.pattern} to ${s.mock}, which never reads ${s.module}; the host runs ${s.real} instead, so it reads the values as on FastSim`
+      : `${s.module} (nativeMocks): the jest config maps ${s.pattern} to ${s.mock}, which never reads ${s.module}, so the values do not reach headless; mock that module with them in the headless entry`;

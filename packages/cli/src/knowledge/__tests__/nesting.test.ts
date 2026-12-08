@@ -61,3 +61,18 @@ test('the screen a navigation lands on is the innermost params.screen', () => {
 test('a route whose component declares other routes is a navigator', () => {
   assert.deepEqual(navigatorRoutes(graph), ['Demo']);
 });
+
+test('the tab routes an object-built navigator puts around a screen come between it and its navigator', () => {
+  const tabs: ScreenGraph = {
+    ...graph,
+    screens: {
+      'Shop.Tabs': { ...screen('Shop.Tabs', 'app/nav/Tabs.tsx', 'app/nav/Root.tsx'), component: 'ShopTabs' },
+      'Orders.Main': { ...screen('Orders.Main', 'app/screens/Orders.tsx', 'app/nav/Tabs.tsx'), declaredBy: 'ShopTabs', nestedIn: ['Shop.Orders'] },
+    },
+  };
+  assert.deepEqual(routeChain('Orders.Main', { graph: tabs }), ['Shop.Tabs', 'Shop.Orders', 'Orders.Main']);
+  assert.deepEqual(nestedNavigate(['Shop.Tabs', 'Shop.Orders', 'Orders.Main']), {
+    name: 'Shop.Tabs',
+    params: { screen: 'Shop.Orders', params: { screen: 'Orders.Main' } },
+  });
+});

@@ -18,6 +18,7 @@ import {
   fetchFilm,
   missingFixtures,
   newSince,
+  pathMatches,
   phaseNote,
   slowTargetNote,
   type Prepared,
@@ -579,6 +580,15 @@ test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', 'Home']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
+  // A body written as a YAML list is data, not a list of targets.
+  assert.deepEqual(argvFor(find('mock')!, { route: 'GET /cards', status: 200, body: [{ id: 1 }, { id: 2 }] }), [
+    'mock',
+    'GET /cards',
+    '--status',
+    '200',
+    '--body',
+    '[{"id":1},{"id":2}]',
+  ]);
   assert.deepEqual(argvFor(find('swipe')!, { from: '10,20', to: '10,300', durationMs: 300 }), [
     'swipe',
     '--from',
@@ -678,7 +688,7 @@ test('what shows up during or right after any wait is dealt with before the next
     assert.equal(report.result, 'passed', JSON.stringify(report.steps));
     assert.equal(calls.filter((call) => call.method === 'press').length, 1, wait);
   }
-  // A wait for the interruption itself: cleared by the wait's own looks as before, not again after it.
+  // A wait for the interruption itself is about it: left alone at every look, however long it took to come up.
   const { base, calls } = fakeApp();
   const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { target: "#refresh", timeoutMs: 500 }\n', 't.md');
   const report = await runCase(c, {
@@ -687,7 +697,87 @@ test('what shows up during or right after any wait is dealt with before the next
     fixtures,
   });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
-  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+  assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+});
+
+test('a failing step says what the interruptions did during it: one that ran, one left alone by its unless', async () => {
+  const interruptions = [{ see: '#refresh', unless: 'points', do: [{ 'app.press': '#refresh' }] }];
+  {
+    const { base } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.see: { text: "Gone", timeoutMs: 50 }\n', 't.md');
+    const report = await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.match(report.steps[0]?.error ?? '', /\(cases\.interruptions\[0\] \(#refresh\) came up during this step and ran app\.press\)/);
+  }
+  {
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.see: { text: "no points", timeoutMs: 50 }\n', 't.md');
+    const report = await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+    assert.match(report.steps[0]?.error ?? '', /left alone: this step's words match its unless \/points\//);
+  }
+});
+
+test("an interruption's unless reads what a step shows, not the route it waits for", async () => {
+  const interruptions = [{ see: '#refresh', unless: 'pin', do: [{ 'app.press': '#refresh' }] }];
+  {
+    // The route is the app's own name: waiting for Profile.ChangePin with a lock in front still clears the lock.
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { what: Profile.ChangePin, timeoutMs: 50 }\n', 't.md');
+    await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.ok(calls.some((call) => call.method === 'press'), 'the interruption ran');
+  }
+  {
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.see: { testId: pin-key-1, timeoutMs: 50 }\n', 't.md');
+    await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.equal(calls.filter((call) => call.method === 'press').length, 0);
+  }
+});
+
+test("a flow's failing step is named in the case's failure, as a macro's is", async () => {
+  const { runsCommands } = await import('../../commands/runs.js');
+  register(runsCommands);
+  const { base } = fakeApp();
+  const flows = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-flow-'));
+  fs.writeFileSync(
+    path.join(flows, 'keypad.json'),
+    JSON.stringify({ name: 'keypad', steps: [{ press: { testId: 'refresh' } }, { waitFor: { target: { testId: 'refresh' }, gone: true } }] }),
+  );
+  const device = await base.device();
+  (device as unknown as { waitFor: () => Promise<never> }).waitFor = async () => {
+    throw new Error('still there after 10000 ms');
+  };
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.pin: {}\n', 't.md');
+  const report = await runCase(c, {
+    base,
+    config: { ...config, flows, macros: { 'app.pin': [{ 'app.run': { flow: 'keypad.json' } }] } },
+    fixtures,
+  });
+  assert.match(report.steps[0]?.error ?? '', /^in app\.pin step 1\/1 app\.run .*, in keypad\.json step 2\/2 waitFor \{.*\}: still there after 10000 ms/);
+});
+
+test('a request wait clears what the app puts in the way while it waits: the request comes only once that is answered', async () => {
+  const { base, calls } = fakeApp();
+  const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { request: "GET /api/points", timeoutMs: 1500 }\n', 't.md');
+  const report = await runCase(c, { base, config: { ...config, interruptions: [{ see: '#refresh', do: [{ 'app.press': '#refresh' }] }] }, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.ok(calls.some((call) => call.method === 'press'));
+});
+
+test('contains finds a testID by part with testId, and a text that only a testID holds points there', async () => {
+  const { base, calls } = fakeApp();
+  const c = parseCase(
+    '---\nid: t\n---\nsteps:\n  - app.see: { testId: efres, contains: true }\n  - app.press: { testId: efres, contains: true }\n  - app.see: { text: efres, contains: true, timeoutMs: 50 }\n',
+    't.md',
+  );
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'passed', 'failed'],
+    JSON.stringify(report.steps),
+  );
+  assert.deepEqual((calls.find((call) => call.method === 'press')?.params as { testId?: string })?.testId, 'refresh');
+  assert.match(report.steps[2]!.error!, /a text matches text only, and #refresh holds it in a testID: `\{ testId: "efres", contains: true \}`/);
 });
 
 test('a dry run names the step nobody answers and the argument a command does not take', async () => {
@@ -796,6 +886,18 @@ steps:
     ],
   );
   assert.equal(report.evidence, undefined);
+});
+
+test('a keychain a device keeps to itself is unsupported there, not an app command it forgot', async () => {
+  const c = parseCase('---\nid: session\n---\nsteps:\n  - app.call: { command: keychain, params: { set: { token: abc } } }\n', 'session.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { command: (n: string) => Promise<unknown> }).command = async (name) => {
+    throw new Error(`Unknown method ${name}`);
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'unsupported');
+  assert.equal(report.steps[0]?.error, 'this host has no keychain');
 });
 
 test('an app command a release bundle never registered says why with the step', async () => {
@@ -1158,7 +1260,46 @@ test('a request the press before did not cause is not waited for', async () => {
   (device as unknown as { type: () => Promise<unknown> }).type = async () => ({});
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.steps[1]!.status, 'failed');
-  assert.match(report.steps[1]!.error!, /no 2xx GET \/api\/points within 300 ms/);
+  assert.match(
+    report.steps[1]!.error!,
+    /no 2xx GET \/api\/points within 300 ms; GET \/api\/points answered 200 before the action before this step began, and a request step counts only requests started after that/,
+  );
+});
+
+test('a request wait no request matches names the closest the app made; a whole-line regex takes its method', async () => {
+  const { splitRoute, closestRequests, subpathsGlob } = await import('../runner.js');
+  assert.deepEqual(splitRoute('^GET .*/v3/cards(\\?.*)?$'), ['GET', '^.*/v3/cards(\\?.*)?$']);
+  assert.deepEqual(splitRoute('post /api/x'), ['POST', '/api/x']);
+  assert.deepEqual(splitRoute('^/api/x$'), ['*', '^/api/x$']);
+  assert.deepEqual(splitRoute('^(PUT|POST|PATCH) .+/cards/.+pin.*'), ['PUT|POST|PATCH', '^.+/cards/.+pin.*']);
+  assert.deepEqual(splitRoute('(?:put|post) /cards/*/pin'), ['PUT|POST', '/cards/*/pin']);
+  const made = [
+    { id: 1, method: 'GET', url: 'http://x/api/v3/card/42', status: 200, startedAt: 0 },
+    { id: 2, method: 'GET', url: 'http://x/api/points', status: 200, startedAt: 0 },
+  ];
+  assert.deepEqual(closestRequests('GET /api/v3/cards', made), ['GET /api/v3/card/42', 'GET /api/points']);
+  const c = parseCase(
+    '---\nid: t\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "^GET .*/api/point(s)?$", timeoutMs: 100 }\n  - app.wait: { request: "GET /api/cards", timeoutMs: 100 }\n  - app.wait: { request: "^(POST|GET) .+/point.*", timeoutMs: 100 }\n',
+    't.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.equal(report.steps[1]!.status, 'passed', report.steps[1]!.error);
+  assert.match(report.steps[2]!.error!, /^no 2xx GET \/api\/cards within 100 ms; no request the app made matches it, the closest: GET \/api\/points$/);
+  assert.equal(report.steps[3]!.status, 'passed', report.steps[3]!.error);
+  // A lone `*` stays inside one segment: a request under the path is named, with the `**` that matches it, first.
+  assert.equal(subpathsGlob('POST /api/v3/loans*'), 'POST /api/v3/loans**');
+  assert.equal(subpathsGlob('* /api/*/pin'), '* /api/**/pin');
+  assert.equal(subpathsGlob('GET /api/**'), undefined);
+  const glob = await runCase(parseCase('---\nid: g\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api*", timeoutMs: 100 }\n', 'g.md'), {
+    base: fakeApp().base,
+    config,
+    fixtures,
+  });
+  assert.match(
+    glob.steps[1]!.error!,
+    /^no 2xx GET \/api\* within 100 ms; `\*` stays in one path segment: GET \/api\*\* matches GET \/api\/points; no request the app made matches it, the closest: /,
+  );
 });
 
 test('a mark made by hand holds across the actions after it until a step has looked for a request', async () => {
@@ -1937,6 +2078,23 @@ test('a dry run lists every step, each macro opened into its own', () => {
   ]);
 });
 
+test('a press the app answers with no render and no request is reported as changing nothing, and one it renders for is not', async () => {
+  const c = parseCase('---\nid: ignored\n---\nsteps:\n  - app.press: "#refresh"\n', 'ignored.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  // The agent read commit 1 as it touched, and the screen is still at commit 1 after: nothing rendered.
+  device.press = (async () => ({ x: 0, y: 0, mode: 'native', commit: 1 })) as unknown as Device['press'];
+  const ignored = await runCase(c, { base, config, fixtures });
+  assert.equal(ignored.result, 'passed');
+  assert.ok(
+    ignored.warnings?.some((w) => /^app\.press #refresh changed nothing: the app rendered nothing and sent no request/.test(w)),
+    JSON.stringify(ignored.warnings),
+  );
+  device.press = (async () => ({ x: 0, y: 0, mode: 'native', commit: 0 })) as unknown as Device['press'];
+  const rendered = await runCase(c, { base, config, fixtures });
+  assert.ok(!rendered.warnings?.some((w) => /changed nothing/.test(w)), JSON.stringify(rendered.warnings));
+});
+
 test('a frame after a press waits for the commit the press caused, not only for a quiet app', async () => {
   const c = parseCase('---\nid: frame\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { text: "25 points" }\n', 'frame.md');
   const { base } = fakeApp();
@@ -1993,6 +2151,23 @@ test('a wait for a request says it wants a 2xx, and what the request answered in
   };
   const report = await runCase(c, { base, config, fixtures });
   assert.match(report.steps[0]?.error ?? '', /^no 2xx GET \/api\/orders within 100 ms; it answered 500 — .*pass status/);
+});
+
+test('an absent text that only a longer text holds names that text, and says text looks inside every text', async () => {
+  const c = parseCase('---\nid: held\n---\nsteps:\n  - app.see: { text: "ELL", absent: true, timeoutMs: 50 }\n', 'held.md');
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(
+    report.steps[0]!.error ?? '',
+    /still on screen: text: ELL, timeoutMs: 50 \(inside "Hello": `text` looks inside every text, so a longer one that holds it counts/,
+  );
+  const whole = await runCase(parseCase('---\nid: whole\n---\nsteps:\n  - app.see: { text: "HELLO", absent: true, timeoutMs: 50 }\n', 'whole.md'), {
+    base: fakeApp().base,
+    config,
+    fixtures,
+  });
+  assert.doesNotMatch(whole.steps[0]!.error ?? '', /inside/);
 });
 
 test('a text check finds a text drawn in capitals by the words the source writes', async () => {
@@ -2529,6 +2704,20 @@ test('a wait’s anyOf takes route names as routes, and a timeout names what it 
   assert.match(report.steps[0]!.error ?? '', /Timed out waiting for any of Login, Welcome \(on Profile\.Main\)/);
 });
 
+test('a wait’s anyOf takes dotted route names as routes before any route graph exists, and the screen on show counts as known', async () => {
+  const { base } = fakeApp();
+  base.graph = () => {
+    throw new Error('No graph');
+  };
+  const dotted = parseCase('---\nid: d\n---\nsteps:\n  - app.wait: { anyOf: [Welcome.Start, Profile.Main], timeoutMs: 300 }\n', 'd.md');
+  assert.equal((await runCase(dotted, { base, config, fixtures })).result, 'passed');
+  const wait = find('wait')!;
+  assert.deepEqual(
+    argvFor(wait, { anyOf: ['Welcome.Start', 'Continue'] }, () => false),
+    ['wait', '--anyOf', 'Welcome.Start', '--anyOf', '"Continue"'],
+  );
+});
+
 test('a system view that relaunches the app sets the case’s mocks once more, not twice, and a rule its requests used is not called unmatched', async () => {
   const c = parseCase(
     '---\nid: mocked-pw\n---\nsteps:\n  - app.mock: { route: "GET /subjects/fiction.json", body: {} }\n  - app.call: { command: reset }\n  - app.press: "#refresh"\n',
@@ -2691,6 +2880,69 @@ test('a route wait on a screen that stays, or followed by a wait for the next sc
   assert.equal((await runCase(splash, { base: second.base, config, fixtures })).warnings, undefined);
 });
 
+test('an app that leaves mid-case names the crash its host logged and what FastSim needs in nativeMocks', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-crash-'));
+  const hostLog = path.join(dir, '9100.err');
+  fs.writeFileSync(hostLog, '[js] an earlier case\n');
+  const { base } = fakeApp();
+  const device = await base.device();
+  device.press = async () => {
+    fs.appendFileSync(
+      hostLog,
+      '[FastSim: CameraDevices.getConstants() answered nothing]\nProcessedError {\n  .message = "TypeError: Cannot read property \'back\' of undefined"\n  .methodName = "useCameraDevice"\n  .isFatal 1\n}\n',
+    );
+    throw new Error('App disconnected mid-call: the app is gone (crashed or closed)');
+  };
+  const report = await runCase(parseCase('---\nid: camera\n---\nsteps:\n  - app.press: "#refresh"\n', 'camera.md'), { base, config, fixtures, hostLog });
+  assert.equal(report.result, 'failed');
+  const error = report.steps.find((s) => s.status === 'failed')?.error ?? '';
+  assert.match(error, /the app's JavaScript crashed: TypeError: Cannot read property 'back' of undefined \(at useCameraDevice\)/);
+  assert.match(error, /FastSim had no constants for CameraDevices: give them in cases\.nativeMocks, as "CameraDevices\.NAME"/);
+  assert.match(error, /9100\.err/);
+});
+
+test('a press whose control arrives just after its wait ran out looks once more and presses it, said; one given a timeoutMs fails', async () => {
+  const run = async (step: string) => {
+    const { base } = fakeApp();
+    const device = await base.device();
+    let presses = 0;
+    // A loaded host draws the control a moment after the press gave up on it.
+    device.press = async (target) => {
+      presses += 1;
+      if (presses === 1) throw new Error('No element matches {"testId":"refresh"}');
+      return { x: 1, y: 1, mode: 'native', target } as never;
+    };
+    const result = await runCase(parseCase(`---\nid: late\n---\nsteps:\n  - app.press: ${step}\n`, 'late.md'), { base, config, fixtures });
+    return { result, presses };
+  };
+  const late = await run('"#refresh"');
+  assert.equal(late.result.result, 'passed', JSON.stringify(late.result.steps));
+  assert.equal(late.presses, 2);
+  assert.match((late.result.warnings ?? []).join('\n'), /app\.press #refresh arrived only after the press's wait ran out/);
+  const bounded = await run('{ testId: refresh, timeoutMs: 1000 }');
+  assert.equal(bounded.result.result, 'failed');
+  assert.equal(bounded.presses, 1);
+});
+
+test('a warning a case gives twice in the same words is said once', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  let presses = 0;
+  device.press = async (target) => {
+    presses += 1;
+    if (presses % 2 === 1) throw new Error('No element matches {"testId":"refresh"}');
+    return { x: 1, y: 1, mode: 'native', target } as never;
+  };
+  const report = await runCase(parseCase('---\nid: twice\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n', 'twice.md'), {
+    base,
+    config,
+    fixtures,
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(presses, 4);
+  assert.equal(report.warnings?.filter((w) => w.includes("arrived only after the press's wait")).length, 1);
+});
+
 test('a press whose target left because the app already reached where it leads passes, said; otherwise it says where the app went', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-press-left-'));
   fs.mkdirSync(path.join(dir, '.lynkeus'));
@@ -2723,4 +2975,264 @@ test('a press whose target left because the app already reached where it leads p
     elsewhere.steps[0]!.error ?? '',
     /No element matches \{"testId":"refresh"\}: the app went to Home\.Main during this step, before the press touched it/,
   );
+});
+
+test('a request wait reads * as one path segment, ** as any number, and ^ as a regular expression', () => {
+  assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/cards/*/limits'), true);
+  assert.equal(pathMatches('/api/v3/cards/42', '/api/v3/cards/*'), true);
+  assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/cards/*'), false);
+  assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/**'), true);
+  assert.equal(pathMatches('/api/v3/users/7/follows', '^/api/v3/users/\\d+/follows$'), true);
+  assert.equal(pathMatches('/api/v3/user', '/v3/user'), true);
+  assert.equal(pathMatches('/api/v3/user.json', '/v3/user*json'), true);
+});
+
+test('a failure on a host with no network names the unanswered third-party calls in one line, not among the requests', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['clock'] };
+  device.trace = async () =>
+    ({
+      last: 4,
+      events: [
+        { seq: 1, t: 0, kind: 'request', method: 'GET', url: 'http://localhost:3000/api/points', status: 200 },
+        { seq: 2, t: 0, kind: 'request', method: 'GET', url: 'https://auth.sdk.example/api/v1/apps/1' },
+        { seq: 3, t: 0, kind: 'request', method: 'POST', url: 'https://events.sdk.example/batch' },
+        { seq: 4, t: 0, kind: 'request', method: 'GET', url: 'http://localhost:3000/api/me' },
+      ],
+    }) as never;
+  const report = await runCase(parseCase('---\nid: offline\n---\nsteps:\n  - app.see: { text: "Nowhere", timeoutMs: 50 }\n', 'offline.md'), {
+    base,
+    config,
+    fixtures,
+  });
+  assert.equal(report.result, 'failed');
+  assert.deepEqual(report.evidence?.requests, [
+    '200 GET http://localhost:3000/api/points',
+    '… GET http://localhost:3000/api/me',
+    '2 request(s) off this machine got no answer, as this host has no network: auth.sdk.example, events.sdk.example',
+  ]);
+});
+
+test('app.notification opens a notification in the running app: each library hears its event', async () => {
+  const c = parseCase(
+    '---\nid: push\n---\nsteps:\n  - app.notification: { title: "Your reward", data: { action: "reward", amount: 5 } }\n  - app.see: { text: "Hello" }\n',
+    'push.md',
+  );
+  const { base } = fakeApp();
+  const device = await base.device();
+  const sent: { name: string; params: unknown }[] = [];
+  (device as unknown as { command: unknown }).command = async (name: string, params: unknown) => {
+    sent.push({ name, params });
+    return { delivered: ['@react-native-firebase/messaging'] };
+  };
+  assert.equal((await runCase(c, { base, config, fixtures })).result, 'passed');
+  const open = sent.find((s) => s.name === 'notificationOpen')!.params as { emits: { event: string; payload: { data?: unknown } }[] };
+  const firebase = open.emits.find((e) => e.event === 'rnfb_messaging_notification_opened')!;
+  // FCM carries data as text.
+  assert.deepEqual(firebase.payload.data, { action: 'reward', amount: '5' });
+});
+
+test('app.notification with cold launches the app from the notification: the host keeps it, and one started again gets it in its environment', async () => {
+  const c = parseCase('---\nid: push-cold\n---\nsteps:\n  - app.notification: { cold: true, data: { action: "reward" }, url: "myapp://reward" }\n', 'cold.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  const sent: string[] = [];
+  (device as unknown as { command: unknown }).command = async (name: string) => {
+    sent.push(name);
+    return {};
+  };
+  let env: Record<string, string> | undefined;
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async (given) => {
+      env = given;
+    },
+  });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.ok(sent.includes('notificationLaunch'));
+  const launch = JSON.parse(env!.LYNKEUS_LAUNCH_NOTIFICATION!) as { answers: Record<string, { result: { data?: unknown } }>; url?: string };
+  assert.deepEqual(launch.answers['RNFBMessagingModule.getInitialNotification']!.result.data, { action: 'reward' });
+  assert.equal(launch.url, 'myapp://reward');
+});
+
+test('app.notification with cold is unsupported on a phone, which opens an app from a notification only when a person taps one', async () => {
+  const c = parseCase('---\nid: push-phone\n---\nsteps:\n  - app.notification: { cold: true, data: { a: "b" } }\n', 'phone.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device.server as unknown as { hello: unknown }).hello = { native: true, commands: [] };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'unsupported');
+  assert.match(report.steps[0]!.error!, /launch from a notification \(a Simulator, emulator or phone/);
+});
+
+test('app.see value checks what a field holds: by its target, or any field, exactly or with contains, and empty', async () => {
+  const withFields = async () => {
+    const { base } = fakeApp();
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: { testId?: string }) => Promise<unknown> };
+      screen: () => Promise<{ elements: unknown[] }>;
+    };
+    const listed = device.screen;
+    const fields = [
+      { i: 5, kind: 'input', testId: 'email', value: 'ana@example.com', enabled: true, depth: 0, frame: { x: 0, y: 100, w: 300, h: 40 } },
+      { i: 6, kind: 'input', testId: 'message', placeholder: 'Write', enabled: true, depth: 0, frame: { x: 0, y: 150, w: 300, h: 40 } },
+    ];
+    device.screen = async () => {
+      const screen = await listed();
+      screen.elements.push(...fields);
+      return screen;
+    };
+    device.server.call = async (method, params) =>
+      method === 'find' ? ((await device.screen()).elements.find((e) => (e as { testId?: string }).testId === params.testId) ?? null) : null;
+    return base;
+  };
+  const run = async (step: string) => runCase(parseCase(`---\nid: v\n---\nsteps:\n  - ${step}\n`, 'v.md'), { base: await withFields(), config, fixtures });
+  assert.equal((await run('app.see: { testId: email, value: "ana@example.com" }')).result, 'passed');
+  assert.equal((await run('app.see: { testId: message, value: "" }')).result, 'passed');
+  assert.equal((await run('app.see: { value: "ana@example.com" }')).result, 'passed');
+  assert.equal((await run('app.see: { testId: email, value: "@example", contains: true }')).result, 'passed');
+  const wrong = await run('app.see: { testId: email, value: "bob@example.com", timeoutMs: 200 }');
+  assert.equal(wrong.result, 'failed');
+  assert.match(wrong.steps[0]!.error ?? '', /\{"testId":"email"\} holds "ana@example\.com", not "bob@example\.com"/);
+  const none = await run('app.see: { value: "zzz", timeoutMs: 200 }');
+  assert.match(none.steps[0]!.error ?? '', /no field holds "zzz" \(#email holds "ana@example\.com", #message holds nothing\)/);
+  const label = await run('app.see: { testId: refresh, value: "x", timeoutMs: 200 }');
+  assert.match(label.steps[0]!.error ?? '', /is no field \(it is a button\)/);
+});
+
+test('a case calling a command the app never registers fails in a dry run at that step, and in a run before its first step', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-unregistered-'));
+  try {
+    fs.writeFileSync(path.join(app, 'qa.ts'), "qa.register('seedUser', async () => ({}))\n");
+    execFileSync('git', ['init', '-q'], { cwd: app });
+    execFileSync('git', ['add', '.'], { cwd: app });
+    const { base, calls } = fakeApp();
+    const here = { ...base, root: app };
+    const c = parseCase('---\nid: u\n---\nsteps:\n  - app.press: "#refresh"\n  - app.call: { command: storage }\n', 'u.md');
+    const dry = await runCase(c, { base: here, config, fixtures, dry: true });
+    assert.deepEqual(
+      dry.steps.map((st) => st.status),
+      ['passed', 'failed'],
+    );
+    assert.match(dry.steps[1]!.error ?? '', /^the app registers no command storage \(its source registers seedUser/);
+    const ran = await runCase(c, { base: here, config, fixtures });
+    assert.equal(ran.result, 'failed');
+    assert.match(ran.steps[0]!.error ?? '', /the app registers no command storage/);
+    assert.ok(!calls.some((call) => call.method === 'press'), 'no step ran');
+  } finally {
+    fs.rmSync(app, { recursive: true, force: true });
+  }
+});
+
+test('app.call stores that expects a store field without naming the store fails a dry run, and a run says how to read one', async () => {
+  const { base } = fakeApp();
+  const c = parseCase(
+    '---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false } }\n  - app.call: { command: stores, params: { name: session }, expect: { loggedIn: false } }\n',
+    's.md',
+  );
+  const dry = await runCase(c, { base, config, fixtures, dry: true });
+  assert.deepEqual(
+    dry.steps.map((st) => st.status),
+    ['failed', 'passed'],
+  );
+  assert.match(dry.steps[0]!.error ?? '', /^app\.call stores expects session\.loggedIn, but stores without params: \{ name \} answers only the names/);
+  const device = base.device as unknown as () => Promise<{ command: (name: string) => Promise<unknown> }>;
+  const d = await device();
+  d.command = async (name: string) => (name === 'stores' ? { stores: [] } : {});
+  const ran = await runCase(
+    parseCase('---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false }, timeoutMs: 1 }\n', 's.md'),
+    { base, config, fixtures },
+  );
+  assert.match(ran.steps[0]!.error ?? '', /session\.loggedIn is undefined, expected false; stores without params: \{ name \}.*it observes none: read one with params: \{ name: <store> \}/);
+});
+
+test('app.see checks a control is enabled or disabled, and refuses props without an event instead of passing', async () => {
+  const loose = parseCase('---\nid: loose\n---\nsteps:\n  - app.see: { testId: refresh, props: { disabled: true } }\n', 'loose.md');
+  const { base } = fakeApp();
+  const refused = await runCase(loose, { base, config, fixtures });
+  assert.equal(refused.result, 'failed');
+  assert.match(refused.steps[0]!.error!, /^app\.see props checks an analytics event's properties and needs event/);
+  assert.match(refused.steps[0]!.error!, /enabled: false/);
+  const state = parseCase(
+    '---\nid: state\n---\nsteps:\n  - app.see: { testId: refresh, enabled: true }\n  - app.see: { testId: refresh, enabled: false, timeoutMs: 200 }\n',
+    'state.md',
+  );
+  const report = await runCase(state, { base, config, fixtures });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'failed'],
+  );
+  assert.match(report.steps[1]!.error!, /"#refresh"|refresh.* is enabled, not disabled/);
+});
+
+test('a press waits for a busy screen to land its requests, and one that still came while it loaded and changed nothing is said', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  let busyLooks = 3;
+  const screen = device.screen.bind(device);
+  device.screen = async () => ({ ...(await screen()), busy: busyLooks-- > 0 });
+  const sent = device.requests.bind(device);
+  device.requests = async () => ({ ...(await sent()), inFlight: busyLooks > 0 ? 1 : 0 });
+  const c = parseCase('---\nid: busy\n---\nsteps:\n  - app.press: "#refresh"\n', 'busy.md');
+  const landed = await runCase(c, { base, config, fixtures });
+  assert.equal(landed.result, 'passed');
+  assert.ok(busyLooks < 0, 'the press waited for the screen to go quiet');
+  assert.ok(!landed.warnings?.some((w) => w.includes('still loaded')), `${landed.warnings}`);
+
+  const inert = fakeApp();
+  const d = await inert.base.device();
+  const look = d.screen.bind(d);
+  d.screen = async () => ({ ...(await look()), busy: true, elements: (await look()).elements.map((e) => (e.kind === 'text' ? { ...e, text: 'Hello' } : e)) });
+  d.press = async () => ({ x: 0, y: 0, mode: 'native' }) as never;
+  const inFlight = d.requests.bind(d);
+  d.requests = async () => ({ ...(await inFlight()), inFlight: 2 });
+  const report = await runCase(c, { base: inert.base, config, fixtures });
+  assert.equal(report.result, 'passed');
+  assert.ok(
+    report.warnings?.some((w) => /app\.press #refresh came while the screen still loaded .* and changed nothing/.test(w)),
+    `${report.warnings}`,
+  );
+});
+
+test('app.press with a target and a text presses that text inside the target', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const button = { i: 0, kind: 'button', testId: 'refresh', text: 'Refresh', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 100, h: 40 } };
+  (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
+    calls.push({ method, params });
+    return method === 'find' ? button : null;
+  };
+  const c = parseCase('---\nid: scoped\n---\nsteps:\n  - app.press: { target: "#refresh", text: "Refresh" }\n', 'scoped.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]!.error);
+  const { text, within } = calls.find((x) => x.method === 'press')!.params as { text?: string; within?: unknown };
+  assert.deepEqual({ text, within }, { text: 'Refresh', within: { testId: 'refresh' } });
+});
+
+test('a search swipe starts beside the controls, and a see whose search left the screen stops there and says so', async () => {
+  const { clearColumn } = await import('../runner.js');
+  const tile = { i: 0, kind: 'button' as const, testId: 'tile', enabled: true, depth: 0, frame: { x: 0, y: 500, w: 300, h: 200 } };
+  assert.equal(clearColumn({ window: { w: 390, h: 844 }, elements: [tile] }, 633, 253), 359);
+  assert.equal(clearColumn({ window: { w: 390, h: 844 }, elements: [] }, 633, 253), 195);
+
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  (device.server as unknown as { hello: object }).hello = { native: true };
+  let route = 'Services.Apps';
+  const screen = device.screen.bind(device);
+  device.screen = async () => ({ ...(await screen()), route, path: [route] });
+  const call = device.server.call.bind(device.server);
+  (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
+    if (method === 'swipe') route = 'TV.Main';
+    return call(method, params as never);
+  };
+  const c = parseCase('---\nid: away\n---\nsteps:\n  - app.see: { testId: nowhere, timeoutMs: 3000 }\n', 'away.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error!, /scrolling to look for it left Services\.Apps \(now on TV\.Main\), so the search stopped there/);
+  assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
 });

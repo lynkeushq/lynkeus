@@ -15,10 +15,11 @@ import {
   withUnrecorded,
 } from '../cases/coverage.js';
 import { type DraftInput, draftCase, hereCase, wayLines } from '../cases/draft.js';
-import { Fixtures } from '../cases/fixtures.js';
+import { Fixtures, lastDescription } from '../cases/fixtures.js';
+import { describeNeed, fixturesFor, lastRequests, screenWords, type StateNeed, stateNeed, wordsOf } from '../cases/stateHints.js';
 import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
-import { macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
 import { DEFAULT_PORT, edgesFile, type LynkeusConfig, lynkeusDir, portFromEnv } from '../config.js';
 import { markHeadlessRendered } from '../cases/flakes.js';
@@ -26,6 +27,7 @@ import { freePorts } from '../cases/portClaim.js';
 import * as edges from '../knowledge/edges.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
 import { type PlanStep, plan } from '../knowledge/plan.js';
+import { type Reachability, reachability } from '../knowledge/reachability.js';
 import { IMPACT_DEPTH, vocabularyOf } from '../knowledge/query.js';
 import * as screens from '../knowledge/screens.js';
 import type { ScreenGraph } from '../knowledge/types.js';
@@ -212,13 +214,78 @@ const draftableEdges = <E extends { typed?: boolean; via?: string }>(observed: E
   return observed.filter((e) => !e.typed && !(e.via !== undefined && handling.has(e.via)));
 };
 
+/** `cases.coverage` as the figure applies it: the routes counted back, those left out with their reason, and what it names wrong. */
+export const figureOf = (
+  config: { include?: unknown; exclude?: unknown } | undefined,
+  routes: ReadonlySet<string>,
+): { include: string[]; excluded: { route: string; reason: string }[]; problems: string[] } => {
+  const problems: string[] = [];
+  const include = Array.isArray(config?.include) ? config.include.filter((r): r is string => typeof r === 'string') : [];
+  const exclude = config?.exclude && typeof config.exclude === 'object' && !Array.isArray(config.exclude) ? Object.entries(config.exclude) : [];
+  const excluded: { route: string; reason: string }[] = [];
+  for (const [route, reason] of exclude) {
+    // A route left out says why, or it is counted: nothing leaves the figure without a word.
+    if (typeof reason !== 'string' || !reason.trim()) problems.push(`cases.coverage.exclude: ${route} gives no reason, so it is still counted`);
+    else excluded.push({ route, reason: reason.trim() });
+  }
+  for (const route of [...include, ...excluded.map((e) => e.route)])
+    if (!routes.has(route)) problems.push(`cases.coverage names ${route}, which is not one of the app's screens (lynkeus map screens lists them)`);
+  return { include, excluded: excluded.filter((e) => routes.has(e.route)), problems };
+};
+
+const LEFT_SHOWN = 40;
+
+/** The screens left out of the figure, each with why, and what cases.coverage does about them. */
+export const describeLeftOut = (reach: Reachability, told: ReturnType<typeof figureOf>): string[] => {
+  const lines: string[] = [];
+  if (reach.unreachable.length) {
+    lines.push(
+      `${reach.unreachable.length} left out of the figure, no way in: dead or dev-only (cases.coverage.include in lynkeus.config.json counts one back):`,
+      ...reach.unreachable.slice(0, LEFT_SHOWN).map((u) => `  ${u.route}: ${u.why}, ${u.evidence}`),
+      ...(reach.unreachable.length > LEFT_SHOWN ? [`  … ${reach.unreachable.length - LEFT_SHOWN} more (--json)`] : []),
+    );
+    if (reach.runtime.length && reach.unreachable.some((u) => u.why === 'dead'))
+      lines.push(
+        `  the app also opens routes it computes at runtime (${reach.runtime.length} place${reach.runtime.length === 1 ? '' : 's'}, such as ${reach.runtime
+          .slice(0, 2)
+          .map((r) => `${r.file}:${r.line}`)
+          .join(', ')}): if one of them can open a screen above (a push's payload, a server's answer), count it back with cases.coverage.include`,
+      );
+  }
+  if (reach.included.length) lines.push(`counted although nothing seems to open them (cases.coverage.include): ${reach.included.join(', ')}`);
+  if (told.excluded.length) lines.push(`${told.excluded.length} left out by cases.coverage.exclude:`, ...told.excluded.map((e) => `  ${e.route}: ${e.reason}`));
+  lines.push(...told.problems);
+  if (!reach.read)
+    lines.push(
+      'the route map predates reading where screens are opened: `lynkeus map build` rebuilds it, and dead or dev-only screens are then left out of the figure',
+    );
+  return lines;
+};
+
+const NEEDS_SHOWN = 12;
+
+/** The state each screen no case reaches seems to need, from the last runs' requests, with matching fixtures (a hint). */
+const stateNeeds = (ctx: Base, graph: ScreenGraph, routes: string[]): StateNeed[] => {
+  const requests = lastRequests(ctx.root);
+  if (!requests.size) return [];
+  const config = ctx.config.cases ?? {};
+  const commands = config.fixtures ? (lastDescription(config.base ?? ctx.root, config.fixtures.command)?.description.details ?? []) : [];
+  return routes.flatMap((r) => stateNeed(graph, r, requests, commands) ?? []);
+};
+
+export const describeNeeds = (needs: StateNeed[]): string[] => [
+  'screens behind a backend state, from the requests of the last runs (build that state with a fixture, then walk there; a fixture named is a guess from shared words, check what it does with `lynkeus fixtures describe`):',
+  ...needs.slice(0, NEEDS_SHOWN).map((n) => `  ${n.route}: ${describeNeed(n)}`),
+  ...(needs.length > NEEDS_SHOWN ? [`  … ${needs.length - NEEDS_SHOWN} more (--json, under needs)`] : []),
+];
+
 export const coverageCommands = [
   define({
     name: 'case coverage',
     group: 'runs',
     summary: 'Which of the app’s screens the cases walk to, which they only jump to, which none touches, and which a case names that the app no longer has',
     details:
-      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back, the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run. A screen every case reaches only as the target of `app.nav` (with only looks after it) is jumped to and counted apart (`jumped` in --json): it proves the screen renders, not that a person gets there. An `app.nav` to where a flow begins is fine: the screens the presses after it reach are walked. The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. Under 80 % walked it ends with what to walk next, cheapest first: the uncovered and jumped screens grouped under the walked screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; the presses that walk to each (`map plan --to <Route>` gives the same), or that no path is known yet and crawl finds it; and that `smoke` opens every screen in one run.',
+      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). The figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back, the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run. A screen every case reaches only as the target of `app.nav` (with only looks after it) is jumped to and counted apart (`jumped` in --json): it proves the screen renders, not that a person gets there. An `app.nav` to where a flow begins is fine: the screens the presses after it reach are walked. The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. The figure is out of the screens a person can reach: one nothing opens is left out and listed with why (dead: no navigation, deep link, tab or run opens it; dev-only: registered only in a development build such as under `__DEV__` or an environment check, or opened only from React Native’s dev menu or a development-only branch); `cases.coverage.include` counts such a route back, and `cases.coverage.exclude` leaves others out, each with its reason (`unreachable`, `excluded` and `figure` in --json). Under 80 % walked it ends with what to walk next, cheapest first: the uncovered and jumped screens grouped under the walked screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; the presses that walk to each (`map plan --to <Route>` gives the same), or that no path is known yet and crawl finds it; and that `smoke` opens every screen in one run; then, for the screens behind a backend state, the request of the last runs (smoke or a case’s steps) that answered an error or nothing to show, on the screen or one that leads to it, with the fixture commands whose words match (a hint: `fixtures describe` says what each does).',
     flags: {
       route: { type: 'string', help: 'only this screen: the cases that touch it', value: 'Route' },
       seen: { type: 'string', help: 'where `case run` kept the screens of passing cases (default .lynkeus/seen)', value: 'dir' },
@@ -226,6 +293,7 @@ export const coverageCommands = [
     needs: 'graph',
     session: false,
     mcp: 'core',
+    mcpJson: true,
     run: async (ctx) => {
       const read = coverageFor(ctx, ctx.flags.seen);
       if (typeof read === 'string') return { text: read, code: 1 };
@@ -235,28 +303,47 @@ export const coverageCommands = [
         const ids = coverage.byRoute[ctx.flags.route] ?? [];
         return { text: `${ctx.flags.route}: ${ids.length ? ids.join(', ') : 'no case'}`, json: { route: ctx.flags.route, cases: ids } };
       }
-      // The figure is the screens a case walks to: one an `app.nav` opens proves it renders, not that a person gets there.
-      const { walked, jumped } = coverage;
-      const pct = coverage.routes ? Math.round((100 * walked.length) / coverage.routes) : 0;
+      // The figure is the screens a case walks to, out of those a person can reach: one an `app.nav` opens proves it
+      // renders, not that a person gets there, and one nothing opens (dead, or only in a development build) no user sees.
+      const graph = ctx.graph();
+      const observedAll = currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root)));
+      const counted = new Set([...coverage.covered, ...coverage.uncovered]);
+      const told = figureOf(ctx.config.cases?.coverage, counted);
+      const left = new Set(told.excluded.map((e) => e.route));
+      const reach = reachability(
+        graph,
+        [...coverage.uncovered, ...coverage.jumped].filter((r) => !left.has(r)),
+        { observed: observedAll, seen: Object.values(read.routes).flat(), start: ctx.config.cases?.start, include: told.include },
+      );
+      for (const u of reach.unreachable) left.add(u.route);
+      const walked = coverage.walked.filter((r) => !left.has(r));
+      const jumped = coverage.jumped.filter((r) => !left.has(r));
+      const uncovered = coverage.uncovered.filter((r) => !left.has(r));
+      const reachable = coverage.routes - [...left].filter((r) => counted.has(r)).length;
+      const pct = reachable ? Math.round((100 * walked.length) / reachable) : 0;
       // The app's screens: a navigator a run went through (Expo Router's `__root`) is on every case's path.
       const top = Object.entries(coverage.byRoute)
         .filter(([r]) => coverage.covered.includes(r))
         .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 8);
-      const low = coverage.uncovered.length + jumped.length > 0 && walked.length < LOW_COVERAGE * coverage.routes;
-      const graph = ctx.graph();
+      const low = uncovered.length + jumped.length > 0 && walked.length < LOW_COVERAGE * reachable;
       const start = ctx.config.cases?.start ?? Object.keys(graph.screens)[0];
       const next = low
         ? nextScreens(
             graph,
             walked.length ? walked : start ? [start] : [],
-            [...coverage.uncovered, ...jumped],
-            draftableEdges(currentEdges(ctx.root, graph, edges.load(edgesFile(ctx.root))), ctx.config),
+            [...uncovered, ...jumped],
+            draftableEdges(observedAll, ctx.config),
             macros as Record<string, unknown[]>,
           )
         : undefined;
+      const needs = next ? stateNeeds(ctx, graph, [...uncovered, ...jumped]) : [];
       const lines = [
-        `${walked.length} of ${coverage.routes} screens walked to by a case (${pct}%): reached through presses, swipes, typing or back, from ${cases.length} case${cases.length === 1 ? '' : 's'}`,
+        reachable === coverage.routes
+          ? `${walked.length} of ${coverage.routes} screens walked to by a case (${pct}%): reached through presses, swipes, typing or back, from ${cases.length} case${cases.length === 1 ? '' : 's'}`
+          : `${walked.length} of ${reachable} reachable screens walked to by a case (${pct}%): reached through presses, swipes, typing or back, from ${cases.length} case${cases.length === 1 ? '' : 's'}; ${coverage.routes - reachable} of the app's ${coverage.routes} left out, listed below`,
+        // A team's own count rarely matches: said once, so nobody reconciles the two by hand.
+        `why it can differ from a count of your own: only screens walked to count (not those a case only opens or names), out of the screens a person can reach, in this branch's route graph (${coverage.routes} routes)`,
         ...(jumped.length
           ? [
               `${jumped.length} more only jumped to (the target of an app.nav, which skips the way a person gets there), not counted as walked${next ? '' : ':'}`,
@@ -269,20 +356,34 @@ export const coverageCommands = [
           ? ['named by a case, unknown to the app (renamed? a typo?):', ...coverage.unknown.map((r) => `  ${r} ← ${coverage.byRoute[r]!.join(', ')}`)]
           : []),
         // The ranked list below names them, by where they are reached from: not listed twice.
-        `${coverage.uncovered.length} screen${coverage.uncovered.length === 1 ? '' : 's'} no case touches${coverage.uncovered.length && !next ? ':' : ''}`,
-        ...(next ? [] : coverage.uncovered.slice(0, 30).map((r) => `  ${r}`)),
-        ...(!next && coverage.uncovered.length > 30 ? [`  … ${coverage.uncovered.length - 30} more (--json)`] : []),
+        `${uncovered.length} screen${uncovered.length === 1 ? '' : 's'} no case touches${uncovered.length && !next ? ':' : ''}`,
+        ...(next ? [] : uncovered.slice(0, 30).map((r) => `  ${r}`)),
+        ...(!next && uncovered.length > 30 ? [`  … ${uncovered.length - 30} more (all of them: --json, or json: true over MCP)`] : []),
         ...(coverage.navigators.length ? [`not counted, navigators whose screens are counted instead: ${coverage.navigators.join(', ')}`] : []),
+        ...describeLeftOut(reach, told),
       ];
       const repeated = repeatedOpening(cases, macros);
       if (repeated)
         lines.push(
           repeated.declared
             ? `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the ${repeated.steps.length} steps of the macro ${repeated.declared}: call it instead`
-            : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`- ${repeated.macro}\` instead:\n  ${macroSnippet(repeated)}`,
+            : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`${macroCall(repeated)}\` instead${repeated.params ? ` (each case passes the alias${repeated.params.length === 1 ? '' : 'es'} it makes, ${repeated.params.join(', ')}, which the steps read)` : ''}:\n  ${macroSnippet(repeated)}`,
         );
       if (next) lines.push(...describeNext(next, jumped));
-      return { text: lines.join('\n'), json: { ...coverage, ...(repeated ? { repeated } : {}), ...(next ? { next } : {}) } };
+      if (needs.length) lines.push(...describeNeeds(needs));
+      return {
+        text: lines.join('\n'),
+        json: {
+          ...coverage,
+          figure: { walked: walked.length, reachable, pct },
+          unreachable: reach.unreachable,
+          ...(reach.included.length ? { included: reach.included } : {}),
+          ...(told.excluded.length ? { excluded: told.excluded } : {}),
+          ...(needs.length ? { needs } : {}),
+          ...(repeated ? { repeated } : {}),
+          ...(next ? { next } : {}),
+        },
+      };
     },
   }),
   define({
@@ -324,18 +425,13 @@ export const coverageCommands = [
         runtime,
         relative: runtime.sources.relative,
       });
-      const impact = withIdCases(
-        withTextCases(
-          impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed))),
-          read.cases,
-          texts,
-          ctx.config.cases?.macros,
-          read.coverage,
-        ),
-        read.cases,
-        ids,
-        ctx.config.cases?.macros,
-      );
+      const byCode = impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed)));
+      const byText = withTextCases(byCode, read.cases, texts, ctx.config.cases?.macros, read.coverage);
+      const impact = withIdCases(byText, read.cases, ids, ctx.config.cases?.macros);
+      // A changed string no screen imports (a translations file the app loads at start) still reaches the screens
+      // where the cases that name its text check it.
+      const codeCases = new Set(byCode.cases.map((c) => c.id));
+      const textRoutes = byText.cases.filter((c) => !codeCases.has(c.id)).flatMap((c) => c.routes);
       const own = changedCases(ctx.root, base, ctx.config, read.cases, headlessEntryOf(ctx.root, ctx.config));
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
       const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
@@ -347,7 +443,7 @@ export const coverageCommands = [
           ? ` (diffed from ${from.at.slice(0, 9)}, where this branch left ${base}; a file the working tree holds as ${base} has it is not counted)`
           : '';
       const lines = [
-        `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}${fromNote}; they reach ${new Set(affected.map((a) => a.route).filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
+        `${changed.length} source file${changed.length === 1 ? '' : 's'} changed against ${base}${fromNote}; they reach ${new Set([...affected.map((a) => a.route), ...textRoutes].filter((r) => !read.coverage.navigators.includes(r))).size} screen(s)`,
         ...(setupOnly.length ? [setupOnlyNote(setupOnly)] : []),
         ...(told.reason ? [`every case is affected: ${told.reason}`] : notes),
         ...(blind
@@ -358,7 +454,7 @@ export const coverageCommands = [
         ...(told.cases.length
           ? [
               `cases to run (${told.cases.length}):`,
-              ...told.cases.map((c) => `  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`),
+              ...told.cases.flatMap((c) => [`  ${c.id.padEnd(46)} ${c.routes.join(', ')} (via ${c.via})`, ...(c.note ? [`    ${c.note}`] : [])]),
               ...(told.unrecorded.length ? [unrecordedNote(told.unrecorded.length)] : []),
             ]
           : ['no case touches them, and no case, macro or setting of theirs changed']),
@@ -445,9 +541,13 @@ export const coverageCommands = [
       const template = config.fixtures ? isTemplateServer(config.fixtures.command, config.base ?? ctx.root) : false;
       const server = config.fixtures && !template ? new Fixtures(config.fixtures, config.base ?? ctx.root) : undefined;
       const described = server ? await server.describe().finally(() => server.close()) : undefined;
+      const need = stateNeed(graph, to, lastRequests(ctx.root), described?.details ?? []);
+      const likely = need?.fixtures.length ? need.fixtures : fixturesFor(described?.details ?? [], wordsOf(to), screenWords(graph, to));
       const text = draftCase({
         id,
         title: ctx.flags.title as string | undefined,
+        ...(need ? { stateNote: describeNeed({ ...need, fixtures: [] }) } : {}),
+        ...(likely.length ? { fixturesLikely: likely } : {}),
         from,
         to,
         way,

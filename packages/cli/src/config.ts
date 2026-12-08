@@ -74,8 +74,8 @@ export const loadGraph = (root?: string): ScreenGraph | null => {
 };
 
 /** Writes a graph just built and collects the walked edges and frontier rows of routes it no longer has; how many went. */
-/** Moves on when a graph learns something an older one lacks (2: which component declares each route). */
-export const GRAPH_FORMAT = 2;
+/** Moves on when a graph learns something an older one lacks (2: which component declares each route; 3: where routes are opened, dev-only routes). */
+export const GRAPH_FORMAT = 4;
 
 export const saveGraph = (root: string, graph: ScreenGraph): number => {
   writeJson(graphFile(root), { ...graph, format: GRAPH_FORMAT });
@@ -99,7 +99,7 @@ export type LynkeusConfig = {
   cases?: CasesConfig;
   /** What `lynkeus ci` brings up around a suite: the project's backend and the app's hosts. */
   ci?: CiConfig;
-  /** The headless entry (default: `qa/headless.tsx` when one is there, else `headless.tsx` in the cases folder). */
+  /** The headless entry (default: `lynkeus.headless.tsx` at the app's root; one written earlier at `qa/headless.tsx` or in the cases folder is kept). */
   entry?: string;
   /** The environment variable the app reads its API base from (default: the one its source reads an address from, if any). */
   apiEnv?: string;

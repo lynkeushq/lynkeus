@@ -5,15 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { freePorts } from '../cases/portClaim.js';
-import { freshBundle } from '../cases/staleBundle.js';
-import { portFromEnv, readToken } from '../config.js';
+import { ignoredByHost, launchEnv, resolveLaunch } from '../cases/launch.js';
+import { freshBundle, kitCapabilities } from '../cases/staleBundle.js';
+import { type LynkeusConfig, portFromEnv, readToken } from '../config.js';
 import { define, type Ctx, type Result } from '../registry.js';
 import { nativeValuesEnv } from '../cases/nativeValues.js';
 import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { appBuildEnv } from './appEnv.js';
 import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, savedLogin, signedInToken, type Credential, type LoginOptions } from './login.js';
-import { bundlePlatform, fastsimBundles, fatalJsError, platformInName, stopHost } from './cases.js';
+import { fatalJsError } from '../cases/hostCrash.js';
+import { bundlePlatform, fastsimBundles, platformInName, stopHost } from './cases.js';
 import { serviceBase } from './report.js';
 
 export type FastsimRelease = { version: string; variant: string; sha256: string; bytes: number; signature?: string };
@@ -732,7 +734,27 @@ export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'varian
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
 // input from this process, so it stops when this process does.
 // `spawn` starts it again on the same bundle and port; `mark` is how far its log reached when its app last attached.
-let exploring: { child: ChildProcess; bundle: string; port: number; release: () => Promise<void>; spawn: () => ChildProcess; mark: number } | undefined;
+let exploring:
+  | { child: ChildProcess; bundle: string; port: number; command: string; release: () => Promise<void>; spawn: () => ChildProcess; mark: number }
+  | undefined;
+
+/**
+ * What the FastSim on `port` says it supports: the one `fastsim start` keeps there, else the newest installed for
+ * `platform` (a host a case run or a person started from it). None for an older FastSim.
+ */
+export const fastsimCapabilities = (port: number | undefined, platform: string | undefined, root: string): string[] => {
+  if (exploring && exploring.port === port) return kitCapabilities(exploring.command, root);
+  const kit = platform ? installedKit(platform) : undefined;
+  if (!kit) return [];
+  try {
+    return fs
+      .readFileSync(path.join(kit, 'share', 'capabilities'), 'utf8')
+      .split(/\s+/)
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+};
 
 const exploringLog = (host: { bundle: string; port: number }) => path.join(host.bundle, 'hosts', `${host.port}.err`);
 
@@ -956,8 +978,11 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       // read at import).
       const nativeValues = nativeValuesEnv(cases.nativeMocks, ctx.root);
       const nativeViews = nativeViewsEnv(cases.nativeViews);
+      const launched = explorerLaunch(ctx.config, kitCapabilities(command, ctx.root));
+      if (typeof launched === 'string') return { text: launched, code: 2 };
       const env = {
         ...granted.env,
+        ...launched.env,
         ...(token && !granted.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
         ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
@@ -979,6 +1004,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         child,
         bundle,
         port,
+        command,
         spawn: start,
         mark,
         release: async () => {
@@ -1011,6 +1037,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       const offered = d.server.hello?.commands ?? [];
       const notes = [
         fresh.note,
+        launched.note,
         offered.includes('screenshot')
           ? undefined
           : "⚠ this bundle's app offers no screenshot, film or clock: bundle it again with a current fastsim-bundle and lynkeus-agent 0.7.6 or newer",
@@ -1040,5 +1067,24 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     },
   }),
 ];
+
+/**
+ * What an explorer host starts with of lynkeus.config.json's `launch` (locale, time zone, seed, epoch), as a case run's
+ * hosts start with them: explored in another language, its texts are not the ones the cases check. The note says what
+ * was applied, and what this FastSim cannot apply; a sentence when `launch` holds a value no host can use.
+ */
+export const explorerLaunch = (config: LynkeusConfig, capabilities: string[]): { env: Record<string, string>; note?: string } | string => {
+  const launch = resolveLaunch({}, config);
+  if (typeof launch === 'string') return `${launch} (launch in lynkeus.config.json)`;
+  const ignored = ignoredByHost(true, capabilities).filter((fact) => launch[fact] !== undefined);
+  const applied = (['locale', 'timeZone', 'epoch', 'seed'] as const).filter((fact) => launch[fact] !== undefined && !ignored.includes(fact));
+  const lines = [
+    applied.length ? `launched as case runs launch: ${applied.map((fact) => `${fact} ${launch[fact]}`).join(', ')} (launch in lynkeus.config.json)` : '',
+    ignored.length
+      ? `⚠ launch: ${ignored.join(', ')} not applied: this Lynkeus FastSim does not set the app's language, so the app shows the host's own (a newer FastSim may)`
+      : '',
+  ].filter(Boolean);
+  return { env: launchEnv(launch), ...(lines.length ? { note: lines.join('\n') } : {}) };
+};
 
 export const fastsimCommands = makeFastsimCommands();

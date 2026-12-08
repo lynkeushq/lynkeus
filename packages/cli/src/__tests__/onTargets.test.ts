@@ -291,6 +291,17 @@ test('a mock no request matched is said under the case on each target; brief cou
   );
 });
 
+test('a teardown step that failed is said under the case on its target, brief or not', async () => {
+  const plans = { headless: host() };
+  const warning = "teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found";
+  const results = { headless: { code: 0, reports: [passed('banners', { warnings: [warning] }), passed('other')] } };
+  for (const brief of [false, true]) {
+    const { outcome } = await onTargets({ plans, results, cases: ['banners', 'other'], brief });
+    assert.match(outcome.text ?? '', /✅ headless {2}banners\n {4}⚠ teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found\n/);
+    assert.doesNotMatch(outcome.text ?? '', /may have passed on the wrong thing/);
+  }
+});
+
 test('cases that failed alike on a target are one line, with the first of them named', async () => {
   const plans = { headless: host() };
   const alike = (id: string) => failed(id, 'Timed out waiting for {"testId":"inbox.screen"}');
@@ -304,6 +315,16 @@ test('cases that failed alike on a target are one line, with the first of them n
   );
   assert.match(text, /^❌ headless {2}other — /m);
   assert.equal(text.split('\n').filter((l) => l.startsWith('❌')).length, 2);
+});
+
+test('with verbose, cases grouped as failing alike each show their own failure, so the fourth screen is there too', async () => {
+  const plans = { headless: host() };
+  const ids = ['pay-a', 'pay-b', 'pay-c', 'pay-d'];
+  const results = { headless: { code: 1, reports: ids.map((id) => failed(id, 'Timed out waiting for {"testId":"done"}')) } };
+  const { outcome } = await onTargets({ plans, results, cases: ids, verbose: true });
+  const text = outcome.text ?? '';
+  assert.match(text, /^❌ headless {2}4 cases — /m);
+  for (const id of ids) assert.match(text, new RegExp(`^ {2}${id}:\n {4}— failed at ${id}$`, 'm'));
 });
 
 test('a target whose run could not start fails the run and says why', async () => {
@@ -705,6 +726,27 @@ test('skippedOn says why a case with its own targets does not run on another', (
   assert.equal(skippedOn({}, 'headless'), undefined);
 });
 
+test("a case its own targets leave out of a target is counted apart from that target's count, and handed to its run", async () => {
+  const root = tmp('lynkeus-on-skip-');
+  const handed: Record<string, Ctx['skippedHere']> = {};
+  const outcome = await runOnTargets(ctxIn(root, { on: 'fastsim:android,headless' }), {
+    targets: ['fastsim:android', 'headless'],
+    cases: [{ id: 'login' }, { id: 'biometrics', targets: ['headless'] }],
+    plan: async () => host(1),
+    run: async (sub, t) => {
+      handed[t] = sub.skippedHere;
+      return { code: 0, reports: t === 'headless' ? [passed('login'), passed('biometrics')] : [passed('login')], notes: [] };
+    },
+    detail: () => '',
+    verbose: false,
+    progressFile: path.join(root, '.lynkeus', 'last-run.progress.ndjson'),
+  });
+  assert.match(outcome.text ?? '', /skipped on fastsim:android: biometrics, its targets are headless/);
+  assert.match(outcome.text ?? '', /fastsim:android 1\/1 passed, 1 skipped \(not among their targets, out of the count\) · headless 2\/2 passed$/);
+  assert.deepEqual(handed['fastsim:android'], [{ id: 'biometrics', why: 'its targets are headless' }]);
+  assert.deepEqual(handed.headless, []);
+});
+
 test('brief leaves out the cases that passed and cuts notes to a line; the counts and failures stay', async () => {
   const { outcome } = await onTargets({
     plans: { simulator: { flags: { jobs: 1 }, jobs: 1, label: 'ios' }, headless: host() },
@@ -859,4 +901,18 @@ test('a case that passed on its retry says how its first try failed, and that it
   );
   assert.equal(caseLine({ ...again, retried: true, firstTry: note }, 'fastsim:ios'), `✅ fastsim:ios  article-list  ⚠ passed on retry (${note})`);
   assert.equal(retryNote(failed('x'), passed('x')), 'the first try failed at step 2 app.see: "#welcome": no element matches #welcome');
+});
+
+test('cases grouped as failing alike name each screen they failed on, not the first one for all', async () => {
+  const plans = { headless: host() };
+  const on = (id: string, screen: string): SuiteReport => ({
+    ...failed(id, 'Timed out waiting for {"testId":"done"}'),
+    evidence: { screen: `${screen}\nbutton #x` },
+  });
+  const results = { headless: { code: 1, reports: [on('a', 'Home.Main'), on('b', 'Home.Main'), on('c', 'Card.Main'), on('d', 'Home.Main')] } };
+  const text = (await onTargets({ plans, results, cases: ['a', 'b', 'c', 'd'], brief: true })).outcome.text ?? '';
+  assert.match(text, /^ {4}screen: Home\.Main \(a, b, d\)$/m);
+  assert.match(text, /^ {4}screen: Card\.Main \(c\)$/m);
+  const same = { headless: { code: 1, reports: ['a', 'b', 'c'].map((id) => on(id, 'Home.Main')) } };
+  assert.match((await onTargets({ plans, results: same, cases: ['a', 'b', 'c'] })).outcome.text ?? '', /^ {4}screen: Home\.Main$/m);
 });

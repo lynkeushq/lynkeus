@@ -218,6 +218,11 @@ test('status names the app from its latest hello, and an app that left as gone',
     attachedCheck({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: [], app: { name: 'Shop' } }, 'x').what,
     'an app is attached (Shop, ios)',
   );
+  // A FastSim host is said to be one, not taken for a Simulator that is up.
+  assert.equal(
+    attachedCheck({ event: 'hello', protocolVersion: 2, platform: 'ios', native: true, commands: ['clock', 'reset'] }, 'x').what,
+    'an app is attached (ios, on a FastSim iOS host)',
+  );
   // A Simulator's build without the native module: named with its id, and what to do.
   const bare = attachedCheck(
     { event: 'hello', protocolVersion: 2, platform: 'ios', native: false, backend: 'fabric', appId: 'com.example.shop', commands: [], app: { name: 'Shop' } },
@@ -469,6 +474,13 @@ test('why with no target explains the last failed case of the last run on its ow
   const after = await execute(['why'], attached);
   assert.equal(after.lane, undefined);
   assert.doesNotMatch(after.text ?? '', /article-list/);
+  // Named by its case, the failure is still that case's, whatever ran since (another agent on the same server).
+  const mine = await execute(['why', '--case', 'article-list'], attached);
+  assert.match(mine.text ?? '', /^the last failure of article-list on FastSim iOS failed at app\.see/);
+  assert.equal(mine.lane, 'FastSim iOS');
+  const never = await execute(['why', '--case', 'never-ran'], attached);
+  assert.equal(never.code, 1);
+  assert.match(never.text ?? '', /no run of never-ran is kept here/);
 });
 
 test('a call to a command the app never registered fails and lists what it has; a host command it lacks is unsupported', async () => {
@@ -606,6 +618,14 @@ test('a case its targets leave out of a host run is listed as skipped and counte
     const hosted = await execute(['case', 'run', '--host-command', command, '--dry-run'], p.base);
     assert.match(hosted.text ?? '', new RegExp(`⏭️ device: skipped on ${label}: its targets are ios, android`), hosted.text);
   }
+});
+
+test('a dry run with jobs needs no ports: it starts no host', async () => {
+  const p = project();
+  fs.writeFileSync(path.join(p.root, 'cases', 'one.md'), '---\nid: one\n---\nsteps:\n  - app.press: "#x"\n');
+  const run = await execute(['case', 'run', '--dry-run', '--jobs', '4', '--host-command', 'fastsim-run ./bundle {port}'], p.base);
+  assert.doesNotMatch(run.text ?? '', /need a driver port per job/);
+  assert.match(run.text ?? '', /cases parsed, nothing run/);
 });
 
 test('a step that shares a device frame follows it when the frame is encoded again under a new name', async (t) => {
@@ -1116,6 +1136,27 @@ test('a dry run says each case parsed, opens only a case that cannot run as writ
   assert.match(all.text ?? '', /app\.wait/);
 });
 
+test('a dry run of several cases on an attached app never asks for the app, so no case waits for one to dial in', async () => {
+  const p = project();
+  fs.writeFileSync(
+    path.join(p.root, 'cases', 'gate.md'),
+    '---\nid: gate\n---\nsteps:\n  - app.wait: { request: "GET /api/accounts", status: 403 }\n  - app.see: { text: "$100", absent: true }\n  - app.swipe: { from: "40,300", to: "360,300" }\n',
+  );
+  let asked = 0;
+  // An app that never dials in: each ask would wait out the attach timeout.
+  const never = () => {
+    asked++;
+    return new Promise<never>(() => undefined);
+  };
+  const run = await Promise.race([
+    execute(['case', 'run', '--dry-run', '--brief'], { ...p.base, device: never }),
+    new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 5000).unref()),
+  ]);
+  assert.notEqual(run, 'hung', 'the dry run waited on an app');
+  assert.match((run as { text?: string }).text ?? '', /^2 cases parsed, nothing run$/m);
+  assert.equal(asked, 0);
+});
+
 test('a FastSim app that died on a native module’s constants names the package that owns it and its constants', async () => {
   const { appNeverStarted } = await import('../commands/cases.js');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-owner-'));
@@ -1269,7 +1310,7 @@ test('a frame with a sheet another process draws over an active app is flagged a
 });
 
 test('a FastSim host that printed a fatal error before its runtime was ready, then exited, says that error', async () => {
-  const { fatalJsError } = await import('../commands/cases.js');
+  const { fatalJsError } = await import('../cases/hostCrash.js');
   // An Android host, as a kit that prints only the line and not React Native's report would leave it.
   assert.equal(fatalJsError('[stub] DeviceKit\n[js] [runtime not ready]: TypeError: undefined is not a function\n'), 'TypeError: undefined is not a function');
   assert.equal(fatalJsError('[stub] DeviceKit\n'), undefined);

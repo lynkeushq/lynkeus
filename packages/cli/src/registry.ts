@@ -34,6 +34,8 @@ export type Base = {
   attached: boolean;
   /** A case step that has already waited for its control to be there and uncovered: the command need not wait again. */
   waited?: boolean;
+  /** One target's run of a run on several: the cases whose own `targets:` leave it out, kept in its run.json. */
+  skippedHere?: { id: string; why: string }[];
   /**
    * The same, but waiting for its app on another port: one per host when several run side by side. `ended` says why
    * that port's app can no longer come (its host exited), so a wait for it fails at once instead of at its timeout.
@@ -97,6 +99,8 @@ export type Command = {
   mcpDetails?: string;
   /** Flag defaults over MCP when they differ from the terminal's: a walk an agent did not ask to be long stays short. */
   mcpDefaults?: Record<string, number | string | boolean>;
+  /** Over MCP the tool takes `json: true` and answers its structured result (the CLI's `--json`) instead of its text. */
+  mcpJson?: boolean;
   /** Runnable from a session line (default: when it needs the app or the graph). */
   session?: boolean;
   /** The usage line, when the generated one would mislead. */

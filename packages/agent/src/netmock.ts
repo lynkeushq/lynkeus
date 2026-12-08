@@ -32,7 +32,7 @@ export const countHeldFrom = (count: () => number): void => {
 /** Requests waiting for a release: out as far as the app can tell, but not something a wait should wait for. */
 export const heldCount = (): number => held.length + outside();
 
-const pathOf = (url: string) => {
+export const pathOf = (url: string) => {
   try {
     const u = new URL(url);
     return u.pathname + u.search;
@@ -45,7 +45,7 @@ const pathOf = (url: string) => {
 // (`/eligibility/`) matches the same request elsewhere (`/eligibility?eligible=true`).
 const looseSlash = (path: string) => path.replace(/\/(?=[?#]|$)/g, '');
 
-const matches = (rule: Pick<NetRule, 'method' | 'path'>, method: string, path: string) =>
+export const matches = (rule: Pick<NetRule, 'method' | 'path'>, method: string, path: string) =>
   (rule.method === '*' || rule.method === method) &&
   (rule.path.startsWith('^') ? new RegExp(rule.path).test(path) : path.includes(rule.path) || looseSlash(path).includes(looseSlash(rule.path)));
 

@@ -343,6 +343,105 @@ test('a screen in a tab whose navigator the graph cannot place is opened through
   assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
 });
 
+test('a screen in the stack of a tab, in a file of two tab navigators, goes through each navigator and the tab around it', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-tab-stack-'));
+  let at = { route: 'Home', path: ['Shop.Tabs', 'Shop.Home', 'Home'] };
+  const asked: unknown[] = [];
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    // Orders.Main sits in the Shop.Orders tab's stack of Shop.Tabs; a navigator ignores a screen it does not declare.
+    navigate: async (name: string, params?: { screen?: string; params?: { screen?: string } }) => {
+      asked.push(params ? [name, params] : [name]);
+      if (name === 'Shop.Tabs' && params?.screen === 'Shop.Orders' && params.params?.screen === 'Orders.Main')
+        at = { route: 'Orders.Main', path: ['Shop.Tabs', 'Shop.Orders', 'Orders.Main'] };
+      else if (name === 'Home.Tabs' || name === 'Shop.Tabs') at = { route: `${name}.First`, path: [name] };
+      else throw new Error(`No mounted navigator has a screen named ${name} (the root's: Home.Tabs, Shop.Tabs).`);
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      ...at,
+      window: { w: 390, h: 844 },
+      elements: [{ i: 0, kind: 'button', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } }],
+    }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      'Home.Tabs': { route: 'Home.Tabs', component: 'HomeTabs', file: 'src/Tabs.tsx', declaredIn: 'src/Root.tsx' },
+      'Shop.Tabs': { route: 'Shop.Tabs', component: 'ShopTabs', file: 'src/Tabs.tsx', declaredIn: 'src/Root.tsx' },
+      'Orders.Main': { route: 'Orders.Main', component: 'OrdersMain', file: 'src/Orders.tsx', declaredIn: 'src/Tabs.tsx', nestedIn: ['Shop.Orders'] },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], only: ['Orders.Main'] });
+  assert.deepEqual(asked.slice(-2), [
+    ['Home.Tabs', { screen: 'Shop.Orders', params: { screen: 'Orders.Main' } }],
+    ['Shop.Tabs', { screen: 'Shop.Orders', params: { screen: 'Orders.Main' } }],
+  ]);
+  assert.equal(results[0]!.reached, 'Orders.Main');
+  assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
+});
+
+test('a screen its navigator declares under a condition that does not hold says so', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-when-'));
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      throw new Error(`No mounted navigator has a screen named ${name} (the root's: Home).`);
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ route: 'Home', path: ['Home'], window: { w: 390, h: 844 }, elements: [] }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Home: { route: 'Home', file: 'src/Home.tsx', declaredIn: 'src/Root.tsx' },
+      Labs: { route: 'Labs', file: 'src/Labs.tsx', declaredIn: 'src/Root.tsx', when: '`isTester` (src/Root.tsx:12)' },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [], only: ['Labs'] });
+  assert.match(results[0]!.problems.join('; '), /declares it only when `isTester` \(src\/Root\.tsx:12\), which does not hold/);
+});
+
+test('a tab no navigate opens is opened the way runs reached it: its tab pressed on the screen the press was seen on', async () => {
+  const appRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-press-'));
+  fs.mkdirSync(path.join(appRoot, '.lynkeus'), { recursive: true });
+  // A case pressed #tab-groups on Feed and landed on Groups; Groups opens no other way.
+  fs.writeFileSync(
+    path.join(appRoot, '.lynkeus', 'edges.jsonl'),
+    `${JSON.stringify({ from: 'Feed', to: 'Groups', via: 'tab-groups', seen: 3, last: '2026-12-06' })}\n`,
+  );
+  let at = { route: 'Home', path: ['Home'] };
+  const pressed: string[] = [];
+  const tab = { i: 0, kind: 'button', testId: 'tab-groups', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 40, h: 40 } };
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      if (name === 'Feed') at = { route: 'Feed', path: ['Social', 'Feed'] };
+      else throw new Error(`No mounted navigator has a screen named ${name} (the root's: Home, Social).`);
+    },
+    waitFor: async () => ({}),
+    press: async (target: { testId: string }) => {
+      pressed.push(target.testId);
+      if (at.route === 'Feed' && target.testId === 'tab-groups') at = { route: 'Groups', path: ['Social', 'Groups'] };
+      return { x: 0, y: 0, mode: 'native' };
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ ...at, window: { w: 390, h: 844 }, elements: [tab] }),
+  } as unknown as Device;
+  const graph = {
+    screens: {
+      Home: { route: 'Home', file: 'src/Home.tsx', declaredIn: 'src/App.tsx' },
+      Feed: { route: 'Feed', file: 'src/Feed.tsx', declaredIn: 'src/App.tsx' },
+      Groups: { route: 'Groups', file: 'src/Groups.tsx', declaredIn: 'src/App.tsx' },
+    },
+  };
+  const { results } = await smoke({ device, graph: graph as never, appRoot, outDir: path.join(appRoot, 'out'), routeParams: [], only: ['Groups'] });
+  assert.deepEqual(pressed, ['tab-groups']);
+  assert.equal(results[0]!.reached, 'Groups');
+  assert.ok(results[0]!.ok, results[0]!.problems.join('; '));
+});
+
 test('a route that crashes the app when opened is skipped as needing params, and the app is started again for the rest', async () => {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-native-crash-'));
   const server = { connected: true, hello: { platform: 'ios', native: true, commands: [] } };
@@ -697,4 +796,76 @@ test('a route an earlier smoke run found throwing without params is not opened a
   assert.deepEqual(opened, ['About', 'Detail']);
   const after = await smoke({ device, graph: graph as never, appRoot: parent, outDir: path.join(parent, '2026-01-04T00-00-00-000Z'), routeParams: [] });
   assert.deepEqual(after.skipped, []);
+});
+
+test('on a host with no network a remote image that got no answer is no problem of the screen; a local one or an API call is', async () => {
+  const { problemsOf } = await import('../knowledge/problems.js');
+  const screen = {
+    route: 'Feeds.Main',
+    path: ['Feeds.Main'],
+    elements: [{ i: 0, kind: 'button', testId: 'go', frame: { x: 0, y: 0, w: 1, h: 1 }, enabled: true, depth: 0 }],
+  } as never;
+  const lost = (url: string) => ({ id: 1, method: 'GET', url, status: 0, startedAt: 0, error: 'network error' });
+  const requests = [
+    lost('https://cdn.example.com/coins/BTC.svg?v=2'),
+    lost('https://cdn.example.com/coins/BTC.svg?v=2'),
+    lost('https://api.example.com/feed'),
+    lost('http://localhost:3000/a.png'),
+  ];
+  assert.deepEqual(problemsOf(screen, requests, undefined, { noNetwork: true }), ['0 GET /feed', '0 GET /a.png']);
+  assert.deepEqual(problemsOf(screen, requests), ['0 GET /coins/BTC.svg?v=2', '0 GET /feed', '0 GET /a.png']);
+});
+
+test('smoke --read-only blocks writes before the first route, counts them, and clears the rules at the end, an error included', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-readonly-'));
+  const calls: { action?: string; method?: string; status?: number }[] = [];
+  let sentBefore = 0;
+  let failNext = false;
+  const device = {
+    server: { connected: true, hello: { platform: 'ios', native: false, commands: [] } },
+    command: async (name: string, params: { action?: string; method?: string; status?: number }) => {
+      assert.equal(name, 'netmock');
+      calls.push(params);
+      return {};
+    },
+    requests: async () => ({
+      requests: [
+        { id: 1, method: 'GET', url: '/a', status: 200, startedAt: 0 },
+        { id: 2, method: 'POST', url: '/b', status: 403, startedAt: 0, mocked: true },
+        { id: 3, method: 'delete', url: '/c', status: 200, startedAt: 0 },
+      ],
+    }),
+    navigate: async () => {
+      sentBefore = calls.length;
+      if (failNext) throw new Error('boom');
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({ route: 'About', path: ['About'], elements: [], window: { w: 390, h: 844 } }),
+  } as unknown as Device;
+  const run = await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [], readOnly: true });
+  assert.equal(sentBefore, 5, 'clear and one rule per write method are up before the first route');
+  assert.deepEqual(
+    calls.slice(1, 5).map((c) => [c.method, c.status]),
+    [
+      ['POST', 403],
+      ['PUT', 403],
+      ['PATCH', 403],
+      ['DELETE', 403],
+    ],
+  );
+  assert.deepEqual([run.results[0]!.writes, run.results[0]!.blocked], [2, 1]);
+  assert.equal(calls.at(-1)!.action, 'clear');
+
+  calls.length = 0;
+  const plain = await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [] });
+  assert.equal(calls.length, 0, 'without --read-only no rule is set');
+  assert.equal(plain.results[0]!.blocked, undefined);
+
+  // A run that throws still leaves no rule behind.
+  (device as unknown as { screen: () => Promise<never> }).screen = async () => {
+    throw new Error('lost');
+  };
+  failNext = true;
+  await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [], readOnly: true }).catch(() => undefined);
+  assert.equal(calls.at(-1)!.action, 'clear');
 });

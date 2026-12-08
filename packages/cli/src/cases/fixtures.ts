@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
-import type { FixtureCommand } from 'lynkeus-protocol';
+import type { FixtureCatalogEntry, FixtureCommand } from 'lynkeus-protocol';
 
 export type FixturesConfig = { command: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number };
 
@@ -46,19 +46,46 @@ export const DESCRIBE = 'lynkeus.describe';
 /** What the server answers: the names, with each command's description where it gave one. */
 export type Description = { commands: string[]; details: FixtureCommand[]; down?: string; protocol?: number };
 
-/** A description as the server sent it, names and descriptions mixed, made one shape; anything else is no description. */
+/** A command as a catalog or `commands` wrote it, params as one-line descriptions made `FixtureParam`s; undefined if it is no command. */
+const commandOf = (c: unknown): FixtureCommand | undefined => {
+  if (typeof c === 'string') return c ? { name: c } : undefined;
+  if (!c || typeof c !== 'object') return undefined;
+  const entry = c as FixtureCatalogEntry;
+  if (typeof entry.name !== 'string' || !entry.name) return undefined;
+  const params = entry.params && typeof entry.params === 'object' ? entry.params : undefined;
+  const produces = Array.isArray(entry.produces) ? entry.produces.filter((p): p is string => typeof p === 'string' && !!p) : undefined;
+  return {
+    ...entry,
+    ...(params
+      ? { params: Object.fromEntries(Object.entries(params).map(([k, p]) => [k, typeof p === 'string' ? { summary: p } : (p ?? {})])) }
+      : { params: undefined }),
+    ...(produces ? { produces } : { produces: undefined }),
+  };
+};
+
+/**
+ * A description as the server sent it made one shape: `commands` (names, descriptions or both), each described by its
+ * `catalog` entry when there is one, and catalog entries `commands` did not name added. Anything else is no description.
+ */
 export const readDescription = (answer: Record<string, unknown> | undefined): Description | undefined => {
   const list = answer?.commands;
   if (!Array.isArray(list)) return undefined;
   const details: FixtureCommand[] = [];
   for (const c of list) {
-    if (typeof c === 'string' && c) details.push({ name: c });
-    else if (c && typeof c === 'object' && typeof (c as FixtureCommand).name === 'string' && (c as FixtureCommand).name) details.push(c as FixtureCommand);
-    else return undefined;
+    const command = commandOf(c);
+    if (!command) return undefined;
+    details.push(command);
   }
+  const catalog = Array.isArray(answer?.catalog) ? answer.catalog.map(commandOf).filter((c): c is FixtureCommand => !!c) : [];
+  for (const entry of catalog) {
+    const at = details.findIndex((d) => d.name === entry.name);
+    if (at === -1) details.push(entry);
+    else details[at] = { ...details[at], ...entry };
+  }
+  const clean = details.map((d) => Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) as FixtureCommand);
   const down = typeof answer?.down === 'string' && answer.down ? answer.down : undefined;
   const protocol = typeof answer?.protocol === 'number' ? answer.protocol : undefined;
-  return { commands: details.map((d) => d.name), details, ...(down ? { down } : {}), ...(protocol !== undefined ? { protocol } : {}) };
+  return { commands: clean.map((d) => d.name), details: clean, ...(down ? { down } : {}), ...(protocol !== undefined ? { protocol } : {}) };
 };
 
 /** lynkeus's second own command: this connection works ahead of the cases. */

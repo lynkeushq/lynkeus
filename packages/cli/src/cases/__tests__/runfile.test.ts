@@ -96,6 +96,17 @@ test('a run keeps every attempt and counts a case by its last one', () => {
   assert.equal(manifest.platform, 'ios');
   assert.equal(manifest.native, false);
   assert.deepEqual(manifest.totals, { cases: 1, passed: 1, failed: 0, unsupported: 0, retried: 1 });
+  assert.equal(manifest.skipped, undefined);
+});
+
+test('cases a run skipped for their targets are counted apart, in no other total', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-runfile-skip-'));
+  const run = new RunFile(dir, dir, new Date('2026-01-02T03:00:00Z'));
+  run.add(c, { report: report('passed'), attempt: 1, startedAt: new Date() });
+  run.finish({ skipped: [{ id: 'biometrics', why: 'its targets are headless' }] });
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8')) as RunManifest;
+  assert.deepEqual(manifest.totals, { cases: 1, passed: 1, failed: 0, unsupported: 0, retried: 0, skipped: 1 });
+  assert.deepEqual(manifest.skipped, [{ id: 'biometrics', why: 'its targets are headless' }]);
 });
 
 test('a remote becomes a web address with no credentials in it', () => {

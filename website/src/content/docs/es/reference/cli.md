@@ -177,7 +177,7 @@ Espera hasta que aparezca una ruta o un elemento, hasta que se vaya, hasta que a
 | `--anyOf <target>` | Acepta el primero que esté presente de varios objetivos. Se repite la opción, una vez por objetivo. No se combina con `--gone`, porque no queda claro cuál de ellos debería irse. |
 | `--gone` | Espera a que el elemento deje de estar en pantalla. |
 | `--scroll` | Desplaza la lista más cercana hasta que el elemento esté dentro de la ventana. El arrastre sigue la columna del propio elemento; si cierra un drawer, la espera falla. |
-| `--enabled` | Espera a que el elemento esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos o un control en una página de un carrusel que todavía se está acomodando. |
+| `--enabled` | Espera además a que el elemento esté habilitado, como el botón de un formulario que depende de sus campos. Que un control reciba toques se espera siempre, con esta opción o sin ella, igual que antes de un toque: si está en una página de un carrusel que todavía se está acomodando, el paso sigue esperando. |
 | `--timeout <ms>` | Cuánto espera antes de rendirse. Por defecto `10000`. |
 | `--since <seq>` | Una marca de la traza (el número de secuencia que da `lynkeus trace`): una ruta alcanzada después de esa marca cuenta, aunque la app ya se haya ido de ella. |
 
@@ -306,7 +306,7 @@ Vuelve a abrir la app y espera a que el agente se conecte.
 ### `lynkeus why`
 
 ```bash
-lynkeus why [target] [--route <Route>] [--on <lane>]
+lynkeus why [target] [--route <Route>] [--on <lane>] [--case <id>] [--run <run>]
 ```
 
 Explica por qué falló lo último que intentaste. Lee la pantalla, las últimas peticiones y la traza, y les aplica una serie de reglas: el objetivo está tapado, la sesión venció, el backend respondió 500. Las reglas sobre el backend (5xx, 401, 403, 429) leen solo lo que el servidor respondió: una respuesta que dio un mock tuyo no se le atribuye al backend.
@@ -315,9 +315,21 @@ Se ejecuta solo después de un `press`, `wait`, `type`, `swipe` o `nav` que fall
 
 Sin argumentos, `why` se ocupa del último caso que falló en el `case run` más reciente, sin importar dónde corrió: en un host de FastSim, en el host headless o en un simulador, emulador o teléfono. La respuesta empieza por ese carril (`[FastSim iOS]`) y muestra lo que la corrida leyó en el momento del fallo; el host que levantó la corrida ya no existe cuando preguntas. Si después de la corrida diste un comando tú (`press`, `wait`), `why` vuelve a hablar de ese comando y de la app conectada. Si la última corrida no tuvo fallos, lo dice, en vez de rescatar un fallo anterior.
 
+Un servidor MCP lo comparten todos los agentes de una sesión, subagentes incluidos. Por eso "la última corrida" puede ser la de otro agente. Con `--case <id>` (`case` por MCP), `why` explica la última falla de ese caso en cualquier corrida que el proceso tenga guardada, y `--on` la limita a un carril. Si el caso pasó la última vez que corrió, la respuesta lo dice y sugiere `--run` para mirar la corrida en la que falló.
+
+Con `--run <run>`, `why` lee una corrida anterior desde lo que dejó escrito: el nombre de una carpeta de `.lynkeus/runs` o la carpeta que se pasó en `--out`. Toma el último caso que falló en esa corrida (o, con `--case`, el último intento fallido de ese caso) y muestra lo que la corrida guardó: la pantalla, las peticiones, los errores de la app y el motivo. Sirve aunque el servidor MCP se haya reiniciado, y para una corrida que lanzó otro proceso.
+
+Si lo que falta es un importe (`$500`) y en pantalla hay otro en la misma moneda, `why` nombra el más cercano: `"$500" is not on screen; "$50.00001738" (#balance) is (the amount may have changed)`. Una pantalla que muestra algo así recibió sus datos, de modo que ahí no se proponen los errores propios de la app como causa más probable.
+
 Cuando un texto desapareció y nada en pantalla se le parece (`"Log Out"` pasó a `"Sign Out"`), `why` ofrece los controles del mismo tipo que son nuevos en la pantalla, primero el más cercano a donde estaba el anterior si Lynkeus guardó su marco (`.lynkeus/screens`): `maybe it is now: "Sign Out" (button, same place)`.
 
+Si el control que se buscaba ya no está y en pantalla hay un `testID` que difiere en pocas letras (`#activity-button` en lugar de `#activities-button`), o su texto cambió, eso va primero en la respuesta (`the testID may have been renamed`), antes que cualquier error que la app haya reportado mientras tanto. Antes, un error sin relación con el paso se quedaba con la primera línea.
+
 `why` le echa la culpa a una petición fallida solo si tiene que ver con la pantalla. Si falló antes de que la app llegara ahí (antes del último cambio de ruta o del toque que la llevó), la nombra como probablemente ajena, para no culpar a una llamada de una pantalla anterior.
+
+Antes que las peticiones van los errores que reportó la propia app: un `console.error` con pinta de excepción (`TypeError`, `Cannot read property`, `is not a function`) o un evento de error mandado a un SDK de errores o de analítica (`Error: …`, `captureException`). Si la app reportó uno y todas las peticiones fallidas son 4xx, esas respuestas aparecen después, como algo que el backend rechazó y no como la causa: una pantalla que revienta con sus datos casi nunca falla por una llamada rechazada.
+
+Si el caso que falló cambió desde la última vez que pasó en ese carril, la respuesta empieza por ahí: la fecha de esa pasada, la versión vieja y la nueva del caso, y cada paso que se editó, se agregó o se quitó (`step 4 was app.press: "#next", now app.press: "#continue"`). Si los pasos se leen igual, lo que cambió es una macro que el caso usa. `case run` muestra lo mismo debajo de la falla.
 
 | Argumento | Qué es |
 |---|---|
@@ -326,6 +338,8 @@ Cuando un texto desapareció y nada en pantalla se le parece (`"Log Out"` pasó 
 | Opción | Qué hace |
 |---|---|
 | `--route <Route>` | La ruta que esperabas. |
+| `--case <id>` | Explica la última falla de ese caso, de cualquier corrida guardada, en lugar de la de la última corrida. |
+| `--run <run>` | Explica una falla de una corrida anterior leyendo su carpeta: un nombre dentro de `.lynkeus/runs` o una ruta. Con `--case`, la falla de ese caso en esa corrida. |
 | `--on <lane>` | Qué carril explicar: `ios`, `android`, `fastsim:ios`, `fastsim:android` o `headless`. Sirve cuando la corrida pasó por varios, o cuando dos apps comparten el puerto. |
 
 Las reglas que aplica están en [Solución de problemas](/es/troubleshooting/).
@@ -398,6 +412,8 @@ Lo que hace depende del proyecto:
 
 El agente se instala con el gestor de paquetes del proyecto (el del archivo de bloqueo que encuentre; en Expo, `npx expo install`). Como el agente trae código nativo, hay que compilar la app de nuevo después, y arrancar Metro con `--reset-cache`.
 
+Una versión preliminar de Lynkeus siempre es más nueva que la antigüedad mínima que pide Yarn (`npmMinimalAgeGate`), así que Yarn la rechaza. Cuando eso pasa con la versión preliminar de este mismo CLI, `init` agrega `lynkeus-agent` y `lynkeus-headless` a `npmPreapprovedPackages` en `.yarnrc.yml`, sin tocar el resto del archivo, vuelve a instalar y avisa qué cambió. La excepción vale solo para esos dos paquetes. Conviene subir el archivo al repositorio para que CI también pueda instalarlos. Con una versión normal, o con otro gestor de paquetes, `init` no cambia nada y te dice qué excepción agregar.
+
 El token queda en `.lynkeus/token`, fuera de git. El CLI, el servidor MCP y el plugin de Babel lo leen de ahí, así que no hace falta definir `LYNKEUS_TOKEN` en cada terminal; si la variable existe, gana sobre el archivo.
 
 Imprime una línea por cada cosa que hizo o que te toca hacer. En una app de React Native:
@@ -423,7 +439,7 @@ Por último deja el skill de Lynkeus en `.claude/skills/lynkeus` y dos subagente
 lynkeus status [--offline]
 ```
 
-Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla. Si Lynkeus FastSim está instalado, sin `--offline` le pregunta a lynkeus.io si puede usarse: si la organización no lo tiene habilitado, o no hay con qué iniciar sesión, lo dice con el motivo y no lo recomienda. Si FastSim no está instalado, le pregunta a lynkeus.io, una vez por día, si la organización con la que iniciaste sesión (o la de la clave) lo tiene. Según la respuesta, dice que tu organización lo tiene y da el comando para instalarlo, o que no lo tiene habilitado. Si no hay sesión ni clave, avisa que desde acá no se sabe y que `lynkeus login` le permite preguntar. Además, solo recomienda FastSim si los destinos declarados del proyecto lo incluyen.
+Dice qué tiene el proyecto de Lynkeus y qué le falta: el agente como dependencia e instalado, que la app lo monte, el plugin de Babel (en React Native), el token, una app conectada, el host sin pantalla, los casos y los reportes. Con una clave (`LYNKEUS_REPORTS_KEY` o `.lynkeus/reports.env`), una llamada comprueba que el servicio la acepta y que el plan de la organización admite este proyecto, y si no, dice por qué. Nunca imprime la clave. También dice si CI ejecuta los casos y, con `gh`, cómo terminó la última vez. Es lo primero que conviene ejecutar en un proyecto que no conoces: cada línea que falla dice qué la arregla. Si la app conectada corre en un host de Lynkeus FastSim, la línea lo aclara (`an app is attached (ios, on a FastSim iOS host, port 8123)`), para que nadie piense que hay un simulador abierto. Si Lynkeus FastSim está instalado, sin `--offline` le pregunta a lynkeus.io si puede usarse: si la organización no lo tiene habilitado, o no hay con qué iniciar sesión, lo dice con el motivo y no lo recomienda. Si FastSim no está instalado, le pregunta a lynkeus.io, una vez por día, si la organización con la que iniciaste sesión (o la de la clave) lo tiene. Según la respuesta, dice que tu organización lo tiene y da el comando para instalarlo, o que no lo tiene habilitado. Si no hay sesión ni clave, avisa que desde acá no se sabe y que `lynkeus login` le permite preguntar. Además, solo recomienda FastSim si los destinos declarados del proyecto lo incluyen.
 
 | Opción | Qué hace |
 |---|---|
@@ -502,6 +518,22 @@ Abre una URL en la app, tal como se la entregaría el sistema. Funciona en el ho
 | Argumento | Qué es |
 |---|---|
 | `url` | Por ejemplo `myapp://pay/abc` o `https://…`. |
+
+### `lynkeus os notification`
+
+```bash
+lynkeus os notification [--data <json>] [--title <text>] [--body <text>] [--url <url>] [--id <id>] [--cold]
+```
+
+Hace de cuenta que la persona tocó una notificación push. Si la app está corriendo, el agente dispara el evento de apertura en cada librería de notificaciones que la app usa (React Native Firebase messaging, expo-notifications, notifee, PushNotificationIOS), responde cuáles lo oyeron y falla si ninguna está escuchando todavía. Con `--cold` el toque es el que abre la app: el host se guarda la notificación, la app arranca de nuevo y la llamada de cada librería que pide la notificación inicial la devuelve una vez. `--cold` solo existe en headless y en Lynkeus FastSim. Dentro de un caso se escribe `app.notification`. Forma corta: `lynkeus notification`.
+
+| Opción | Qué es |
+|---|---|
+| `--data <json>` | Las claves propias del payload, las que lee el handler de la app. |
+| `--title`, `--body` | El texto de la notificación. |
+| `--url <url>` | Un enlace que trae: se abre como cuando el sistema le pasa un enlace a la app; con `--cold`, es la URL de arranque. |
+| `--id <id>` | Si no se da, se inventa uno. |
+| `--cold` | El toque arranca la app. |
 
 ### `lynkeus os appstate`
 
@@ -634,7 +666,7 @@ Solo sin pantalla. Define qué responde el próximo selector de imágenes. Forma
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--hold] [--release] [--clear] [--list]
 ```
 
 Responde una petición antes de que llegue a la red. Con esto, un estado de error, una espera larga o una lista vacía se consiguen con una línea, sin preparar nada en el backend.
@@ -652,9 +684,10 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--status <code>` | El estado HTTP de la respuesta. Por defecto `200`. |
 | `--body <json>` | El cuerpo, en JSON. |
 | `--delay <ms>` | Responde después de ese tiempo. |
-| `--times <n>` | Aplica la regla solo esa cantidad de veces. |
+| `--times <n>` | Aplica la regla solo esa cantidad de veces, que va de 1 para arriba. Con `0` el comando termina con código `2`: si no quieres límite, no pases la opción. |
 | `--sticky` | Conserva la regla cuando la app se reinicia con `reset`. Sin esta opción, `reset` la borra. |
 | `--lost` | Pierde la respuesta, no la petición: la petición sale y el servidor la recibe y actúa, y a la app le llega un fallo de red. Así se prueba lo que pasa cuando la app cree que algo falló y en el servidor ya ocurrió. No se combina con `--status`, `--body` ni `--delay`: una petición perdida no tiene respuesta que moldear, y el comando termina con código `2` y lo dice. |
+| `--patch <json>` | La petición llega al servidor y, antes de que la app lea la respuesta, ese objeto JSON se combina con el cuerpo que respondió: los objetos clave por clave, y cualquier otro valor reemplaza al que había. El estado y los encabezados no cambian. Lo aplica el agente dentro de la app en cualquier destino (pide `lynkeus-agent` 0.7.7 o posterior), y la petición que cambió queda marcada `patched`. Termina con código `2` si va junto a `--status`, `--body`, `--delay`, `--lost`, `--hold` o `--release`, o si el valor no es un objeto JSON. `--clear` también borra los patch y `--list` los muestra. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
 | `--release` | Deja seguir a las peticiones retenidas: todas, o las que coinciden con la ruta. Siguen hacia una regla o hacia la red, de la más antigua a la más nueva. El filtro se mantiene, así que la próxima petición que coincida se retiene de nuevo. |
 | `--clear` | Borra todas las reglas y filtros, y deja seguir a lo que estuviera retenido. |
@@ -794,6 +827,8 @@ lynkeus map plan [--from <Route>] [--to <Route>]
 ```
 
 Da indicaciones para ir de una ruta a otra: qué botón pulsar en cada pantalla. Forma corta: `lynkeus plan`.
+
+Los toques salen del grafo de rutas y de lo que vieron las corridas y `crawl` (`.lynkeus/edges.jsonl`). Nunca usa un botón de volver o de cerrar (`header-back-button`, `Go back`), porque lleva a donde sea que la app estaba antes. Tampoco usa un control que alguna vez llevó desde una misma pantalla a pantallas distintas.
 
 | Opción | Qué hace |
 |---|---|
@@ -974,10 +1009,10 @@ Ejecuta el mismo flow varias veces y dice cuántas pasó, y en qué paso y con q
 ### `lynkeus smoke`
 
 ```bash
-lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--overlay-when <target>] [--overlay-flow <flow.json>]
+lynkeus smoke [Route.Prefix]… [--params <file>] [--screenshots] [--read-only] [--overlay-when <target>] [--overlay-flow <flow.json>]
 ```
 
-Abre todas las rutas de las que no consta que exijan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Cuáles los exigen se lee de los tipos `…ParamList` de la app (`--params`, si no `app/navigation/types.d.ts`, y si no, de donde el código los declare): se abre una ruta tipada `undefined` o con todas las claves opcionales, y también una cuyos parámetros no se pueden leer. Tampoco se abre, diga lo que diga su tipo, una ruta cuya pantalla lee `route.params` sin valor por defecto (`route.params.id`, `const { id } = route.params`, `'id' in route.params`), porque fallaría; `route.params?.id` o `route.params ?? {}` no cuentan. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. A una pantalla que vive dentro de un tab o un stack todavía cerrado se llega por el navegador que la contiene (`navigate('Main', { screen: 'Wallet' })`), que smoke saca del anidamiento del grafo de rutas; si el grafo no sabe dónde va, la prueba bajo cada ruta que es un navegador, una tras otra. Cuando una pantalla pide un permiso o aparece una alerta del sistema (la de la cámara, por ejemplo), queda como problema de esa ruta con lo que pide, del estilo "it asks for camera permission". Smoke la cierra antes de pasar a la siguiente: toca el botón de rechazar si la alerta trae sus textos (los reconoce en inglés, español, portugués, francés, alemán e italiano, según el idioma del dispositivo) y, si no, relanza la app. Nunca deja una abierta al terminar, porque el caso que corra después encontraría la app inactiva. Si no logra cerrarla, la corrida termina en esa ruta: las que siguen solo relanzarían la app y fallarían detrás de la alerta. La respuesta te dice que la contestes en el dispositivo o que des el permiso antes de correr con `os permissions grant <servicio>` (un simulador conserva la alerta que ya estaba en pantalla aunque después se dé el permiso). Las rutas que son navegadores (su archivo declara otras rutas, como una barra de pestañas) no se abren, porque navegar a ellas falla; se abren sus pantallas, y la respuesta lista los navegadores que dejó afuera. Si nombras uno completo, se abre igual. Si la app se cae al abrir una ruta (`App disconnected mid-call`), esa ruta pasa a la lista de las que necesitan parámetros como "crashed when opened without params", y smoke vuelve a abrir la app y sigue con las demás. Si una ruta lanza un error al renderizar, queda una caja roja y la app se queda sin navegación, cosa que descubre la ruta siguiente. Cuando la app registró un TypeError, que es lo que lanza una pantalla abierta sin los parámetros que lee, smoke no la da por fallida: la suma a las que necesitan parámetros y la nombra junto al error. Cualquier otro error queda como problema de esa ruta. Las rutas que lanzaron un error o tiraron la app de esta forma no se vuelven a abrir en las próximas ejecuciones de smoke, que explican el motivo, hasta que las nombres exactamente (`lynkeus smoke Orders.Detail`). También cuenta como que exige parámetros un tipo que es una unión de objetos con alguna clave obligatoria en cada uno. Después reinicia la app sin borrar sus datos (la sesión sigue iniciada). En un simulador, un emulador o un teléfono la cierra y la abre con su identificador (`--app`, `app` en `lynkeus.config.json` o el que mandó el agente); en FastSim y en el host headless se lo pide al host y no hace falta identificador: FastSim vuelve a ejecutar el JavaScript de la app en el mismo proceso y el host headless la monta de nuevo. Si la app se cae y se lleva la conexión, ya no queda a quién pedírselo: cuando el host de FastSim lo arrancó `fastsim start`, smoke lo vuelve a arrancar con el mismo bundle, y la ruta salteada muestra el error de JavaScript que dejó el log del host. `crawl` también muestra ese error cuando la app se cae mientras explora. Luego corre las `cases.interruptions` que estén en pantalla y `crawl.login`, igual que crawl, vuelve a la ruta donde empezó y abre de nuevo la siguiente. Lo hace hasta cinco veces por ejecución. Corta antes, con el motivo y la cantidad de rutas que quedaron sin probar (`summary.json` las lista), si tras el reinicio la app vuelve sin navegación (puede estar restaurando la ruta que la rompió) o si tres rutas seguidas fallan con el mismo error. Con `"logbox": "dismiss"`, el LogBox queda cerrado todo el tiempo y cada error que cerró se anota como problema de la ruta abierta. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos. Conviene cuando la pregunta es si cada pantalla abre: una ejecución las revisa todas, en vez de escribir un caso por pantalla. No escribe casos, así que `case coverage` no cuenta las pantallas que abrió.
+Abre todas las rutas de las que no consta que exijan parámetros, o solo las que empiezan con los prefijos dados, y registra qué se renderiza en cada una. Cuáles los exigen se lee de los tipos `…ParamList` de la app (`--params`, si no `app/navigation/types.d.ts`, y si no, de donde el código los declare): se abre una ruta tipada `undefined` o con todas las claves opcionales, y también una cuyos parámetros no se pueden leer. Tampoco se abre, diga lo que diga su tipo, una ruta cuya pantalla lee `route.params` sin valor por defecto (`route.params.id`, `const { id } = route.params`, `'id' in route.params`), porque fallaría; `route.params?.id` o `route.params ?? {}` no cuentan. Salta con `app.nav`, así que inicia sesión antes para las pantallas que la piden. A una pantalla que vive dentro de un tab o un stack todavía cerrado se llega por el navegador que la contiene (`navigate('Main', { screen: 'Wallet' })`), que smoke saca del anidamiento del grafo de rutas. Si el navegador se arma con un solo objeto y la pantalla está en el stack de una pestaña, también pasa por esa pestaña (`navigate('Shop.Tabs', { screen: 'Shop.Orders', params: { screen: 'Orders.Main' } })`), porque el grafo guarda en qué pestaña está. Si el grafo no sabe dónde va, la prueba bajo cada ruta que es un navegador, una tras otra. Cuando el navegador declara la pantalla solo bajo una condición (`{isTester && <Stack.Screen …>}`) que no se cumple para el usuario de la sesión, smoke lo informa con esa condición y su línea, en lugar de decir que ningún navegador la tiene. Si ninguna navegación la abre, como pasa con una pestaña de una barra que no está abierta y que la app solo muestra al tocar su pestaña, smoke repite lo que hicieron las corridas anteriores: va a la pantalla donde se vio un toque que llevaba ahí (`.lynkeus/edges.jsonl`) y lo toca. Prueba hasta tres toques, empezando por el que más veces se vio. Cuando una pantalla pide un permiso o aparece una alerta del sistema (la de la cámara, por ejemplo), queda como problema de esa ruta con lo que pide, del estilo "it asks for camera permission". Smoke la cierra antes de pasar a la siguiente: toca el botón de rechazar si la alerta trae sus textos (los reconoce en inglés, español, portugués, francés, alemán e italiano, según el idioma del dispositivo) y, si no, relanza la app. Nunca deja una abierta al terminar, porque el caso que corra después encontraría la app inactiva. Si no logra cerrarla, la corrida termina en esa ruta: las que siguen solo relanzarían la app y fallarían detrás de la alerta. La respuesta te dice que la contestes en el dispositivo o que des el permiso antes de correr con `os permissions grant <servicio>` (un simulador conserva la alerta que ya estaba en pantalla aunque después se dé el permiso). Las rutas que son navegadores (su archivo declara otras rutas, como una barra de pestañas) no se abren, porque navegar a ellas falla; se abren sus pantallas, y la respuesta lista los navegadores que dejó afuera. Si nombras uno completo, se abre igual. Si la app se cae al abrir una ruta (`App disconnected mid-call`), esa ruta pasa a la lista de las que necesitan parámetros como "crashed when opened without params", y smoke vuelve a abrir la app y sigue con las demás. Si una ruta lanza un error al renderizar, queda una caja roja y la app se queda sin navegación, cosa que descubre la ruta siguiente. Cuando la app registró un TypeError, que es lo que lanza una pantalla abierta sin los parámetros que lee, smoke no la da por fallida: la suma a las que necesitan parámetros y la nombra junto al error. Cualquier otro error queda como problema de esa ruta. Las rutas que lanzaron un error o tiraron la app de esta forma no se vuelven a abrir en las próximas ejecuciones de smoke, que explican el motivo, hasta que las nombres exactamente (`lynkeus smoke Orders.Detail`). También cuenta como que exige parámetros un tipo que es una unión de objetos con alguna clave obligatoria en cada uno. Después reinicia la app sin borrar sus datos (la sesión sigue iniciada). En un simulador, un emulador o un teléfono la cierra y la abre con su identificador (`--app`, `app` en `lynkeus.config.json` o el que mandó el agente); en FastSim y en el host headless se lo pide al host y no hace falta identificador: FastSim vuelve a ejecutar el JavaScript de la app en el mismo proceso y el host headless la monta de nuevo. Si la app se cae y se lleva la conexión, ya no queda a quién pedírselo: cuando el host de FastSim lo arrancó `fastsim start`, smoke lo vuelve a arrancar con el mismo bundle, y la ruta salteada muestra el error de JavaScript que dejó el log del host. `crawl` también muestra ese error cuando la app se cae mientras explora. Luego corre las `cases.interruptions` que estén en pantalla y `crawl.login`, igual que crawl, vuelve a la ruta donde empezó y abre de nuevo la siguiente. Lo hace hasta cinco veces por ejecución. Corta antes, con el motivo y la cantidad de rutas que quedaron sin probar (`summary.json` las lista), si tras el reinicio la app vuelve sin navegación (puede estar restaurando la ruta que la rompió) o si tres rutas seguidas fallan con el mismo error. Con `"logbox": "dismiss"`, el LogBox queda cerrado todo el tiempo y cada error que cerró se anota como problema de la ruta abierta. Cada pantalla queda en `.lynkeus/runs/smoke/<hora>`, con `summary.json`. Por MCP es la herramienta `smoke`, que responde cuántas pantallas están bien, cuáles tienen problemas y dónde quedaron los archivos. Conviene cuando la pregunta es si cada pantalla abre: una ejecución las revisa todas, en vez de escribir un caso por pantalla. No escribe casos, así que `case coverage` no cuenta las pantallas que abrió.
 
 | Argumento | Qué es |
 |---|---|
@@ -987,6 +1022,7 @@ Abre todas las rutas de las que no consta que exijan parámetros, o solo las que
 |---|---|
 | `--params <file>` | El mapa de tipos de los parámetros de ruta, relativo a la carpeta de la app. |
 | `--screenshots` | Toma una captura de pantalla por pantalla. |
+| `--read-only` | Contesta con un 403 cada POST, PUT, PATCH y DELETE antes de que salga de la app, con las mismas reglas que `lynkeus mock`. Cada pantalla que smoke abre hace sus propias peticiones, como si la abriera una persona, y eso incluye escrituras: una pantalla que crea algo al abrirse lo crea para el usuario con la sesión iniciada. Sin esta opción, la respuesta cuenta cuántas escrituras salieron. Las reglas se borran al terminar y se vuelven a poner tras cada reinicio, después de que `crawl.login` inicia sesión. |
 | `--overlay-when <target>` | Un objetivo que la app muestra por su cuenta: una pantalla de bloqueo, un pedido de calificación. |
 | `--overlay-flow <flow.json>` | El flow que lo quita de en medio. |
 
@@ -1004,6 +1040,10 @@ Por MCP es una de las herramientas que se sirven por defecto, y cada llamada es 
 
 Un toque que cierra la sesión (un botón Log Out) deja el camino de vuelta detrás del inicio de sesión: la raíz de la app pasa a tener solo las pantallas de entrada, y la pantalla de la que venía el recorrido ya no está montada. Si en `lynkeus.config.json` declaras `crawl.login`, una macro de `cases.macros` que inicia sesión (por ejemplo `app.signIn`), el recorrido la ejecuta en ese punto, vuelve y sigue. También la ejecuta al empezar si arranca en la pantalla que esa macro espera. Una pantalla que solo existe sin sesión (el propio Login) se recorre una vez y después se deja, porque `crawl` nunca cierra la sesión para volver a ella. Sin `crawl.login`, el recorrido se detiene en el inicio de sesión y el resumen lo dice, con la clave que hay que declarar.
 
+Hay pantallas que necesitan parámetros de ruta: su código lee `route.params` sin un valor por defecto, y `smoke` las detecta. El recorrido nunca las abre por nombre, ni siquiera para volver a ellas, porque sin esos parámetros la app se cae (`Cannot read property 'amount' of undefined`). A esas pantallas solo llega pulsando el control que lleva ahí. Cuando tendría que abrirla por nombre (para empezar, retomar o volver), la deja y lo dice: `PaySummary is not opened by name: it needs params (amount); only a press leads there`.
+
+No toda pantalla que no abre por su nombre está detrás de un inicio de sesión. Una que vive en un navegador cerrado en ese momento, como una pestaña de otra barra, tampoco se puede abrir por nombre. Si pasa eso y la pantalla donde empezó el recorrido sigue abriendo, la sesión no se cerró: el recorrido deja esa pantalla y sigue con las demás. El resumen las lista y sugiere correr `crawl --from` desde una de ellas para terminar lo que queda detrás.
+
 Cada vez que relanza la app (para cerrar un navegador dentro de la app, o porque la app no volvió al frente), el recorrido ejecuta primero las `cases.interruptions` cuyo `see` está en pantalla, y después `crawl.login` si está a la vista la pantalla o el control con el que empieza. Así, una app que al abrirse muestra una pantalla de bloqueo o pide un código vuelve a quedar usable, en lugar de parecer un toque que cerró la sesión. Si aun así el recorrido se detiene en un inicio de sesión después de relanzar, el resumen avisa que la causa puede ser una pantalla así y nombra las dos claves.
 
 El recorrido se queda con la app en la que empezó: si otra app llama al mismo puerto (el build de desarrollo de un segundo dispositivo), se la rechaza hasta que termina, aunque la app recorrida esté detrás del navegador o se esté reiniciando. En una sesión interactiva, un toque del que no se sabe con certeza adónde llevó no se registra, así que no queda ningún camino entre dos apps distintas.
@@ -1012,7 +1052,7 @@ Hay toques que mandan la app al fondo: un enlace que se abre en el navegador, un
 
 Otros toques no mandan la app al fondo, pero le ponen encima algo que ella no dibuja: un navegador integrado (`SFSafariViewController` en iOS, una Custom Tab en Android) o la pantalla propia de un SDK nativo. Lynkeus no puede leer esa vista ni tocar a través de ella, así que `crawl` también lo cuenta como salida de la app. Anota el toque, no lo repite, reinicia la app para quitar la vista (su botón de cerrar queda fuera del alcance de la app) y vuelve caminando a la pantalla donde estaba. Si la vista aparece cuando el toque ya había respondido, el siguiente control falla debajo de ella y la culpa se la lleva el toque anterior, que es el que la abrió.
 
-Los interruptores, las casillas y los demás toggles quedan sin tocar por defecto. No escriben en el backend como un formulario, pero lo que cambian (un interruptor de "ocultar saldo", una preferencia de notificaciones) puede quedar guardado en el dispositivo y hacer fallar los casos que vengan después. El recorrido reconoce un toggle por su rol (`switch`, `checkbox`, `radio`, `togglebutton`), por tener estado marcado o desmarcado, o porque la fila que pulsaría contiene un switch nativo. El resumen enumera los que dejó sin tocar. Con `--toggles`, o `crawl.toggles: true` en `lynkeus.config.json`, también los pulsa, y a cada uno lo vuelve a pulsar enseguida para dejar el ajuste como estaba; si no logra deshacerlo, lo anota como problema.
+Los interruptores, las casillas y los demás toggles quedan sin tocar por defecto. No escriben en el backend como un formulario, pero lo que cambian (un interruptor de "ocultar saldo", una preferencia de notificaciones) puede quedar guardado en el dispositivo y hacer fallar los casos que vengan después. El recorrido reconoce un toggle por su rol (`switch`, `checkbox`, `radio`, `togglebutton`), por tener estado marcado o desmarcado, porque la fila que pulsaría contiene un switch nativo, porque el componente que lo envuelve se llama como uno (un `Checkbox`, `ThemeToggle` o `RadioButton` propio de la app; lo detecta `lynkeus-agent` desde 0.7.7), o porque su testID o su etiqueta lo dicen con una palabra suelta (`toggle-debug-button`, `notifications-switch`). El resumen enumera los que dejó sin tocar. Con `--toggles`, o `crawl.toggles: true` en `lynkeus.config.json`, también los pulsa, y a cada uno lo vuelve a pulsar enseguida para dejar el ajuste como estaba; si no logra deshacerlo, lo anota como problema.
 
 También hay botones comunes que funcionan como un toggle sin declararlo, por ejemplo el ícono del ojo que oculta el saldo. Si después de un toque la app sigue en la misma pantalla, con los mismos controles, y solo cambiaron textos o valores en cualquier parte de ella (muchas veces en otro elemento, como un saldo que queda vacío u oculto), el recorrido vuelve a pulsar el botón para dejarlo como estaba. El resumen enumera esos toques junto con lo que cambió (`#privacy-balance: "$120" → nothing`) y avisa si después del segundo toque la pantalla no quedó igual que antes. Si el toque además escribió en el backend, no lo repite, porque volvería a escribir; el resumen pide deshacerlo en el dispositivo. Para que el recorrido no lo toque nunca, agrégalo a `crawl.never`.
 
@@ -1168,6 +1208,10 @@ Opciones para ejecutar en paralelo:
 | `--ahead <n>` | Prepara hasta esa cantidad de `setup` por adelantado mientras otros casos corren. `0` significa ninguno. Por defecto `0`. |
 | `--idle <share>` | Con `--ahead`: empieza un `setup` solo mientras esa fracción de la CPU esté libre. Por defecto `0.25`. |
 
+Con `--on targets`, un caso cuyo `targets:` no incluye alguno de los destinos de la corrida se saltea en ese destino. Los casos salteados no entran en la cuenta del destino: la línea dice `12/14 passed, 3 skipped (not among their targets, out of the count)`, y `run.json` los guarda aparte, en `totals.skipped` y en `skipped`, cada uno con su motivo. El `report.html` local también muestra cuántos fueron.
+
+Un aviso que se repite igual en cada corrida (un cliente HTTP nativo del que depende la app, un evento que un caso dejó de mandar) se muestra completo una sola vez. En las corridas siguientes queda en una línea que dice que ya se mostró, y los cambios de eventos ya avisados se agrupan en una sola línea. Con `--verbose` vuelven a salir completos. Lynkeus anota lo que ya dijo en `.lynkeus/notices.json`; si borras ese archivo, vuelve a decir todo.
+
 ```bash
 # Un caso, alojando la app en Node durante la ejecución
 lynkeus case run cases/gift.md --host
@@ -1253,7 +1297,7 @@ Con `--jobs` y `--host-command` sin `--keep-hosts`, cada caso ya tiene un host n
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push]
+lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push] [--jobs <n>]
 ```
 
 Corre los casos guardando todo lo que una persona revisa (una captura después de cada paso, un video por caso y `report.html`) y en la respuesta pone solo lo necesario para encontrarlo:
@@ -1264,7 +1308,11 @@ Corre los casos guardando todo lo que una persona revisa (una captura después d
 
 Por debajo es `case run --out <carpeta> --screenshots --video`, en los destinos que diga `--on` (igual que en [`case run`](#lynkeus-case-run)), en la app conectada, o sin pantalla con `--host`. La corrida queda en `.lynkeus/runs/evidence/<hora>` salvo que `--out` diga otra cosa, y ahí mismo se guarda la respuesta completa de la corrida en `answer.txt`.
 
-Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas reducidas y numeradas por paso, lo bastante liviana para que un agente la lea en lugar de las capturas (requiere `sharp`, que se instala por defecto donde compila).
+Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas reducidas y numeradas por paso, lo bastante liviana para que un agente la lea en lugar de las capturas (requiere `sharp`, que se instala por defecto donde compila). Si un caso se reintentó, cada intento queda en su carpeta (el segundo en `<caso>.2/`), con su propia hoja de contacto y su propia película; antes, las capturas del primer intento terminaban guardadas junto a las del reintento. La respuesta muestra solo las primeras capturas marcadas, y `answer.txt` las tiene todas, de todos los intentos. La cuenta de capturas marcadas que da la respuesta también incluye todos los intentos.
+
+Los casos corren de a uno. Con `--jobs <n>` corren varios a la vez, como en `case run --jobs`, cada uno en su propio host; por eso hace falta `--on` con un destino de FastSim o headless, o `--host`. Un simulador o emulador incluido en `--on` sigue corriendo de a un caso.
+
+Grabar video y sacar una captura por paso le agrega carga al host. Un paso que en `case run` pasa justo (un toque apenas después de iniciar sesión, una llamada al backend que tarda casi todo su `timeoutMs`) puede fallar en `evidence`. Antes de culpar a la app, dale margen a ese paso: más `timeoutMs`, o un `app.wait` por lo que necesita.
 
 | Opción | Qué hace |
 |---|---|
@@ -1274,6 +1322,7 @@ Cada caso tiene además una hoja de contacto, `<caso>/contact.jpg`: sus capturas
 | `--no-video` | Solo capturas, sin video. |
 | `--push` | Sube la corrida al servicio de reportes y muestra su dirección. Se activa solo con `report.push.evidence`. |
 | `--no-push` | No sube nada, diga lo que diga `report.push`. |
+| `--jobs <n>` | Cuántos casos a la vez, cada uno en su host. Con `--on` o `--host`. |
 
 ### `lynkeus case status`
 
@@ -1350,9 +1399,11 @@ Una pantalla cuenta como tocada cuando un caso va a ella (`app.nav`), la espera 
 
 La cifra con la que empieza son las pantallas a las que se llega caminando, es decir, después de algo que haría una persona: tocar, deslizar, escribir, volver atrás, abrir la app o pasar por una macro de inicio de sesión. Lo deduce de los pasos y de la pantalla en que quedó la app tras cada paso de la última ejecución aprobada. Si todos los casos llegan a una pantalla solo como destino de `app.nav`, y después solo miran, esa pantalla está alcanzada con un salto: va en una línea aparte y en `jumped` dentro de `--json` (junto a `walked`). Abrirla de golpe demuestra que se dibuja, no que alguien sepa llegar. Saltar con `app.nav` a la pantalla donde empieza un recorrido no es problema: las pantallas a las que llevan los toques siguientes cuentan como caminadas.
 
-Si tres o más archivos de casos abren su `setup` o sus pasos con los mismos pasos de la app (dos como mínimo; da igual el orden de las claves, los espacios y `timeoutMs`), termina con un aviso: qué casos, cuántos pasos y la entrada para `cases.macros` que los reúne en un paso. Si una macro declarada ya tiene esos pasos, el aviso la nombra. Sin repetición no hay aviso.
+La cifra se calcula sobre las pantallas a las que una persona puede llegar. Las que nada abre quedan fuera y se listan con la evidencia: muerta (dead) si ninguna navegación, enlace profundo, pestaña o menú lateral la abre y ninguna corrida pasó por ella; solo de desarrollo (dev-only) si el navegador la registra únicamente en compilaciones de desarrollo (bajo `__DEV__` o una comprobación del entorno) o solo la abre código de desarrollo; menú de desarrollo (dev-menu) si solo se llega desde una opción del menú de desarrollo de React Native. Cuando la app además navega a rutas cuyo nombre arma en tiempo de ejecución (con lo que trae una push, por ejemplo), la salida dice dónde, porque alguna de esas puede abrir una pantalla marcada como muerta. Con [`cases.coverage`](/es/reference/configuration/#casescoverage) vuelves a contar una ruta (`include`) o sacas otra explicando por qué (`exclude`). En `--json` están `figure`, `unreachable` y `excluded`. El grafo de rutas guarda esto desde el formato 3; uno anterior se rehace antes.
 
-Si menos del 80 % de las pantallas se alcanzan caminando, en lugar de las listas simples termina con qué recorrer después, empezando por lo más barato. Cada línea junta las pantallas sin tocar o alcanzadas con un salto que están a uno, dos o tres toques de una misma pantalla a la que ya se llega caminando (si todavía no hay casos, de `cases.start` o de la primera pantalla), según el grafo de rutas y los caminos que registró `crawl`, y nombra la macro que deja la app en esa pantalla. Debajo de `walk it:` da, para cada una, los toques que llevan hasta ella desde una pantalla caminada, los mismos que da [`map plan --to <Ruta>`](#lynkeus-map-plan). No escribe ningún caso. Al final van las pantallas a las que no se conoce camino: `crawl` desde una pantalla cubierta encuentra los toques, y las que necesitan datos o un estado del backend que no puedes generar son las que hay que informar. La última línea recuerda que `smoke` abre todas las pantallas en una sola ejecución, para cuando solo importa que cada una abra. Con `--json` lo mismo va en `next`.
+Si tres o más archivos de casos abren su `setup` o sus pasos con los mismos pasos de la app (dos como mínimo; da igual el orden de las claves, los espacios y `timeoutMs`), termina con un aviso: qué casos, cuántos pasos y la entrada para `cases.macros` que los reúne en un paso. El nombre propuesto describe lo que hacen los pasos (el último toque que inicia sesión, registra o crea algo; si no hay ninguno, la pantalla donde terminan). Cuando los pasos leen un alias que cada caso crea en su `setup`, la macro lo recibe como parámetro del mismo nombre: se llama con `- app.signIn: { u: u }` y por dentro usa `{{param.u.email}}`. Si una macro declarada ya tiene esos pasos, el aviso la nombra. Sin repetición no hay aviso.
+
+Si menos del 80 % de las pantallas se alcanzan caminando, en lugar de las listas simples termina con qué recorrer después, empezando por lo más barato. Cada línea junta las pantallas sin tocar o alcanzadas con un salto que están a uno, dos o tres toques de una misma pantalla a la que ya se llega caminando (si todavía no hay casos, de `cases.start` o de la primera pantalla), según el grafo de rutas y los caminos que registró `crawl`, y nombra la macro que deja la app en esa pantalla. Debajo de `walk it:` da, para cada una, los toques que llevan hasta ella desde una pantalla caminada, los mismos que da [`map plan --to <Ruta>`](#lynkeus-map-plan). No escribe ningún caso. Al final van las pantallas a las que no se conoce camino: `crawl` desde una pantalla cubierta encuentra los toques, y las que necesitan datos o un estado del backend que no puedes generar son las que hay que informar. La última línea recuerda que `smoke` abre todas las pantallas en una sola ejecución, para cuando solo importa que cada una abra. Con `--json` lo mismo va en `next`. Después vienen las pantallas que parecen depender de un estado del backend. Para cada una dice qué petición de las últimas corridas (la de `smoke` más reciente o los pasos de las corridas de casos más nuevas) respondió con error o sin nada que mostrar, como `[]` o un objeto con todas sus listas vacías, sea en esa pantalla o en una cuyo archivo la abre. También sugiere los fixtures cuyo nombre, resumen o `produces` comparten las palabras menos comunes de la pantalla, de sus archivos y de esa petición. Es una suposición que conviene revisar con `fixtures describe`; en `--json` va bajo `needs`. Cuando el texto corta una lista, dice cuántas faltan y cómo verlas todas: con `--json`, o por MCP pasándole `json: true` a la herramienta `case_coverage`, que devuelve el mismo objeto.
 
 | Opción | Qué hace |
 |---|---|
@@ -1378,6 +1429,8 @@ No cuenta un archivo cuyo único cambio es lo que `lynkeus init` escribe en la a
 También corren los casos que el diff toca directamente, cubran las pantallas que cubran: los archivos de casos cambiados o nuevos, los que llaman a una macro cuyos pasos cambiaron en `lynkeus.config.json`, y todos cuando ese archivo cambia con qué corren (`launch`, `apiUrl`, `entry`, `cases.targets`, `cases.nativeMocks`, `cases.fixtures`, `cases.interruptions` y similares) o cambia el servidor de fixtures o la entrada del host sin pantalla. Lo que solo usan los reportes (`report`, `ci`, `device`) no cambia nada. `lynkeus ci --affected` hace lo mismo.
 
 Si el cambio alcanza alguna pantalla, también se listan los casos sin registro en `--seen`, o cuyo registro no guardó ninguna pantalla (porque nunca pasaron aquí o porque el checkout es nuevo), con el motivo `no record of the screens it passes`: un caso puede llegar a una pantalla tocando botones, y eso no se ve en su texto. `ci --affected` hace lo mismo.
+
+Para nombrar un texto solo valen los pasos que actúan sobre la app o llaman a una macro: los `app.*` y las macros. Lo que recibe un fixture del setup (`create_card: { card_type: virtual }`) son datos para el backend, así que un título cambiado que contiene `virtual` no alcanza ese caso. Cada caso que aparece por una tabla de textos trae el motivo: el texto, el archivo donde cambió y el paso que lo nombra, con sus palabras. Así una coincidencia falsa se ve enseguida. Si otra clave de la misma tabla tiene exactamente ese texto y se usa en la misma pantalla (en un archivo que también muestra la clave cambiada), debajo del caso aparece `another key on this screen shows the same text: <clave>`: el caso puede seguir pasando aunque la clave cambie.
 
 | Opción | Qué hace |
 |---|---|
@@ -1475,16 +1528,17 @@ Propone cómo ejecutar los casos en CI en cada pull request: qué CI encontró (
 ### `lynkeus fixtures describe`
 
 ```bash
-lynkeus fixtures describe [--fresh]
+lynkeus fixtures describe [--fresh] [--search <palabras>]
 ```
 
 Lista lo que sabe hacer el servidor de fixtures del proyecto: cada comando, qué crea o lee y sus parámetros. Es lo que hace falta mirar antes de escribir un caso.
 
-Arranca el comando que nombra `cases.fixtures`, le pregunta `lynkeus.describe` e imprime cada comando con su resumen y sus parámetros. Un servidor que solo responde nombres muestra solo nombres. Lo último que respondió (aquí o antes de una ejecución) se guarda en `.lynkeus` y se muestra durante un día sin arrancar el servidor.
+Arranca el comando que nombra `cases.fixtures`, le pregunta `lynkeus.describe` e imprime cada comando con su resumen, sus parámetros, los estados que deja (`produces`) y un ejemplo. Un servidor que solo responde nombres muestra solo nombres, con una nota de que un `catalog` los describiría (ver [Fixtures](/es/guides/fixtures/)). Lo último que respondió (aquí o antes de una ejecución) se guarda en `.lynkeus` y se muestra durante un día sin arrancar el servidor.
 
 | Opción | Qué hace |
 |---|---|
 | `--fresh` | Le pregunta al servidor aunque se haya descrito en el último día. |
+| `--search <palabras>` | Solo los comandos que tienen alguna de esas palabras en el nombre, el resumen, los parámetros o `produces`, en singular o plural, con los que más coinciden primero. Si escribes el nombre exacto de un comando (`create_user`), aparece ese comando. Una palabra que tienen casi todos, como un parámetro `user` que reciben la mayoría, solo se usa si no buscaste nada más específico. |
 
 ### `lynkeus fixtures check`
 
@@ -1563,7 +1617,7 @@ Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada ca
 
 | Argumento | Qué es |
 |---|---|
-| `dir` | El directorio que escribió `case run --out`. |
+| `dir` | El directorio que escribió `case run --out`. Si la corrida fue en varios destinos (`--on`), ahí hay una carpeta por destino: cada una se sube como un reporte aparte y sus líneas empiezan con el nombre de la carpeta. |
 
 | Opción | Qué hace |
 |---|---|
@@ -1572,15 +1626,17 @@ Sube lo que escribió `case run --out <dir>`: la ejecución, sus casos y cada ca
 ### `lynkeus report list`
 
 ```bash
-lynkeus report list [--limit <n>] [--project <name>]
+lynkeus report list [--limit <n>] [--project <name>] [--all] [--events]
 ```
 
-Lista los reportes de la organización, del más nuevo al más viejo. Cada línea muestra cuándo empezó la ejecución, su proyecto y destino, cuántos casos pasaron y la dirección del reporte.
+Lista los reportes del proyecto, del más nuevo al más viejo. Cada línea muestra cuándo corrió la ejecución, su proyecto y destino, cuántos casos pasaron, la dirección del reporte y cuántos casos que pasaron cambiaron los eventos que envían. Si el servicio no guarda la fecha de la corrida, la línea muestra cuándo se subió.
 
 | Opción | Qué hace |
 |---|---|
 | `--limit <n>` | Cuántas ejecuciones. Por defecto `20`, como máximo `100`. |
-| `--project <name>` | Solo las de un proyecto. Por defecto, todas. |
+| `--project <name>` | De qué proyecto. Por defecto, `report.project` y, si no, el nombre de la carpeta de la app. |
+| `--all` | Las de todos los proyectos de la organización. |
+| `--events` | Debajo de cada ejecución, los casos que pasaron pero dejaron de enviar un evento o tuvieron errores nuevos. |
 
 ### `lynkeus report plan`
 
@@ -1750,7 +1806,7 @@ Cuando el host se cae, las últimas líneas dicen qué suele significar el error
 
 | Opción | Qué hace |
 |---|---|
-| `--entry <file>` | El archivo de entrada del host. Si no la das, se usa `entry` de la configuración; si tampoco está, un `qa/headless.tsx` que ya exista y, si no, `<cases.dir>/headless.tsx`. |
+| `--entry <file>` | El archivo de entrada del host. Si no la das, se usa `entry` de la configuración; si tampoco está, la que haya dejado una versión anterior (`qa/headless.tsx` o `<cases.dir>/headless.tsx`) y, si no hay ninguna, `lynkeus.headless.tsx`. |
 
 ```bash
 API_URL=http://127.0.0.1:3000/ npx lynkeus headless start
@@ -1762,11 +1818,11 @@ API_URL=http://127.0.0.1:3000/ npx lynkeus headless start
 lynkeus headless init [--entry <file>] [--component <App.tsx>] [--api-env <NAME>] [--auto] [--force] [--no-install]
 ```
 
-Escribe el archivo de entrada del host: los mocks por defecto y la entrada propia de tu app (`registerRootComponent` o `AppRegistry`). La barrera de red del host, no la entrada, mantiene a la app lejos de los hosts que no son locales.
+Escribe el archivo de entrada del host: los mocks por defecto y la entrada propia de tu app (`registerRootComponent` o `AppRegistry`). La barrera de red del host, no la entrada, mantiene a la app lejos de los hosts que no son locales. Si Yarn frena una versión preliminar de Lynkeus por su antigüedad mínima, la aprueba en `.yarnrc.yml` y vuelve a instalar, igual que [`init`](#lynkeus-init).
 
 | Opción | Qué hace |
 |---|---|
-| `--entry <file>` | Dónde escribir la entrada. Por defecto, `entry` de la configuración; si no, un `qa/headless.tsx` que ya exista y, si no, `<cases.dir>/headless.tsx`. |
+| `--entry <file>` | Dónde escribir la entrada. Por defecto, `entry` de la configuración; si no, la que ya exista de una versión anterior (`qa/headless.tsx` o `<cases.dir>/headless.tsx`) y, si no, `lynkeus.headless.tsx` en la raíz. |
 | `--component <App.tsx>` | El archivo del componente `App`. Se encuentra solo a partir de la entrada de la app. |
 | `--api-env <NAME>` | La variable de entorno de la que la app lee la dirección de su API. Por defecto, `apiEnv` de la configuración o la variable que lee el código de la app; si no hay ninguna, no se supone ninguna. |
 | `--auto` | Además monta el agente como lo hace [`lynkeus init`](#lynkeus-init): agrega `auto()` al punto de entrada y, en una app de React Native, el plugin `lynkeus-agent/babel` a `babel.config.js`. |
@@ -1825,6 +1881,8 @@ Sirve los comandos como herramientas MCP por la entrada y salida estándar, para
 | `--full` | Sirve todos los comandos. Cuesta bastante más tokens por turno. |
 
 La guía [Agentes de IA](/es/guides/ai-agents/) explica cómo conectarlo.
+
+Cada herramienta recibe las opciones de su comando por nombre (`timeout`, `what`). También acepta los nombres con que se escriben en un paso de un caso: `timeoutMs` en lugar de `timeout` y, en las herramientas cuyo primer argumento es un objetivo (`wait`, `press`), `target` o `testId`. Así, `wait { target: "#pay", timeoutMs: 8000 }` funciona tal como se escribiría en el caso.
 
 ### `lynkeus help`
 

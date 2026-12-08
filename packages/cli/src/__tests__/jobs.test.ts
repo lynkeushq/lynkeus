@@ -9,7 +9,7 @@ import type { HelloEvent } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
 import { FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED } from '../cases/runner.js';
-import { bandShift, bandSuspects, caseResults, suspectFrames } from '../commands/evidence.js';
+import { bandShift, bandSuspects, caseResults, evidenceCommands, suspectFrames } from '../commands/evidence.js';
 import {
   androidVariants,
   emulatorBinary,
@@ -22,9 +22,11 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
+import { caseCommands } from '../commands/cases.js';
 import { foreignMetro, metroRootOn } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
-import type { Ctx } from '../registry.js';
+import { type Ctx, register } from '../registry.js';
+import { execute } from '../runtime.js';
 import { isExpo, podsStale, reactNative } from '../runtimes/react-native/index.js';
 
 const tmp = (prefix: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -910,4 +912,28 @@ test("the folder a Metro serves is read from its status page; Expo's, which does
   assert.match(foreignMetro('/work/app', '/work/other', 8081) ?? '', /^port 8081 is held by a Metro serving \/work\/other, not this app \(\/work\/app\)/);
   assert.equal(foreignMetro('/work/repo/apps/shop', '/work/repo', 8081), undefined);
   assert.equal(foreignMetro('/work/app', undefined, 8081), undefined);
+});
+
+register(evidenceCommands);
+register(caseCommands);
+
+test('evidence takes jobs where cases can run side by side, and says why not on the attached app', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-evidence-jobs-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app' }));
+  const base = { root, config: {}, err: () => undefined, graph: () => ({}) as never, device: () => Promise.reject(new Error('no app')) } as unknown as Ctx;
+  const attached = await execute(['evidence', '--jobs', '4', '--out', path.join(root, 'out')], base);
+  assert.equal(attached.code, 2);
+  assert.match(attached.text ?? '', /jobs needs on \(a FastSim or headless target\) or host/);
+  assert.equal((await execute(['evidence', '--jobs', '0', '--host', '--out', path.join(root, 'out')], base)).code, 2);
+});
+
+test('evidence on a case file that does not exist leads with it and gives no frames verdict', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-evidence-missing-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app' }));
+  const base = { root, config: {}, err: () => undefined, graph: () => ({}) as never, device: () => Promise.reject(new Error('no app')) } as unknown as Ctx;
+  const r = await execute(['evidence', path.join(root, 'cases', 'gone.md'), '--out', path.join(root, 'out')], base);
+  assert.equal(r.code, 1);
+  assert.match(r.text ?? '', /^✗ evidence: no such case file: .*gone\.md/);
+  assert.doesNotMatch(r.text ?? '', /none looks wrong/);
+  assert.match(r.text ?? '', /no case ran/);
 });

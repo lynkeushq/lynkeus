@@ -104,3 +104,20 @@ test('the native values notice is one line unless verbose, the same whichever pl
   assert.deepEqual(empty, ['answered empty by default (1): Shop; verbose says what each read as and how to answer it']);
   assert.deepEqual(shortNotice([]), []);
 });
+
+test('a reason an earlier failure of the same answer gave in the same words is left out of the next one, unless verbose', () => {
+  const saidWhy = new Set<string>();
+  const first = describe(failed(), { headline: false, saidWhy });
+  assert.match(first, /401 GET \/v2\/cards/);
+  const other = failed();
+  other.evidence = { ...other.evidence, why: `${other.evidence!.why}\n  • #filter-card is behind the filter sheet` };
+  const second = describe(other, { headline: false, saidWhy });
+  assert.doesNotMatch(second, /401 GET \/v2\/cards: the app/);
+  assert.match(second, /#filter-card is behind the filter sheet/);
+  assert.match(second, /· said earlier in this session, left out \(verbose repeats them\): 401 GET \/v2\/cards/);
+  assert.match(describe(other, { headline: false, verbose: true, saidWhy }), /401 GET \/v2\/cards: the app/);
+  // A reason the project calls noise is counted, never said.
+  const quiet = describe(failed(), { headline: false, saidWhy: new Set(), noise: ['/^401 GET/'] });
+  assert.doesNotMatch(quiet, /401 GET \/v2\/cards: the app/);
+  assert.match(quiet, /· 1 reason\(s\) cases\.knownNoise names left out/);
+});

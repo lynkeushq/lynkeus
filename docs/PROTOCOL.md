@@ -143,6 +143,7 @@ Ties go to the later element: it draws on top.
 | `waitFor` | `{ route?, target?, anyOf?, gone?, enabled?, scroll?, since?, timeoutMs? }` | `{ route?, matched?, waitedMs, passed? }` |
 | `idle` | `{ quietMs?, timeoutMs?, after? }` | `{ commit, idle }` |
 | `deepLink` | `{ url }` | `{ opened }` |
+| `notificationOpen` | `{ emits: [{ library, emitter, event, payload, platform? }], url? }` | `{ delivered, opened? }`: each event raised where someone listens, on React Native's device event emitter (`emitter: "device"`) or an Expo module's own (`"expo:<Module>"`); fails when none did and there is no `url` |
 | `requests` | `{ since? }` | `{ inFlight, requests: RequestRecord[] }` |
 | `trace` | `{ since? }` | `{ last, events: TraceEvent[] }` — what the app did, in order: `route`, `request`, `store`, `event`, `command`, `stall`, `touch` and `crash` events |
 | `dismissKeyboard` | — | `true` |

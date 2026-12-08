@@ -1,4 +1,6 @@
 /** JSON-RPC-shaped messages over a WebSocket the app opens towards the driver; docs/PROTOCOL.md has the prose. */
+import type { NotificationEmit } from './notifications.js';
+
 export const PROTOCOL_VERSION = 2;
 
 export type Frame = { x: number; y: number; w: number; h: number };
@@ -142,8 +144,11 @@ export type WaitForParams = {
 
 export type TraceEvent = { seq: number; t: number } & (
   | { kind: 'route'; route?: string; path: string[] }
-  /** `mocked`: answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server. */
-  | { kind: 'request'; method: string; url: string; status?: number; ms?: number; error?: string; mocked?: boolean }
+  /**
+   * `mocked`: answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server.
+   * `patched`: answered by the server, its JSON changed by a patch the driver set (`netpatch`, `app.mock` with `patch`).
+   */
+  | { kind: 'request'; method: string; url: string; status?: number; ms?: number; error?: string; mocked?: boolean; patched?: boolean }
   | { kind: 'store'; store: string; changed: Record<string, { from: unknown; to: unknown }> }
   /** Something the app told its analytics, through `qa.event`. */
   | { kind: 'event'; name: string; props?: Record<string, unknown>; route?: string }
@@ -171,6 +176,8 @@ export type RequestRecord = {
   error?: string;
   /** Answered (or lost) by a rule the driver set (`netmock`, a case's `app.mock`), not by the server. */
   mocked?: boolean;
+  /** Answered by the server, its JSON body changed by a patch the driver set (`netpatch`, `app.mock` with `patch`). */
+  patched?: boolean;
   /** Sent by a native HTTP client, seen through this module method (`APIClient.get`), not through fetch. */
   via?: string;
   /** Only while a driver asked for bodies (`networkBodies`). */
@@ -220,6 +227,14 @@ export type CoreMethods = {
     result: { commit: number; idle: boolean };
   };
   deepLink: { params: { url: string }; result: { opened: string } };
+  /**
+   * A push notification the person opened while the app runs: each event raised where its library listens. Answers
+   * the libraries that had a listener, and the link opened when there was one.
+   */
+  notificationOpen: {
+    params: { emits: NotificationEmit[]; url?: string };
+    result: { delivered: string[]; opened?: string };
+  };
   requests: {
     params: { since?: number } | undefined;
     result: { inFlight: number; held?: number; requests: RequestRecord[] };
@@ -304,3 +319,4 @@ export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent | Heartbea
 
 export * from './run.js';
 export * from './fixtures.js';
+export * from './notifications.js';

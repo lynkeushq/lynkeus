@@ -11,7 +11,7 @@ import { caseCommands } from '../commands/cases.js';
 import { commentOf } from '../commands/ciComment.js';
 import { driveCommands } from '../commands/drive.js';
 import { Device } from '../device/driver.js';
-import { changesFrom, compareWithLastPass, describeEventChanges, keysOf, steady } from '../knowledge/eventChanges.js';
+import { changesFrom, compareWithLastPass, describeEventChanges, describeFlapping, keysOf, steady } from '../knowledge/eventChanges.js';
 import { type Base, register } from '../registry.js';
 import { execute } from '../runtime.js';
 import { FakeApp, VirtualClock } from './goldens/fakeApp.js';
@@ -74,6 +74,59 @@ test('the ledger compares only passes, each target apart', () => {
   assert.deepEqual(
     run('ios', 'passed', []).map((c) => c.lost),
     [['mp: Paid']],
+  );
+});
+
+test('an event that goes and comes back is reported lost once, then it flaps and is left out', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-'));
+  const chat: [string, string] = ['chat', 'updateUser'];
+  const flapped = new Map<string, number>();
+  const run = (...events: [string, string][]) =>
+    compareWithLastPass(root, 'ios', [{ ...line(events), id: 'home', result: 'passed' } as RunCase], { at: '2026-12-06T10:00:00Z' }, {}, flapped);
+  const kept = () => JSON.parse(fs.readFileSync(path.join(root, '.lynkeus', 'events-baseline.json'), 'utf8')).ios.home;
+  const other: [string, string] = ['mp', 'Home'];
+  assert.deepEqual(run(other, chat), []);
+  assert.deepEqual(
+    run(other).map((c) => c.lost),
+    [['chat: updateUser']],
+    'the first loss of an event that was always there is said',
+  );
+  assert.deepEqual(run(other, chat), [], 'coming back is not a change');
+  assert.deepEqual(kept().flapping, ['chat: updateUser']);
+  assert.deepEqual(run(other), [], 'later losses are not');
+  assert.deepEqual(run(other, chat), []);
+  assert.equal(flapped.get('chat: updateUser'), 3);
+  assert.deepEqual(
+    run(['mp', 'Other'], chat).map((c) => [c.lost, c.added]),
+    [[['mp: Home'], ['mp: Other']]],
+    'other events are still compared',
+  );
+});
+
+test('a baseline kept before ever and flapping existed still compares', () => {
+  const old = { events: ['a: x', 'a: y'], errors: [], at: '2026-11-01T10:00:00Z' };
+  assert.deepEqual(changesFrom('c', old, { events: ['a: x'], errors: [] })?.lost, ['a: y']);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-'));
+  fs.mkdirSync(path.join(root, '.lynkeus'));
+  fs.writeFileSync(path.join(root, '.lynkeus', 'events-baseline.json'), JSON.stringify({ ios: { home: old } }));
+  const out = compareWithLastPass(root, 'ios', [{ ...line([['a', 'x']]), id: 'home', result: 'passed' } as RunCase], { at: '2026-12-06T10:00:00Z' });
+  assert.deepEqual(
+    out.map((c) => c.lost),
+    [['a: y']],
+  );
+  const after = JSON.parse(fs.readFileSync(path.join(root, '.lynkeus', 'events-baseline.json'), 'utf8')).ios.home;
+  assert.deepEqual(after.ever, ['a: x', 'a: y']);
+});
+
+test('flapping events are said in one line, a few names and then a count', () => {
+  assert.deepEqual(describeFlapping(new Map()), []);
+  assert.deepEqual(describeFlapping(new Map([['chat: updateUser', 1]])), [
+    '· events that come and go between passes of the same case, not counted as changes: chat: updateUser (1 case)',
+  ]);
+  const many = new Map([...'abcdef'].map((l, i) => [`p: ${l}`, 10 - i] as [string, number]));
+  assert.equal(
+    describeFlapping(many)[0],
+    '· events that come and go between passes of the same case, not counted as changes: p: a (10 cases), p: b (9 cases), p: c (8 cases), p: d (7 cases) and 2 more',
   );
 });
 

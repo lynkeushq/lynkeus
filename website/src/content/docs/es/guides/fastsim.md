@@ -54,12 +54,18 @@ El paquete es de release, así que `__DEV__` vale `false`. Si registras comandos
 
 El [servidor MCP](/es/guides/ai-agents/) ofrece lo mismo como herramientas: `fastsim_install` para instalarlo, `case_run` para correr casos y `fastsim_start` y `fastsim_stop` para recorrer la app en FastSim antes de escribir un caso. Si `fastsim_start` recibe una carpeta vacía, o no hay paquete para esa plataforma, primero lo crea. Cada respuesta empieza diciendo dónde corre la app, por ejemplo `[FastSim iOS]` o `[iOS Simulator]`.
 
+`fastsim_start` arranca la app con los mismos valores de `launch` que usa `case run`: idioma, zona horaria, semilla y reloj de `lynkeus.config.json`. Así, mientras recorres la app, ves los mismos textos que comprueban los casos. La respuesta dice qué valores aplicó. Si el FastSim instalado no puede cambiar el idioma de la app, lo avisa con una línea `⚠`, y la app queda en el idioma del host.
+
+En FastSim el teclado queda abierto después de escribir, igual que en un teléfono, y tapa lo que está debajo del campo. Si un paso falla con `the software keyboard is up`, pon antes `app.call: { command: dismissKeyboard }` o toca algo fuera del campo.
+
 El servidor nunca abre un navegador. Si no hay una sesión guardada ni una key, el agente te pide que ejecutes `lynkeus login` en una terminal.
 
 ## Límites
 
 - Una app con módulos nativos propios puede necesitar valores de prueba para ellos en `cases.nativeMocks` (mira la [configuración](/es/reference/configuration/)).
 - Mapas, web views y vistas previas de la cámara ocupan su lugar en la pantalla, pero no muestran contenido.
+- Si la app se reinicia con `DevSettings.reload()`, con `react-native-restart` o con `reloadAsync()` de `expo-updates`, FastSim la vuelve a arrancar en el mismo host sin borrar lo guardado. Si usa un módulo nativo propio para reiniciarse, la llamada se pierde hasta que la declares en `cases.nativeMocks` con `"AppRestart.restart": { "restart": true }` (mira [apps que se reinician solas](/es/reference/configuration/#apps-que-se-reinician-solas)).
+- FastSim no sale de esta máquina: un SDK de autenticación, la analítica o una imagen remota se quedan sin respuesta. Cuando un caso falla, esas llamadas aparecen juntas en una línea con sus dominios, aparte de las peticiones de la app.
 - Un resultado en iOS no dice nada de Android: prueba cada plataforma por separado.
 
 ## Problemas frecuentes
@@ -85,7 +91,13 @@ Si ninguna de tus organizaciones tiene FastSim, escribe a [admin@lynkeus.io](mai
 
 **`[FastSim: X.getConstants() answered nothing …]` … `"main" has not been registered`.** Al arrancar, la app pidió una constante del módulo nativo `X` y no había un valor para darle. El mensaje dice de qué paquete es `X` y qué constantes declara. Dale un valor a cada una en `cases.nativeMocks`, por ejemplo `"MyModule.apiBaseUrl": { "value": "https://example.com" }`, y corre de nuevo. Ojo con los kits de FastSim hasta el 2026.12.06: daban ese valor si la app leía `MyModule.apiBaseUrl`, pero `MyModule.getConstants()` seguía volviendo vacío, y en los módulos que FastSim ya simula ganaban sus propias constantes (un número de versión, por ejemplo). Si tu app desestructura `getConstants()` al importarse, instala un kit más nuevo con `lynkeus fastsim install --platform <ios|android>`.
 
+**`⚠ the host answered nothing for CameraDevices.getConstants(), … (said only in its log)`.** FastSim deja estas pistas solo en su propio log (`hosts/<puerto>.err`, en la carpeta del bundle). La app muchas veces usa esa respuesta vacía bastante después, y el error que aparece no menciona nada nativo: por ejemplo, `Cannot read property 'filter' of undefined`. Por eso `case run` lee el log del host de cada caso y muestra todas esas llamadas en su respuesta, con lo que hay que poner en `cases.nativeMocks`, los casos donde aparecieron y, si son constantes, las claves que declara el paquete del módulo. Un caso que falló y `why` muestran las de ese caso. Responde cada una con lo que daría un dispositivo; por ejemplo, para un simulador sin cámaras: `"CameraDevices.availableCameraDevices": { "value": [] }`.
+
 **`[FastSim: X.load() answered nothing …]`, o `Object is not a function` después de darle un valor a `X.load`.** `load` es un método: no lleva un valor sino lo que devuelve, como `"X.load": { "result": { "ready": true }, "sync": true }`. Quita `sync` si en el dispositivo el método devuelve una Promise. Con `value`, el método pasa a ser ese valor y la llamada de la app falla. Desde el kit 2026.12.06, FastSim tiene esa respuesta antes de que corra el primer módulo del bundle, así que también la recibe un `getConfig()` que se llama al importar.
+
+**`a native value the host does not know reaches what the app sends`, seguido de `X-BundleVersion: undefined (in a request to …)`.** En los kits posteriores al 2026.12.06, FastSim lee como `undefined` una constante en mayúsculas que ningún módulo simulado conoce (por ejemplo `RNDeviceInfo.BUNDLE_VERSION`) y anota en su log cada petición que lleva `undefined` o `[native code]` en un encabezado. `case run` muestra esos encabezados al terminar, debajo del caso que falló y en `why`, junto con la entrada de `nativeMocks` que le da un valor. Si el backend revisa ese encabezado (por ejemplo, para exigir una versión mínima de la app), rechaza la petición y el caso falla lejos de la causa. Dale a la constante el valor que tendría en un teléfono.
+
+**Una espera o una comprobación que se rindió mucho antes de su `timeoutMs`.** En FastSim el reloj de la app se adelanta mientras anima o duerme. Hasta la 0.7.7 el agente medía `timeoutMs` con ese reloj, así que una espera de 15 s podía terminar a los pocos cientos de milisegundos. Ahora las esperas se miden con el reloj real: si el plazo del agente vence antes de tiempo, Lynkeus le vuelve a pedir que espere lo que falta.
 
 **`nativeMocks not in place when the app read them on Lynkeus FastSim`.** Esas constantes están en `cases.nativeMocks`, pero FastSim no las tenía cuando la app las leyó. Lynkeus se las pasa a cada host de FastSim en sus variables de entorno al arrancarlo, sea con `case run`, `ci` o `fastsim start`, antes de que corra el primer módulo. Un host que arrancaste por tu cuenta no las recibe, y un kit viejo puede no aplicarlas todas. Corre los casos con Lynkeus y con el último kit (`lynkeus fastsim install --platform <ios|android>`).
 

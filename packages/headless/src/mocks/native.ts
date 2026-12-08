@@ -50,8 +50,23 @@ export const slug = (text: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+// What a launch from a notification answers (notifications.ts): the library's "initial notification" call, once per
+// call, as the native side forgets it once read. Kept apart from `nativeMocks`, which the driver replaces after a relaunch.
+let launch: Record<string, NativeMock> = {};
+
+export const setLaunchAnswers = (answers: Record<string, NativeMock>): void => {
+  launch = { ...answers };
+  standIn();
+};
+
 export const callNative = (module: string, method: string): unknown => {
   const key = `${module}.${method}`;
+  const once = mocks[key] ? undefined : launch[key];
+  if (once) {
+    delete launch[key];
+    log(`notification launch: ${key} answered the notification the app was opened from`);
+    return isSync(key, once) ? once.result : Promise.resolve(once.result);
+  }
   const mock = mocks[key];
   if (!mock) return undefined;
   if (!mock.screen) return isSync(key, mock) ? mock.result : Promise.resolve(mock.result);
@@ -83,9 +98,10 @@ type RN = { NativeModules: Record<string, Record<string, unknown> | undefined> }
 // SDK's JavaScript loads (`const { SNSMobileSDKModule } = NativeModules`), so this runs before the app does.
 const standIn = () => {
   const rn = require('react-native') as RN;
-  for (const key of Object.keys(mocks)) {
+  const table = { ...launch, ...mocks };
+  for (const key of Object.keys(table)) {
     // An entry that sets a constant (`value`, `ios`, `android`, `absent`) is nativeValues.ts's, not a call.
-    if (!('result' in mocks[key]!) && !mocks[key]!.screen) continue;
+    if (!('result' in table[key]!) && !table[key]!.screen) continue;
     const [module, method] = key.split('.') as [string, string];
     // NativeEventEmitter asks a module for these before it listens.
     // `in` first: reading a missing module would make the fallback answer it as if the app had asked.
@@ -97,7 +113,7 @@ const standIn = () => {
       const call = Object.assign(
         (..._args: unknown[]) => {
           const answer = callNative(module, method);
-          return answer !== undefined || isSync(key, mocks[key] ?? {}) ? answer : Promise.resolve(undefined);
+          return answer !== undefined || isSync(key, mocks[key] ?? launch[key] ?? {}) ? answer : Promise.resolve(undefined);
         },
         { nativeMock: true },
       );

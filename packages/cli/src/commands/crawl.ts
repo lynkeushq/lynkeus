@@ -157,6 +157,11 @@ export type CrawlOptions = {
   signInShows?: Record<string, unknown>;
   /** Goes to a route the way `nav` does, through the navigators that hold it; default the app's own navigate. */
   nav?: (route: string) => Promise<void>;
+  /**
+   * Why a route cannot be opened by name (it reads params it is only given by the press that leads there), or
+   * undefined: such a route is reached by pressing only, never jumped to, resumed at or returned to by name.
+   */
+  needsParams?: (route: string) => string | undefined;
   /** Where to start, reached through a sign-in when it is behind one; default the screen the app is on. */
   from?: string;
   /** Press what the directions say leads here first, and stop on arrival. */
@@ -191,6 +196,7 @@ export const crawl = async (
   states: Record<string, Screen>;
   gate?: Gate;
   signedOutOnly?: string[];
+  nested?: string[];
   toggles?: string[];
   inPlace?: string[];
 }> => {
@@ -214,6 +220,10 @@ export const crawl = async (
   const inPlace = new Set<string>();
   // The routes a signed-out app's root holds, as its gates said.
   const signedOutRoots = new Set<string>();
+  // Routes a way back could not reach by name while the app stayed signed in: nested in a navigator not open then.
+  const nested = new Set<string>();
+  // The outermost navigator of the screen the crawl began on: a signed-out app's root no longer holds it.
+  let startTop: string | undefined;
   let signIns = 0;
   const signIn = async (): Promise<string | undefined> => {
     signIns += 1;
@@ -222,7 +232,12 @@ export const crawl = async (
     await device.idle({ quietMs: 200, timeoutMs: 2000 }).catch(() => undefined);
     return failed;
   };
-  const go = (route: string) => (options.nav ? options.nav(route) : device.navigate(route));
+  const go = async (route: string) => {
+    // Opened by name, it would get none of the params the press that leads there passes, and throw or crash the app.
+    const needs = options.needsParams?.(route);
+    if (needs) throw new Error(`${route} is not opened by name: it needs params (${needs}); only a press leads there`);
+    return options.nav ? options.nav(route) : device.navigate(route);
+  };
   /**
    * Whether the sign-in is what stands in the way: its first screen in the app's root, or what it waits for first on
    * screen. A route the root does not hold for another reason (a nested navigator not open yet) is no sign-in.
@@ -250,6 +265,22 @@ export const crawl = async (
         }
         // Signed in already (crawl.login on Welcome fails): a plain way that did not work.
         throw error;
+      }
+      // Where the crawl began still opens by name: nothing signed out, the route sits in a navigator that is not open now
+      // (a tab of another tab bar). This screen is left, from where the crawl began; the crawl goes on.
+      const signedIn =
+        start !== undefined &&
+        route !== start &&
+        startTop !== undefined &&
+        root.includes(startTop) &&
+        (await go(start).then(
+          () => true,
+          () => false,
+        ));
+      if (signedIn) {
+        options.log?.(`${route} is not mounted, but ${start}, where this crawl began, still opens: it sits in a navigator not open now`);
+        nested.add(route);
+        throw new GateError(message);
       }
       for (const r of root) signedOutRoots.add(r);
       let failed: string | undefined;
@@ -639,6 +670,7 @@ export const crawl = async (
   }
   const first = await revive();
   start = first.route;
+  startTop = first.path?.[0] ?? first.route;
   if (!gate) await explore(first, 0);
 
   // The budget is per run and the app is bigger than one: what is left goes back in the frontier, and what
@@ -658,6 +690,7 @@ export const crawl = async (
   const more = {
     ...(gate ? { gate } : {}),
     ...(signedOutOnly.size ? { signedOutOnly: [...signedOutOnly] } : {}),
+    ...(nested.size ? { nested: [...nested] } : {}),
     ...(untoggled.size ? { toggles: [...untoggled].sort() } : {}),
     ...(inPlace.size ? { inPlace: [...inPlace].sort() } : {}),
   };
@@ -701,6 +734,8 @@ export const describeCrawl = (r: {
   gate?: string;
   /** Screens only a signed-out app shows, left once it had signed in. */
   signedOutOnly?: string[];
+  /** Screens a way back could not open by name, in a navigator not open then: left, not the crawl's end. */
+  nested?: string[];
   /** Switches and checkboxes not pressed, by where they are. */
   toggles?: string[];
   /** Presses that changed the screen in place, put back by pressing them again. */
@@ -741,6 +776,11 @@ export const describeCrawl = (r: {
     ...(r.gate ? [`  ${r.gate}`] : []),
     ...(r.signedOutOnly?.length
       ? [`  left once signed in (the crawl does not sign out to go back): ${r.signedOutOnly.join(', ')}; crawl from there to finish them`]
+      : []),
+    ...(r.nested?.length
+      ? [
+          `  left, still signed in: ${r.nested.join(', ')} could not be opened again by name (inside a navigator not open then, such as another tab bar's tab); crawl --from there to finish them`,
+        ]
       : []),
     ...(r.toggles?.length
       ? [

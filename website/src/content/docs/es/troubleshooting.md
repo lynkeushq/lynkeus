@@ -30,6 +30,7 @@ Cada línea de su respuesta corresponde a una regla. Esta tabla dice qué signif
 | `… is on the screen but covered` | Hay una hoja o una capa sobre el elemento. | Ciérrala, o pulsa lo que lo tapa. |
 | `… is on the screen but disabled` | Un formulario todavía no es válido, o hay en curso una petición de la que el control depende. | Completa lo que falta, o espera la petición. |
 | `"…" is not on screen; "…" is (the text may have changed)` | El texto que buscas no está, pero hay uno parecido: difiere en la redacción, en un acento o en las mayúsculas, o alguien cambió el texto de la app. Si hay cambios sin commitear que lo quitaron, una segunda línea dice en qué archivo y línea. | Corrige el texto del objetivo, o usa un `testID`. |
+| `"…" is not on screen, and no file of the app's source holds it: the text was likely renamed` | El texto que buscas se parece demasiado poco a lo que hay en pantalla como para ser un error de tipeo, y ningún archivo versionado de la app lo contiene, ni siquiera las traducciones. O le cambiaron el nombre, o viene del backend. La línea sugiere qué textos de la pantalla podrían ocupar su lugar. Si además la app registró un error en segundo plano, aparece después y como ruido probable, no como la causa. | Compara el texto del caso con los textos actuales de la app. |
 | `"…" is not on screen, but others of its kind are (…)` | En pantalla hay elementos como el que buscas (tarjetas de productos, filas de una lista): los datos llegaron y se muestran, pero el caso apunta a otro elemento que el que está. Aparece antes que cualquier cosa que haya registrado la app, y en lugar de culpar al cuerpo de la respuesta. | Revisa cuál elige el caso: `nth`, `within`, un filtro, el orden. |
 | `… is not on screen; nearest there: …` | Nada explica mejor que falte el objetivo de un `press`, `wait`, `type` o `see`, así que se nombran los controles que comparten palabras o letras con él; si ninguno se le parece, los primeros controles de la pantalla (`its controls are: …`). | Actualiza el paso para que apunte al control que quiere. |
 | `"…" is not on screen; file:line changed it in the working tree` | Un cambio sin commitear quitó ese texto y en pantalla no hay nada parecido. | Revisa el cambio y después actualiza el caso o la app. |
@@ -158,6 +159,14 @@ Con `--host-command`, `case run` revisa los puertos de `--ports` antes de arranc
 
 Si con el agente más nuevo sigue fallando, escribe a [admin@lynkeus.io](mailto:admin@lynkeus.io) con ese primer error y lo que imprime `npx react-native --version`. Un parche local al agente (con `patch-package`, por ejemplo) sirve para salir del paso, pero quítalo cuando una versión traiga el arreglo.
 
+### `init` no pudo instalar `lynkeus-agent` porque la versión está en cuarentena
+
+**Qué ves.** `could not install lynkeus-agent with \`yarn add lynkeus-agent@…\`: … are quarantined; the project's package manager holds back releases newer than its minimum age`.
+
+**Por qué pasa.** El proyecto le pide a su gestor de paquetes que no instale versiones más nuevas que cierta antigüedad (`npmMinimalAgeGate` en Yarn, `minimumReleaseAge` en pnpm y Bun, `min-release-age` en npm), y la versión de Lynkeus que usas es más reciente. Con una prerelease pasa siempre.
+
+**Qué hacer.** El mensaje dice qué excepción acepta tu gestor. En Yarn, agrega `npmPreapprovedPackages: ["lynkeus-agent", "lynkeus-headless"]` a `.yarnrc.yml`, o instala una sola vez salteando el control: `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@<versión>`. Después corre `lynkeus init` otra vez, porque el agente no se monta hasta que está instalado. La otra salida es usar una versión de Lynkeus más vieja que ese límite, con la CLI y el agente en la misma versión. `headless init` se topa con lo mismo al instalar `lynkeus-headless`.
+
 ### Las comprobaciones de requests y los mocks no ven nada en una app con un cliente HTTP nativo
 
 **Qué ves.** `app.see { request: … }` falla con `not requested since the step before began`, `why` dice que no vio ningún request y `status` nombra un cliente HTTP nativo del que depende la app.
@@ -195,6 +204,21 @@ Los errores correspondientes son:
 - `{"testId":"…"} is not presented (behind-overlay)`: existe, pero no se está mostrando. Entre paréntesis va el motivo.
 
 **Una comparación útil.** `--js` llama al `onPress` de React en lugar de sintetizar un toque. Si con `--js` funciona y sin él no, el control existe y algo se interpone entre el dedo y él. Es un diagnóstico, no un arreglo: un test que solo pasa con `--js` no está probando lo que haría un usuario.
+
+### No se llega a un elemento que está en otra página de un pager o un carrusel
+
+**Qué ves.** Un error que termina así: `it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), and turning the pager 2 pages towards it did not bring it; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+
+**Por qué pasa.** El elemento está montado en una página de un pager horizontal (`pagingEnabled`, un `ViewPager`) que quedó a un costado. En FastSim y en dispositivos, `app.press` y `app.wait { scroll: true }` ya se ocupan de eso: primero recorren la página actual, porque el mismo control puede estar más abajo, y después arrastran el pager de a una página hacia el objetivo, hasta 10 veces, y lo tocan cuando entra en la ventana. Si igual ves el error, esos arrastres no lo trajeron: el pager no responde al dedo (cambia de página solo con un botón, o tiene el gesto desactivado) o se terminó antes de la página del objetivo. Un `app.swipe` con `target` o con `direction` arranca sobre ese objetivo o en el centro de la pantalla, que puede ser otra vista desplazable (el pager de las pestañas, por ejemplo), y termina en otra pantalla.
+
+**Qué hacer.** Si hay pestañas sobre el pager o un botón de siguiente, tócalo. Si no, arrastra sobre el propio pager con las coordenadas que da el mensaje, una vez por página, y después toca:
+
+```yaml
+- app.swipe: { from: "340,212", to: "60,212" }
+- app.press: "#card-offers-slide"
+```
+
+Las coordenadas van por la fila del medio del pager, de cerca de un borde a cerca del otro, y valen para el tamaño de pantalla de esa corrida. En otro tamaño, `lynkeus screen` muestra dónde queda el pager.
 
 ### `the app is gone (crashed or closed)` justo después de reiniciar o recargar la app
 
@@ -577,7 +601,7 @@ LYNKEUS_TOKEN=secreto npx lynkeus headless start
 
 ### `No … in …` (falta la entrada del host)
 
-**Por qué pasa.** El host necesita un archivo de entrada que exporte tu componente `App`, y no lo encuentra. Sin `entry` ni `--entry`, busca `qa/headless.tsx` si existe y, si no, `<cases.dir>/headless.tsx` (`cases/headless.tsx` por defecto).
+**Por qué pasa.** El host necesita un archivo de entrada que exporte tu componente `App`, y no lo encuentra. Sin `entry` ni `--entry`, usa `lynkeus.headless.tsx`, en la raíz de la app. Si una versión anterior dejó la entrada en `qa/headless.tsx` o en `<cases.dir>/headless.tsx`, la sigue encontrando ahí.
 
 **Cómo se arregla.** `npx lynkeus headless init` lo escribe. Si lo tienes en otra ruta, indícala con `--entry` o con `entry` en la configuración.
 
@@ -611,6 +635,18 @@ Estas son las causas que reconoce:
 **Por qué pasa.** Hay dos causas habituales. La primera es un módulo nativo que Lynkeus no conoce y que nadie simuló. La segunda es de red: Node resuelve `localhost` como IPv6, y tu backend escucha solo en IPv4.
 
 **Cómo se arregla.** Para la primera, ejecuta `lynkeus headless doctor` y simula lo que falte en tu entrada; `--fix` escribe los mocks vacíos. Para la segunda, usa `127.0.0.1` en lugar de `localhost` en la dirección de tu API.
+
+Las peticiones a servicios de terceros (un proveedor de login que baja su configuración, un SDK de analítica) no pasan la barrera de red del host. Fallan igual que en un teléfono sin conexión, con un `TypeError` que empieza con `Network request failed`, de modo que un SDK preparado para estar sin red sigue adelante. El log del host nombra una vez cada host rechazado.
+
+### Solo en el host sin pantalla aparece «actualización obligatoria», aunque `nativeMocks` pone la versión
+
+**Qué ves.** El caso pasa en Lynkeus FastSim. En el host sin pantalla, en cambio, la app abre una hoja que obliga a actualizar, y el backend respondió `417` o `426`.
+
+**Por qué pasa.** La configuración de jest de tu app tiene un mock de pruebas unitarias para ese módulo, y jest lo usa antes que nada. Puede ser un archivo en la carpeta `__mocks__` junto a `node_modules`, que jest aplica a ese paquete sin ningún `jest.mock`. También puede ser una entrada de `moduleNameMapper` que manda a un mock el módulo de la app que envuelve al nativo. Ninguno de los dos lee el módulo nativo, así que la versión que fijaste en `nativeMocks` nunca llega a la app.
+
+**Cómo se arregla.** En la mayoría de los proyectos no hay que hacer nada. Si `nativeMocks` toca un módulo que uno de esos mocks tapa, el host deja de usar el mock del paquete y carga el módulo propio de la app en vez del mock de `moduleNameMapper`, y lo avisa al arrancar. `lynkeus headless doctor` los muestra en la sección `nativeMocks the app's unit-test mocks answer first`. Una línea con ⚠ quiere decir que el host no encontró ese módulo propio: simula el módulo en la entrada del host con los mismos valores.
+
+Cuando una ejecución en FastSim o en el host sin pantalla se frena en un `417` o un `426`, el error dice qué valores manda la app probablemente como versión, cuáles adivinó el host (vacíos, o el `9.9.9` de un sustituto) y qué entrada de `nativeMocks` los fija.
 
 ### Cambiar una variable de entorno no tiene efecto
 

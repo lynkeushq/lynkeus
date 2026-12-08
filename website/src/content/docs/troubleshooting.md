@@ -162,6 +162,14 @@ Lynkeus native module unavailable: debug builds only, and the app must be rebuil
 
 If the newest agent still fails, open an issue with that first error and the output of `npx react-native --version`. Patching the agent locally (for example with `patch-package`) gets a build through, but drop the patch once a release has the fix.
 
+### `init` could not install `lynkeus-agent`: the versions are quarantined
+
+**What you see.** `could not install lynkeus-agent with \`yarn add lynkeus-agent@…\`: … are quarantined; the project's package manager holds back releases newer than its minimum age`.
+
+**Why.** The project tells its package manager to skip releases younger than some age (Yarn's `npmMinimalAgeGate`, pnpm's and Bun's `minimumReleaseAge`, npm's `min-release-age`), and the Lynkeus release you run is younger. A pre-release always is.
+
+**Fix.** The line names the exception that package manager takes. For Yarn, add `npmPreapprovedPackages: ["lynkeus-agent", "lynkeus-headless"]` to `.yarnrc.yml`, or install once past the gate with `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@<version>`. Then run `lynkeus init` again: the agent is not mounted until it is installed. Or use a Lynkeus release older than the gate, the CLI and the agent at the same version. `headless init` meets the same gate for `lynkeus-headless`.
+
 ### Request checks and mocks see nothing in an app with a native HTTP client
 
 **What you see.** `app.see { request: … }` fails with `not requested since the step before began`, `why` says no request was seen, and `status` names a native HTTP client the app depends on.
@@ -188,6 +196,21 @@ lynkeus screen
 | `3 hidden: 3 behind-overlay` in the header | The element is mounted but belongs to a screen the app is not showing. | Close what is open, or target something inside it. `lynkeus screen --all` lists the hidden elements. |
 
 `lynkeus press <target> --js` presses through the React handler instead of the OS. If that works where a normal press does not, something is over the element. It is a useful comparison, not a fix.
+
+### A target on another page of a pager or carousel cannot be reached
+
+**What you see.** `Timed out waiting for {"testId":"…"}: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), and turning the pager 2 pages towards it did not bring it; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+
+**Why.** The element is mounted on a page of a horizontal pager (`pagingEnabled`, a `ViewPager`) that is off to the side. On FastSim and devices, `app.press` and `app.wait { scroll: true }` handle that themselves: they scroll this page through first, then drag across the pager a page at a time towards the target (up to 10 pages) and press it once it is in the window. The message means the drags did not bring it: the pager does not turn under a drag (its own gesture is disabled, a page only changes from a button), or it ended before the target's page. An `app.swipe` with a `target` or a `direction` starts on that target or in the middle of the screen, which may be another scroll view (the screen's own, a tab bar's pager) and leave the screen.
+
+**Fix.** With tabs above the pager, or a next button, press it. Otherwise drag across the pager's own frame with the coordinates the message gives, once per page, then press:
+
+```yaml
+- app.swipe: { from: "340,212", to: "60,212" }
+- app.press: "#card-offers-slide"
+```
+
+The coordinates are the pager's middle row, from near one edge to near the other. They hold for the screen size the run used; `lynkeus screen` shows the pager's frame on another.
 
 ### A system alert or prompt is in front of the app
 
@@ -504,7 +527,7 @@ lynkeus headless needs a token (`lynkeus init` makes one in .lynkeus/token, or s
 
 ### `No … in …` (the headless entry is missing)
 
-**Why.** The host needs an entry file that exports your `App`. Without `entry` or `--entry`, Lynkeus uses `qa/headless.tsx` when it exists, and otherwise `<cases.dir>/headless.tsx` (`cases/headless.tsx` by default).
+**Why.** The host needs an entry file that exports your `App`. Without `entry` or `--entry`, Lynkeus uses `lynkeus.headless.tsx` at the app's root. An entry an earlier version wrote, `qa/headless.tsx` or `<cases.dir>/headless.tsx`, is still found and used.
 
 **Fix.** `lynkeus headless init` writes one. If yours lives elsewhere, pass `--entry` or set `entry` in `lynkeus.config.json`.
 
@@ -515,7 +538,19 @@ lynkeus headless needs a token (`lynkeus init` makes one in .lynkeus/token, or s
 - A native module that nothing provides. Lynkeus answers it empty, and each run and `lynkeus headless doctor` list it.
 - Node resolving `localhost` to IPv6 while your backend listens on IPv4 only.
 
+A request to a third-party host (an auth provider loading its settings, an analytics SDK) is refused by the network fence. It fails as a request with no network does on a device, a `TypeError` that starts `Network request failed`, so an SDK that handles being offline goes on. The host log names each refused host once.
+
 **Fix.** Run `lynkeus headless doctor` to list the native modules that still need a mock, and mock them in your entry (`--fix` writes stubs). Use `127.0.0.1` instead of `localhost` in the API address.
+
+### An "update required" gate on headless alone, with `nativeMocks` set
+
+**What you see.** The same case passes on Lynkeus FastSim, but on the headless host the app shows a forced-update sheet and the backend answered `417` or `426`.
+
+**Why.** The app's jest setup answers the module first with a unit-test mock: a file in the `__mocks__` folder beside `node_modules` (jest uses it for that package without any `jest.mock`), or a `moduleNameMapper` entry that sends the app's own wrapper of a native module to a mock file. Such a mock never reads the native module, so the version `nativeMocks` sets never reaches the app.
+
+**Fix.** Nothing, in most projects. When `nativeMocks` sets a module that such a mock hides, the host now takes the package mock back and runs the app's own wrapper in place of the mapped mock, and it says so as it starts. `lynkeus headless doctor` lists them under `nativeMocks the app's unit-test mocks answer first`. A line marked ⚠ means the host could not find the wrapper: mock that module in the headless entry with the same values.
+
+When a run on FastSim or headless stops on a `417` or `426`, its failure names the values the app likely sends as its version, which ones the host guessed (no value, or a stand-in's `9.9.9`), and the `nativeMocks` entry that sets them.
 
 ### The host crashed with a jest error
 
@@ -628,6 +663,7 @@ The errors it recognizes:
 | `… is on the screen but covered` | A sheet or an overlay is over it. | Close it, or press what covers it. |
 | `… is on the screen but disabled` | A form is not valid yet, or a request it depends on is in flight. | Wait for what it depends on. |
 | `"…" is not on screen; "…" is (the text may have changed)` | A wording, accent or case difference, or the copy changed. A second line names the uncommitted change that took the text out, when there is one. | Correct the text, or use a `testID`. |
+| `"…" is not on screen, and no file of the app's source holds it: the text was likely renamed` | The text is too far from anything on screen to read as a typo, and no tracked file of the app has it (translations included): it was renamed, or it comes from the backend. The line names the texts that stand where it may have been. An error the app logged in the background is then listed after it, as likely noise, not as the cause. | Check the case's text against the app's copy. |
 | `"…" is not on screen, but others of its kind are (…)` | Items like the one sought are on screen (product cards, list rows): the data came and is shown, and the case points at another item than the one there. Said before anything the app logged, and instead of blaming the body. | Check which item the case picks: `nth`, `within`, a filter, the order. |
 | `… is not on screen; nearest there: …` | Nothing closer explains a missing target of a press, wait, type or see, so the controls sharing words or letters with it are named; with none like it, the screen's first controls (`its controls are: …`). | Update the step to the control it means. |
 | `"…" is not on screen; file:line changed it in the working tree` | An uncommitted change took the text out, and nothing close to it is on screen. | Check the change, then update the case or the app. |

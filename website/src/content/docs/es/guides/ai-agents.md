@@ -112,7 +112,7 @@ Las herramientas básicas son:
 | `ci_setup` | Propone cómo correr los casos en CI en cada pull request y, cuando aceptas, escribe el flujo de GitHub que deja un comentario con los resultados. Mira [Ejecutar en CI](/es/guides/ci/#deja-que-ci-setup-escriba-el-flujo). |
 | `guide` con `capabilities` | Qué hace Lynkeus, con qué herramienta y qué necesita, para cuando preguntas «¿puede…?». |
 | `smoke` | Abre cada pantalla que no pide parámetros y dice cuáles tienen problemas. |
-| `record` | Te mira usar la app en un simulador o un emulador (`start` y después `stop`) y arma el borrador de un caso con lo que hiciste. |
+| `record` | Te mira usar la app en un simulador, un emulador o un Lynkeus FastSim cuyo kit registra toques (`start` y después `stop`) y arma el borrador de un caso con lo que hiciste. |
 | `case_impact` | Qué casos alcanza el cambio de una rama, para correr solo esos. |
 | `reports` | Configura la subida a lynkeus.io (`setup`: la configuración y un archivo vacío donde pegas la clave), sube una carpeta de ejecución y lee los reportes del proyecto (`list`, `history`, `flaky`). La clave nunca pasa por el agente. Mira [reportes](/es/guides/reports/#con-un-agente-de-ia). |
 | `fixtures_describe` | Qué puede preparar y leer el servidor de fixtures del proyecto, con los parámetros de cada comando. |

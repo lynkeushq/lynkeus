@@ -23,14 +23,20 @@ export type FixtureCommand = {
     example?: Record<string, unknown>;
     answers?: string[];
     changes?: boolean;
+    produces?: string[];
+};
+export type FixtureCatalogEntry = Omit<FixtureCommand, 'params'> & {
+    params?: Record<string, string | FixtureParam>;
 };
 export type FixturesDescription = {
     protocol?: number;
     commands: (string | FixtureCommand)[];
+    catalog?: FixtureCatalogEntry[];
     down?: string;
 };
 
 // index.ts
+import type { NotificationEmit } from './notifications.js';
 export declare const PROTOCOL_VERSION = 2;
 export type Frame = {
     x: number;
@@ -169,6 +175,7 @@ export type TraceEvent = {
     ms?: number;
     error?: string;
     mocked?: boolean;
+    patched?: boolean;
 } | {
     kind: 'store';
     store: string;
@@ -221,6 +228,7 @@ export type RequestRecord = {
     ms?: number;
     error?: string;
     mocked?: boolean;
+    patched?: boolean;
     via?: string;
     request?: Exchange;
     response?: Exchange;
@@ -328,6 +336,16 @@ export type CoreMethods = {
             opened: string;
         };
     };
+    notificationOpen: {
+        params: {
+            emits: NotificationEmit[];
+            url?: string;
+        };
+        result: {
+            delivered: string[];
+            opened?: string;
+        };
+    };
     requests: {
         params: {
             since?: number;
@@ -426,6 +444,34 @@ export type VerifiedEvent = {
 export type AgentEvent = HelloEvent | NavigationEvent | AppStateEvent | HeartbeatEvent;
 export * from './run.js';
 export * from './fixtures.js';
+export * from './notifications.js';
+
+// notifications.ts
+export type PushOpen = {
+    title?: string;
+    body?: string;
+    data?: Record<string, unknown>;
+    url?: string;
+    id?: string;
+};
+export type NotificationEmit = {
+    library: string;
+    emitter: 'device' | `expo:${string}`;
+    event: string;
+    payload: unknown;
+    platform?: 'ios' | 'android';
+};
+export type NotificationAnswer = {
+    result: unknown;
+    sync?: boolean;
+};
+export type NotificationLaunch = {
+    answers: Record<string, NotificationAnswer>;
+    url?: string;
+};
+export declare const NOTIFICATION_LIBRARIES: readonly ["@react-native-firebase/messaging", "@notifee/react-native", "expo-notifications", "@react-native-community/push-notification-ios"];
+export declare const notificationEmits: (n: PushOpen, now?: number) => NotificationEmit[];
+export declare const notificationLaunch: (n: PushOpen, now?: number) => NotificationLaunch;
 
 // run.ts
 import type { RequestRecord } from './index.js';
@@ -591,6 +637,11 @@ export type RunManifest = {
         failed: number;
         unsupported: number;
         retried: number;
+        skipped?: number;
     };
+    skipped?: {
+        id: string;
+        why: string;
+    }[];
     eventChanges?: RunEventChange[];
 };

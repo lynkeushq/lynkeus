@@ -39,7 +39,7 @@ Este ejemplo usa todas las claves. En un proyecto real casi nunca hacen falta to
   "app": "com.example.myapp",
   "attachTimeout": 15000,
 
-  "entry": "cases/headless.tsx",
+  "entry": "lynkeus.headless.tsx",
   "apiEnv": "EXPO_PUBLIC_API_URL",
   "strictMode": false,
 
@@ -155,7 +155,7 @@ Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece mient
 
 | Clave | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `entry` | texto | un `qa/headless.tsx` que ya exista; si no, `<cases.dir>/headless.tsx` | El archivo de entrada del host sin pantalla. Lo reemplaza `--entry`. |
+| `entry` | texto | `lynkeus.headless.tsx`, salvo que ya exista `qa/headless.tsx` o `<cases.dir>/headless.tsx` | El archivo de entrada del host sin pantalla. Lo reemplaza `--entry`. |
 | `apiEnv` | texto | se detecta | La variable de entorno de la que la app lee la dirección de su API. Lynkeus la encuentra leyendo el código; fíjala solo para cambiar lo que encontró. Si la app no lee ninguna, no se supone ninguna. Lo reemplaza `--api-env`. |
 | `apiUrl` | texto | ninguno | El backend local que `headless start` le pasa a la app en la variable de `apiEnv` cuando ni el entorno ni `build.env` la definen. Los paquetes de FastSim que arma Lynkeus la reciben igual. Sirve cuando un agente de IA arranca el host por MCP, porque no puede exportar variables. Desde 0.4.0. |
 | `strictMode` | booleano | `false` | Conserva `React.StrictMode` en el host. Está apagado por defecto porque producción no lo tiene, y sus renders dobles duplican cada petición, cada commit y cada milisegundo que el host mide. |
@@ -265,11 +265,14 @@ Todo lo que necesita `lynkeus case run` está bajo la clave `cases`. `lynkeus ca
 | `cases.inspect` | texto | `inspect` | El nombre del fixture por el que `assert` lee el backend. |
 | `cases.refs` | objeto | ninguno | Qué parámetros apuntan a algo que creó un paso anterior. Ver abajo. |
 | `cases.macros` | objeto | ninguno | Pasos propios del proyecto: un nombre y la lista de pasos que representa. |
+| `cases.coverage` | objeto | ninguno | Qué pantallas entran en la cifra de `lynkeus case coverage` (`include` y `exclude`). Ver abajo. |
 | `cases.interruptions` | lista | ninguno | Lo que la app puede poner en medio de cualquier paso, y cómo quitarlo. |
 | `cases.ignoreErrorHosts` | lista de textos | ninguno | Servidores, con sus subdominios, cuyas peticiones fallidas nunca entran en la lista de errores nuevos de un caso que pasó: un servicio de geolocalización por IP, el endpoint de un SDK de analítica. Los fallos contra cualquier otro servidor que no sea el backend de la app (local, o el de `apiUrl`) recién se consideran nuevos cuando aparecen en dos pasadas seguidas. |
 | `cases.nativeHttp` | objeto | ninguno | La forma de la respuesta de un cliente HTTP nativo, para que `app.mock` responda sus llamadas. |
 | `cases.nativeMocks` | objeto | ninguno | Qué responden los SDK nativos que un host sin pantalla no puede ejecutar, y el valor de las constantes nativas que el host no conoce. |
 | `cases.nativeViews` | objeto | ninguno | Vistas nativas que Lynkeus FastSim no tiene, dibujadas como un componente que sí conoce (`"TextInput"`). |
+| `cases.stillIgnore` | lista de textos | ninguno | Elementos que se mueven solos (`#testId` o texto) y que no cuentan al comprobar que la pantalla quedó quieta en un host. |
+| `cases.knownNoise` | lista de textos | ninguno | Palabras o `/regex/` de motivos que `why` y los fallos no deben repetir, y de valores nativos que nadie necesita responder. |
 | `cases.serverEvents` | objeto | ninguno | Un fixture que dice qué le contó el backend a su propia analítica en cada paso, para los reportes. |
 | `cases.appEvents` | objeto | ninguno | El servicio al que va la lista de eventos propia de la app, para que el reporte lo nombre en vez de "App". |
 
@@ -285,6 +288,61 @@ Los **fixtures** son los datos de prueba que un caso prepara en el backend. Lynk
 | `cwd` | texto | `.` | La carpeta desde la que se ejecuta. |
 | `env` | objeto de textos | ninguno | Variables de entorno adicionales para el comando. Se suman a las del proceso de Lynkeus. |
 | `timeoutMs` | número (ms) | `120000` | Cuánto esperar la respuesta de cada paso. |
+
+### `cases.coverage`
+
+La cifra de `lynkeus case coverage` se calcula sobre las pantallas a las que una persona puede llegar de verdad. Las que nada abre quedan fuera, en una lista aparte y con la prueba de por qué:
+
+- **dead** (muerta): ninguna llamada de navegación, enlace profundo, pestaña ni menú lateral la abre, y ninguna corrida pasó nunca por ella.
+- **dev-only** (solo desarrollo): el navegador la registra únicamente en una compilación de desarrollo (dentro de `__DEV__` o de una comprobación del entorno como `ENV !== 'production'`), o solo la abre código que corre en desarrollo.
+- **dev-menu**: solo se llega desde una opción del menú de desarrollo de React Native (`DevSettings.addMenuItem`).
+
+En la salida JSON están bajo `unreachable`. Ninguna pantalla desaparece sin decirlo, y la última palabra es tuya:
+
+```json
+{
+  "cases": {
+    "coverage": {
+      "include": ["Promo.Landing"],
+      "exclude": { "Legacy.Checkout": "solo existe para versiones de la app anteriores a la 4.0" }
+    }
+  }
+}
+```
+
+`include` vuelve a contar rutas en las que Lynkeus no encontró cómo entrar. Pasa, por ejemplo, con una pantalla que la app abre con un nombre que arma en tiempo de ejecución, como el que trae una notificación push o una respuesta del servidor; si la app navega así, la salida de la cobertura dice en qué archivos. `exclude` saca rutas de la cifra, cada una con su motivo, y las muestra junto a ese motivo. Una entrada sin motivo se sigue contando, y la salida lo avisa.
+
+### `cases.stillIgnore`
+
+En un host de FastSim, después de cada paso la corrida espera a que la pantalla deje de moverse antes de guardar el cuadro. Hay pantallas que no paran nunca: un saldo que se actualiza solo, un indicador que late, una animación en bucle. Ahí cada paso sale marcado como cuadro de una pantalla en movimiento aunque el caso esté bien.
+
+Esos elementos van en `stillIgnore`, y la comprobación los deja afuera:
+
+```json
+"cases": { "stillIgnore": ["#balance-ticker", "En vivo"] }
+```
+
+Si la entrada empieza con `#` es un `testId`; si no, es el texto que muestra el elemento. Cuando el host avisa que la pantalla sigue moviéndose, la corrida saca dos capturas con un instante de diferencia y las compara en todo menos en esos elementos. Si nada más cambió, el cuadro cuenta como quieto. Si los elementos de la lista tapan más de un cuarto de la pantalla, no se dejan afuera: una comparación que se salta casi toda la imagen no demuestra nada. Los dispositivos y el host headless no usan esta opción.
+
+Cuando el cuadro de un paso sigue en movimiento, el aviso que aparece después del caso dice dónde. La corrida compara dos capturas sacadas con un instante de diferencia y, por cada zona que cambió, nombra el elemento que está ahí y su recuadro en puntos, por ejemplo `#balance ("$12.30") (x 16, y 120, 200×40 pt)`, junto con la entrada que habría que agregar acá. Un elemento sin `testID` cuyo texto cambia mientras se mueve no se puede reconocer por el texto: hay que ponerle un `testID`. Si ya configuraste `stillIgnore`, el aviso dice además qué entradas encontraron un elemento en esa pantalla y que la pantalla se movió fuera de ellas, o que ninguna encontró nada. Así se nota enseguida cuando una entrada puesta a ojo no sirvió.
+
+### `cases.knownNoise`
+
+En todo proyecto hay motivos que salen en cada fallo y nunca son la causa: el SDK de chat de soporte que llama a sus propios servidores (un host de FastSim no tiene red hacia afuera), la nota de que la app usa un cliente HTTP nativo, una constante nativa que la app lee y que ningún caso necesita. Si los anotas una vez, dejan de encabezar cada respuesta:
+
+```json
+"cases": {
+  "knownNoise": [
+    "this host has no network: GET /api/v1/apps/",
+    "react-native-blob-util",
+    "/SCREEN_CORNER_RADIUS$/"
+  ]
+}
+```
+
+Cada entrada son palabras que el motivo contiene, sin importar mayúsculas, o una expresión regular entre barras. Los motivos de `why`, o de un fallo en la respuesta de `case run`, que coinciden se omiten y se cuentan en una sola línea (`· 2 reason(s) cases.knownNoise names left out`); con `verbose` aparecen todos. Un valor nativo que la corrida leyó sin respuesta (`Modulo.CONSTANTE`) y coincide tampoco se lista al final. Los reportes guardan todos los motivos.
+
+Aunque no configures nada, un motivo que una respuesta anterior del mismo proceso (una sesión de MCP o del CLI) ya mostró completo vuelve resumido en una línea al final. Cuenta solo lo que llegó a mostrarse: cuando corres con `--on` o con `evidence`, la respuesta resume cada caso en una línea, y lo que quedó adentro no cuenta como dicho. Además, `why --case` siempre muestra primero la causa del paso que falló y la pantalla en el momento del fallo, así que nunca contesta solo con esa línea: `· said earlier in this session, left out (verbose repeats them): …`. Y si el backend propio de la app, en esta máquina, respondió, la petición a otro host que el host sin red no pudo enviar pasa al final de la lista.
 
 ### `cases.appEvents`
 
@@ -337,7 +395,7 @@ Cada entrada describe algo que la app puede mostrar en cualquier momento, como u
 |---|---|---|
 | `see` | texto (un objetivo) | Lo que delata la interrupción, por ejemplo `"#unlock-keypad"`. |
 | `do` | lista de pasos | Los pasos que la resuelven. |
-| `unless` | texto (expresión regular) | Opcional. Si el paso en curso coincide con esta expresión, es un paso que trata justamente de esa pantalla y se deja en paz. No distingue mayúsculas. |
+| `unless` | texto (expresión regular) | Opcional. Si el paso en curso coincide con esta expresión, es un paso que trata justamente de esa pantalla y se deja en paz. No distingue mayúsculas. Se compara con los destinos, textos y testID del paso; las rutas que nombra no cuentan (`Profile.ChangePin` en una espera no coincide con `pin`). |
 
 ### `cases.nativeHttp`
 
@@ -370,6 +428,7 @@ Cada clave tiene la forma `Módulo.método`, con el nombre del módulo nativo ta
 | `result` | El valor con el que se resuelve la llamada. |
 | `sync` | Opcional, junto con `result`. La llamada devuelve `result` directamente en lugar de una Promise. Si no lo pones, Lynkeus lo deduce del spec TurboModule del módulo: un método que no devuelve una Promise (`getWindowDimensions: () => WindowDimensions`) responde en el momento, y `getConstants` responde así siempre. En Lynkeus FastSim y en el host sin pantalla, las entradas con `result` le llegan al host cuando arranca, así que también se responde una llamada que la app hace mientras carga. |
 | `screen` | Muestra una página sustituta, con `title`, y opcionalmente `subtitle`, `image` (una URI) y `buttons`. |
+| `restart` | Con `true`, en Lynkeus FastSim la llamada vuelve a arrancar el JavaScript de la app dentro del mismo host y conserva lo que guardó. Puede ir con `result`, si la llamada además tiene que devolver algo. |
 
 `buttons` es un objeto que va de la etiqueta de cada botón al resultado que devuelve. Cada botón se puede pulsar como `#native-mock-<etiqueta>`.
 
@@ -392,9 +451,23 @@ La configuración se envía a la app al comienzo de cada caso, así que un caso 
     params: { set: { "IdentitySdk.start": { result: { status: "rejected" } } } }
 ```
 
+#### Apps que se reinician solas
+
+Hay apps que se reinician después de cambiar el idioma, el tema o la cuenta, y lo hacen con un módulo nativo propio, por ejemplo `AppRestart.restart()`. Ese módulo no existe en FastSim: la llamada no hace nada y el caso se queda esperando una pantalla que no llega. La solución es declarar que ese método reinicia:
+
+```json
+"nativeMocks": {
+  "AppRestart.restart": { "restart": true }
+}
+```
+
+Con eso, la app arranca de nuevo desde su entrada, con el almacenamiento, MMKV y el llavero intactos, y el caso sigue desde la pantalla que abra. No hace falta declarar nada para `DevSettings.reload()` de React Native, `RNRestart.restart()` de `react-native-restart` ni `reloadAsync()` de `expo-updates`: FastSim ya los reinicia por su cuenta.
+
+La corrida no arranca, y el error nombra la entrada, si `restart` no es `true` ni `false`, si la clave no tiene la forma `Módulo.método`, o si la entrada mezcla `restart` con campos de constante (`value`, `ios`, `android`, `absent`) o con `screen`. Junto a `restart` solo caben `result` y `sync`. El host sin pantalla no reinicia la app.
+
 #### Constantes nativas
 
-Una clave también puede nombrar una constante en lugar de un método: `Módulo.nombre`, que la app lee como `NativeModules.Módulo.nombre`. Ni Lynkeus FastSim ni el host sin pantalla conocen todos los valores que un teléfono real entrega a sus apps. Una propiedad que nadie responde puede leerse como `true` en Lynkeus FastSim y como `undefined` en el host sin pantalla, y cualquiera de las dos lecturas puede llevar a la app por el camino equivocado: un diseño de tableta, una animación omitida.
+Una clave también puede nombrar una constante en lugar de un método: `Módulo.nombre`, que la app lee como `NativeModules.Módulo.nombre`. Ni Lynkeus FastSim ni el host sin pantalla conocen todos los valores que un teléfono real entrega a sus apps. Una propiedad que nadie responde puede leerse como `true` en Lynkeus FastSim y como `undefined` en el host sin pantalla, y cualquiera de las dos lecturas puede llevar a la app por el camino equivocado: un diseño de tableta, una animación omitida. En los kits posteriores al 2026.12.06, FastSim lee una constante en mayúsculas (`BUNDLE_VERSION`) como `undefined`. Si la app la manda al backend, por ejemplo como versión en un encabezado, al servidor le llega el texto `"undefined"`, y la corrida dice qué encabezado y en qué petición.
 
 Al terminar una corrida, los dos hosts informan qué propiedades leyó la app sin que ellos pudieran responderlas. El resumen las nombra en una sola línea, una vez aunque varios destinos lean lo mismo; con `--verbose` enumera cada una con lo que leyó la app y un fragmento de `nativeMocks` listo para pegar, y `run.json` guarda la lista en `nativeValues`. Si la app la llamó, era un método y no aparece. Si la leyó y nunca la llamó, hay dos posibilidades: es una constante que quedó en `true`, o es un método del que la app solo guardó la referencia (`setFocusTo: Native.setFocusTo`), y eso no es un problema. Para distinguirlas, Lynkeus lee la especificación TurboModule del módulo en el mismo lugar donde la busca codegen, la carpeta que indica `codegenConfig.jsSrcsDir` en el `package.json` de la librería. Lo que la especificación declara como método no se informa; lo que declara como constante se informa como tal. Si no hay especificación, la propiedad aparece como dudosa y el fragmento aclara que sirve solo para una constante: un método al que se le fija un valor deja de poder llamarse.
 
