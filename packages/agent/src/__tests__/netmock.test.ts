@@ -13,6 +13,11 @@ describe('netmock on a device', () => {
       await netmock({ action: 'clear' });
       await netmock({ method: 'GET', path: '/v1/eligibility', status: 201, body: {} });
       expect(mockFor('GET', 'https://api.example.test/v1/eligibility/')?.status).toBe(201);
+      // The exact path a request list shows, sent with an empty query.
+      await netmock({ action: 'clear' });
+      await netmock({ method: 'POST', path: '/v3/deposit_applications/', status: 202, body: {} });
+      expect(mockFor('POST', 'http://localhost:3006/api/v3/deposit_applications/?')?.status).toBe(202);
+      expect(mockFor('POST', 'http://localhost:3006/api/v3/deposit_applications?')?.status).toBe(202);
     });
   });
 
