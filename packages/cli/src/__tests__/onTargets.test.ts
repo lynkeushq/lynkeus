@@ -241,20 +241,24 @@ test('the device targets run one after the other, since their apps dial one port
   );
 });
 
-test('a one-target failure says where the app stood in one line, and does not suggest running that target alone', async () => {
+test('a one-target failure says where the app stood and what it showed in a few lines, brief or not, and does not suggest running that target alone', async () => {
   const plans = { simulator: { flags: {}, jobs: 1 } };
-  const report = { ...failed('login'), evidence: { screen: 'Wallet (Main > Wallet) +modal#filters\n  #apply button "Apply"' } };
+  const rows = Array.from({ length: 12 }, (_, i) => `  text "Row ${i}"`).join('\n');
+  const report = { ...failed('login'), evidence: { screen: `Wallet (Main > Wallet) +modal#filters\n  #apply button "Apply"\n  text "Total $ 10"\n${rows}` } };
   const results = { simulator: { code: 1, reports: [report] } };
   for (const brief of [false, true]) {
     const text = (await onTargets({ plans, results, brief })).outcome.text ?? '';
     assert.match(
       text,
-      /❌ simulator {2}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n {4}screen: Wallet \(Main > Wallet\) \+modal#filters\n/,
+      /❌ simulator {2}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n {4}screen: Wallet \(Main > Wallet\) \+modal#filters\n {6}#apply button "Apply"\n {6}text "Total \$ 10"\n {6}text "Row 0"\n {6}text "Row 1"\n {6}… 10 more like it\n(?! {6})/,
     );
-    assert.doesNotMatch(text, /#apply/);
     assert.match(text, /a failure's whole screen and requests: run it again with verbose$/);
     assert.doesNotMatch(text, /alone/);
   }
+  const buttons = 'abcdefghijkl'.split('').map((x) => `  #pay-${x} button "Pay ${x}"`).join('\n');
+  const many = { simulator: { code: 1, reports: [{ ...failed('login'), evidence: { screen: `Pay.Main\n${buttons}` } }] } };
+  const text = (await onTargets({ plans, results: many, brief: true })).outcome.text ?? '';
+  assert.match(text, /\n {6}#pay-h button "Pay h"\n {6}… 4 more \(verbose shows the whole screen\)\n/);
 });
 
 test('a failure on any target fails the run, with its step and error on its line; verbose adds the whole failure', async () => {

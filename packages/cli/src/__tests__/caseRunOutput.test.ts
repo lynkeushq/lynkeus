@@ -121,3 +121,18 @@ test('a reason an earlier failure of the same answer gave in the same words is l
   assert.doesNotMatch(quiet, /401 GET \/v2\/cards: the app/);
   assert.match(quiet, /· 1 reason\(s\) cases\.knownNoise names left out/);
 });
+
+test('verbose names at most a dozen native values and their snippet, and says how many more there are', () => {
+  const reads = Array.from({ length: 37 }, (_, i) => ({
+    module: 'BlobUtil',
+    property: `DIR_${String.fromCharCode(65 + (i % 26))}${i}`,
+    platform: 'ios' as const,
+    host: 'fastsim' as const,
+    readAs: 'undefined' as const,
+  }));
+  const said = describeNativeValues(reads).join('\n');
+  assert.match(said, /could not answer \(37\):/);
+  assert.equal((said.match(/• your app read/g) ?? []).length, 12);
+  assert.match(said, /\n {2}… 25 more \(a run with out keeps every one in its run\.json, under nativeValues\)\n/);
+  assert.equal((said.match(/"value": null/g) ?? []).length, 12);
+});

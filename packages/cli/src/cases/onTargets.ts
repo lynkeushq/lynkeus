@@ -13,6 +13,7 @@ import type { Base, Ctx, Result } from '../registry.js';
 import type { ProgressEvent } from './progress.js';
 import { writeLastRun } from './progress.js';
 import type { CaseReport } from './runner.js';
+import { screenGist } from './screenGist.js';
 
 export const TARGETS = ['simulator', 'ios', 'android', 'fastsim', 'fastsim:ios', 'fastsim:android', 'headless'] as const;
 export type TargetName = (typeof TARGETS)[number];
@@ -99,6 +100,23 @@ export const skippedOn = (meta: Record<string, unknown>, target: TargetName, lab
 
 /** The first line of a failure's screen as the report kept it: route, navigators, the layer over it. */
 const screenLine = (report: CaseReport): string | undefined => report.evidence?.screen?.split('\n')[0]?.trim() || undefined;
+
+// What a failed case's line keeps of its screen under the route, brief or not: enough to see what was there without
+// a call to `why`.
+const SCREEN_ROWS = 8;
+const screenRows = (report: CaseReport): string[] => {
+  const screen = report.evidence?.screen;
+  if (!screen) return [];
+  const rows = screenGist(screen)
+    .slice(1)
+    .filter((l) => !l.startsWith('… ') || !l.includes('verbose'))
+    .map((l) => l.trim());
+  const listed = screen.split('\n').length - 1;
+  const shown = rows.slice(0, SCREEN_ROWS);
+  const told = shown.reduce((n, l) => n + (l.startsWith('… ') ? Number(/\d+/.exec(l)?.[0] ?? 0) : 1), 0);
+  const left = listed - told;
+  return [...shown, ...(left > 0 && rows.length > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
+};
 
 export type SuiteReport = CaseReport & { retried?: boolean; firstTry?: string };
 /** What one target's run answers: `reports` is missing when it could not start (its `text` says why). */
@@ -413,7 +431,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
       else {
         // Where the app stood when it failed, in one line: the route, the layer over it.
-        if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`);
+        if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
       }
     }
