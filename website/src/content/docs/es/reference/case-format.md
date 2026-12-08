@@ -206,6 +206,8 @@ Sin `paste`, las teclas se envían de a una, con una pequeña pausa entre ellas,
 
 El objetivo tiene que ser un campo de texto o contener uno. Un teclado numérico que la app dibuja con botones, como el de un PIN o un monto, no es un campo: `app.type` falla, dice qué encontró y no escribe nada. En ese caso se aprieta cada tecla (`app.press: "1"`, después `"2"`, …).
 
+Si no hay `target`, lo escrito va al campo que tiene el foco. Cuando ninguno lo tiene (por ejemplo, porque un intento fallido se lo quitó) y nada cambia en la pantalla, el paso falla con `nothing was typed: no field had the focus`. Antes pasaba y el campo quedaba igual. Lo mismo vale para un campo que la app dibuja debajo de otra vista (aparece como `~inert`): el paso no lo toca, así que primero hay que apretar lo que está encima.
+
 Cuando el teclado del sistema queda abierto, tapa lo que está debajo del campo, y un paso que busca ahí falla con `the software keyboard is up … and is over it`. Se cierra con `app.call: { command: dismissKeyboard }` o tocando algo fuera del campo, antes del paso que mira esa zona.
 
 ### `app.swipe`

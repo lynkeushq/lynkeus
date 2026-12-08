@@ -471,13 +471,20 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     return true;
   };
 
+  const shownText = () =>
+    elements()
+      .map((e) => `${e.text ?? ''}\u0000${e.value ?? ''}`)
+      .join('\n');
+
   const type = async (params: CoreMethods['type']['params']) => {
     let element: Element | undefined;
+    let tapped = false;
     if (params.target) {
       const found = find(params.target);
       if (found?.kind === 'input' && found.hidden === 'inert') {
         element = found;
       } else {
+        tapped = true;
         // A tap where the keyboard covers the field would press a key into the field focused now.
         if (found?.covered && otherFocused(params.target)) {
           await backend.dismissKeyboard();
@@ -512,6 +519,12 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
           );
       }
     }
+    // Keys sent while no field holds the focus reach nothing, and the step would pass with nothing typed: what the
+    // screen shows is compared after them, and an unchanged screen fails the step.
+    // A field tapped first is judged by the checks above; one typed into untapped (no target, or a field drawn under
+    // another view) only here.
+    const unfocused = !tapped && params.text.length > 0 && !elements().some((e) => e.focused);
+    const shownBefore = unfocused ? shownText() : undefined;
     if (params.clear) {
       const current = elements().find((e) => e.focused)?.value ?? element?.value ?? '';
       if (current.length > 0) await backend.deleteBackward(current.length, element);
@@ -526,6 +539,19 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         await backend.typeText(char, element);
         await sleep(backend.native ? 25 : 0);
       }
+    }
+    if (shownBefore !== undefined) {
+      let changed = shownText() !== shownBefore;
+      for (let looks = 0; !changed && looks < FOCUS_LOOKS; looks++) {
+        await sleep(stillLookMs);
+        changed = shownText() !== shownBefore;
+      }
+      if (!changed)
+        throw new Error(
+          `nothing was typed: no field had the focus, so the keys went nowhere${
+            params.target ? ` (${describeTarget(params.target)} is a field drawn under another view, which takes no touch, and it was not focused)` : ''
+          }. Press the field, or what is drawn over it, before typing, or name the field: app.type: { target: "#field", text: "…" }`,
+        );
     }
     if (params.submit) await backend.submit(element);
     return { typed: params.text, element };

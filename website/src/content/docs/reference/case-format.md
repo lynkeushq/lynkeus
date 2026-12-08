@@ -219,6 +219,8 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 
 The target must be a text field, or hold one. A PIN or amount keypad the app draws as buttons is not a field: typing on it fails, naming what was found, and nothing is typed. Press its keys instead (`app.press: "1"`, then `"2"`, …).
 
+Without a `target`, the keys go to the field that has the focus. When no field has it (a failed attempt took it away, say) and nothing on screen changes, the step fails with `nothing was typed: no field had the focus`, instead of passing with the field unchanged. The same holds for a target field drawn under another view (listed as `~inert`), which the step does not tap: press the view drawn over it first, or name a field that takes a tap.
+
 If the field ends up under the software keyboard, a step that looks for something below it fails with `the software keyboard is up … and is over it`. Close it with `app.call: { command: dismissKeyboard }`, or press something outside the field, before the next step looks there.
 
 ### `app.swipe`

@@ -812,6 +812,47 @@ describe('typing on what is no text field', () => {
   });
 });
 
+describe('typing with no field holding the focus', () => {
+  it('fails when no target is named and the keys change nothing on screen', async () => {
+    const field = element({ i: 0, kind: 'input', testId: 'code', value: '654321' });
+    const { backend } = fakeBackend([field]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'type', { text: '123456', clear: true })).rejects.toThrow(/nothing was typed: no field had the focus/);
+  });
+
+  it('fails for a field drawn under another view that never took the keys', async () => {
+    const field = element({ i: 0, kind: 'input', testId: 'code', value: '654321', hidden: 'inert' });
+    const { backend } = fakeBackend([field]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'type', { text: '123456', target: { testId: 'code' } })).rejects.toThrow(
+      /nothing was typed.*\{"testId":"code"\} is a field drawn under another view/,
+    );
+  });
+
+  it('passes when the keys reach a field anyway (a host that types into the element it is given)', async () => {
+    const field = element({ i: 0, kind: 'input', testId: 'code', value: '', hidden: 'inert' });
+    const { backend } = fakeBackend([field]);
+    backend.typeText = async (text) => {
+      field.value = `${field.value ?? ''}${text}`;
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: '42', target: { testId: 'code' } });
+    expect(field.value).toBe('42');
+  });
+
+  it('types into the field that holds the focus without a target', async () => {
+    const field = element({ i: 0, kind: 'input', testId: 'code', focused: true });
+    const typed: string[] = [];
+    const { backend } = fakeBackend([field]);
+    backend.typeText = async (text) => {
+      typed.push(text);
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: '42' });
+    expect(typed.join('')).toBe('42');
+  });
+});
+
 describe('typing into a field another one keeps the focus from', () => {
   const account = () => element({ i: 1, kind: 'input', testId: 'account', focused: true });
   const name = () => element({ i: 2, kind: 'input', testId: 'name', frame: { x: 0, y: 700, w: 300, h: 40 }, covered: true });
