@@ -1007,6 +1007,8 @@ const aboutOf = (c: Case): { about?: CaseReport['about'] } => {
   return Object.keys(about).length ? { about } : {};
 };
 
+// How long a request wait that ran out gives an app still busy with the action before it to go quiet and send.
+const REQUEST_GRACE_MS = 3000;
 // Steps that look at the app rather than act on it: a request they wait for was caused by the action before them.
 const LOOKING = new Set(['see', 'wait', 'event', 'requests', 'events']);
 /** Steps whose effect reaches the screen through the platform, a render or more after they return. */
@@ -1528,6 +1530,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (before)
       return `; ${before.method} ${urlPath(before.url)} answered ${before.status} before ${markedByHand ? 'the mark' : 'the action before this step began'}, and a request step counts only requests started after that (an \`app.requests: mark\` step earlier counts from there)`;
     if (all.some((e) => requestMatches(e, wanted))) return '';
+    // Sent and not answered yet: the app made it, so it is never said that none matches.
+    const pending = all.filter((e) => e.status === undefined && requestMatches({ ...e, status: 0 }, wanted)).at(-1);
+    if (pending)
+      return `; ${pending.method} ${urlPath(pending.url)} was sent ${Math.max(0, Date.now() - pending.startedAt)} ms before the wait ended and had no answer yet: the backend or a loaded machine is slow (give the step a longer timeoutMs, or run fewer jobs)`;
     // `*` stays inside one segment; a request under the path (`/loans/12`) needs `**`. Said first, so an answer
     // cut short still says it.
     const deeper = subpathsGlob(wanted);
@@ -2014,7 +2020,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   /** `between` runs before each look: what the app raises meanwhile (a passcode prompt) is cleared while it waits. */
   const waitForRequest = async (params: Record<string, unknown>, between?: () => Promise<void>): Promise<void> => {
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
-    const deadline = Date.now() + timeoutMs;
+    let deadline = Date.now() + timeoutMs;
+    let graced = false;
     const status = typeof params.status === 'number' ? params.status : undefined;
     while (true) {
       await between?.();
@@ -2025,6 +2032,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return;
       }
       if (Date.now() > deadline) {
+        // A match sent inside the time and still on its way counts once it answers: under load the answer, not the
+        // request, comes late. So does one the app sends while it is still busy with the action before (one look once
+        // it is quiet).
+        if (!graced) {
+          graced = true;
+          const d = await device();
+          const sent = events.some((e) => e.status === undefined && requestMatches({ ...e, status: 0 }, String(params.request)));
+          await (sent ? sleep(0) : d.idle({ quietMs: 300, timeoutMs: REQUEST_GRACE_MS }).catch(() => undefined));
+          if (sent) deadline = Date.now() + Math.min(timeoutMs, REQUEST_GRACE_MS * 3);
+          continue;
+        }
         const unforwarded = unforwardedNote(await device(), events);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
         const missed = other ? '' : await missedRequest(String(params.request), status);

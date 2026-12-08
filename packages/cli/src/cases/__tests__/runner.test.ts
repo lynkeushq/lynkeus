@@ -1280,6 +1280,41 @@ test('a seen request wants an answer: one with status 0 fails and says so, unles
   assert.match(report.steps[1]!.error!, /^GET \/v1\/feed\.json was requested but got no answer \(status 0: network error or aborted\); .*`answered: false`/);
 });
 
+test('a request wait that runs out lets a match on its way answer, and one the busy app sends once quiet count; one never answered is said sent, not missing', async () => {
+  const run = async (answerAfterMs: number | undefined, sendAfterMs = 0) => {
+    const c = parseCase('---\nid: slow\n---\nsteps:\n  - app.press: "#next"\n  - app.wait: { request: "POST /api/otp", status: 201, timeoutMs: 100 }\n', 'slow.md');
+    const { base, requests } = fakeApp();
+    const device = await base.device();
+    const press = device.press.bind(device);
+    // A loaded app: busy with the press until it has sent the request, and quiet only then (or when a look gives up).
+    let sendsAt = 0;
+    (device as unknown as { press: typeof press }).press = async (params) => {
+      const answer = await press(params);
+      sendsAt = Date.now() + sendAfterMs;
+      setTimeout(() => {
+        const sent: RequestRecord = { id: requests.length + 1, method: 'POST', url: 'http://x/api/otp', startedAt: Date.now() };
+        requests.push(sent);
+        if (answerAfterMs !== undefined) setTimeout(() => Object.assign(sent, { status: 201, ms: answerAfterMs }), answerAfterMs);
+      }, sendAfterMs);
+      return answer;
+    };
+    (device as unknown as { idle: (p?: { timeoutMs?: number }) => Promise<unknown> }).idle = (p) => {
+      const busy = Math.max(0, sendsAt + 20 - Date.now());
+      const waited = Math.min(busy, p?.timeoutMs ?? 3000);
+      return new Promise((resolve) => setTimeout(() => resolve({ idle: waited === busy, settled: waited === busy }), waited));
+    };
+    return runCase(c, { base, config, fixtures });
+  };
+  const answeredLate = await run(600);
+  assert.equal(answeredLate.steps[1]!.status, 'passed', answeredLate.steps[1]!.error);
+  const sentLate = await run(10, 1500);
+  assert.equal(sentLate.steps[1]!.status, 'passed', sentLate.steps[1]!.error);
+  const never = await run(undefined);
+  assert.equal(never.steps[1]!.status, 'failed');
+  assert.match(never.steps[1]!.error!, /^no 201 POST \/api\/otp within 100 ms; POST \/api\/otp was sent \d+ ms before the wait ended and had no answer yet/);
+  assert.doesNotMatch(never.steps[1]!.error!, /no request the app made matches/);
+});
+
 test('a request the press before did not cause is not waited for', async () => {
   const c = parseCase('---\nid: stale\n---\nsteps:\n  - app.type: { text: "x" }\n  - app.wait: { request: "GET /api/points", timeoutMs: 300 }\n', 'stale.md');
   const { base } = fakeApp();
