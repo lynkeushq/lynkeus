@@ -15,6 +15,18 @@ const pending = new Map<string, string>();
 /** The reasons that reached the caller in full in this process, by their words with ids and numbers left out. */
 export const saidThisSession = (): Set<string> => said;
 
+/**
+ * Whether a notice was said in an answer that reached the caller in this process (its words, ids and numbers aside):
+ * one said under every failure, run after run, buries what is new. Asked of one not said yet, it counts as said once an
+ * answer holding `line` (the notice, or its first line) reaches the caller.
+ */
+export const saidInSession = (notice: string, line: string = notice): boolean => {
+  const key = reasonKey(notice);
+  if (said.has(key)) return true;
+  pending.set(key, line.trim());
+  return false;
+};
+
 /** An answer reached the caller: the reasons it holds in full count as said from now on. */
 export const notePrinted = (answer: string): void => {
   for (const [key, line] of pending) if (answer.includes(line)) said.add(key);
@@ -63,8 +75,10 @@ const reasonsOf = (text: string): { head: string[]; reasons: string[][]; tail: s
 
 /**
  * A why text with the reasons `noise` names left out, and those already said in full put in one line after the rest;
- * `verbose` keeps them all. `session` (one answer's own, holding what earlier answers said) counts the reasons kept as
- * said at once; the session's own record waits until the answer holding them reaches the caller ({@link notePrinted}).
+ * `verbose` keeps the noise, never the repeats: an author reads verbose for the whole screen, run after run, and a
+ * reason said under every failure buries the one that explains this one. `session` (one answer's own, holding what
+ * earlier answers said) counts the reasons kept as said at once; the session's own record waits until the answer
+ * holding them reaches the caller ({@link notePrinted}).
  */
 export const foldWhy = (text: string, o: { noise?: readonly string[]; verbose?: boolean; session?: Set<string> } = {}): string => {
   const { head, reasons, tail } = reasonsOf(text);
@@ -73,12 +87,9 @@ export const foldWhy = (text: string, o: { noise?: readonly string[]; verbose?: 
     o.session?.add(key);
     pending.set(key, r[0]!.trim());
   };
-  if (o.verbose || !reasons.length) {
-    reasons.forEach(remember);
-    return text;
-  }
+  if (!reasons.length) return text;
   const session = o.session ?? said;
-  const quiet = reasons.filter((r) => noisy(r.map((l) => l.replace(/^\s*•\s*/, '').trim()).join(' '), o.noise));
+  const quiet = o.verbose ? [] : reasons.filter((r) => noisy(r.map((l) => l.replace(/^\s*•\s*/, '').trim()).join(' '), o.noise));
   const loud = reasons.filter((r) => !quiet.includes(r));
   const again = loud.filter((r) => session.has(reasonKey(r.join('\n'))) || said.has(reasonKey(r.join('\n'))));
   const fresh = loud.filter((r) => !again.includes(r));
@@ -92,7 +103,7 @@ export const foldWhy = (text: string, o: { noise?: readonly string[]; verbose?: 
   return [
     ...head,
     ...fresh.flat(),
-    ...(again.length ? [`${indent}· said earlier in this session, left out (verbose repeats them): ${again.map(gist).join('; ')}`] : []),
+    ...(again.length ? [`${indent}· said earlier in this session, left out: ${again.map(gist).join('; ')}`] : []),
     ...(quiet.length ? [`${indent}· ${quiet.length} reason(s) cases.knownNoise names left out`] : []),
     ...tail,
   ].join('\n');

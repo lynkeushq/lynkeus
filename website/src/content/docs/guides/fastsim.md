@@ -42,6 +42,8 @@ Lynkeus starts one FastSim host per case, waits for the app to attach and stops 
 
 A run never tests old code: when a file the bundle is made from changed after it was made, `case run` bundles it again first and says so. A change to a file no bundle reads, such as `jest.config.js` or a case, does not.
 
+Several runs that start at once (agents working side by side, each with its own `case run`) never bundle the same folder together: two bundlers in one folder clash in Metro's cache there (`ENOTEMPTY … .metro-tmp`) and each takes minutes for the same result. The first run takes a lock beside the folder (`.lynkeus/fastsim-ios.bundling`) while it checks and bundles; the others say that another run is bundling, wait for it and then run on its bundle. A lock left by a run that died is taken over.
+
 The backend address is fixed when the app is bundled, so put it in `lynkeus.config.json` rather than in your shell. Every bundle Lynkeus makes gets `build.env`, the same variables `setup` gives the device build and Metro, and they win over the shell's. `apiUrl` is added under `apiEnv` when neither sets that variable. The headless host gets the same variables. A signed-in case then reaches the backend its fixtures write to, on every target:
 
 ```json

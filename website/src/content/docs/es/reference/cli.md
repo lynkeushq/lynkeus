@@ -1210,7 +1210,7 @@ Opciones para ejecutar en paralelo:
 
 Con `--on targets`, un caso cuyo `targets:` no incluye alguno de los destinos de la corrida se saltea en ese destino. Los casos salteados no entran en la cuenta del destino: la línea dice `12/14 passed, 3 skipped (not among their targets, out of the count)`, y `run.json` los guarda aparte, en `totals.skipped` y en `skipped`, cada uno con su motivo. El `report.html` local también muestra cuántos fueron.
 
-Un aviso que se repite igual en cada corrida (un cliente HTTP nativo del que depende la app, un evento que un caso dejó de mandar) se muestra completo una sola vez. En las corridas siguientes queda en una línea que dice que ya se mostró, y los cambios de eventos ya avisados se agrupan en una sola línea. Con `--verbose` vuelven a salir completos. Lynkeus anota lo que ya dijo en `.lynkeus/notices.json`; si borras ese archivo, vuelve a decir todo.
+Un aviso que se repite igual en cada corrida (un cliente HTTP nativo del que depende la app, un evento que un caso dejó de mandar) se muestra completo una sola vez. En las corridas siguientes queda en una línea que dice que ya se mostró, y los cambios de eventos ya avisados se agrupan en una sola línea. Con `--verbose` vuelven a salir completos. Lynkeus anota lo que ya dijo en `.lynkeus/notices.json`; si borras ese archivo, vuelve a decir todo. Dentro de una misma sesión (un servidor MCP, una sesión del CLI), la lista de valores nativos, los hosts sin red y los motivos de los fallos salen completos una sola vez, con `--verbose` o sin él.
 
 ```bash
 # Un caso, alojando la app en Node durante la ejecución

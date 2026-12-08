@@ -20,8 +20,8 @@
     "now": "9c720e0d544069cc"
   },
   "surface/mcp/instructions": {
-    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs. They point an agent asked to cover an app to guide coverage, and list coverage among the guide topics.",
-    "now": "55814f1d83a728fc"
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs. They point an agent asked to cover an app to guide coverage, and list coverage among the guide topics; they tell an agent to look at a screen mid-case with an app.dump step, not a failing check (a few words trimmed elsewhere to stay within the 5000-byte budget).",
+    "now": "482bf318c3bef83c"
   },
   "surface/mcp/tool/crawl": {
     "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles, known also by a toggle component's name or a testID word. It says in-place presses are restored and interruption screens are not learned.",

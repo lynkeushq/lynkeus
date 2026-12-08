@@ -92,6 +92,14 @@ The verb decides who performs the step:
 
 ### What happens when a step fails
 
+Before it bundles an app or starts a host, `case run` reads every case it was given as a dry run does, and refuses to run any of them when one has a step it cannot run: a verb Lynkeus does not have, a key a step does not read, an `on:` condition it does not know, or an alias (`{{v.name}}`, or `user: v` with [`cases.refs`](#fixtures)) that no step of the case creates with `as:`. It answers in under a second, with every problem of every case on its own line, instead of one failed run per problem minutes in:
+
+```text
+✗ nothing run: 2 problem(s) found before starting any host; fix them and run again
+  cases/pay.md (pay) step 4 app.wait target: #done, shiny: true: wait has no shiny
+  cases/pay.md (pay) app.see text: {{v.name}} reads alias 'v', which no step creates: add `as: v` to the step that creates it
+```
+
 A failed step stops the case. The remaining steps are reported as skipped, unless `case run --continue` was given. The report keeps the screen as it was, the requests the app had made, and why the step failed. A request that one of the case's own mocks answered is marked `(mocked)` in that evidence, and the reasons never blame the backend for it. See [Mocked answers](#mocked-answers).
 
 A step has one of four results:
@@ -177,7 +185,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `js` | boolean | `false` | Call the element's `onPress` directly instead of synthesizing a touch. |
 | `covered` | boolean | `false` | Press the target where it is even though something covers it. The touch reaches what covers it. |
 
-When the target is not listed, the step waits half a second and then scrolls to find it. When it is listed but outside the window, the step scrolls toward it.
+When the target is not listed, the step waits half a second and then scrolls to find it. When it is listed but outside the window, the step scrolls toward it. A target taller than the window (a card scaled past the screen edges) never fits in it, so when its center is on screen the step presses it there without scrolling.
 
 On FastSim and devices, a target on another page of a horizontal pager (a `ScrollView` or `FlatList` with `pagingEnabled`, a `ViewPager`, a carousel of slides) is reached the way a person reaches it. The page is searched first, since tabs often repeat the same control further down. Then the pager is dragged across its own frame, a page at a time towards the target, up to 10 pages, and the target is pressed once it is in the window. If the pager does not turn under a drag (it changes page only from a button), the step fails with `on another page of a pager` and the drag coordinates to use instead. The headless host presses such a target where it is, without turning the pager.
 
@@ -235,6 +243,8 @@ Drags a finger, across the window or on an element.
 
 On a device, a swipe is followed by a wait for the screen to stop moving. A pager keeps going after the finger lifts, and would swallow a swipe sent into that momentum.
 
+On a device or Lynkeus FastSim, a swipe after which the screen reads exactly as before (no element moved, no text changed and, on FastSim, the app rendered nothing) passes with a warning, which the run's answer shows even when the case passes: the finger landed on something that does not take that gesture, such as a slider whose knob sits elsewhere or a pager already at its last page. [`app.dump: { points: true }`](#appdump) gives each element's center, for a drag with `from` and `to`. Headless scrolls nothing, so it is not checked there.
+
 ### `app.wait`
 
 Waits for something. The value decides for what.
@@ -259,7 +269,8 @@ Waits for something. The value decides for what.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `target` | route or target | | What to wait for, written as a string (`"#buy"`, `"Perpetuals"`). An object here (`{ text: "Perpetuals" }`) is refused with the string to write. |
+| `target` | route or target | | What to wait for, written as a string (`"#buy"`, `"Perpetuals"`). An object here is read as the keys it holds: `target: { text: "Perpetuals" }` is `text: "Perpetuals"`, and `target: { testId: buy }` is `testId: buy`. An object with any other key is refused with the string to write. |
+| `contains` | boolean | `false` | Wait for part of a text or a testID, as [`app.see`](#appsee) matches with `contains`: `{ text: "CONFIRM", contains: true }` holds for a button that says "CONFIRM IT". It waits up to `timeoutMs` and scrolls only with `scroll: true`; `gone: true` waits until no such element is left. |
 | `within` | target | | Among several matches, take the one nearest this target. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `gone` | boolean | `false` | Wait until it leaves the screen. For a route, until it is no longer the screen in front (nor a navigator that screen sits in): a screen left below another in a stack has gone. |
@@ -336,7 +347,23 @@ There, what a person cannot see does not count: an element under a view the app 
 
 A key the step does not read is an error, in a run and in a dry run: `app.see: { testId: continue-button, disabled: true }` fails with `app.see has no disabled`, where it used to pass whatever the button's state. So does `props` (or `sdk`) without `event`: `app.see: { testId: continue-button, props: { disabled: true } }` checked nothing before. A control's state is checked with `enabled`: `app.see: { testId: continue-button, enabled: false }`. `app.wait: { target: "#continue-button", enabled: true }` waits until a control is present, enabled and taking touches. `app.event` refuses keys outside its own (`name`, `props`, `sdk`, `absent`, `timeoutMs`) the same way.
 
-A scroll search swipes in a column of the window where neither end lands on a control or a list that scrolls sideways, so a drag is not taken as a tap on a tile. If a search still leaves the screen (another route, or the sheet it searched closed), the step fails there, naming where the app went: `scrolling to look for it left Services.Apps (now on TV.Main), so the search stopped there`. `app.press` stops the same way. A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
+A scroll search swipes in a column of the window where neither end lands on a control or a list that scrolls sideways, so a drag is not taken as a tap on a tile. If a search still leaves the screen (another route, or the sheet it searched closed), the step fails there, naming where the app went, with `scroll: false` first so that a short summary keeps it: ``scrolling to look for it left Services.Apps (`scroll: false` keeps the step on it: the step then reads only what is in view, or scroll inside it with app.swipe first); now on TV.Main, so the search stopped there``. `app.press` stops the same way. A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
+
+Several elements may carry one `testID`, such as the rows of a list. A check that reads one of them (`text`, `enabled` or `value` with `testId`) reads the first. The case then warns that several carry it, and a failure says so too: `"#row" says "Alpha", not "Beta" (2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Give `nth` to read another.
+
+### `app.dump`
+
+Prints the screen as it is at that step, and the case goes on. Use it while you write a case, to see what a screen holds halfway through a flow without making the case fail there.
+
+```yaml
+- app.press: "#deposit-button"
+- app.dump
+- app.dump: { points: true }   # each element's center as @x,y, for a drag with from and to
+```
+
+The case's answer prints each dump under the case, whether it passed or failed: the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
+
+A check for a text no screen has (`app.see: "__dump__"`) gave the same listing before, at the cost of a failed run and a scroll search each time.
 
 ### `app.nav`
 
@@ -594,7 +621,7 @@ setup:
 | `as` | string | Keep the fixture's answer under this alias. It is not sent to the fixture. |
 | Anything else | any | Sent to the fixture as its params. |
 
-Parameters named in `cases.refs` are rewritten before they are sent. With `"refs": { "user": "user_id" }`, `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered. A step that names no `user` gets the `user_id` of the latest answer that had one, listed in the request's `implied`; `user: false` sends none.
+Parameters named in `cases.refs` are rewritten before they are sent. With `"refs": { "user": "user_id" }`, `user: u` reaches the fixture as `user_id`, read from what the step with `as: u` answered. A part of an answer works the same way: `user: p.user` reads `user_id` from the `user` object that `as: p` kept, as `{{p.user.user_id}}` would, and when that part is the id itself (`user: p.owner_id`), it is sent as it is. A step that names no `user` gets the `user_id` of the latest answer that had one, listed in the request's `implied`; `user: false` sends none.
 
 A fixture that answers `"ok": false` fails the step with its `error`. A case that names a fixture the fixtures command did not list is refused before anything runs.
 

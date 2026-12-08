@@ -20,6 +20,7 @@ import {
   type CasesConfig,
   type CaseReport,
   expandSteps,
+  shapeProblems,
   interruptionsProblem,
   missingFixtures,
   NO_FILM,
@@ -47,7 +48,7 @@ import { compareWithLastPass, describeEventChanges, describeFlapping, type Error
 import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
-import { foldWhy, knownNoiseProblem, noisy, saidThisSession } from '../knowledge/whyNoise.js';
+import { foldWhy, knownNoiseProblem, noisy, saidInSession, saidThisSession } from '../knowledge/whyNoise.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
 import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
 import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
@@ -57,6 +58,8 @@ import {
   budgetAdvice,
   DEVICE_TARGETS,
   declaredTargets,
+  dumpHint,
+  dumpLines,
   skippedOn,
   onRetry,
   parseTargets,
@@ -305,6 +308,8 @@ export const stopHost = async (host: ChildProcess): Promise<void> => {
   clearTimeout(late);
 };
 
+const OFFLINE_REQUESTS = /^\d+ request\(s\) off this machine got no answer, as this host has no network: /;
+
 // A request worth a look: one that failed, never answered or was answered by the case's own mock.
 const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mocked)');
 
@@ -336,7 +341,10 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
     }
   const screen = report.evidence?.screen;
   if (screen) lines.push('— screen at the failure:', ...(o.verbose ? screen.split('\n') : screenGist(screen)).map((l) => `    ${l}`));
-  const requests = o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable);
+  // The third-party hosts a host with no network never reaches are said once a session, not under every failure.
+  const requests = (o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable))?.filter(
+    (l) => !OFFLINE_REQUESTS.test(l) || !saidInSession(l.replace(/^\d+ /, ''), l),
+  );
   if (requests?.length) lines.push(o.verbose ? '— requests:' : '— requests that failed or were mocked:', ...requests.map((l) => `    ${l}`));
   if (report.evidence?.why) {
     // A reason an earlier case (of this answer or an earlier one in the session) gave in the same words, or one the
@@ -1784,7 +1792,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           ownHost: typeof ctx.flags['host-command'] === 'string' || !!ctx.flags.host,
         })
       : []),
-    ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
+    // In full once a session: verbose is asked for the whole screen, run after run, and the list does not change.
+    ...(verbose && nativeNotice.length && !saidInSession(nativeNotice.join('\n'), nativeNotice[0])
+      ? nativeNotice
+      : shortNotice(nativeNotice).map((l) => (verbose ? l.replace(/; verbose says .*$/, '; said in full earlier in this session') : l))),
     ...hostHintsNote(reports),
     ...nativeRequestsNote(reports),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
@@ -1799,7 +1810,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     }),
     ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
     ...describeFlapping(flapped),
-    ...(offlineNote ? [offlineNote] : []),
+    ...(offlineNote && !saidInSession(offlineNote.replace(/^· \d+ cases?/, '·'), offlineNote) ? [offlineNote] : []),
     ...(knownChanges.length
       ? [
           `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
@@ -1844,7 +1855,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           : warned.length
             ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
-        (dry ? dryLines(r.id) : '')
+        (dry ? dryLines(r.id) : '') +
+        (r.dumps?.length ? `\n${dumpLines(r, '  ').join('\n')}` : '')
       );
     }),
     ...(warnedAgain.size
@@ -1856,6 +1868,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
       : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+    // The deliberate failure (a check for text no screen has) was how authors printed a screen mid-case.
+    ...(ctx.attached && !as.target && !dry ? [dumpHint(reports)].flatMap((h) => (h ? [`· ${h}`] : [])) : []),
     ...notes,
     ...uploadedUnder,
   ].join('\n');
@@ -2139,6 +2153,29 @@ export const casesDeclared = (cases: Case[], project: readonly string[] | undefi
   if (bare.length > 0)
     return `--on targets: the project declares no targets (cases.targets in lynkeus.config.json)${out.length ? ` and ${bare.length} case(s) none of their own (${bare.slice(0, 3).join(', ')}${bare.length > 3 ? ', …' : ''})` : ''}. Ask the person where cases must pass (\`lynkeus status\` proposes a value from this machine), then set it, e.g. "cases": { "targets": ["headless", "ios"] }`;
   return out;
+};
+
+/**
+ * Cases that cannot run as written, refused before any host starts or bundle is made: every problem of every case
+ * named at once, each with its file and step, rather than one per run a few minutes in. Undefined when all can run
+ * (or the files cannot be read: the run says why).
+ */
+const misshapen = (ctx: Ctx): Result | undefined => {
+  const config = ctx.config.cases ?? {};
+  const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
+  if (typeof files === 'string') return undefined;
+  let cases: Case[];
+  try {
+    cases = files.flatMap(readCases);
+  } catch {
+    return undefined;
+  }
+  const found = cases.flatMap((c) => shapeProblems(c, config).map((p) => `  ${path.relative(ctx.root, c.file)} (${c.id}) ${p}`));
+  if (!found.length) return undefined;
+  return {
+    text: [`✗ nothing run: ${found.length} problem(s) found before starting any host; fix them and run again`, ...found].join('\n'),
+    code: 2,
+  };
 };
 
 // The flags that pick one place to run: `--on` picks each target's itself.
@@ -2463,6 +2500,10 @@ export const caseCommands = [
       ctx = withConfiguredPush(ctx);
       const ended = ctx.flags['dry-run'] ? () => undefined : noteRunStart();
       try {
+        if (!ctx.flags['dry-run']) {
+          const refused = misshapen(ctx);
+          if (refused) return refused;
+        }
         if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return await casesOnTargets(ctx);
         const { reports: _reports, notes: _notes, ...result } = await runSuite(ctx);
         return result;

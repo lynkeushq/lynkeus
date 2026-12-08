@@ -12,10 +12,12 @@ import type { Device } from '../../device/driver.js';
 import { type Base, find, register } from '../../registry.js';
 import { Fixtures } from '../fixtures.js';
 import { parseCase } from '../format.js';
+import { dumpLines } from '../onTargets.js';
 import {
   argvFor,
   expandSteps,
   fetchFilm,
+  hoistTarget,
   missingFixtures,
   newSince,
   pathMatches,
@@ -25,6 +27,7 @@ import {
   type Prepared,
   preparable,
   setupBeforeApp,
+  shapeProblems,
   runCase,
   type StepReport,
   stepRoutes,
@@ -1604,6 +1607,45 @@ steps:
   assert.ok(looks >= 4);
 });
 
+test('a swipe that changes nothing on a host that draws is warned about; one that moves the screen, or on headless, is not', async () => {
+  const c = parseCase('---\nid: slider\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n', 'slider.md');
+  const run = async (native: boolean, moves: boolean) => {
+    const { base } = fakeApp();
+    const device = (await base.device()) as unknown as {
+      server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ commit: number; elements: { frame: { x: number } }[] }>;
+    };
+    device.server.hello = { native, commands: ['clock'] };
+    let swiped = false;
+    const call = device.server.call;
+    device.server.call = async (method, params) => {
+      if (method === 'swipe') {
+        swiped = true;
+        return {};
+      }
+      return call(method, params);
+    };
+    const listed = device.screen;
+    device.screen = async () => {
+      const screen = await listed();
+      if (swiped && moves) {
+        screen.commit = 2;
+        screen.elements[1]!.frame.x = 200;
+      }
+      return screen;
+    };
+    return runCase(c, { base, config, fixtures });
+  };
+  const still = await run(true, false);
+  assert.equal(still.result, 'passed');
+  assert.match(
+    still.warnings?.join('\n') ?? '',
+    /^app\.swipe from: 60,805, to: 380,805 changed nothing: the screen read the same after it \(no element moved, no text changed, the app rendered nothing\).*app\.dump: \{ points: true \}/,
+  );
+  assert.equal((await run(true, true)).warnings, undefined);
+  assert.equal((await run(false, false)).warnings, undefined);
+});
+
 // A native host whose window lists only part of the page; `below` is where the button sits, or undefined when it is never in the tree.
 const longPage = async (below: number | undefined, scrolls: 'moves' | 'stuck') => {
   const { base } = fakeApp();
@@ -2758,14 +2800,123 @@ test('the time app.relaunch takes is one of the step’s phases', async () => {
   assert.ok((report.steps[0]!.phases?.relaunch ?? 0) >= 30, JSON.stringify(report.steps[0]));
 });
 
-test('a dry run refuses the key app.wait would refuse', () => {
+test('app.wait takes contains as app.see does, and a dry run refuses a key it would not read', () => {
   const c = parseCase(
     '---\nid: w\n---\nsteps:\n  - app.wait: { text: "Log", contains: true }\n  - app.wait: { what: "#a", gone: true, timeoutMs: 500 }\n  - app.wait: 800\n',
     'w.md',
   );
   const listed = expandSteps(c, config).join('\n');
-  assert.match(listed, /✗ wait has no contains/);
-  assert.equal(listed.match(/✗/g)?.length, 1, listed);
+  assert.equal(listed.match(/✗/g), null, listed);
+  const off = parseCase('---\nid: w2\n---\nsteps:\n  - app.wait: { text: "Log", contains: true, absent: true }\n', 'w2.md');
+  assert.match(expandSteps(off, config).join('\n'), /✗ app\.wait has no absent/);
+});
+
+test('cases.refs takes a part of what an alias kept (user: p.user), as {{p.user.user_id}} reads it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-refs-'));
+  const sent: Record<string, unknown>[] = [];
+  const echo = path.join(dir, 'echo.mjs');
+  fs.writeFileSync(
+    echo,
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: true, user: { user_id: 'u_9' }, owner: 'u_8', got: r })); }\n",
+  );
+  const echoing = new Fixtures({ command: `node ${echo}` }, dir);
+  const call = echoing.call.bind(echoing);
+  echoing.call = async (...args: Parameters<Fixtures['call']>) => {
+    const answer = await call(...args);
+    sent.push(answer.got as Record<string, unknown>);
+    return answer;
+  };
+  const c = parseCase(
+    '---\nid: dotted\n---\nsetup:\n  - create_pair: { as: p }\nsteps:\n  - give_points: { user: p.user, points: 1 }\n  - give_points: { user: p.owner, points: 2 }\n  - give_points: { user: p.nobody, points: 3 }\n',
+    'dotted.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: echoing, continue: true });
+  echoing.close();
+  assert.deepEqual(
+    sent.filter((r) => r.command === 'give_points').map((r) => (r.params as { user_id?: string }).user_id),
+    ['u_9', 'u_8'],
+  );
+  assert.match(report.steps[3]!.error ?? '', /alias 'p\.nobody' has no user_id/);
+});
+
+test('app.dump prints the screen and the requests since the last dump, and the case goes on', async () => {
+  const c = parseCase(
+    '---\nid: dump\n---\nsteps:\n  - app.dump\n  - app.press: "#refresh"\n  - app.dump: { points: true }\n  - app.see: "25 points"\n',
+    'dump.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(report.dumps?.length, 2);
+  assert.deepEqual(
+    report.dumps!.map((d) => [d.step, d.of]),
+    [
+      [1, 4],
+      [3, 4],
+    ],
+  );
+  assert.match(report.dumps![0]!.screen, /^Profile\.Main\n.*#refresh[\s\S]*"Hello"/);
+  assert.deepEqual(report.dumps![0]!.requests, ['200 GET http://x/api/points']);
+  assert.match(report.dumps![1]!.screen, /"25 points" @50,60/);
+  assert.deepEqual(report.dumps![1]!.requests, ['200 GET http://x/api/points']);
+  const printed = dumpLines(report).join('\n');
+  assert.match(printed, /^ {4}📋 app\.dump at step 1\/4:\n {6}Profile\.Main/);
+  assert.match(printed, /\n {6}requests:\n {8}200 GET http:\/\/x\/api\/points/);
+  assert.deepEqual(shapeProblems(parseCase('---\nid: d2\n---\nsteps:\n  - app.dump: { screen: all }\n', 'd2.md'), config), [
+    "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y)",
+  ]);
+});
+
+test('app.see on a testID several elements carry says it read the first, and nth reads another', async () => {
+  const row = (i: number, text: string) => ({ i, kind: 'text', testId: 'row', text, enabled: true, depth: 0, frame: { x: 0, y: 50 * i, w: 200, h: 20 } });
+  const elements = [row(0, 'Alpha'), row(1, 'Beta')];
+  const device = {
+    server: {
+      connected: true,
+      hello: { native: false },
+      call: async (method: string, params: { testId?: string; nth?: number }) =>
+        method === 'find' ? (elements.filter((e) => e.testId === params.testId)[params.nth ?? 0] ?? null) : null,
+    },
+    screen: async () => ({ route: 'List', path: ['List'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => ({ waitedMs: 0 }),
+    idle: async () => ({ settled: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device };
+  const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
+  const first = await run('app.see: { testId: row, text: Alpha }');
+  assert.equal(first.result, 'passed');
+  assert.deepEqual(first.warnings, ['app.see #row: 2 elements carry this testID and the check read the first; `nth` picks another (nth: 1 is the second)']);
+  const second = await run('app.see: { testId: row, text: Beta, timeoutMs: 100 }');
+  assert.equal(second.result, 'failed');
+  assert.match(
+    second.steps[0]!.error!,
+    /says "Alpha", not "Beta" \(2 elements carry testID row and this read the first: `nth: 1` reads the second, counted from 0\)/,
+  );
+  const nth = await run('app.see: { testId: row, text: Beta, nth: 1 }');
+  assert.equal(nth.result, 'passed', nth.steps[0]!.error);
+  assert.equal(nth.warnings, undefined);
+  assert.equal((await run('app.see: "#row"')).warnings, undefined);
+});
+
+test('a case is checked whole before any host starts: every step it cannot run and every alias no step creates', () => {
+  const c = parseCase(
+    '---\nid: shapes\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.wait: { text: "Log", contains: true, absent: true }\n  - app.see: { text: "{{v.name}}" }\n  - give_points: { user: w, points: 1 }\n  - give_points: { user: u, points: 1 }\n  - on: tablet\n    do:\n      - app.press: "#a"\n  - app.see: { text: "{{u.name}} {{random.letters}}" }\n',
+    'shapes.md',
+  );
+  const problems = shapeProblems(c, config);
+  assert.equal(problems.length, 4, problems.join('\n'));
+  assert.match(problems[0]!, /^step 2 app\.wait .*: app\.wait has no absent/);
+  assert.match(problems[1]!, /^step 6 .*on: tablet is no condition/);
+  assert.match(problems[2]!, /app\.see text: \{\{v\.name\}\} reads alias 'v', which no step creates: add `as: v`/);
+  assert.match(problems[3]!, /give_points user: w reads alias 'w'/);
+  assert.deepEqual(
+    shapeProblems(parseCase('---\nid: ok\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.see: { text: "{{u.name}}" }\n', 'ok.md'), config),
+    [],
+  );
 });
 
 test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
@@ -3073,6 +3224,49 @@ test('a press whose target left because the app already reached where it leads p
   );
 });
 
+test('a press whose target is taller than the window, its centre in it, is pressed without a scroll toward it', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true };
+  // A full-width card scaled past the screen: cut at the top and wider than the window, its centre on screen.
+  const card = { i: 0, kind: 'button', testId: 'refresh', enabled: true, depth: 0, frame: { x: -300, y: -170, w: 1000, h: 900 } };
+  device.server.call = async (method: string, params: unknown) => {
+    calls.push({ method, params });
+    return method === 'find' ? card : null;
+  };
+  const shown = await device.screen();
+  device.screen = async () => ({ ...shown, elements: [card as never] });
+  const report = await runCase(parseCase('---\nid: card\n---\nsteps:\n  - app.press: "#refresh"\n', 'card.md'), { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(calls.filter((c) => c.method === 'swipe').length, 0);
+  assert.equal(calls.filter((c) => c.method === 'press').length, 1);
+});
+
+test('a press whose target a touch before it landed on, sending the app on, passes and says so', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  let moved = false;
+  device.trace = async (since?: number) => {
+    const all = moved
+      ? [
+          { seq: 2, t: 0, kind: 'touch' as const, x: 200, y: 540, testId: 'refresh', moved: 110 },
+          { seq: 3, t: 0, kind: 'route' as const, route: 'TV.Main', path: ['TV.Main'] },
+        ]
+      : [];
+    return { last: all.at(-1)?.seq ?? 1, events: all.filter((e) => since === undefined || e.seq > since) };
+  };
+  device.press = async () => {
+    moved = true;
+    throw new Error('No element matches {"testId":"refresh"}');
+  };
+  const report = await runCase(parseCase('---\nid: touched\n---\nsteps:\n  - app.press: "#refresh"\n', 'touched.md'), { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.match(
+    (report.warnings ?? []).join('\n'),
+    /app\.press #refresh: a touch before the press \(a scroll toward it\) landed on #refresh, and the app went to TV\.Main/,
+  );
+});
+
 test('a request wait reads * as one path segment, ** as any number, and ^ as a regular expression', () => {
   assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/cards/*/limits'), true);
   assert.equal(pathMatches('/api/v3/cards/42', '/api/v3/cards/*'), true);
@@ -3332,28 +3526,32 @@ test('a search swipe starts beside the controls, and a see whose search left the
   const c = parseCase('---\nid: away\n---\nsteps:\n  - app.see: { testId: nowhere, timeoutMs: 3000 }\n', 'away.md');
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'failed');
-  assert.match(report.steps[0]!.error!, /scrolling to look for it left Services\.Apps \(now on TV\.Main\), so the search stopped there/);
+  assert.match(
+    report.steps[0]!.error!,
+    /^not on screen: .*: scrolling to look for it left Services\.Apps \(`scroll: false` keeps the step on it: .*\); now on TV\.Main, so the search stopped there$/,
+  );
   assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
 });
 
-test('a target written as an object is refused, dry or not, with the string it means', async () => {
+test('a target written as an object is read as the keys it holds; one holding anything else is refused with the string it means', async () => {
   const c = parseCase(
-    '---\nid: obj\n---\nsteps:\n  - app.wait: { target: { text: Perpetuals } }\n  - app.press: { target: { testId: buy } }\n  - app.see: { what: { label: x } }\n',
+    '---\nid: obj\n---\nsteps:\n  - app.wait: { target: { text: Perpetuals } }\n  - app.press: { target: { testId: buy } }\n  - app.see: { what: { label: x } }\n  - app.type: { target: { testId: email }, text: a@b.co }\n',
     'obj.md',
   );
   const { base } = fakeApp();
   const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
   assert.deepEqual(
     dry.steps.map((s) => s.error),
-    [
-      'app.wait target is a string, not an object ({"text":"Perpetuals"}): write target: "Perpetuals"',
-      'app.press target is a string, not an object ({"testId":"buy"}): write target: "#buy"',
-      'app.see what is a string, not an object ({"label":"x"}): write what: "#testId" or the text it shows',
-    ],
+    [undefined, undefined, 'app.see what is a string, not an object ({"label":"x"}): write what: "#testId" or the text it shows', undefined],
   );
-  const ran = await runCase(c, { base, config, fixtures, continue: true });
-  assert.equal(ran.steps[0]!.status, 'failed');
-  assert.match(ran.steps[0]!.error!, /^app\.wait target is a string, not an object/);
+  assert.deepEqual(hoistTarget('wait', { target: { text: 'Perpetuals', contains: true }, timeoutMs: 500 }), {
+    text: 'Perpetuals',
+    contains: true,
+    timeoutMs: 500,
+  });
+  assert.deepEqual(hoistTarget('press', { target: { testId: 'buy' } }), { testId: 'buy' });
+  assert.deepEqual(hoistTarget('type', { target: { testId: 'email' }, text: 'a@b.co' }), { text: 'a@b.co', target: '#email' });
+  assert.deepEqual(hoistTarget('swipe', { target: { text: 'Card' }, direction: 'left' }), { direction: 'left', target: '"Card"' });
 });
 
 test('assert takes contains as app.see does, for includes, and names every matcher when it has none', async () => {

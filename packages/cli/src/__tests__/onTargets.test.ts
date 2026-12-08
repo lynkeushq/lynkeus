@@ -252,7 +252,12 @@ test('a one-target failure says where the app stood and what it showed in a few 
       text,
       /❌ simulator {2}login — step 2\/3 app\.see: "#welcome": no element matches #welcome\n {4}screen: Wallet \(Main > Wallet\) \+modal#filters\n {6}#apply button "Apply"\n {6}text "Total \$ 10"\n {6}text "Row 0"\n {6}text "Row 1"\n {6}… 10 more like it\n(?! {6})/,
     );
-    assert.match(text, /a failure's whole screen and requests: run it again with verbose$/);
+    assert.match(
+      text,
+      /a failure's whole screen and requests: run it again with verbose(\nto see the screen at any step without failing \(or scrolling\), put `app\.dump` there: the case prints it and goes on)?$/,
+    );
+    // Said once in a process, with the first failed check.
+    assert.equal(text.includes('app.dump'), !brief);
     assert.doesNotMatch(text, /alone/);
   }
   const buttons = 'abcdefghijkl'
