@@ -32,13 +32,12 @@ export const countHeldFrom = (count: () => number): void => {
 /** Requests waiting for a release: out as far as the app can tell, but not something a wait should wait for. */
 export const heldCount = (): number => held.length + outside();
 
+// Read from the text, not through `URL`: React Native's adds a slash to a URL with no query, so `/v3/user` would be
+// `/v3/user/` and a rule anchored with `$` would never match it.
 export const pathOf = (url: string) => {
-  try {
-    const u = new URL(url);
-    return u.pathname + u.search;
-  } catch {
-    return url;
-  }
+  const rest = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(.*)$/i.exec(url)?.[1] ?? url;
+  const path = rest.split('#')[0]!;
+  return path.startsWith('/') ? path : `/${path}`;
 };
 
 // A slash that ends the path is no part of what a rule names: a route copied from a device's request list

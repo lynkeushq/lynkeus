@@ -37,11 +37,19 @@ export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undef
   return undefined;
 };
 
-/** The routes a case names in its steps, and in the steps of the macros they call (with what the case passes them). */
-export const routesNamed = (c: Case, macros: Record<string, unknown[]> = {}, known?: ReadonlySet<string>): string[] => [
+/**
+ * The routes a case names in its steps, and in the steps of the macros they call (with what the case passes them). A
+ * route named only in a macro's conditional block (`when`, `unless`, `on`) counts when `ran` (the screens its last
+ * passing run went through) has it: a sign-in macro's branch for switching users names a screen most cases never open.
+ * Without `ran`, every route named counts.
+ */
+export const routesNamed = (c: Case, macros: Record<string, unknown[]> = {}, known?: ReadonlySet<string>, ran?: ReadonlySet<string>): string[] => [
   ...new Set(
     expandMacros([...c.setup, ...c.steps], macros)
-      .map((s) => routeOf(s, known))
+      .map((s) => {
+        const route = routeOf(s, known);
+        return route && (!ran || !s.branch || ran.has(route)) ? route : undefined;
+      })
       .filter((r): r is string => !!r),
   ),
 ];
@@ -99,7 +107,8 @@ const LOOKS = new Set(['app.see', 'app.wait', 'app.requests', 'app.events', 'app
 /** Whether the screen the app is on after `steps` was jumped to (`app.nav`, and only looks since), starting from `jumped`. */
 const jumpedAfter = (steps: Step[], jumped: boolean): boolean => {
   let now = jumped;
-  for (const step of steps) {
+  // A macro's conditional block may not have run: what it does tells nothing of how the screen after it was reached.
+  for (const step of steps.filter((s) => !s.branch)) {
     if (step.verb === 'app.nav') now = true;
     else if (step.verb.startsWith('app.') && !LOOKS.has(step.verb)) now = false;
   }
@@ -123,10 +132,11 @@ export const walkedAndJumped = (
   const top = [...c.setup, ...c.steps];
   const all = expandMacros(top, macros);
   let state = false;
+  const ran = seen ? new Set(seen.routes) : undefined;
   for (const step of all) {
     const route = routeOf(step, known);
     state = jumpedAfter([step], state);
-    if (route) (state ? jumped : walked).add(route);
+    if (route && (!step.branch || ran?.has(route))) (state ? jumped : walked).add(route);
   }
   if (seen) {
     if (seen.steps && seen.steps.length === top.length) {
@@ -183,10 +193,8 @@ export const coverageOf = (
     files[c.id] = c.file;
     const run = o.runs?.[c.id] ?? (seen[c.id] ? { routes: seen[c.id]! } : undefined);
     for (const r of walkedAndJumped(c, o.macros, routes, run).walked) walkedTo.add(r);
-    for (const r of routesNamed(c, o.macros, routes)) {
-      add(r, c.id);
-      named.add(r);
-    }
+    for (const r of routesNamed(c, o.macros, routes, new Set(run?.routes ?? []))) add(r, c.id);
+    for (const r of routesNamed(c, o.macros, routes)) named.add(r);
     for (const r of seen[c.id] ?? []) add(r, c.id);
   }
   // Unknown is what a step names that neither the source nor a run has: a route a passing run went through exists,

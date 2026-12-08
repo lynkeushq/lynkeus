@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { describeChanges, flakes, listRuns, plan, pushRun, serviceBase, startLiveRun, tarOf } from '../commands/report.js';
+import { changesOfRun, describeChanges, flakes, listRuns, plan, pushRun, serviceBase, startLiveRun, tarOf } from '../commands/report.js';
 
 const runDir = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-push-'));
@@ -334,6 +334,18 @@ test('says what a pushed run broke and fixed, and nothing for a first run', () =
   ]);
   assert.deepEqual(describeChanges({ newFailures: [], fixed: [] }), []);
   assert.deepEqual(describeChanges(undefined), []);
+});
+
+test('a case that failed the run before and is not in this one is said not run, never fixed', () => {
+  const said = changesOfRun({ newFailures: [], fixed: ['checkout', 'ride-resume', 'card-main'] }, new Set(['checkout', 'login']));
+  assert.deepEqual(said, { newFailures: [], fixed: ['checkout'], notRun: ['ride-resume', 'card-main'] });
+  assert.deepEqual(describeChanges(said), [
+    'fixed since the run before (1): checkout',
+    'failed the run before, not run in this one (2): ride-resume, card-main',
+  ]);
+  const whole = { newFailures: ['login'], fixed: ['checkout'] };
+  assert.equal(changesOfRun(whole, new Set(['checkout', 'login'])), whole);
+  assert.equal(changesOfRun(undefined, new Set()), undefined);
 });
 
 test('a live report is made when the run starts, gets each attempt as it ends, and closes with the final manifest', async () => {

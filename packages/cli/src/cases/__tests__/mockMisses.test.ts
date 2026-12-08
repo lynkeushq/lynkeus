@@ -26,6 +26,16 @@ test('a request the rule fits that came before the rule is said as such, also af
   );
 });
 
+test('a rule naming the exact path a request list shows fits the request sent with an empty query', () => {
+  const rule = { method: 'POST', path: '/api/v3/deposit_applications/' };
+  assert.match(
+    describeMockMiss('mock rule POST /api/v3/deposit_applications/', rule, [sent(4, 'POST', 'http://localhost:3006/api/v3/deposit_applications/?')], {
+      from: 6,
+    }),
+    /the app asked for POST \/api\/v3\/deposit_applications\/ before the rule was set/,
+  );
+});
+
 test('a request the rule fits that went through fetch after it was set says the rule was not in place, not a native client', () => {
   const said = describeMockMiss('mock rule GET /a/', { method: 'GET', path: '/a/' }, [sent(9, 'GET', 'http://x/a?b=1')], { from: 6 });
   assert.match(said, /^mock rule GET \/a\/ never matched, though GET \/a went to the network after it was set, through fetch, and fits it by method and path/);

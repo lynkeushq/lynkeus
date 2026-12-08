@@ -382,6 +382,20 @@ test('a case run on a FastSim bundle older than the app, with no fastsim-bundle 
   p.free();
 });
 
+test("a case run bundles a stale FastSim bundle again with the config's build.env, not this process's environment", async () => {
+  const p = project();
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(bundle, { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), 1000, 1000);
+  fs.writeFileSync(path.join(p.root, 'index.js'), 'export const api = process.env.API_URL;\n');
+  const base = { ...p.base, config: { ...p.base.config, build: { env: { API_URL: 'http://localhost:3006/api/mobile' } } } };
+  const outcome = await execute(['case', 'run', '--once', '--host-command', `/nowhere/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], base);
+  assert.equal(outcome.code, 1);
+  assert.match(outcome.text ?? '', /\n {2}API_URL=http:\/\/localhost:3006\/api\/mobile <FastSim folder>\/bin\/fastsim-bundle .* ios$/);
+  p.free();
+});
+
 test('why reads the case of the attached app’s platform, not the other app on the same port', async () => {
   const { scopeWhy } = await import('../runtime.js');
   const port = 8123;

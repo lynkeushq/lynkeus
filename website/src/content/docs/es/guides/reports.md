@@ -140,6 +140,8 @@ fixed since the run before (1): settings-dark-mode
 run folder: 48.2 MB on disk · `lynkeus report prune . --older 7d` frees old ones
 ```
 
+Para contar como arreglado, el caso tiene que haber corrido en esta ejecución y pasado. Si falló en la anterior y esta vez no corrió, porque subiste solo algunos archivos o porque se acabó el presupuesto, aparece en otra línea: `failed the run before, not run in this one (n): …`.
+
 La CLI habla con `https://lynkeus.io` salvo que `LYNKEUS_REPORTS_URL` nombre otro servicio.
 
 Adonde va la subida y qué lee están acotados. La dirección del servicio tiene que ser HTTPS (para un servicio en tu propia máquina vale loopback) y no llevar credenciales, y no se sigue ninguna redirección: tu clave solo viaja a la dirección que pusiste. Un enlace simbólico en la carpeta de la ejecución, o un enlace duro a un archivo de afuera, se rechaza en lugar de enviar lo que apunta.

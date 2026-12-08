@@ -192,6 +192,13 @@ export const filmLine = (runs: TargetRun[]): string | undefined => {
   return `⚠ film missing for ${without.length} of ${all.length} case(s): ${names.join(', ')}${without.length > 5 ? ', …' : ''}${why ? ` — ${why.slice(NO_FILM.length + 2)}` : ' — the host or device does not film'}`;
 };
 
+/**
+ * What the run said about cases it never got to: a run its budget or `case stop` cut short, one that could not go on,
+ * and each target's count when some of its cases did not run. A case left out is no case passed, so the summary says it.
+ */
+export const unrunLines = (text: string): string[] =>
+  text.split('\n').filter((line) => /^(⏹ stopped|✖ the run could not go on|not run: )/.test(line) || /^\S.* \d+\/\d+ passed\b.*, \d+ not run\b/.test(line));
+
 /** A line per case: its result on each target, and for one that failed, where. */
 export const caseResults = (runs: TargetRun[]): string[] => {
   const ids = [...new Set(runs.flatMap((r) => r.reports.map((c) => c.id)))];
@@ -388,6 +395,9 @@ export const evidenceCommands = [
         ...pushed,
         ...caseResults(runs.filter((run) => !run.unavailable)),
         ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
+        ...unrunLines(r.text ?? ''),
+        // Filming loads each host: more of them at once than the machine sustains fails cases that pass in case run.
+        ...(r.text ?? '').split('\n').filter((l) => /^⚠ \d+ (filmed )?hosts at once on \d+ cores/.test(l)),
         ...(ctx.flags['no-video'] ? [] : [filmLine(runs.filter((run) => !run.unavailable))].filter((line): line is string => !!line)),
         ...(sheets.line ? [sheets.line] : []),
       ];

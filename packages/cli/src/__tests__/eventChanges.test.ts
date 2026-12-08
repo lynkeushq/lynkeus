@@ -11,7 +11,7 @@ import { caseCommands } from '../commands/cases.js';
 import { commentOf } from '../commands/ciComment.js';
 import { driveCommands } from '../commands/drive.js';
 import { Device } from '../device/driver.js';
-import { changesFrom, compareWithLastPass, describeEventChanges, describeFlapping, keysOf, steady } from '../knowledge/eventChanges.js';
+import { changesFrom, compareWithLastPass, describeEventChanges, describeFlapping, keysOf, offlineHosts, steady } from '../knowledge/eventChanges.js';
 import { type Base, register } from '../registry.js';
 import { execute } from '../runtime.js';
 import { FakeApp, VirtualClock } from './goldens/fakeApp.js';
@@ -156,6 +156,34 @@ test('a failed request to a third-party host is new only once two passes in a ro
     [['GET /cart failed: 429']],
   );
   assert.match(describeEventChanges(twice)[0]!, /new third-party errors \(two passes in a row\): GET geo\.example\.net\/json failed: 429/);
+});
+
+test('on a target with no network, another host that got no answer is no error: said once for the run, never per case', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-offline-'));
+  const unanswered = (id: string) =>
+    ({
+      ...line([], {
+        requests: [
+          { id: 1, method: 'GET', url: 'https://auth.example.io/api/v1/apps/x', status: 0, error: 'network error or aborted' },
+          { id: 2, method: 'GET', url: 'https://geo.example.net/json', status: 429 },
+          { id: 3, method: 'GET', url: 'http://localhost:3006/api/me', status: 200 },
+        ] as never,
+      }),
+      id,
+      result: 'passed' as const,
+    }) as RunCase;
+  const offline = { own: ['api.shop.example'], offline: true };
+  for (let i = 0; i < 3; i++) {
+    const changes = compareWithLastPass(root, 'fastsim-ios', [unanswered('a'), unanswered('b')], { at: '2026-12-08T10:00:00Z' }, offline);
+    // A real answer that failed (a 429) still counts once two passes met it.
+    assert.deepEqual(
+      changes.flatMap((c) => c.errors),
+      i === 1 ? ['third-party: GET geo.example.net/json failed: 429', 'third-party: GET geo.example.net/json failed: 429'] : [],
+    );
+  }
+  assert.deepEqual(keysOf(unanswered('a'), offline).thirdParty, ['GET geo.example.net/json failed: 429']);
+  assert.deepEqual(keysOf(unanswered('a'), {}).thirdParty?.length, 2);
+  assert.deepEqual(offlineHosts([unanswered('a'), unanswered('b'), line([]) as RunCase], offline), { hosts: ['auth.example.io'], cases: 2 });
 });
 
 test('case run says what a passing case stopped sending, in its answer, run.json, report and PR comment', async () => {

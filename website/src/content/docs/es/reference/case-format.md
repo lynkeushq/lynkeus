@@ -244,10 +244,10 @@ Con una ruta o un objetivo:
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `target` | ruta u objetivo | obligatorio | Lo que se espera. Un elemento también como `testId`. |
+| `target` | ruta u objetivo | obligatorio | Lo que se espera, siempre como texto (`"#buy"`, `"Perpetuals"`). Un elemento también como `testId`. Si le pasas un objeto (`{ text: "Perpetuals" }`), el paso se rechaza y el error dice qué texto escribir. |
 | `within`, `nth` | | | Eligen entre varias coincidencias. |
 | `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Si el objetivo está en otra página de un paginador (pestañas que se pasan de lado, un carrusel), primero se recorre la página actual y después se arrastra el paginador de a una página hacia el objetivo, hasta 10 veces; si así no aparece, el paso falla y avisa que hay que abrir esa página primero. |
-| `gone` | booleano | `false` | Espera a que deje de estar en pantalla. |
+| `gone` | booleano | `false` | Espera a que deje de estar en pantalla. Con una ruta, alcanza con que ya no sea la pantalla de adelante ni el navegador que la contiene: si quedó debajo de otra en una pila, ya se fue. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
 | `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. Un nombre con punto, como `Welcome.Main`, siempre es una ruta. La pantalla que se ve en ese momento ya cuenta como ruta conocida, aunque todavía no haya mapa de rutas porque nadie corrió `crawl`. No se combina con `gone`. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar, medido con el reloj real. En Lynkeus FastSim el reloj de la app se adelanta mientras anima o duerme, y antes una espera de 15 s podía vencer a los pocos cientos de milisegundos; ya no. |
@@ -258,9 +258,9 @@ Con una petición:
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin la cadena de consulta y sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Admite comodines (ver abajo). |
+| `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Si le agregas `?` con parámetros, la consulta de la petición tiene que incluirlos todos, en cualquier orden y aunque traiga otros: `GET /api/rates?to=USD` sirve para `/api/rates?from=ARS&to=USD`. Con `to=*` vale cualquier valor, y un `*` dentro de un valor reemplaza cualquier texto (`window=7d*`). Un `**` en la consulta no pide nada aparte de los parámetros que nombraste. Admite comodines (ver abajo). |
 | `status` | número | cualquier `2xx` | El estado HTTP esperado. |
-| `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
+| `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. Si al vencer hay una petición que coincide y ya salió pero todavía no tiene respuesta, la espera sigue hasta que llegue. Si la app sigue ocupada con el paso anterior, le da hasta 3 s para quedarse quieta y mandarla: con la máquina cargada pasa seguido. |
 
 Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. También puedes escribir la línea entera como una sola expresión, con el método adelante: en `^GET .+/cards$`, `GET` es el método y lo que sigue es la expresión de la ruta. Para aceptar varios métodos, sepáralos con `|` entre paréntesis: `^(PUT|POST|PATCH) .+/cards/.+/pin` coincide con cualquiera de los tres. `app.see` con `request` funciona igual.
 
@@ -482,7 +482,9 @@ Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con 
 - app.mock: { route: "GET /api/user", patch: { can_serve: "no" } }
 ```
 
-Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo.
+Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo. Ese aviso, y el de un patch que nunca coincidió, aparecen debajo de la línea del caso en `case run --on`; el segundo también figura entre los motivos de una falla.
+
+`route` coincide con una petición cuya ruta y consulta lo contienen. Si empieza con `^`, es una expresión regular sobre ellas: `GET ^/api/user$` es solo esa ruta. Una ruta que termina en `$` pero no empieza con `^` se rechaza al leer el caso, porque no coincidiría con nada, y el error propone las dos rutas que pudiste haber querido escribir.
 
 `times` limita cuántas peticiones contesta la regla y tiene que ser un entero desde 1. Para que conteste todas las que coincidan, no lo pongas. `times: 0` se rechaza, al ejecutar y con `--dry-run`, porque esa regla no contestaría ninguna. Si una regla nunca coincidió, al final de la ejecución aparece con el motivo más probable: su `times`, un cliente HTTP nativo que las reglas no contestan, o un reinicio o relanzamiento entre el mock y la petición.
 
@@ -579,7 +581,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 | `near` | El valor es un número a no más de 0,01 del esperado. |
 | `gte` | El valor es un número mayor o igual. |
 | `lte` | El valor es un número menor o igual. |
-| `includes` | El texto contiene al esperado. En una lista, algún elemento lo contiene. |
+| `includes` | El texto contiene al esperado. En una lista, algún elemento lo contiene. También se puede escribir `contains`, como en `app.see`. |
 | `matches` | El valor, como texto, coincide con la expresión regular. Una lista o un objeto se lee como su JSON: `["usd","eur"]`, `{"state":"approved"}`. |
 | `present` | Con `true`, el campo existe y no es `null`. |
 | `absent` | Con `true`, el campo no existe o es `null`. |

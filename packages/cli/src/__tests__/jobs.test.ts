@@ -9,7 +9,7 @@ import type { HelloEvent } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
 import { FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED } from '../cases/runner.js';
-import { bandShift, bandSuspects, caseResults, evidenceCommands, suspectFrames } from '../commands/evidence.js';
+import { bandShift, bandSuspects, caseResults, evidenceCommands, suspectFrames, unrunLines } from '../commands/evidence.js';
 import {
   androidVariants,
   emulatorBinary,
@@ -22,7 +22,7 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
-import { caseCommands } from '../commands/cases.js';
+import { caseCommands, hostsLoadNote } from '../commands/cases.js';
 import { foreignMetro, metroRootOn } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
@@ -715,6 +715,39 @@ test('evidence answers a line per case with its result on each target and where 
     ]),
     ['login: ios ✅ · android ❌ — android step 2: not on screen: Welcome'],
   );
+});
+
+test('a run with more hosts at once than the machine has cores says so, with the jobs that fit', () => {
+  assert.equal(hostsLoadNote(8, 1, 10), undefined);
+  assert.equal(hostsLoadNote(10, 2, 10), undefined);
+  assert.equal(
+    hostsLoadNote(24, 2, 10),
+    '⚠ 24 hosts at once on 10 cores: past about one host per core more jobs add no speed, only slower cases and more second attempts; keep jobs × targets at 10 or below, jobs 5 here, or run the targets one after the other',
+  );
+  assert.match(hostsLoadNote(12, 1, 10)!, /^⚠ 12 hosts at once on 10 cores: .*; keep jobs at 10 or below$/);
+  // Filmed, each host also encodes its film: a quarter as many fit.
+  assert.equal(hostsLoadNote(2, 1, 10, true), undefined);
+  assert.equal(
+    hostsLoadNote(8, 1, 10, true),
+    '⚠ 8 filmed hosts at once on 10 cores: past a filmed host per four cores (each also encodes its film) more jobs add no speed, only slower cases and more second attempts; keep jobs at 2 or below',
+  );
+  assert.match(hostsLoadNote(4, 2, 10, true)!, /keep jobs × targets at 2 or below, jobs 1 here/);
+});
+
+test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {
+  const run = [
+    '  ⚠ checkout is flaky on fastsim:android: 1 of its last 2 runs failed or needed a second chance',
+    'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
+    "a failure's screen and requests: run that target again alone, or with verbose",
+    "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+  ].join('\n');
+  assert.deepEqual(unrunLines(run), [
+    'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
+    "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+  ]);
+  assert.deepEqual(unrunLines('fastsim:ios 133/133 passed'), []);
 });
 
 test('evidence and the count lines say a case passed on its second attempt, and why the first failed', async () => {

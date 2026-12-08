@@ -10,7 +10,13 @@ import fs from 'node:fs';
 import { isMap, isSeq, parse, parseDocument } from 'yaml';
 
 export type StepValue = string | number | boolean | null | Record<string, unknown> | unknown[];
-export type Step = { verb: string; value: StepValue; on?: string };
+export type Step = {
+  verb: string;
+  value: StepValue;
+  on?: string;
+  /** Opened from a macro's `do` block under `when`, `unless` or `on`: a step a case may run, not one it always runs. */
+  branch?: true;
+};
 
 export type Case = {
   file: string;
@@ -53,7 +59,8 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
   }
   const step = stepOf(item, where);
   const mock = step.verb === 'app.mock' && step.value && typeof step.value === 'object' ? (step.value as { route?: unknown; times?: unknown }) : undefined;
-  const url = step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : mock?.route) : undefined;
+  const route = typeof step.value === 'string' ? step.value : mock?.route;
+  const url = step.verb === 'app.mock' ? (fullUrlRoute(route) ?? unanchoredRoute(route)) : undefined;
   if (url) throw new Error(`${where}: ${url}`);
   const times = mockTimesProblem(mock?.times);
   if (times) throw new Error(`${where}: ${times}`);
@@ -74,6 +81,20 @@ export const fullUrlRoute = (route: unknown): string | undefined => {
   if (!url) return undefined;
   const path = url[1]!.startsWith('/') ? url[1]! : `/${url[1]}`;
   return `the mock route ${JSON.stringify(route)} is a full URL, and a rule matches a request by its path and query, never its address, so it would match nothing: write ${JSON.stringify(`${method ? `${method} ` : ''}${path}`)} (it matches that path on any host)`;
+};
+
+/**
+ * Why a mock route that ends in `$` but does not start with `^` is refused: only a route that starts with `^` is a
+ * regular expression, on every host; any other is a part of the path, `$` included, so it would match nothing.
+ */
+export const unanchoredRoute = (route: unknown): string | undefined => {
+  if (typeof route !== 'string') return undefined;
+  const parts = route.trim().split(/\s+/);
+  const method = parts.length > 1 && /^[A-Za-z*]+$/.test(parts[0]!) ? parts[0] : undefined;
+  const path = method ? parts.slice(1).join(' ') : route.trim();
+  if (path.startsWith('^') || !path.endsWith('$')) return undefined;
+  const lead = method ? `${method} ` : '';
+  return `the mock route ${JSON.stringify(route)} ends in $ but does not start with ^: a route is a regular expression only when it starts with ^, otherwise a part of the path ($ included), so it would match nothing. Write ${JSON.stringify(`${lead}^.*${path}`)} for a path that ends there, or ${JSON.stringify(`${lead}${path.slice(0, -1)}`)} for one that contains it`;
 };
 
 /**
@@ -235,7 +256,8 @@ export const fillParams = (value: unknown, given: Record<string, unknown>): unkn
 
 /**
  * Steps with every macro opened into the steps it stands for, through macros that call macros, `{{param.*}}` filled with
- * what the caller passed. Every `do` block counts, whatever its `when`/`unless`/`on`: what a case may run, not what one run did.
+ * what the caller passed. Every `do` block counts, whatever its `when`/`unless`/`on`: what a case may run, not what one run did;
+ * the steps of such a block are marked `branch`.
  */
 export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = {}, within: string[] = []): Step[] =>
   steps.flatMap((step) => {
@@ -243,18 +265,19 @@ export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = 
     if (!body || within.includes(step.verb)) return [step];
     const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
     // A block's `on` stays on its steps, joined with the macro step's own as blockSteps joins nested blocks.
-    const open = (raw: unknown, outer?: string): { raw: unknown; on?: string }[] => {
+    const open = (raw: unknown, outer?: string, branch = false): { raw: unknown; on?: string; branch: boolean }[] => {
       const entry = raw as Record<string, unknown> | null;
-      if (!entry || typeof entry !== 'object' || !('do' in entry)) return [{ raw, on: outer }];
+      if (!entry || typeof entry !== 'object' || !('do' in entry)) return [{ raw, on: outer, branch }];
       const on = typeof entry.on === 'string' ? (outer ? `${outer}&${entry.on}` : entry.on) : outer;
-      return (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap((d) => open(d, on));
+      const conditional = branch || 'when' in entry || 'unless' in entry || 'on' in entry;
+      return (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap((d) => open(d, on, conditional));
     };
     const inner = body.flatMap((raw) => {
-      return open(raw, step.on).flatMap((item) => {
+      return open(raw, step.on, !!step.branch).flatMap((item) => {
         try {
           const sub = stepOf(item.raw);
           const on = [item.on, sub.on].filter(Boolean).join('&');
-          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(on ? { on } : {}) }];
+          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(on ? { on } : {}), ...(item.branch ? { branch: true as const } : {}) }];
         } catch {
           return [];
         }
@@ -345,8 +368,10 @@ export type Matcher = {
 const MATCHERS = ['equals', 'near', 'gte', 'lte', 'present', 'absent', 'includes', 'matches'] as const;
 
 export const matcherOf = (params: Record<string, unknown>): Matcher | undefined => {
-  const found = MATCHERS.filter((m) => m in params);
-  return found.length ? (Object.fromEntries(found.map((m) => [m, params[m]])) as Matcher) : undefined;
+  // `contains` is what app.see calls looking inside a text: here it is `includes`, so one word works in both.
+  const given = 'contains' in params && !('includes' in params) ? { ...params, includes: params.contains } : params;
+  const found = MATCHERS.filter((m) => m in given);
+  return found.length ? (Object.fromEntries(found.map((m) => [m, given[m]])) as Matcher) : undefined;
 };
 
 const num = (v: unknown): number | undefined => {

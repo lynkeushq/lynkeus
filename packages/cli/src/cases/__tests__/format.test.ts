@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { caseArtifactId, dig, duplicateIds, fullUrlRoute, interpolate, matcherOf, matches, parseCase, readCases } from '../format.js';
+import { caseArtifactId, dig, duplicateIds, fullUrlRoute, interpolate, matcherOf, matches, parseCase, readCases, unanchoredRoute } from '../format.js';
 
 const CASE = `---
 id: gift
@@ -46,6 +46,15 @@ test('a mock route that is a full URL is refused when the case is read, with the
   assert.equal(fullUrlRoute('GET /api/v1/apps/abc'), undefined);
   assert.equal(fullUrlRoute('^/api/.*'), undefined);
   assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: "POST /login"\n', 'x.md').steps.length, 1);
+});
+
+test('a mock route that ends in $ without a leading ^ is refused when the case is read, with the two routes it may mean', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /membership/plans$", body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock route "GET \/membership\/plans\$" ends in \$ but does not start with \^: .* Write "GET \^\.\*\/membership\/plans\$" for a path that ends there, or "GET \/membership\/plans" for one that contains it$/,
+  );
+  assert.equal(unanchoredRoute('GET ^/membership/plans$'), undefined);
+  assert.equal(unanchoredRoute('/plans'), undefined);
 });
 
 test('a mock times of 0 is refused when the case is read, saying to leave it out for no limit', () => {

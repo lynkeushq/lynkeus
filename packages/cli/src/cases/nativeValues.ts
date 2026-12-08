@@ -174,6 +174,8 @@ export const lateMocks = (reads: RunNativeValue[]): string[] => {
   ];
 };
 
+const SHOWN_READS = 12;
+
 const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; nativeMocks?: Record<string, unknown>; specs?: NativeSpecs }): string[] => {
   const fallback = new Set(reads.filter((r) => r.readAs === 'empty').map((r) => `${r.platform}:${r.module}`));
   const answered = describeFallbacks(
@@ -196,7 +198,10 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
           : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? ', a constant: one the app sends on (a version in a request header) reaches the backend as "undefined", which may refuse it' : ''}`;
     return `  • your app read ${what} on ${r.platform}, which ${HOST[r.host]} does not know; ${outcome}`;
   });
-  const properties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];
+  const allProperties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];
+  // An app with dozens of them would fill the answer: the first ones are enough to start from, the rest come next run.
+  const properties = allProperties.slice(0, SHOWN_READS);
+  const cut = shown.length > SHOWN_READS ? [`  … ${shown.length - SHOWN_READS} more (a run with out keeps every one in its run.json, under nativeValues)`] : [];
   const snippet =
     properties.length > 0
       ? [
@@ -207,7 +212,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
             .join('\n'),
         ]
       : [];
-  return [...answered, `native values ${HOST[shown[0]!.host]} could not answer (${shown.length}):`, ...lines, ...snippet];
+  return [...answered, `native values ${HOST[shown[0]!.host]} could not answer (${shown.length}):`, ...lines.slice(0, SHOWN_READS), ...cut, ...snippet];
 };
 
 const list = (names: string[], max = 6) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));

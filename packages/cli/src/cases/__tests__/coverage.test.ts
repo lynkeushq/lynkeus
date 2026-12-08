@@ -44,8 +44,42 @@ test('a case touches the routes its macros reach, through nested macros and thei
   ]);
   assert.deepEqual(routesNamed(k), []);
   assert.deepEqual(routesNamed(k, macros), ['Welcome', 'Demo', 'DemoShowroom', 'Loop']);
-  const cov = coverageOf([k], ['Welcome', 'DemoShowroom'], {}, { macros });
+  // Welcome is named only in a conditional block: touched once a passing run went there, not before.
+  assert.deepEqual(coverageOf([k], ['Welcome', 'DemoShowroom'], {}, { macros }).covered, ['DemoShowroom']);
+  const cov = coverageOf([k], ['Welcome', 'DemoShowroom'], { showroom: ['Welcome'] }, { macros });
   assert.deepEqual(cov.covered, ['Welcome', 'DemoShowroom']);
+});
+
+test('a screen a sign-in macro names only in a branch that did not run is neither touched nor walked', () => {
+  const macros = {
+    'app.login': [
+      { when: 'switch', do: [{ 'app.nav': 'Profile.Main' }, { 'app.press': '#sign-out' }] },
+      { 'app.wait': 'Intro.Main' },
+      { 'app.deeplink': 'app://login' },
+      { unless: 'wait', do: { 'app.wait': 'Home.Main' } },
+      { when: 'wait', do: { 'app.wait': '{{param.wait}}' } },
+    ],
+  };
+  const k = c('pay', [
+    { verb: 'app.login', value: { as: 'u' } },
+    { verb: 'app.press', value: '#pay' },
+    { verb: 'app.wait', value: 'Pay.Main' },
+  ]);
+  const screens = ['Profile.Main', 'Intro.Main', 'Home.Main', 'Pay.Main'];
+  const unrun = coverageOf([k], screens, {}, { macros });
+  assert.deepEqual(unrun.covered, ['Intro.Main', 'Pay.Main']);
+  assert.deepEqual(unrun.uncovered, ['Profile.Main', 'Home.Main']);
+  assert.equal(unrun.byRoute['Profile.Main'], undefined);
+  // The last passing run went through Home.Main: that branch ran, the switch branch did not.
+  const ran = coverageOf(
+    [k],
+    screens,
+    { pay: ['Intro.Main', 'Home.Main', 'Pay.Main'] },
+    { macros, runs: { pay: { routes: ['Intro.Main', 'Home.Main', 'Pay.Main'] } } },
+  );
+  assert.deepEqual(ran.covered, ['Intro.Main', 'Home.Main', 'Pay.Main']);
+  assert.deepEqual(ran.walked, ['Intro.Main', 'Home.Main', 'Pay.Main']);
+  assert.deepEqual(ran.uncovered, ['Profile.Main']);
 });
 
 test('coverage counts named and seen routes, and flags names the app does not know', () => {

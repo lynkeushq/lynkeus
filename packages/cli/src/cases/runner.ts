@@ -894,9 +894,37 @@ export const splitRoute = (wanted: string): [method: string, route: string] => {
   return [method!.replace(/^\((?:\?:)?|\)$/g, '').toUpperCase(), anchored && !route!.startsWith('^') ? `^${route}` : route!];
 };
 
+/**
+ * Whether a request's query holds every parameter a route's `?a=1&b=*` names, in any order and among others; `*`
+ * stands for any value, or any text inside one. A route with an empty query (`/orders/?`) asks nothing of it.
+ */
+export const queryHolds = (url: string, query: string): boolean => {
+  const got = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '');
+  // The query holds the parts named, whatever else it has: a `**` for the rest (`?**scope=me`, `?a=1&**`) asks nothing
+  // more. Inside a value `*` stands for any text (`window=7d*`).
+  const wanted = [...new URLSearchParams(query)].map(([name, value]) => [name.replace(/^\*+/, ''), value] as const).filter(([name]) => name !== '');
+  const glob = (value: string) =>
+    new RegExp(
+      `^${value
+        .split(/\*+/)
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*')}$`,
+    );
+  return wanted.every(([name, value]) =>
+    value === '*' || value === '**'
+      ? got.has(name)
+      : value.includes('*')
+        ? got.getAll(name).some((v) => glob(value).test(v))
+        : got.getAll(name).includes(value),
+  );
+};
+
 const requestMatches = (event: RequestRecord, wanted: string, status?: number): boolean => {
   if (event.status === undefined) return false;
-  const [method, route] = splitRoute(wanted);
+  const [method, written] = splitRoute(wanted);
+  // A regular expression keeps its `?` as a quantifier; any other route may end in the query it expects.
+  const cut = written.startsWith('^') ? -1 : written.indexOf('?');
+  const route = cut < 0 ? written : written.slice(0, cut);
   let pathname = event.url;
   try {
     pathname = new URL(event.url).pathname;
@@ -905,8 +933,9 @@ const requestMatches = (event: RequestRecord, wanted: string, status?: number): 
   }
   if (method !== '*' && !method.split('|').includes(event.method.toUpperCase())) return false;
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
-  const normalizedRoute = route!.replace(/\/+$/, '') || '/';
+  const normalizedRoute = route.replace(/\/+$/, '') || '/';
   if (!pathMatches(normalizedPath, normalizedRoute)) return false;
+  if (cut >= 0 && !queryHolds(event.url, written.slice(cut + 1))) return false;
   return status === undefined ? true : event.status === status;
 };
 
@@ -939,10 +968,12 @@ export const closestRequests = (wanted: string, made: RequestRecord[], max = 3):
 
 /** A request pattern with each lone `*` made `**`, which reaches into subpaths; undefined when that changes nothing. */
 export const subpathsGlob = (wanted: string): string | undefined => {
-  const [, route] = splitRoute(wanted);
-  if (route.startsWith('^') || !/(^|[^*])\*(?!\*)/.test(route)) return undefined;
+  const [, written] = splitRoute(wanted);
+  if (written.startsWith('^')) return undefined;
+  const [route = '', query] = written.split(/\?(.*)/s);
+  if (!/(^|[^*])\*(?!\*)/.test(route)) return undefined;
   const whole = wanted.trim();
-  return `${whole.slice(0, whole.length - route.length)}${route.replace(/(^|[^*])\*(?!\*)/g, '$1**')}`;
+  return `${whole.slice(0, whole.length - written.length)}${route.replace(/(^|[^*])\*(?!\*)/g, '$1**')}${query === undefined ? '' : `?${query}`}`;
 };
 
 /**
@@ -992,6 +1023,8 @@ const aboutOf = (c: Case): { about?: CaseReport['about'] } => {
   return Object.keys(about).length ? { about } : {};
 };
 
+// How long a request wait that ran out gives an app still busy with the action before it to go quiet and send.
+const REQUEST_GRACE_MS = 3000;
 // Steps that look at the app rather than act on it: a request they wait for was caused by the action before them.
 const LOOKING = new Set(['see', 'wait', 'event', 'requests', 'events']);
 /** Steps whose effect reaches the screen through the platform, a render or more after they return. */
@@ -1082,9 +1115,26 @@ const storesProblem = (value: StepValue): string | undefined => {
   return off ? `app.call stores expects ${off}, but ${STORES_NAMES}: ${storesHow}` : undefined;
 };
 
+/**
+ * A target written as an object (`target: { text: "Pay" }`): the step would look for that object's text, `{"text":"Pay"}`,
+ * on screen. Said with the string it means.
+ */
+export const objectTargetProblem = (verb: string, value: StepValue): string | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const key = ['target', 'what'].find((k) => v[k] !== null && typeof v[k] === 'object');
+  if (!key) return undefined;
+  const given = v[key] as Record<string, unknown>;
+  const meant =
+    typeof given.testId === 'string' ? `"#${given.testId}"` : typeof given.text === 'string' ? JSON.stringify(given.text) : '"#testId" or the text it shows';
+  return `${verb} ${key} is a string, not an object (${JSON.stringify(given)}): write ${key}: ${meant}`;
+};
+
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
+  const objectTarget = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? objectTargetProblem(step.verb, step.value) : undefined;
+  if (objectTarget) return objectTarget;
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', step.value);
   if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
@@ -1513,6 +1563,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (before)
       return `; ${before.method} ${urlPath(before.url)} answered ${before.status} before ${markedByHand ? 'the mark' : 'the action before this step began'}, and a request step counts only requests started after that (an \`app.requests: mark\` step earlier counts from there)`;
     if (all.some((e) => requestMatches(e, wanted))) return '';
+    // Sent and not answered yet: the app made it, so it is never said that none matches.
+    const pending = all.filter((e) => e.status === undefined && requestMatches({ ...e, status: 0 }, wanted)).at(-1);
+    if (pending)
+      return `; ${pending.method} ${urlPath(pending.url)} was sent ${Math.max(0, Date.now() - pending.startedAt)} ms before the wait ended and had no answer yet: the backend or a loaded machine is slow (give the step a longer timeoutMs, or run fewer jobs)`;
     // `*` stays inside one segment; a request under the path (`/loans/12`) needs `**`. Said first, so an answer
     // cut short still says it.
     const deeper = subpathsGlob(wanted);
@@ -1585,7 +1639,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   const fixture = async (name: string, value: StepValue): Promise<void> => {
-    if (!options.fixtures) throw new Error(`${name} is not a step Lynkeus has, and the project declares no fixtures (cases.fixtures in lynkeus.config.json)`);
+    if (!options.fixtures)
+      throw new Error(
+        config.fixtures
+          ? `${name} is a fixture, and what runs these steps started no fixtures server (cases.fixtures) for them`
+          : `${name} is not a step Lynkeus has, and the project declares no fixtures (cases.fixtures in lynkeus.config.json)`,
+      );
     const given = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;
@@ -1601,9 +1660,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const assert = async (value: StepValue): Promise<void> => {
     const params = (value ?? {}) as Record<string, unknown>;
     const matcher = matcherOf(params);
-    if (!matcher || typeof params.path !== 'string') throw new Error('assert needs a path and a matcher (equals, includes, gte, …)');
+    if (!matcher || typeof params.path !== 'string')
+      throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
     if (!options.fixtures) throw new Error('assert reads the backend through fixtures, and the project declares none');
-    const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher)));
+    const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)));
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
     const sent = withRefs({ ...rest, section: params.path.split('.')[0] });
@@ -1999,7 +2059,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   /** `between` runs before each look: what the app raises meanwhile (a passcode prompt) is cleared while it waits. */
   const waitForRequest = async (params: Record<string, unknown>, between?: () => Promise<void>): Promise<void> => {
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
-    const deadline = Date.now() + timeoutMs;
+    let deadline = Date.now() + timeoutMs;
+    let graced = false;
     const status = typeof params.status === 'number' ? params.status : undefined;
     while (true) {
       await between?.();
@@ -2010,6 +2071,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return;
       }
       if (Date.now() > deadline) {
+        // A match sent inside the time and still on its way counts once it answers: under load the answer, not the
+        // request, comes late. So does one the app sends while it is still busy with the action before (one look once
+        // it is quiet).
+        if (!graced) {
+          graced = true;
+          const d = await device();
+          const sent = events.some((e) => e.status === undefined && requestMatches({ ...e, status: 0 }, String(params.request)));
+          await (sent ? sleep(0) : d.idle({ quietMs: 300, timeoutMs: REQUEST_GRACE_MS }).catch(() => undefined));
+          if (sent) deadline = Date.now() + Math.min(timeoutMs, REQUEST_GRACE_MS * 3);
+          continue;
+        }
         const unforwarded = unforwardedNote(await device(), events);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
         const missed = other ? '' : await missedRequest(String(params.request), status);
@@ -2477,6 +2549,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   const app = async (name: string, value: StepValue): Promise<'skipped' | undefined> => {
     const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+    const objectTarget = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? objectTargetProblem(`app.${name}`, value) : undefined;
+    if (objectTarget) throw new Error(objectTarget);
     const d = await device();
     // An app in the background has no connection to answer with: the step that brings it back must still run.
     const lastSeq = () =>
@@ -4053,7 +4127,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         .filter(Boolean)
         .join('\n');
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
-    const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
+    const idle = warnings.filter((w) => /^mock (rule|hold|patch) .* never matched/.test(w));
     if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');
     // An in-app browser in front of the app on a device takes what the case reads; on FastSim, none is drawn.
     if (browsers.length)

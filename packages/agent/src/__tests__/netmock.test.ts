@@ -13,7 +13,52 @@ describe('netmock on a device', () => {
       await netmock({ action: 'clear' });
       await netmock({ method: 'GET', path: '/v1/eligibility', status: 201, body: {} });
       expect(mockFor('GET', 'https://api.example.test/v1/eligibility/')?.status).toBe(201);
+      // The exact path a request list shows, sent with an empty query.
+      await netmock({ action: 'clear' });
+      await netmock({ method: 'POST', path: '/v3/deposit_applications/', status: 202, body: {} });
+      expect(mockFor('POST', 'http://localhost:3006/api/v3/deposit_applications/?')?.status).toBe(202);
+      expect(mockFor('POST', 'http://localhost:3006/api/v3/deposit_applications?')?.status).toBe(202);
     });
+  });
+
+  it("matches a ^regex rule on the request's own path where the runtime's URL adds a slash to it, as React Native's does", async () => {
+    // React Native's URL appends a slash to a URL with no query or hash: its pathname of `/v3/user` is `/v3/user/`.
+    class RnUrl {
+      private readonly url: string;
+      constructor(url: string) {
+        this.url = url.endsWith('/') || url.includes('?') || url.includes('#') ? url : `${url}/`;
+      }
+      get pathname() {
+        return /https?:\/\/[^/]+(\/[^?#]*)?/.exec(this.url)?.[1] ?? '/';
+      }
+      get search() {
+        const q = /\?([^#]*)/.exec(this.url);
+        return q ? `?${q[1]}` : '';
+      }
+    }
+    const g = globalThis as { URL: unknown };
+    const before = g.URL;
+    g.URL = RnUrl;
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const { mockFor, pathOf } = require('../netmock') as typeof import('../netmock');
+        const { patchFor } = require('../netpatch') as typeof import('../netpatch');
+        const { trackRequests } = require('../requests') as typeof import('../requests');
+        const { host } = require('../registry') as typeof import('../registry');
+        trackRequests();
+        expect(pathOf('http://localhost:3006/api/v3/user')).toBe('/api/v3/user');
+        expect(pathOf('http://localhost:3006/api/v3/user?a=1#top')).toBe('/api/v3/user?a=1');
+        expect(pathOf('https://api.example.test')).toBe('/');
+        expect(pathOf('https://api.example.test?x=1')).toBe('/?x=1');
+        expect(pathOf('/relative/path')).toBe('/relative/path');
+        await host.get('netmock')!({ method: 'GET', path: '^/api/v3/user$', status: 200, body: {} });
+        expect(mockFor('GET', 'http://localhost:3006/api/v3/user')?.status).toBe(200);
+        await host.get('netpatch')!({ method: 'GET', path: '^/api/v3/user$', patch: { can_serve: 'no' } });
+        expect(patchFor('GET', 'http://localhost:3006/api/v3/user')?.patch).toEqual({ can_serve: 'no' });
+      });
+    } finally {
+      g.URL = before;
+    }
   });
 
   it("answers a matching request from its rule through React Native's XMLHttpRequest callbacks, and sends the rest", async () => {

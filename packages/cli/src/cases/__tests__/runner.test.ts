@@ -724,7 +724,10 @@ test("an interruption's unless reads what a step shows, not the route it waits f
     const { base, calls } = fakeApp();
     const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { what: Profile.ChangePin, timeoutMs: 50 }\n', 't.md');
     await runCase(c, { base, config: { ...config, interruptions }, fixtures });
-    assert.ok(calls.some((call) => call.method === 'press'), 'the interruption ran');
+    assert.ok(
+      calls.some((call) => call.method === 'press'),
+      'the interruption ran',
+    );
   }
   {
     const { base, calls } = fakeApp();
@@ -1209,6 +1212,40 @@ test('a request match tolerates the trailing slash added by Android HTTP stacks'
   );
 });
 
+test('a request step may name the query it expects, among other parameters, and a dynamic id with *', async () => {
+  const { queryHolds } = await import('../runner.js');
+  assert.equal(queryHolds('http://x/api/rates?from=ARS&to=USD&page=1', 'to=USD&from=ARS'), true);
+  assert.equal(queryHolds('http://x/api/rates?from=ARS', 'from=*'), true);
+  assert.equal(queryHolds('http://x/api/rates?from=ARS', 'from=BOB'), false);
+  assert.equal(queryHolds('http://x/api/rates', 'from=*'), false);
+  assert.equal(queryHolds('http://x/api/rates/?', ''), true);
+  // `**` asks for nothing more than the parts named; `*` inside a value stands for any text.
+  const board = 'http://x/api/leaderboard?window=7d&category=stocks&scope=following&page=2';
+  assert.equal(queryHolds(board, 'window=7d**'), true);
+  assert.equal(queryHolds(board, '**scope=following'), true);
+  assert.equal(queryHolds(board, 'window=alltime&category=stocks**'), false);
+  assert.equal(queryHolds(board, 'category=sto*&**'), true);
+  assert.equal(queryHolds(board, 'category=bonds*'), false);
+  const c = parseCase(
+    '---\nid: query\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/rates?to=USD", timeoutMs: 100 }\n  - app.see: { request: "POST /api/steps/*/complete/" }\n  - app.wait: { request: "GET /api/rates?to=BOB", timeoutMs: 100 }\n',
+    'query.md',
+  );
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { press: () => Promise<unknown> }).press = async () => {
+    requests.push({ id: requests.length + 1, method: 'GET', url: 'http://x/api/rates?from=ARS&to=USD', status: 200, startedAt: 0 });
+    requests.push({ id: requests.length + 1, method: 'POST', url: 'http://x/api/steps/stp_1A2B/complete/?', status: 200, startedAt: 0 });
+    return { x: 0, y: 0, mode: 'native' };
+  };
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'passed', 'passed', 'failed'],
+    report.steps.map((s) => s.error).join('\n'),
+  );
+  assert.match(report.steps[3]!.error!, /^no 2xx GET \/api\/rates\?to=BOB within 100 ms/);
+});
+
 test('a step waits only for requests started after the action before it began', async () => {
   const c = parseCase(
     '---\nid: req\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/points", timeoutMs: 400 }\n  - app.press: "#refresh"\n  - app.see: { request: "POST /api/points", timeoutMs: 200 }\n',
@@ -1253,6 +1290,44 @@ test('a seen request wants an answer: one with status 0 fails and says so, unles
   assert.match(report.steps[1]!.error!, /^GET \/v1\/feed\.json was requested but got no answer \(status 0: network error or aborted\); .*`answered: false`/);
 });
 
+test('a request wait that runs out lets a match on its way answer, and one the busy app sends once quiet count; one never answered is said sent, not missing', async () => {
+  const run = async (answerAfterMs: number | undefined, sendAfterMs = 0) => {
+    const c = parseCase(
+      '---\nid: slow\n---\nsteps:\n  - app.press: "#next"\n  - app.wait: { request: "POST /api/otp", status: 201, timeoutMs: 100 }\n',
+      'slow.md',
+    );
+    const { base, requests } = fakeApp();
+    const device = await base.device();
+    const press = device.press.bind(device);
+    // A loaded app: busy with the press until it has sent the request, and quiet only then (or when a look gives up).
+    let sendsAt = 0;
+    (device as unknown as { press: typeof press }).press = async (params) => {
+      const answer = await press(params);
+      sendsAt = Date.now() + sendAfterMs;
+      setTimeout(() => {
+        const sent: RequestRecord = { id: requests.length + 1, method: 'POST', url: 'http://x/api/otp', startedAt: Date.now() };
+        requests.push(sent);
+        if (answerAfterMs !== undefined) setTimeout(() => Object.assign(sent, { status: 201, ms: answerAfterMs }), answerAfterMs);
+      }, sendAfterMs);
+      return answer;
+    };
+    (device as unknown as { idle: (p?: { timeoutMs?: number }) => Promise<unknown> }).idle = (p) => {
+      const busy = Math.max(0, sendsAt + 20 - Date.now());
+      const waited = Math.min(busy, p?.timeoutMs ?? 3000);
+      return new Promise((resolve) => setTimeout(() => resolve({ idle: waited === busy, settled: waited === busy }), waited));
+    };
+    return runCase(c, { base, config, fixtures });
+  };
+  const answeredLate = await run(600);
+  assert.equal(answeredLate.steps[1]!.status, 'passed', answeredLate.steps[1]!.error);
+  const sentLate = await run(10, 1500);
+  assert.equal(sentLate.steps[1]!.status, 'passed', sentLate.steps[1]!.error);
+  const never = await run(undefined);
+  assert.equal(never.steps[1]!.status, 'failed');
+  assert.match(never.steps[1]!.error!, /^no 201 POST \/api\/otp within 100 ms; POST \/api\/otp was sent \d+ ms before the wait ended and had no answer yet/);
+  assert.doesNotMatch(never.steps[1]!.error!, /no request the app made matches/);
+});
+
 test('a request the press before did not cause is not waited for', async () => {
   const c = parseCase('---\nid: stale\n---\nsteps:\n  - app.type: { text: "x" }\n  - app.wait: { request: "GET /api/points", timeoutMs: 300 }\n', 'stale.md');
   const { base } = fakeApp();
@@ -1291,11 +1366,14 @@ test('a request wait no request matches names the closest the app made; a whole-
   assert.equal(subpathsGlob('POST /api/v3/loans*'), 'POST /api/v3/loans**');
   assert.equal(subpathsGlob('* /api/*/pin'), '* /api/**/pin');
   assert.equal(subpathsGlob('GET /api/**'), undefined);
-  const glob = await runCase(parseCase('---\nid: g\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api*", timeoutMs: 100 }\n', 'g.md'), {
-    base: fakeApp().base,
-    config,
-    fixtures,
-  });
+  const glob = await runCase(
+    parseCase('---\nid: g\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api*", timeoutMs: 100 }\n', 'g.md'),
+    {
+      base: fakeApp().base,
+      config,
+      fixtures,
+    },
+  );
   assert.match(
     glob.steps[1]!.error!,
     /^no 2xx GET \/api\* within 100 ms; `\*` stays in one path segment: GET \/api\*\* matches GET \/api\/points; no request the app made matches it, the closest: /,
@@ -3147,7 +3225,10 @@ test('app.call stores that expects a store field without naming the store fails 
     parseCase('---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false }, timeoutMs: 1 }\n', 's.md'),
     { base, config, fixtures },
   );
-  assert.match(ran.steps[0]!.error ?? '', /session\.loggedIn is undefined, expected false; stores without params: \{ name \}.*it observes none: read one with params: \{ name: <store> \}/);
+  assert.match(
+    ran.steps[0]!.error ?? '',
+    /session\.loggedIn is undefined, expected false; stores without params: \{ name \}.*it observes none: read one with params: \{ name: <store> \}/,
+  );
 });
 
 test('app.see checks a control is enabled or disabled, and refuses props without an event instead of passing', async () => {
@@ -3235,4 +3316,39 @@ test('a search swipe starts beside the controls, and a see whose search left the
   assert.equal(report.result, 'failed');
   assert.match(report.steps[0]!.error!, /scrolling to look for it left Services\.Apps \(now on TV\.Main\), so the search stopped there/);
   assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
+});
+
+test('a target written as an object is refused, dry or not, with the string it means', async () => {
+  const c = parseCase(
+    '---\nid: obj\n---\nsteps:\n  - app.wait: { target: { text: Perpetuals } }\n  - app.press: { target: { testId: buy } }\n  - app.see: { what: { label: x } }\n',
+    'obj.md',
+  );
+  const { base } = fakeApp();
+  const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
+  assert.deepEqual(
+    dry.steps.map((s) => s.error),
+    [
+      'app.wait target is a string, not an object ({"text":"Perpetuals"}): write target: "Perpetuals"',
+      'app.press target is a string, not an object ({"testId":"buy"}): write target: "#buy"',
+      'app.see what is a string, not an object ({"label":"x"}): write what: "#testId" or the text it shows',
+    ],
+  );
+  const ran = await runCase(c, { base, config, fixtures, continue: true });
+  assert.equal(ran.steps[0]!.status, 'failed');
+  assert.match(ran.steps[0]!.error!, /^app\.wait target is a string, not an object/);
+});
+
+test('assert takes contains as app.see does, for includes, and names every matcher when it has none', async () => {
+  const c = parseCase(
+    '---\nid: words\n---\nsetup:\n  - create_user: { as: u, name: "Ana Lima" }\nsteps:\n  - assert: { user: u, path: name, contains: "Lima" }\n  - assert: { user: u, path: name, contains: "Silva" }\n  - assert: { user: u, path: name, has: "Ana" }\n',
+    'words.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'passed', 'failed', 'failed'],
+  );
+  assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
+  assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent$/);
 });

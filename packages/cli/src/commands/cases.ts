@@ -43,7 +43,7 @@ import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
-import { compareWithLastPass, describeEventChanges, describeFlapping } from '../knowledge/eventChanges.js';
+import { compareWithLastPass, describeEventChanges, describeFlapping, type ErrorHosts, offlineHosts } from '../knowledge/eventChanges.js';
 import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
@@ -348,6 +348,20 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   if (report.nativeRequests?.length) lines.push(`— ${NATIVE_REQUESTS_HEAD}:`, ...report.nativeRequests.map((h) => `    ${h}`));
   if (report.warnings?.length) lines.push(...report.warnings.map((w) => `⚠ ${w}`));
   return lines.join('\n');
+};
+
+/**
+ * Said when a run starts more hosts at once than the machine has cores: past about one per core, more jobs make no run
+ * faster, only each case slower and more of them in need of a second attempt (measured on a 10-core machine, two
+ * targets with jobs 12 took as long as with jobs 8, and one target after the other beat both at once). A filmed host
+ * also encodes its film, and takes about four times the share: on the same machine 138 filmed cases failed 13 at jobs
+ * 8, needed second attempts for 7 at jobs 4, and none at jobs 2.
+ */
+export const hostsLoadNote = (hosts: number, targets = 1, cores = os.availableParallelism(), filming = false): string | undefined => {
+  const most = filming ? Math.max(1, Math.floor(cores / 4)) : cores;
+  if (hosts <= most) return undefined;
+  const per = filming ? 'a filmed host per four cores (each also encodes its film)' : 'about one host per core';
+  return `⚠ ${hosts} ${filming ? 'filmed ' : ''}hosts at once on ${cores} cores: past ${per} more jobs add no speed, only slower cases and more second attempts; keep jobs${targets > 1 ? ' × targets' : ''} at ${most} or below${targets > 1 ? `, jobs ${Math.max(1, Math.floor(most / targets))} here, or run the targets one after the other` : ''}`;
 };
 
 /** The share of the machine's CPU that sat idle over the next 300 ms. */
@@ -957,6 +971,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Each case's last attempt as the run folder keeps it, to compare with its last pass.
   const lastLines = new Map<string, RunCase>();
   let eventChanges: RunEventChange[] = [];
+  // Whose failed requests count as errors: on FastSim, which reaches only this machine, another host's unanswered is none.
+  const errorHosts = (target: string | undefined): ErrorHosts => ({
+    own: backendHosts(ctx.config.apiUrl),
+    ignore: ctx.config.cases?.ignoreErrorHosts,
+    ...(target?.startsWith('fastsim') ? { offline: true } : {}),
+  });
+  let offlineNote: string | undefined;
   const flapped = new Map<string, number>();
   // A line the report cannot take (a frame named outside the run folder) leaves the whole upload to the end, not the run.
   const addLive = (line: Parameters<LiveRun['add']>[0]) => {
@@ -1002,6 +1023,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
+  let loadNote: string | undefined;
   // An app on a device relaunched to load newer source, said again with the summary.
   let staleJs: string | undefined;
   let freshJs: Promise<boolean> | undefined;
@@ -1025,6 +1047,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       );
     const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts;
     const headlessHosts = startsHeadless(hostCommand);
+    // Beside other targets the run over all of them says it, for all their hosts at once.
+    loadNote = !as.target && hostCommand && !dry ? hostsLoadNote(jobs, 1, undefined, !!ctx.flags.video) : undefined;
+    if (loadNote) ctx.err(loadNote);
     if (hostPerJob)
       ctx.err(
         jobs > 1
@@ -1620,9 +1645,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           target,
           [...lastLines.values()],
           { at: out.current.startedAt, commit: out.current.git?.commit },
-          { own: backendHosts(ctx.config.apiUrl), ignore: ctx.config.cases?.ignoreErrorHosts },
+          errorHosts(target),
           flapped,
         );
+      if (target?.startsWith('fastsim')) {
+        const off = offlineHosts([...lastLines.values()], errorHosts(target));
+        if (off.hosts.length)
+          offlineNote = `· ${off.cases} case${off.cases === 1 ? '' : 's'} asked hosts off this machine, which FastSim does not reach by design (${off.hosts.slice(0, 4).join(', ')}${off.hosts.length > 4 ? ` and ${off.hosts.length - 4} more` : ''}): not counted as new errors; mock one (app.mock) where a screen needs its answer`;
+      }
       out.finish({
         platform: seen?.platform,
         native: seen?.native,
@@ -1702,6 +1732,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const freshChanges = verbose ? changeLines : changeLines.filter((c) => !saidBefore(ctx.root, changeKey(c.line)));
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
+    ...(loadNote ? [loadNote] : []),
     ...(copiesNote ? [copiesNote] : []),
     ...(nativeHttp ? [`⚠ ${httpKnown ? knownLine(nativeHttp) : nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
@@ -1748,6 +1779,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     }),
     ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
     ...describeFlapping(flapped),
+    ...(offlineNote ? [offlineNote] : []),
     ...(knownChanges.length
       ? [
           `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
@@ -2212,7 +2244,10 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     const own = declaredTargets(c.meta, undefined);
     return Array.isArray(own) ? own : undefined;
   };
-  return runOnTargets(ctx, {
+  // Targets run side by side: their hosts load the machine together.
+  const loadNote = hostsLoadNote(jobs * hostTargets.length, hostTargets.length, undefined, !!ctx.flags.video);
+  if (loadNote) ctx.err(loadNote);
+  const result = await runOnTargets(ctx, {
     targets,
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
     ...(declared ? { declared: true } : {}),
@@ -2226,6 +2261,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
   });
+  return loadNote && result.text ? { ...result, text: `${result.text}\n${loadNote}` } : result;
 };
 
 export const caseCommands = [
