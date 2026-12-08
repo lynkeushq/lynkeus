@@ -163,6 +163,7 @@
 
 ### Fixed
 
+- `case impact` no longer counts a case for a changed string when the case names, exactly, another key's text that differs from it only in letter case ("Account Summary" beside a changed "Account summary"). Text checks still ignore case; a case written in the changed text's own casing still counts.
 - A press lost on a busy screen no longer fails the case silently at the next route wait: when an `app.wait` for a route times out right after a press, and since that press the app went to no screen and sent only `GET` requests, Lynkeus presses the target once more and waits again, with a warning naming the lost press. If that fails too, the error says the press changed nothing.
 - `app.see` with `testId` and `text`, `enabled` or `value`, on a testID several elements carry, reads the first one in view (not covered) instead of the first in the tree, which could be scrolled away and said `says ""` while the listing showed the right text. The warning says which one it read (`nth`).
 - `case coverage` no longer counts a screen as walked when the only case naming it fails before reaching it (a failing `app.wait` for it). `case run` keeps a failing case's record in `.lynkeus/seen` with the step it failed at, and coverage counts only what that case reached before it; such screens are listed apart (`failing` in `--json`).

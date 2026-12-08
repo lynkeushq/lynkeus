@@ -85,7 +85,11 @@ export type StringNarrowing = {
   /** The changed files to trace through imports instead: each narrowed table replaced by the files that name its changed keys. */
   files: SourcePath[];
   /** The old and new text of every changed string, for the cases that check one. */
-  texts: { text: string; file: SourcePath; alsoShownBy?: string[] }[];
+  /**
+   * The old and new text of every changed string, for the cases that check one. `caseTwins` are other keys' texts that
+   * differ from it only in letter case: a case naming one of them exactly names that key, not this one.
+   */
+  texts: { text: string; file: SourcePath; alsoShownBy?: string[]; caseTwins?: string[] }[];
   /** The files reached only because they show a changed string: their screens' cases count only if they name it. */
   showing: SourcePath[];
   /** testIDs on the elements that show a changed key, for the cases that find them by id. */
@@ -263,12 +267,24 @@ export const narrowStringTables = async (
       });
       return found.length ? found : undefined;
     };
+    // Another key's text that differs only in letter case ("Account Summary" beside "Account summary"), named in the app.
+    const caseTwins = (text: string): string[] | undefined => {
+      const twins = [
+        ...new Set(
+          after
+            .filter((e) => e.value !== text && normalize(e.value) === normalize(text) && !changedKeys.has(shown(e.key)) && naming_(e.key).length > 0)
+            .map((e) => e.value),
+        ),
+      ];
+      return twins.length ? twins : undefined;
+    };
     const pushTexts = () => {
       for (const c of changes)
         for (const t of [c.before, c.after]) {
           if (!t?.trim()) continue;
           const also = alsoShown(t);
-          texts.push({ text: t, file, ...(also ? { alsoShownBy: also } : {}) });
+          const twins = caseTwins(t);
+          texts.push({ text: t, file, ...(also ? { alsoShownBy: also } : {}), ...(twins ? { caseTwins: twins } : {}) });
         }
     };
     let unnamed: StringChange | undefined;
@@ -362,10 +378,12 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
             .map((string) => ({ string, step: s.verb!, at }))
         : [],
     );
+    // A string written exactly as another key's text, which differs from a changed one only in letter case, checks that key.
+    const twinOf = (t: (typeof texts)[number], string: string) => !!t.caseTwins?.includes(string.replace(/^["']|["']$/g, '').trim());
     const exact = texts
-      .map((t) => ({ t, by: named.find(({ string }) => icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
+      .map((t) => ({ t, by: named.find(({ string }) => !twinOf(t, string) && icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
       .find((h) => h.by);
-    const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string }) => mentionsText(string, t.text)) })).find((h) => h.by);
+    const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string }) => !twinOf(t, string) && mentionsText(string, t.text)) })).find((h) => h.by);
     if (hit?.by)
       out.push({
         case: c,

@@ -449,3 +449,25 @@ test('a changed JSON translation no file imports reaches the cases naming its ol
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a case naming another key whose text differs from the changed one only in letter case is not counted for it', async () => {
+  const strings = (title: string) => `export const strings = {\n  card: { title: '${title}' },\n  home: { title: 'Account Summary' },\n};\n`;
+  const app = graph(
+    { 'src/strings.ts': [], 'src/Card.tsx': ['src/strings.ts'], 'src/Home.tsx': ['src/strings.ts'] },
+    { Card: 'src/Card.tsx', Home: 'src/Home.tsx' },
+  );
+  const screens = { 'src/Card.tsx': '<Text>{strings.card.title}</Text>', 'src/Home.tsx': '<Text>{strings.home.title}</Text>' };
+  const narrowed = await narrowStringTables(
+    ['src/strings.ts'],
+    app,
+    reading({ ...screens, 'src/strings.ts': strings('Account overview') }, { 'src/strings.ts': strings('Account summary') }),
+  );
+  assert.deepEqual(narrowed.texts.find((t) => t.text === 'Account summary')?.caseTwins, ['Account Summary']);
+  const home = kase('home', [{ verb: 'app.see', value: 'Account Summary' }]);
+  const card = kase('card', [{ verb: 'app.see', value: 'Account summary' }]);
+  const impact = withTextCases(impactOf([], coverageOf([home, card], ['Card', 'Home'])), [home, card], narrowed.texts);
+  assert.deepEqual(
+    impact.cases.map((c) => c.id),
+    ['card'],
+  );
+});
