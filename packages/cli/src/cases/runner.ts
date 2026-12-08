@@ -193,7 +193,7 @@ export type StepReport = {
   route?: string;
   /** On a failed `app.see` or `app.wait` for a target: the whole listing, the scrolls made and what the target was last seen as. */
   looked?: RunLooked;
-  /** Where its time went, in ms (see `RunStepPhase`); what is left of `ms` is the runner's own work. */
+  /** Where its time went, in ms (see `RunStepPhase`); `other` is what the runner's own work took of `ms`. */
   phases?: Partial<Record<StepPhase, number>>;
 };
 
@@ -368,10 +368,15 @@ export const newSince = (before: AppEvent[], now: AppEvent[]): AppEvent[] => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The phases a step spent time in, in the order they happen; none when it spent none. */
-const phased = (phases: Partial<Record<StepPhase, number>>): Pick<StepReport, 'phases'> => {
-  const spent = Object.entries(phases).filter(([, ms]) => ms > 0);
-  return spent.length > 0 ? { phases: Object.fromEntries(spent) } : {};
+/**
+ * The phases a step spent time in, in the order they happen; none when it spent none. What they leave of the step's
+ * `ms` is `other` (the runner's own reads between them), so they add up to it.
+ */
+export const phased = (phases: Partial<Record<StepPhase, number>>, ms: number): Pick<StepReport, 'phases'> => {
+  const spent = Object.entries(phases).filter(([, t]) => t > 0);
+  if (spent.length === 0) return {};
+  const other = ms - spent.reduce((sum, [, t]) => sum + t, 0);
+  return { phases: Object.fromEntries(other > 0 ? [...spent, ['other', other]] : spent) };
 };
 
 /** How a case's warnings start for a frame that shows something other than the app; `evidence` lists them. */
@@ -3934,7 +3939,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (commitBefore && pressedCommit !== undefined && pressedCommit > commitBefore.commit) commitBefore = { ...commitBefore, commit: pressedCommit };
       await unshapedMock();
       if (step.verb.startsWith('app.') || config.macros?.[step.verb]) await timed('events', () => collect(steps.length + 1));
-      const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms: Date.now() - t0, ...phased(phases) };
+      const ms = Date.now() - t0;
+      const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms, ...phased(phases, ms) };
       steps.push(done);
       const slow = slowTargetNote(done);
       if (slow) warn(slow);
@@ -3971,7 +3977,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!failed && !why) sought = soughtBy(filledValues.has(step) ? { ...step, value: filledValues.get(step)! } : step);
       failed = true;
       if (index < setupLength) setupFailed = true;
-      const broke: StepReport = { step: text, status: 'failed', ms: Date.now() - t0, error: message, ...phased(phases) };
+      const ms = Date.now() - t0;
+      const broke: StepReport = { step: text, status: 'failed', ms, error: message, ...phased(phases, ms) };
       lookedScreen = undefined;
       const looked = await lookedAfter(step);
       // A see or wait has just read the screen; a press or a type reads it once more, only when it fails. LogBox is

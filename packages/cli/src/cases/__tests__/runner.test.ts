@@ -20,6 +20,7 @@ import {
   newSince,
   pathMatches,
   phaseNote,
+  phased,
   slowTargetNote,
   type Prepared,
   preparable,
@@ -558,18 +559,23 @@ test('each step says where its time went, a macro summing its steps, and a slow 
   const [press, see, again] = report.steps;
   // In the order they happen; marks and target take no time against a stand-in app that answers at once.
   assert.deepEqual(
-    Object.keys(press?.phases ?? {}).filter((p) => p !== 'marks' && p !== 'target'),
+    Object.keys(press?.phases ?? {}).filter((p) => p !== 'marks' && p !== 'target' && p !== 'other'),
     ['action', 'settle'],
   );
   assert.ok((press?.phases?.settle ?? 0) >= 25, JSON.stringify(press?.phases));
   assert.ok(
-    Object.keys(see?.phases ?? {}).every((p) => p === 'marks' || p === 'look'),
+    Object.keys(see?.phases ?? {}).every((p) => p === 'marks' || p === 'look' || p === 'other'),
     JSON.stringify(see?.phases),
   );
   // Two presses, each settling for at least 25 ms, under the one step.
   assert.ok((again?.phases?.settle ?? 0) >= 50, JSON.stringify(again?.phases));
-  const sum = Object.values(press?.phases ?? {}).reduce((a, b) => a + b, 0);
-  assert.ok(sum <= (press?.ms ?? 0), `${sum} > ${press?.ms}`);
+  // What the phases leave of the step is `other`: they add up to its ms.
+  for (const step of [press, see, again].filter((s) => s?.phases)) {
+    const sum = Object.values(step?.phases ?? {}).reduce((a, b) => a + b, 0);
+    assert.equal(sum, step?.ms, JSON.stringify(step));
+  }
+  assert.deepEqual(phased({ action: 45, target: 3221, settle: 12, marks: 0 }, 5237), { phases: { action: 45, target: 3221, settle: 12, other: 1959 } });
+  assert.deepEqual(phased({}, 40), {});
   assert.equal(phaseNote({ ms: 120, phases: { action: 100 } }), '');
   assert.equal(phaseNote({ ms: 548, phases: { target: 66, action: 420, settle: 62 } }), ': target 66 · action 420 · settle 62');
 });
