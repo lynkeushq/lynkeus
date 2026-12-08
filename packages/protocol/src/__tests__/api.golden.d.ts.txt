@@ -497,7 +497,7 @@ export type RunBackendSpan = {
     error?: string;
     attributes?: Record<string, string | number | boolean>;
 };
-export type RunStepPhase = 'marks' | 'target' | 'action' | 'settle' | 'wait' | 'look' | 'events' | 'relaunch';
+export type RunStepPhase = 'marks' | 'target' | 'action' | 'settle' | 'wait' | 'look' | 'events' | 'relaunch' | 'other';
 export type RunStep = {
     step: string;
     status: RunStepStatus;
