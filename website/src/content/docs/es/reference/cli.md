@@ -677,7 +677,7 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 
 | Argumento | Qué es |
 |---|---|
-| `route` | Opcional. `'GET /path'`. Una ruta sin método coincide con cualquier método. |
+| `route` | Opcional. `'GET /path'`. Una ruta sin método coincide con cualquier método. Si empieza con `^` es una expresión regular; una que termina en `$` sin `^` adelante se rechaza. |
 
 | Opción | Qué hace |
 |---|---|

@@ -259,16 +259,16 @@ Waits for something. The value decides for what.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `target` | route or target | | What to wait for. |
+| `target` | route or target | | What to wait for, written as a string (`"#buy"`, `"Perpetuals"`). An object here (`{ text: "Perpetuals" }`) is refused with the string to write. |
 | `within` | target | | Among several matches, take the one nearest this target. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
-| `gone` | boolean | `false` | Wait until it leaves the screen. |
+| `gone` | boolean | `false` | Wait until it leaves the screen. For a route, until it is no longer the screen in front (nor a navigator that screen sits in): a screen left below another in a stack has gone. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
 | `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or an object: `{ testId }`, or `{ text, nth? }` with `nth` counted from 0. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. A dotted name such as `Welcome.Main` is always a route, and the screen on show counts as a known route even before a crawl writes the route map. `gone` cannot be combined with it. |
 | `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. The swipe goes straight up or down the page and starts off any carousel. A target on another page of a horizontal pager (tabs swiped sideways, a carousel of slides) is looked for down this page first, since the same control may be further down it; then the pager is dragged a page at a time towards the target, up to 10 pages. When that does not bring it, the step fails with a note to open that page first. |
-| `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. A `?` part names parameters the request's query must hold, in any order and among others: `GET /api/rates?to=USD` meets `/api/rates?from=ARS&to=USD`, and `to=*` takes any value. |
+| `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. A `?` part names parameters the request's query must hold, in any order and among others: `GET /api/rates?to=USD` meets `/api/rates?from=ARS&to=USD`, `to=*` takes any value, and a `*` inside one stands for any text (`window=7d*`). A `**` in the query asks for nothing more than the parameters named. |
 | `status` | number | any 2xx | With `request`: the status the answer must have. |
-| `timeoutMs` | number (ms) | `10000` | Give up after this long, on the wall clock. On Lynkeus FastSim the app's own clock runs ahead while it animates or sleeps; a wait no longer runs out after a few hundred real milliseconds there. |
+| `timeoutMs` | number (ms) | `10000` | Give up after this long, on the wall clock. On Lynkeus FastSim the app's own clock runs ahead while it animates or sleeps; a wait no longer runs out after a few hundred real milliseconds there. A request wait that runs out still takes a match that was sent in time and is waiting for its answer, and gives an app still busy with the step before up to 3 s to go quiet and send it, which a loaded machine needs. |
 
 On a simulator or emulator, a wait for a route also lets the new screen finish arriving: a native transition draws nothing React renders, so the step ends once the app has gone 0.5 s without rendering. A screen that keeps rendering in place, such as a balance that counts up, ends it once every element has stayed where it was for that long and nothing is loading. Either way the wait stops after 8 s.
 
@@ -526,6 +526,8 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 `app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`.
 
+A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
+
 `times` is how many requests the rule answers, a whole number from 1. Leave it out for a rule that answers every matching request. `times: 0` is refused, in a run and in `--dry-run`, because such a rule would answer nothing. A rule that never matched is named after the run with the likely reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request.
 
 A rule a case sets lasts until the case ends, on every target: an app reset inside the case, such as a sign-in macro that calls the app's `reset`, keeps it. Each case starts and ends with no rules. (A rule set by hand with `lynkeus mock` is still dropped by an app reset on a host unless it is `--sticky`.)
@@ -544,7 +546,7 @@ To change one field of a real answer and keep the rest, patch it. The request re
 - app.mock: { route: "GET /api/user", patch: { data: { limits: { daily: 0 } } }, times: 1 }
 ```
 
-Objects merge key by key, so a nested field is reached by nesting. Any other value, a list or `null` included, replaces what was there. The server's status and headers stay. A patch cannot go with `status`, `body`, `delay`, `lost`, `hold` or `release`. The agent applies it inside the app, wherever it runs (a device, FastSim, the headless host), so it needs `lynkeus-agent` 0.7.7 or later; an older agent answers that it predates `mock --patch`. A request a patch changed is marked `patched` in the request log. A patch that matched requests and changed none (the answer was not a JSON object, or a mock had answered it) is a warning after the case, with the reason; one that never matched is reported as any other rule is.
+Objects merge key by key, so a nested field is reached by nesting. Any other value, a list or `null` included, replaces what was there. The server's status and headers stay. A patch cannot go with `status`, `body`, `delay`, `lost`, `hold` or `release`. The agent applies it inside the app, wherever it runs (a device, FastSim, the headless host), so it needs `lynkeus-agent` 0.7.7 or later; an older agent answers that it predates `mock --patch`. A request a patch changed is marked `patched` in the request log. A patch that matched requests and changed none (the answer was not a JSON object, or a mock had answered it) is a warning after the case, with the reason; one that never matched is reported as any other rule is. Both are said under the case's line in `case run --on`, and a patch that never matched is among the reasons of a failure.
 
 To keep a loading state on screen, hold the request, check the screen, then release it:
 
@@ -629,7 +631,7 @@ Reads the backend through the `inspect` fixture (or the one named in `cases.insp
 | `near: x` | Is a number within 0.01 of `x`. |
 | `gte: x` | Is a number greater than or equal to `x`. |
 | `lte: x` | Is a number less than or equal to `x`. |
-| `includes: x` | Contains `x` as text. For a list: some item contains it. |
+| `includes: x` | Contains `x` as text. For a list: some item contains it. `contains: x`, the word `app.see` uses, means the same. |
 | `matches: "regex"` | Matches the regular expression. A list or an object is matched as its JSON (`["usd","eur"]`, `{"state":"approved"}`). |
 | `present: true` | Exists. |
 | `absent: true` | Does not exist. |

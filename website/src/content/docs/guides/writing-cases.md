@@ -409,6 +409,8 @@ More jobs are not always faster, because every job's app talks to the same backe
 
 The machine has a limit of its own. Each FastSim or headless host keeps about one core busy, so once the hosts at once (jobs times the host targets in `--on`) outnumber the cores, more jobs only make each case slower and send more of them to a second attempt. `case run` warns when a run starts more hosts than the machine has cores, and says the jobs that fit. Two targets at once can also take longer than the same two one after the other.
 
+Filming cuts that limit further: a filmed host also encodes its film, and takes about four cores. On a 10-core machine, 138 cases filmed with `evidence` failed 13 at jobs 8, sent 7 to a second attempt at jobs 4, and passed all at jobs 2, where the same suite passed at jobs 10 unfilmed. `evidence` and `case run --video` warn past one filmed host per four cores, and `evidence` says it in its own answer.
+
 ### Watch a long run
 
 A run of many cases says where it is. In a terminal a status line stays under the output: cases done and failed, the time spent and left, and what each job is running and in which numbered section. From another terminal, or after the run, `npx lynkeus case status` says the same; `--progress json` prints the events on stdout and `--progress none` turns the line off. See [Progress](/reference/cli/#progress).

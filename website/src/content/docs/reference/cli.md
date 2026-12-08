@@ -720,7 +720,7 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 
 | Argument | Meaning |
 |---|---|
-| `route` | Optional. `'GET /path'`. A bare path matches any method. The path matches when the request's path contains it, or as a regular expression when it starts with `^`. |
+| `route` | Optional. `'GET /path'`. A bare path matches any method. The path matches when the request's path contains it, or as a regular expression when it starts with `^`. A route that ends in `$` without a leading `^` is refused. |
 
 | Flag | Default | Meaning |
 |---|---|---|
