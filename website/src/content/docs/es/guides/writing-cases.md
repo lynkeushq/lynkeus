@@ -324,6 +324,10 @@ Sin archivos, corre todos los `.md` de la carpeta de casos, salvo `README.md`, `
 
 La respuesta es corta a propósito. Un caso que pasa ocupa una línea. Uno que falla dice en qué paso (`failed at step 4 of 6`), con su error, la pantalla en ese momento, las peticiones que fallaron, quedaron sin respuesta o eran simuladas, y el motivo. De la pantalla muestra lo que podrías nombrar en una comprobación: las filas de una lista se cuentan en lugar de repetirse, y los testIDs y controles van antes que los textos. Con `--verbose` aparece todo; `cases.jsonl` y `--json` lo guardan siempre completo.
 
+Mientras escribes un caso, para ver cómo está la pantalla a mitad de camino agrega `app.dump` en ese punto. La corrida muestra la pantalla completa debajo del caso, junto con las peticiones que hizo la app desde ahí, y el caso sigue y puede pasar: no hace falta provocar un fallo para verla. Además no se desplaza, así que no cierra la hoja que querías mirar. Con `app.dump: { points: true }` también ves el centro de cada elemento, útil para arrastrar con `from` y `to`. Cuando el caso esté listo, sácalo: no comprueba nada.
+
+Antes de armar el bundle o levantar un host, `case run` lee todos los casos. Si encuentra un paso que no puede correr, una clave que un paso no lee o un alias que ningún paso crea, se detiene en menos de un segundo y lista todos los problemas juntos.
+
 ### Reintentos
 
 Un caso que falla se ejecuta una vez más antes de contarse como fallido. Si pasa en el segundo intento, el resumen lo dice: `⚠ passed on retry`. `--once` quita esa segunda oportunidad. Qué hacer con los casos que pasan a veces está en [tests intermitentes](/es/guides/flaky-tests/).
@@ -436,6 +440,8 @@ Con `--host`, si el host muere a mitad de la ejecución o su app deja de contest
 **`no cases under cases`.** No hay casos en la carpeta configurada. `cases.dir` en `lynkeus.config.json` dice dónde buscar.
 
 **Un caso que cambia de usuario sigue mostrando datos del primero.** Entrar como otra persona con un enlace de dev-login, o iniciar sesión dos veces en el mismo caso, puede dejar en la app el estado del usuario anterior: pantallas en caché, ajustes guardados, un flujo a medio terminar. Empieza el caso con `app.relaunch` (el almacenamiento se conserva) o con el comando de reset de la propia app (`app.call: { command: reset }`) antes del enlace, y comprueba en pantalla el nombre del nuevo usuario antes de seguir.
+
+**Un `app.swipe` pasa con la advertencia `changed nothing` y el paso siguiente falla.** La pantalla quedó idéntica después del arrastre: el dedo cayó sobre algo que no responde a ese gesto, como un slider con la perilla en otro lugar o un paginador que ya está en la última página. Agrega antes `app.dump: { points: true }`, fíjate dónde está la perilla y arrástrala con `from` y `to`.
 
 **Los casos viven en otro repositorio.** `LYNKEUS_CONFIG` nombra un segundo archivo de configuración que se lee encima del de la app; las rutas bajo su clave `cases` son relativas a ese archivo.
 

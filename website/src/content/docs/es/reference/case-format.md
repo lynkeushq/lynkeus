@@ -102,6 +102,14 @@ Hay cuatro familias de verbos:
 | `exec` | Ejecuta un comando de shell. |
 | cualquier otro nombre | Es un **fixture**: Lynkeus se lo envía al comando declarado en `cases.fixtures`. |
 
+`case run` revisa todos los casos que le pasaste antes de armar el bundle o levantar un host, igual que `--dry-run`. Si alguno tiene un paso que no puede correr (un verbo que Lynkeus no tiene, una clave que el paso no lee, una condición `on:` desconocida, o un alias como `{{v.name}}` o `user: v` que ningún paso del caso crea con `as:`), no corre ninguno: contesta en menos de un segundo con cada problema de cada caso en su propia línea. Antes, cada uno de esos errores aparecía recién a mitad de una corrida, de a uno.
+
+```text
+✗ nothing run: 2 problem(s) found before starting any host; fix them and run again
+  cases/pago.md (pago) step 4 app.wait target: #listo, brillo: true: wait has no brillo
+  cases/pago.md (pago) app.see text: {{v.name}} reads alias 'v', which no step creates: add `as: v` to the step that creates it
+```
+
 ## Objetivos
 
 Muchos verbos reciben un **objetivo**: el elemento sobre el que actúan. Se escribe de cuatro formas.
@@ -222,6 +230,8 @@ Arrastra el dedo.
 
 En un dispositivo, después de un `app.swipe` el caso espera a que la pantalla deje de moverse. Un paginador sigue en movimiento después de que el dedo se levanta, y se tragaría un arrastre enviado durante esa inercia.
 
+Si después del arrastre la pantalla queda idéntica (ningún elemento se movió, ningún texto cambió y, en FastSim, la app no volvió a dibujar nada), el paso pasa pero deja una advertencia que la respuesta muestra aunque el caso pase. Pasa en un dispositivo y en Lynkeus FastSim; en headless no, porque ahí nada se desplaza. Casi siempre significa que el dedo cayó sobre algo que no responde a ese gesto: un slider cuya perilla está en otro lado, un paginador que ya está en su última página. Con [`app.dump: { points: true }`](#appdump) ves el centro de cada elemento y puedes arrastrar con `from` y `to`.
+
 ### `app.wait`
 
 Espera. Según el valor, espera un tiempo fijo, una ruta, un elemento o una petición.
@@ -244,7 +254,8 @@ Con una ruta o un objetivo:
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `target` | ruta u objetivo | obligatorio | Lo que se espera, siempre como texto (`"#buy"`, `"Perpetuals"`). Un elemento también como `testId`. Si le pasas un objeto (`{ text: "Perpetuals" }`), el paso se rechaza y el error dice qué texto escribir. |
+| `target` | ruta u objetivo | obligatorio | Lo que se espera, como texto (`"#buy"`, `"Perpetuals"`). Un elemento también como `testId`. Si le pasas un objeto, se toman sus claves como si fueran del paso: `target: { text: "Perpetuals" }` equivale a `text: "Perpetuals"`. Solo un objeto con otras claves se rechaza, y el error dice qué texto escribir. |
+| `contains` | booleano | `false` | Espera una parte de un texto o de un testID, como `contains` en `app.see`: `{ text: "CONFIRMAR", contains: true }` se cumple con un botón que dice "CONFIRMAR PAGO". Espera hasta `timeoutMs` y solo se desplaza con `scroll: true`. Con `gone: true` espera a que no quede ninguno. |
 | `within`, `nth` | | | Eligen entre varias coincidencias. |
 | `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Si el objetivo está en otra página de un paginador (pestañas que se pasan de lado, un carrusel), primero se recorre la página actual y después se arrastra el paginador de a una página hacia el objetivo, hasta 10 veces; si así no aparece, el paso falla y avisa que hay que abrir esa página primero. |
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. Con una ruta, alcanza con que ya no sea la pantalla de adelante ni el navegador que la contiene: si quedó debajo de otra en una pila, ya se fue. |
@@ -312,8 +323,23 @@ Dos comportamientos que conviene conocer:
 - Ahí no cuenta lo que una persona no puede ver: un elemento tapado por una vista que la app no lista (un encabezado, una vista nativa) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
 - Distinto es el caso de un elemento que tiene encima un control que la app sí lista, por ejemplo un pressable transparente sobre una tarjeta. Se sigue viendo, así que el paso pasa. Eso sí, las advertencias del caso dicen qué lo tapa (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), porque un toque ahí caería en ese control.
 - Una clave que el paso no lee es un error, tanto al correr como en `--dry-run`. Antes, `app.see: { testId: continue-button, disabled: true }` pasaba con el botón activo o inactivo; ahora falla con `app.see has no disabled`. Lo mismo `props` (o `sdk`) sin `event`: `app.see: { testId: continue-button, props: { disabled: true } }` antes no comprobaba nada. El estado de un control se mira con `enabled`, por ejemplo `app.see: { testId: continue-button, enabled: false }`, y `app.wait: { target: "#continue-button", enabled: true }` espera a que el control esté, esté activo y reciba toques. `app.event` hace lo mismo con lo que no sea `name`, `props`, `sdk`, `absent` o `timeoutMs`.
-- Para buscar, el paso desliza por una franja de la ventana donde ni el comienzo ni el final del gesto caen sobre un control o una lista que se mueve de costado, así el arrastre no se toma como un toque sobre una tarjeta. Si aun así la búsqueda saca a la app de la pantalla (otra ruta, o se cerró la hoja en la que buscaba), el paso falla ahí mismo y dice adónde fue: `scrolling to look for it left Services.Apps (now on TV.Main), so the search stopped there`. `app.press` se detiene igual.
+- Para buscar, el paso desliza por una franja de la ventana donde ni el comienzo ni el final del gesto caen sobre un control o una lista que se mueve de costado, así el arrastre no se toma como un toque sobre una tarjeta. Si aun así la búsqueda saca a la app de la pantalla (otra ruta, o se cerró la hoja en la que buscaba), el paso falla ahí mismo y dice adónde fue. El mensaje empieza por `scroll: false`, para que siga a la vista aunque el resumen corte la línea: ``scrolling to look for it left Services.Apps (`scroll: false` keeps the step on it: the step then reads only what is in view, or scroll inside it with app.swipe first); now on TV.Main, so the search stopped there``. `app.press` se detiene igual.
+- Si varios elementos comparten un `testID` (las filas de una lista, por ejemplo), un paso que lee uno de ellos con `text`, `enabled` o `value` lee el primero. El caso lo advierte, y si el paso falla el error también lo dice: `(2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Para leer otro, agrega `nth`.
 - La búsqueda con desplazamiento se rinde tras dos deslizamientos seguidos que no mueven nada. Así, una pantalla que no se desplaza, o en la que solo cambia un contador o un carrusel que avanza solo, no recibe decenas de deslizamientos antes de que el paso falle.
+
+### `app.dump`
+
+Muestra la pantalla tal como está en ese paso y el caso sigue. Sirve mientras escribes un caso: ves qué hay a mitad de un flujo sin tener que hacerlo fallar ahí.
+
+```yaml
+- app.press: "#deposit-button"
+- app.dump
+- app.dump: { points: true }   # agrega el centro de cada elemento como @x,y
+```
+
+La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado: el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
+
+Antes, la única forma de ver esa pantalla era un `app.see` de un texto inexistente (`"__dump__"`): una corrida fallida y una búsqueda con desplazamiento cada vez.
 
 ### `app.nav`
 
@@ -541,7 +567,7 @@ Los **fixtures** son los datos de prueba que un caso prepara en el backend: un u
 | Parámetro | Qué hace |
 |---|---|
 | `as` | Guarda la respuesta bajo ese alias. No se envía al servidor. |
-| los nombres declarados en `cases.refs` | Se reemplazan por el campo correspondiente del alias que nombran. Ver [Configuración](/es/reference/configuration/#casesrefs). |
+| los nombres declarados en `cases.refs` | Se reemplazan por el campo correspondiente del alias que nombran. También pueden nombrar una parte del alias: `user: p.user` toma `user_id` del objeto `user` que guardó `as: p`, igual que `{{p.user.user_id}}`; si esa parte ya es el id (`user: p.owner_id`), se envía tal cual. Ver [Configuración](/es/reference/configuration/#casesrefs). |
 | todo lo demás | Llega al servidor tal como está escrito. |
 
 Antes del primer caso, Lynkeus le pregunta al servidor qué fixtures responde. Si un caso nombra uno que no está en esa lista, se rechaza antes de ejecutar nada, en lugar de fallar a la mitad con el backend ya modificado. El protocolo completo está en la guía de [Fixtures](/es/guides/fixtures/).

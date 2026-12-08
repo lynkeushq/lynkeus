@@ -320,6 +320,10 @@ The command exits with 0 when no case failed and 1 otherwise.
 
 When a step fails, the case prints which step it was and its error, the screen at the failure, the requests that failed or were mocked, and why the step failed. The screen is cut to what you would name in a check: rows of a list are counted instead of repeated, and testIDs and controls come before texts. `--verbose` prints the whole screen and every request. The run's `cases.jsonl` and `--json` always keep everything. Add `--continue` to keep running the remaining steps of a case after one fails, to see everything that is wrong in one pass.
 
+To see a screen halfway through a case while you write it, put `app.dump` at that step. The run prints that screen in full under the case, with the requests the app made since, and the case goes on and can pass. Nothing has to fail to show it, and the step never scrolls, so it cannot close the sheet you wanted to see. `app.dump: { points: true }` adds each element's center, which a drag with `from` and `to` needs. Take it out once the case is done: it checks nothing.
+
+`case run` reads every case before it bundles the app or starts a host. A step it cannot run, a key a step does not read or an alias no step creates stops the run in under a second, with every such problem listed at once.
+
 ### Retries
 
 A failed case runs once more before it counts as failed. One that passes the second time is reported as `⚠ passed on retry`. `--once` turns the second chance off. See [Flaky tests](/guides/flaky-tests/) for what to do with those.
@@ -445,6 +449,8 @@ The runner also absorbs what only a device does. After a swipe on a device it wa
 **`app.foo is not a step: Lynkeus has no command foo, and the project declares no macro for it`.** The verb is misspelled, or the macro is missing from `cases.macros`. `--dry-run` finds these without running anything.
 
 **`port 8123 is held by another lynkeus case run`.** Two runs on one port would take turns at the app. Stop the other run or give this one other `--ports`.
+
+**A swipe passes and the case fails on the next step: `app.swipe … changed nothing`.** The screen read exactly as before the swipe, so the finger landed on something that does not take that gesture: a slider whose knob sits elsewhere, or a pager already on its last page. Put `app.dump: { points: true }` before it, read where the knob is, and drag it with `from` and `to`.
 
 **`app.wait: Next` times out on a screen where the Next button is plainly there.** A capitalized word is a route to `app.wait`. Quote the text, `app.wait: '"Next"'`, or use the element's `testId`.
 

@@ -31,6 +31,8 @@ Funciona en un Mac con Apple Silicon y en Linux. En Windows, ejecuta Lynkeus den
 
 FastSim corre un paquete de la app por plataforma. No hace falta armarlo a mano: si no hay ninguno, la primera corrida lo crea en `.lynkeus/fastsim-ios` (o `fastsim-android`) con el `fastsim-bundle` de la carpeta que instaló FastSim, tarda uno o dos minutos y lo avisa. También encuentra un paquete que hayas hecho tú en cualquier carpeta dentro de `.lynkeus`, o le indicas cuál con `--bundle`. Arranca Lynkeus (o el servidor MCP) con el mismo entorno que usa tu build de desarrollo (las variables `EXPO_PUBLIC_`, la dirección del backend y el token de Lynkeus), porque esos valores quedan dentro del paquete. Si armas el paquete tú, ponle delante también las variables de `build.env`; los que arma Lynkeus ya las llevan.
 
+Si varias corridas arrancan a la vez (por ejemplo, varios agentes con su propio `case run`) y el paquete hay que rehacerlo, solo una lo arma. Dos empaquetadores en la misma carpeta chocan en la caché de Metro que vive ahí (`ENOTEMPTY … .metro-tmp`), y además cada uno tarda minutos en hacer lo mismo. La primera corrida deja un candado junto a la carpeta (`.lynkeus/fastsim-ios.bundling`) mientras revisa y empaqueta; las demás avisan que otra corrida está empaquetando, la esperan y usan ese paquete. Si el candado quedó de una corrida que murió, la siguiente lo toma.
+
 Corre los casos como siempre:
 
 ```bash

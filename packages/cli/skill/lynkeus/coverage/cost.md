@@ -7,3 +7,4 @@ The model and how the work forks are the person's choice; these are suggestions.
 - A cheaper model walks screens, writes plain flows and runs suites well; a stronger one pays off for building data context and diagnosing failures. Clients with subagents have `lynkeus-runner` and `lynkeus-setup` on a smaller model.
 - The lead re-runs every fork's cases on the targets before counting them.
 - More `jobs` than the machine has cores makes runs slower, not faster.
+- To see a screen mid-case, `app.dump` there: a check made to fail costs a failed run each time, and its scroll can close the sheet. Add it to fork briefs.
