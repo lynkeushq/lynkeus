@@ -255,7 +255,10 @@ test('a one-target failure says where the app stood and what it showed in a few 
     assert.match(text, /a failure's whole screen and requests: run it again with verbose$/);
     assert.doesNotMatch(text, /alone/);
   }
-  const buttons = 'abcdefghijkl'.split('').map((x) => `  #pay-${x} button "Pay ${x}"`).join('\n');
+  const buttons = 'abcdefghijkl'
+    .split('')
+    .map((x) => `  #pay-${x} button "Pay ${x}"`)
+    .join('\n');
   const many = { simulator: { code: 1, reports: [{ ...failed('login'), evidence: { screen: `Pay.Main\n${buttons}` } }] } };
   const text = (await onTargets({ plans, results: many, brief: true })).outcome.text ?? '';
   assert.match(text, /\n {6}#pay-h button "Pay h"\n {6}… 4 more \(verbose shows the whole screen\)\n/);
@@ -313,7 +316,10 @@ test('a teardown step that failed is said under the case on its target, brief or
   const results = { headless: { code: 0, reports: [passed('banners', { warnings: [warning] }), passed('other')] } };
   for (const brief of [false, true]) {
     const { outcome } = await onTargets({ plans, results, cases: ['banners', 'other'], brief });
-    assert.match(outcome.text ?? '', /✅ headless {2}banners\n {4}⚠ teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found\n/);
+    assert.match(
+      outcome.text ?? '',
+      /✅ headless {2}banners\n {4}⚠ teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found\n/,
+    );
     assert.doesNotMatch(outcome.text ?? '', /may have passed on the wrong thing/);
   }
 });

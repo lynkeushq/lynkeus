@@ -725,6 +725,13 @@ test('a run with more hosts at once than the machine has cores says so, with the
     '⚠ 24 hosts at once on 10 cores: past about one host per core more jobs add no speed, only slower cases and more second attempts; keep jobs × targets at 10 or below, jobs 5 here, or run the targets one after the other',
   );
   assert.match(hostsLoadNote(12, 1, 10)!, /^⚠ 12 hosts at once on 10 cores: .*; keep jobs at 10 or below$/);
+  // Filmed, each host also encodes its film: a quarter as many fit.
+  assert.equal(hostsLoadNote(2, 1, 10, true), undefined);
+  assert.equal(
+    hostsLoadNote(8, 1, 10, true),
+    '⚠ 8 filmed hosts at once on 10 cores: past a filmed host per four cores (each also encodes its film) more jobs add no speed, only slower cases and more second attempts; keep jobs at 2 or below',
+  );
+  assert.match(hostsLoadNote(4, 2, 10, true)!, /keep jobs × targets at 2 or below, jobs 1 here/);
 });
 
 test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {

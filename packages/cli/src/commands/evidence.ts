@@ -396,6 +396,8 @@ export const evidenceCommands = [
         ...caseResults(runs.filter((run) => !run.unavailable)),
         ...runs.filter((run) => run.unavailable).map((run) => `○ ${run.label} not available: ${run.unavailable}`),
         ...unrunLines(r.text ?? ''),
+        // Filming loads each host: more of them at once than the machine sustains fails cases that pass in case run.
+        ...(r.text ?? '').split('\n').filter((l) => /^⚠ \d+ (filmed )?hosts at once on \d+ cores/.test(l)),
         ...(ctx.flags['no-video'] ? [] : [filmLine(runs.filter((run) => !run.unavailable))].filter((line): line is string => !!line)),
         ...(sheets.line ? [sheets.line] : []),
       ];

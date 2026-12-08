@@ -903,9 +903,19 @@ export const queryHolds = (url: string, query: string): boolean => {
   // The query holds the parts named, whatever else it has: a `**` for the rest (`?**scope=me`, `?a=1&**`) asks nothing
   // more. Inside a value `*` stands for any text (`window=7d*`).
   const wanted = [...new URLSearchParams(query)].map(([name, value]) => [name.replace(/^\*+/, ''), value] as const).filter(([name]) => name !== '');
-  const glob = (value: string) => new RegExp(`^${value.split(/\*+/).map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  const glob = (value: string) =>
+    new RegExp(
+      `^${value
+        .split(/\*+/)
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*')}$`,
+    );
   return wanted.every(([name, value]) =>
-    value === '*' || value === '**' ? got.has(name) : value.includes('*') ? got.getAll(name).some((v) => glob(value).test(v)) : got.getAll(name).includes(value),
+    value === '*' || value === '**'
+      ? got.has(name)
+      : value.includes('*')
+        ? got.getAll(name).some((v) => glob(value).test(v))
+        : got.getAll(name).includes(value),
   );
 };
 
@@ -1650,7 +1660,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const assert = async (value: StepValue): Promise<void> => {
     const params = (value ?? {}) as Record<string, unknown>;
     const matcher = matcherOf(params);
-    if (!matcher || typeof params.path !== 'string') throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
+    if (!matcher || typeof params.path !== 'string')
+      throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
     if (!options.fixtures) throw new Error('assert reads the backend through fixtures, and the project declares none');
     const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)));
     // `section` is the part of the answer the path reads: a server that works its answer out part by part

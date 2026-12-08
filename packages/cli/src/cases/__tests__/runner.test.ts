@@ -724,7 +724,10 @@ test("an interruption's unless reads what a step shows, not the route it waits f
     const { base, calls } = fakeApp();
     const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { what: Profile.ChangePin, timeoutMs: 50 }\n', 't.md');
     await runCase(c, { base, config: { ...config, interruptions }, fixtures });
-    assert.ok(calls.some((call) => call.method === 'press'), 'the interruption ran');
+    assert.ok(
+      calls.some((call) => call.method === 'press'),
+      'the interruption ran',
+    );
   }
   {
     const { base, calls } = fakeApp();
@@ -1289,7 +1292,10 @@ test('a seen request wants an answer: one with status 0 fails and says so, unles
 
 test('a request wait that runs out lets a match on its way answer, and one the busy app sends once quiet count; one never answered is said sent, not missing', async () => {
   const run = async (answerAfterMs: number | undefined, sendAfterMs = 0) => {
-    const c = parseCase('---\nid: slow\n---\nsteps:\n  - app.press: "#next"\n  - app.wait: { request: "POST /api/otp", status: 201, timeoutMs: 100 }\n', 'slow.md');
+    const c = parseCase(
+      '---\nid: slow\n---\nsteps:\n  - app.press: "#next"\n  - app.wait: { request: "POST /api/otp", status: 201, timeoutMs: 100 }\n',
+      'slow.md',
+    );
     const { base, requests } = fakeApp();
     const device = await base.device();
     const press = device.press.bind(device);
@@ -1360,11 +1366,14 @@ test('a request wait no request matches names the closest the app made; a whole-
   assert.equal(subpathsGlob('POST /api/v3/loans*'), 'POST /api/v3/loans**');
   assert.equal(subpathsGlob('* /api/*/pin'), '* /api/**/pin');
   assert.equal(subpathsGlob('GET /api/**'), undefined);
-  const glob = await runCase(parseCase('---\nid: g\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api*", timeoutMs: 100 }\n', 'g.md'), {
-    base: fakeApp().base,
-    config,
-    fixtures,
-  });
+  const glob = await runCase(
+    parseCase('---\nid: g\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api*", timeoutMs: 100 }\n', 'g.md'),
+    {
+      base: fakeApp().base,
+      config,
+      fixtures,
+    },
+  );
   assert.match(
     glob.steps[1]!.error!,
     /^no 2xx GET \/api\* within 100 ms; `\*` stays in one path segment: GET \/api\*\* matches GET \/api\/points; no request the app made matches it, the closest: /,
@@ -3216,7 +3225,10 @@ test('app.call stores that expects a store field without naming the store fails 
     parseCase('---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false }, timeoutMs: 1 }\n', 's.md'),
     { base, config, fixtures },
   );
-  assert.match(ran.steps[0]!.error ?? '', /session\.loggedIn is undefined, expected false; stores without params: \{ name \}.*it observes none: read one with params: \{ name: <store> \}/);
+  assert.match(
+    ran.steps[0]!.error ?? '',
+    /session\.loggedIn is undefined, expected false; stores without params: \{ name \}.*it observes none: read one with params: \{ name: <store> \}/,
+  );
 });
 
 test('app.see checks a control is enabled or disabled, and refuses props without an event instead of passing', async () => {
@@ -3326,7 +3338,7 @@ test('a target written as an object is refused, dry or not, with the string it m
   assert.match(ran.steps[0]!.error!, /^app\.wait target is a string, not an object/);
 });
 
-test("assert takes contains as app.see does, for includes, and names every matcher when it has none", async () => {
+test('assert takes contains as app.see does, for includes, and names every matcher when it has none', async () => {
   const c = parseCase(
     '---\nid: words\n---\nsetup:\n  - create_user: { as: u, name: "Ana Lima" }\nsteps:\n  - assert: { user: u, path: name, contains: "Lima" }\n  - assert: { user: u, path: name, contains: "Silva" }\n  - assert: { user: u, path: name, has: "Ana" }\n',
     'words.md',

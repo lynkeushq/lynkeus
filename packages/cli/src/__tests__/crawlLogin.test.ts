@@ -12,7 +12,7 @@ test("crawl.login's macro calls the project's fixtures, started on first use and
   const server = path.join(dir, 'fixtures.mjs');
   fs.writeFileSync(
     server,
-    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: r.command === 'create_user', user_id: 'u_1', error: r.command === 'create_user' ? undefined : `no ${r.command}` })); }\n",
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: r.command === 'create_user', user_id: 'u_1', error: r.command === 'create_user' ? undefined : 'no such fixture' })); }\n",
   );
   const config = {
     crawl: { login: 'app.signIn' },

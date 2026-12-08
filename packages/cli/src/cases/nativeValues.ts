@@ -201,10 +201,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
   const allProperties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];
   // An app with dozens of them would fill the answer: the first ones are enough to start from, the rest come next run.
   const properties = allProperties.slice(0, SHOWN_READS);
-  const cut =
-    shown.length > SHOWN_READS
-      ? [`  … ${shown.length - SHOWN_READS} more (a run with out keeps every one in its run.json, under nativeValues)`]
-      : [];
+  const cut = shown.length > SHOWN_READS ? [`  … ${shown.length - SHOWN_READS} more (a run with out keeps every one in its run.json, under nativeValues)`] : [];
   const snippet =
     properties.length > 0
       ? [
