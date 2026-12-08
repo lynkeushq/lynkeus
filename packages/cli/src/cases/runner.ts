@@ -896,11 +896,17 @@ export const splitRoute = (wanted: string): [method: string, route: string] => {
 
 /**
  * Whether a request's query holds every parameter a route's `?a=1&b=*` names, in any order and among others; `*`
- * stands for any value. A route with an empty query (`/orders/?`) asks nothing of it.
+ * stands for any value, or any text inside one. A route with an empty query (`/orders/?`) asks nothing of it.
  */
 export const queryHolds = (url: string, query: string): boolean => {
   const got = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '');
-  return [...new URLSearchParams(query)].every(([name, value]) => (value === '*' ? got.has(name) : got.getAll(name).includes(value)));
+  // The query holds the parts named, whatever else it has: a `**` for the rest (`?**scope=me`, `?a=1&**`) asks nothing
+  // more. Inside a value `*` stands for any text (`window=7d*`).
+  const wanted = [...new URLSearchParams(query)].map(([name, value]) => [name.replace(/^\*+/, ''), value] as const).filter(([name]) => name !== '');
+  const glob = (value: string) => new RegExp(`^${value.split(/\*+/).map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  return wanted.every(([name, value]) =>
+    value === '*' || value === '**' ? got.has(name) : value.includes('*') ? got.getAll(name).some((v) => glob(value).test(v)) : got.getAll(name).includes(value),
+  );
 };
 
 const requestMatches = (event: RequestRecord, wanted: string, status?: number): boolean => {

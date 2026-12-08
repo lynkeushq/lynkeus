@@ -1216,6 +1216,13 @@ test('a request step may name the query it expects, among other parameters, and 
   assert.equal(queryHolds('http://x/api/rates?from=ARS', 'from=BOB'), false);
   assert.equal(queryHolds('http://x/api/rates', 'from=*'), false);
   assert.equal(queryHolds('http://x/api/rates/?', ''), true);
+  // `**` asks for nothing more than the parts named; `*` inside a value stands for any text.
+  const board = 'http://x/api/leaderboard?window=7d&category=stocks&scope=following&page=2';
+  assert.equal(queryHolds(board, 'window=7d**'), true);
+  assert.equal(queryHolds(board, '**scope=following'), true);
+  assert.equal(queryHolds(board, 'window=alltime&category=stocks**'), false);
+  assert.equal(queryHolds(board, 'category=sto*&**'), true);
+  assert.equal(queryHolds(board, 'category=bonds*'), false);
   const c = parseCase(
     '---\nid: query\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/rates?to=USD", timeoutMs: 100 }\n  - app.see: { request: "POST /api/steps/*/complete/" }\n  - app.wait: { request: "GET /api/rates?to=BOB", timeoutMs: 100 }\n',
     'query.md',
