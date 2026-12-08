@@ -10,3 +10,4 @@ Data never blocks a screen. When data shows or hides one (a flag, a promotion or
 - No fixture for a state: mock it, and note the fixture the fixtures server lacks.
 - State every case sees (a global flag, a banner for all users): `exclusive: true`, and put it back in `teardown`. Shared state is a reason to run alone, never to skip the screen.
 - A backend error on the way is a bug to report with its request; mock past it to reach the screens behind it, and say so.
+- Coverage is bounded by the test-data tool: when several screens wait on states it lacks, tell the person those commands are what covers the app.

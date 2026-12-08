@@ -86,6 +86,26 @@ The loop the AI runs, one screen at a time:
 
 Writing the figure down every 15 minutes is not bureaucracy. A session that tracks it keeps going down the list; one that does not tends to stop when the main flows pass, well short of what it could reach.
 
+## A test-data tool is what covers an app
+
+How much of an app an AI can cover depends less on the AI than on how fast it can put the backend in the state a screen needs. In our sessions on a large app, almost every screen left uncovered was a state the team's test-data tool could not create yet (a full membership plan, a withdrawal that asks for a face check, a payout capability for one country); each command added to the tool turned those screens into ordinary cases.
+
+So before asking an AI to cover an app, give it a tool that talks to the backend and builds any state in seconds. Two shapes work:
+
+- **Commands against a local or development backend**: scripts that use the backend's own code (its models and services, not raw inserts) to create users and set states.
+- **A test-only endpoint on a development or staging backend** that does the same over HTTP. It runs the same code as production, is switched on by configuration only outside production, and needs its own credentials.
+
+Either one plugs into Lynkeus as a [fixtures server](/guides/fixtures/). What makes it good:
+
+- **One command per state the app can show, and one to clear it.** A screen hidden while a promotion is on needs the promotion off.
+- **The real code paths.** A state written the way a user's actions would write it is what the app sees in production; a row inserted by hand often is not.
+- **Fast**: a few seconds a command, so a case can build its own context every run.
+- **Answers that cases reuse**: the ids created, and what a teardown needs to put shared state back.
+- **Third parties answered locally**: payments, identity checks, payouts and their webhooks get sandbox answers the tool can approve or reject.
+- **It describes itself** (`lynkeus.describe`), so the AI finds the command for a state by a word of it.
+
+When the tool lacks a state, the AI mocks the response in that case and lists the missing command. That list is the tool's to-do list.
+
 ## Data never blocks a screen
 
 Most screens an AI calls blocked are hidden by data, not by anything it cannot do. In our sessions the commonest mistake was a screen shown only when no promotion is active, while the test backend had one running for every user: the AI reported the screen as unreachable instead of turning the promotion off for that case.

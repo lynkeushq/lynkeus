@@ -32,6 +32,7 @@
 
 ### Added
 
+- The coverage guide (website, and `guide coverage` data) says what bounds how much of an app an AI covers: a test-data tool that builds any backend state in seconds, as commands against a local backend or a test-only endpoint on development or staging, and what makes one good.
 - `app.dump` prints the screen at that step in full (as a failure's `--verbose` screen) and the requests the app made since the dump before it, and the case goes on: the case's answer shows each dump under the case, passed or failed. It waits for a quiet moment and never scrolls. `app.dump: { points: true }` adds each element's center as `@x,y`, for a drag with `from` and `to`. A check for text no screen has was the way to see a screen mid-case: a failed run each time, and a scroll that could close the sheet it looked at. The first failed check of a session says `app.dump` exists.
 - `case run` checks every case it was given before it bundles the app or starts a host, and refuses the run in under a second with every problem of every case listed (`✗ nothing run: N problem(s) found before starting any host`): a step Lynkeus does not have, a key a step does not read, an unknown `on:` condition, an alias (`{{v.name}}`, or `user: v` with `cases.refs`) that no step of the case creates with `as:`.
 - `app.wait` takes `contains: true` as `app.see` does (`{ text: "CONFIRM", contains: true }`), with `gone`, `within`, `nth` and `timeoutMs`; it scrolls only with `scroll: true`.

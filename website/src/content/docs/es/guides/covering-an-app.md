@@ -91,6 +91,26 @@ Con eso, la IA repite un ciclo corto por pantalla:
 
 Anotar la cifra cada 15 minutos parece un detalle, pero cambia el resultado: la sesión que la anota sigue bajando por la lista, y la que no, suele parar cuando pasan los flujos principales.
 
+## Una herramienta de datos de prueba es lo que cubre una app
+
+Cuánto de una app puede cubrir una IA depende menos de la IA que de lo rápido que pueda dejar el backend en el estado que pide cada pantalla. En nuestras sesiones con una app grande, casi todas las pantallas que quedaron sin cubrir eran estados que la herramienta de datos del equipo todavía no sabía crear: un plan de membresía lleno, un retiro que pide control facial, una capacidad de pago habilitada para un solo país. Cada comando que se sumó a la herramienta convirtió esas pantallas en casos comunes.
+
+Antes de pedirle a una IA que cubra la app, entonces, dale una herramienta que hable con el backend y arme cualquier estado en segundos. Hay dos formas que funcionan:
+
+- **Comandos contra un backend local o de desarrollo**: scripts que usan el propio código del backend (sus modelos y servicios, no inserts a mano) para crear usuarios y fijar estados.
+- **Un endpoint solo para pruebas en un backend de desarrollo o staging** que hace lo mismo por HTTP. Corre el mismo código que producción, se habilita por configuración solo fuera de producción y tiene credenciales propias.
+
+Cualquiera de las dos se conecta a Lynkeus como [servidor de fixtures](/es/guides/fixtures/). Lo que la hace buena:
+
+- **Un comando por cada estado que la app puede mostrar, y otro para quitarlo.** Una pantalla que se esconde mientras hay una promoción necesita la promoción apagada.
+- **Los caminos reales del código.** Un estado escrito como lo escribirían las acciones de un usuario es lo que la app ve en producción; una fila insertada a mano muchas veces no.
+- **Rápida**: unos segundos por comando, para que cada caso arme su propio contexto en cada corrida.
+- **Respuestas que los casos reutilizan**: los ids que crea y lo que necesita un teardown para devolver el estado compartido.
+- **Terceros resueltos en local**: pagos, verificación de identidad, payouts y sus webhooks con respuestas de sandbox que la herramienta puede aprobar o rechazar.
+- **Se describe sola** (`lynkeus.describe`), así la IA encuentra el comando de un estado con una palabra.
+
+Cuando a la herramienta le falta un estado, la IA simula la respuesta en ese caso y anota el comando que falta. Esa lista es la lista de tareas de la herramienta.
+
 ## Los datos no bloquean pantallas
 
 La mayoría de las pantallas que una IA da por bloqueadas están escondidas por datos, no por algo imposible. El error que más vimos: una pantalla que solo aparece cuando no hay ninguna promoción activa, en un backend de pruebas con una promoción encendida para todos. La IA la informó como inalcanzable en vez de apagar la promoción en ese caso.
