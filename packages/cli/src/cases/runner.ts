@@ -4068,7 +4068,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         .filter(Boolean)
         .join('\n');
     // A rule nothing matched is often the cause itself: the app asked the network for what the case meant to answer.
-    const idle = warnings.filter((w) => /^mock (rule|hold) .* never matched/.test(w));
+    const idle = warnings.filter((w) => /^mock (rule|hold|patch) .* never matched/.test(w));
     if (idle.length) why = [...idle.map((w) => `  • ${w}`), why].filter(Boolean).join('\n');
     // An in-app browser in front of the app on a device takes what the case reads; on FastSim, none is drawn.
     if (browsers.length)

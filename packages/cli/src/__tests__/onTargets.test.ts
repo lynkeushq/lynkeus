@@ -291,6 +291,18 @@ test('a mock no request matched is said under the case on each target; brief cou
   );
 });
 
+test("a patch no request matched, or one that changed nothing, is said under the failed case's line, brief or not", async () => {
+  const plans = { headless: host() };
+  const miss = 'mock patch GET ^/api/v3/user$ never matched, though GET /api/v3/user went to the network after it was set';
+  const unchanged = 'mock patch GET /api/v3/plans matched 1 request and changed none: the answer was not JSON';
+  const results = { headless: { code: 1, reports: [{ ...failed('day-one'), warnings: [miss, unchanged] }] } };
+  for (const brief of [false, true]) {
+    const { outcome } = await onTargets({ plans, results, cases: ['day-one'], brief });
+    assert.match(outcome.text ?? '', /^ {4}⚠ mock patch GET \^\/api\/v3\/user\$ never matched, though/m);
+    assert.match(outcome.text ?? '', /^ {4}⚠ mock patch GET \/api\/v3\/plans matched 1 request and changed none/m);
+  }
+});
+
 test('a teardown step that failed is said under the case on its target, brief or not', async () => {
   const plans = { headless: host() };
   const warning = "teardown set_banner banner: qa_promo, active: false failed: set_banner: banner 'qa_promo' not found";
