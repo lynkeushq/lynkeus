@@ -83,7 +83,7 @@ who never opened the file knows what they are looking at.
 | \`app.events\` / \`app.event\` | \`clear\` / \`{ name, props?, absent? }\` | What the app told its analytics. |
 | \`app.<command>\` | its arguments by name | Any other Lynkeus command: \`app.mock\`, \`app.network\`, \`app.appstate\`, \`app.deeplink\`… |
 
-A target is \`#testId\`, a text (a field's placeholder too), an index (\`app.press: 7\`) or \`x,y\`. Where a step takes \`target\` it also takes \`testId\`. A bare word that starts with a capital is a route: \`app.wait: Next\` waits for a route called \`Next\`, and when the app has no such route but \`Next\` is on screen, the failure says so. A text inside quotes of its own (\`'"Next"'\`) is always a text.
+A target is \`#testId\`, a text (a field's placeholder too), an index (\`app.press: 7\`) or \`x,y\`. Where a step takes \`target\` it also takes \`testId\`. A bare word that starts with a capital is a route: \`app.wait: Next\` waits for a route called \`Next\`, while \`{ text: Next }\` is always the text, and when the app has no such route but \`Next\` is on screen, the failure says so. A text inside quotes of its own (\`'"Next"'\`) is always a text.
 
 ## Sections
 

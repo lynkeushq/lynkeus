@@ -4,6 +4,7 @@
 
 ### Breaking
 
+- In `app.wait`, the value of a `text:` key is always a text, a capitalized word included: `app.wait: { text: Idioma }` waits for the text, not for a route called `Idioma` (it timed out while the word was on screen). A bare `app.wait: Next` is still a route; write `route:Next` or the bare word for one.
 - `app.see` with `props` (or `sdk`) but no `event` fails, in a run and in `--dry-run`: `props` checks an analytics event's properties, so `app.see: { testId: pay, props: { disabled: true } }` passed whatever the button's state. Check a control's state with `enabled: false`, below.
 - `app.mock` with `times: 0` (and `lynkeus mock --times 0`) is refused, in a run and in `--dry-run`: such a rule answered no request. Leave `times` out for a rule with no limit.
 - A case that calls, through `app.call` or a macro, a command the app's source never registers with `qa.register` fails before its first step (`the app registers no command X (its source registers a, b, …)`), in a run and in `--dry-run`. It used to run until that step. Register the command or drop the step; a source that builds names at run time is not checked.

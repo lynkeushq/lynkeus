@@ -125,7 +125,7 @@ En YAML, `#` empieza un comentario, así que un objetivo por `testID` va siempre
 
 Las comillas de YAML no llegan a lynkeus: `"Continuar"` y `Continuar` son el mismo valor. Un texto con **comillas propias**, dentro de las del YAML, es otra cosa: `'"Continuar"'` es siempre el texto que está adentro, y nunca una ruta, un índice ni un `testID`. Hacen falta en dos situaciones:
 
-- En `app.wait` y `app.see`, una palabra con mayúscula inicial, como `Next`, se lee como una ruta. `'"Next"'` es el texto. Si la espera falla, la app no tiene ninguna ruta con ese nombre que lynkeus conozca y la palabra (o una muy parecida) está en pantalla, el error lo dice y propone las comillas. `lynkeus why Next` avisa lo mismo.
+- En `app.wait` y `app.see`, una palabra suelta con mayúscula inicial, como `Next`, se lee como una ruta. `'"Next"'` es el texto, y también lo es lo que va en la clave `text`: `app.wait: { text: Next }` espera ese texto, nunca una ruta. Si la espera falla, la app no tiene ninguna ruta con ese nombre que lynkeus conozca y la palabra (o una muy parecida) está en pantalla, el error lo dice y propone las comillas. `lynkeus why Next` avisa lo mismo.
 - Un texto hecho solo de dígitos, como `12`, se lee como un índice. `'"12"'` es el texto.
 
 Todo verbo que recibe `target` recibe también `testId` en su lugar, con el identificador sin `#`: `{ testId: pay-button }` equivale a `{ target: "#pay-button" }`.

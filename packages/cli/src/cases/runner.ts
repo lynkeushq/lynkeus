@@ -580,9 +580,10 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   const first = positionals[0]?.name;
   for (const alias of ['target', 'request', 'route', 'url', 'state', 'text']) {
     if (first && !(first in given) && alias in given && !positionals.some((p) => p.name === alias) && !(alias in (command.flags ?? {}))) {
-      // A `text:` is text: quoted where bare it would read as an index or milliseconds ("33"), a point or an id. A word
-      // that reads as a route stays one in `app.wait` for React Native, as on main (its runtime's waitTextIsText).
-      given[first] = alias === 'text' && typeof given[alias] === 'string' && !isRoute(given[alias] as string) ? asText(given[alias] as string) : given[alias];
+      // A `text:` is text: quoted where bare it would read as an index or milliseconds ("33"), a point, an id, or a
+      // route (a capitalized word such as "Idioma" is a route when bare).
+      const v = given[alias];
+      given[first] = alias === 'text' && typeof v === 'string' ? (isRoute(v) ? quoteText(v) : asText(v)) : v;
       delete given[alias];
       break;
     }

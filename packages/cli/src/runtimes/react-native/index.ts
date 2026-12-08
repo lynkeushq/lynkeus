@@ -157,5 +157,5 @@ export const reactNative: RuntimeAdapter = {
     isExpo(root)
       ? ['npx', 'expo', 'start', '--dev-client', '--port', String(port), ...(resetCache ? ['--clear'] : [])]
       : ['npx', 'react-native', 'start', '--port', String(port), ...(resetCache ? ['--reset-cache'] : [])],
-  runner: { shortPullsBelow: false, waitTextIsText: false },
+  runner: { shortPullsBelow: false, waitTextIsText: true },
 };

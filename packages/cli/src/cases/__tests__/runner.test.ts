@@ -594,11 +594,12 @@ test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('type')!, { text: 'ana', target: '#search', submit: true }), ['type', 'ana', '#search', '--submit']);
   assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'Issue 902' } }), /within takes a target string .*within: "Issue 902"/);
   assert.deepEqual(argvFor(find('wait')!, { target: '#row-25', scroll: true, timeoutMs: 9000 }), ['wait', '#row-25', '--scroll', '--timeout', '9000']);
-  // A `text:` is text: not milliseconds, an index or a point. A route-like word stays a route for React Native, as on main.
+  // A `text:` is text: not milliseconds, an index, a point or a route ("Idioma", a capitalized word, is a route bare).
   assert.deepEqual(argvFor(find('wait')!, { text: '33' }), ['wait', '"33"']);
   assert.deepEqual(argvFor(find('wait')!, { text: '120,40' }), ['wait', '"120,40"']);
   assert.deepEqual(argvFor(find('wait')!, { text: 'Count: 0' }), ['wait', 'Count: 0']);
-  assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', 'Home']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', '"Home"']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Idioma', timeoutMs: 8000 }), ['wait', '"Idioma"', '--timeout', '8000']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
   // A body written as a YAML list is data, not a list of targets.
