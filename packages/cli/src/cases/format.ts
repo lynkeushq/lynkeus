@@ -59,7 +59,8 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
   }
   const step = stepOf(item, where);
   const mock = step.verb === 'app.mock' && step.value && typeof step.value === 'object' ? (step.value as { route?: unknown; times?: unknown }) : undefined;
-  const url = step.verb === 'app.mock' ? fullUrlRoute(typeof step.value === 'string' ? step.value : mock?.route) : undefined;
+  const route = typeof step.value === 'string' ? step.value : mock?.route;
+  const url = step.verb === 'app.mock' ? (fullUrlRoute(route) ?? unanchoredRoute(route)) : undefined;
   if (url) throw new Error(`${where}: ${url}`);
   const times = mockTimesProblem(mock?.times);
   if (times) throw new Error(`${where}: ${times}`);
@@ -80,6 +81,20 @@ export const fullUrlRoute = (route: unknown): string | undefined => {
   if (!url) return undefined;
   const path = url[1]!.startsWith('/') ? url[1]! : `/${url[1]}`;
   return `the mock route ${JSON.stringify(route)} is a full URL, and a rule matches a request by its path and query, never its address, so it would match nothing: write ${JSON.stringify(`${method ? `${method} ` : ''}${path}`)} (it matches that path on any host)`;
+};
+
+/**
+ * Why a mock route that ends in `$` but does not start with `^` is refused: only a route that starts with `^` is a
+ * regular expression, on every host; any other is a part of the path, `$` included, so it would match nothing.
+ */
+export const unanchoredRoute = (route: unknown): string | undefined => {
+  if (typeof route !== 'string') return undefined;
+  const parts = route.trim().split(/\s+/);
+  const method = parts.length > 1 && /^[A-Za-z*]+$/.test(parts[0]!) ? parts[0] : undefined;
+  const path = method ? parts.slice(1).join(' ') : route.trim();
+  if (path.startsWith('^') || !path.endsWith('$')) return undefined;
+  const lead = method ? `${method} ` : '';
+  return `the mock route ${JSON.stringify(route)} ends in $ but does not start with ^: a route is a regular expression only when it starts with ^, otherwise a part of the path ($ included), so it would match nothing. Write ${JSON.stringify(`${lead}^.*${path}`)} for a path that ends there, or ${JSON.stringify(`${lead}${path.slice(0, -1)}`)} for one that contains it`;
 };
 
 /**

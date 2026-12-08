@@ -3,7 +3,7 @@
  * hosted in Node (lynkeus stands in for the OS) or runs on a simulator (simctl
  * and adb do it); each command's summary says which it supports.
  */
-import { fullUrlRoute, mockTimesProblem } from '../cases/format.js';
+import { fullUrlRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { startAppAgain } from '../device/driver.js';
@@ -282,7 +282,7 @@ export const osCommands = [
       if (alone.length) return { text: `--${held[0]} takes no answer to shape: --${alone.join(', --')} would be dropped`, code: 2 };
       const patch = ctx.flags.patch === undefined ? undefined : patchProblem(String(ctx.flags.patch), ctx.flags);
       if (patch && 'text' in patch) return patch;
-      const url = fullUrlRoute(ctx.args[0]);
+      const url = fullUrlRoute(ctx.args[0]) ?? unanchoredRoute(ctx.args[0]);
       if (url) return { text: url, code: 2 };
       const times = mockTimesProblem(ctx.flags.times);
       if (times) return { text: times.replace("the mock's times", '--times').replace('Leave times out', 'Leave --times out'), code: 2 };
