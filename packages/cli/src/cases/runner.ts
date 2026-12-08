@@ -239,7 +239,11 @@ export type CaseReport = {
   diagnosis?: string[];
   /** What the run noticed that does not change the result: a teardown step that failed, a mock nothing asked for, a relaunch before the first step. */
   warnings?: string[];
+  /** What each `app.dump` step printed: the screen there, and the requests since the dump before it (or the case's start). */
+  dumps?: Dump[];
 };
+
+export type Dump = { step: number; of: number; screen: string; requests?: string[] };
 
 /** Where a case keeps what it can show of itself: a frame per step, a film. Each is taken only where the host can. */
 /** `frames`: AVIF (lossy: a fifth of a PNG's bytes where the host writes it, about 4 % where the CLI encodes a simulator's PNG), or PNG, exact, for frames two runs are compared by. */
@@ -411,6 +415,9 @@ export const movingSaid = (where: Moved | undefined, ignore: readonly string[]):
 };
 /** How a case's warnings start for an action's frame taken while the app's screen still read as before the step; `evidence` lists them. */
 export const FRAME_UNCHANGED = 'frame unchanged after an action';
+
+// The requests an `app.dump` lists, the latest of those since the dump before it.
+const DUMP_REQUESTS = 12;
 /** How a case's warnings start when it was asked for a film and kept none that plays. */
 export const FRAME_MISSING = 'no frame at step(s)';
 
@@ -1034,14 +1041,14 @@ const aboutOf = (c: Case): { about?: CaseReport['about'] } => {
 // How long a request wait that ran out gives an app still busy with the action before it to go quiet and send.
 const REQUEST_GRACE_MS = 3000;
 // Steps that look at the app rather than act on it: a request they wait for was caused by the action before them.
-const LOOKING = new Set(['see', 'wait', 'event', 'requests', 'events']);
+const LOOKING = new Set(['see', 'wait', 'event', 'requests', 'events', 'dump']);
 /** Steps whose effect reaches the screen through the platform, a render or more after they return. */
 const ACTING = /^app\.(press|type|swipe|back|nav|deeplink|notification)$/;
 // The buttons and the words of a prompt to save a password, in the languages a test device is usually in.
 const NOT_NOW = /^(not now|ahora no|nicht jetzt|plus tard|agora não|non ora)$/i;
 const PASSWORD = /password|contraseña|passwort|mot de passe|senha/i;
 
-const BUILT_IN = ['press', 'type', 'swipe', 'see', 'requests', 'wait', 'nav', 'call', 'run', 'events', 'event', 'relaunch'];
+const BUILT_IN = ['press', 'type', 'swipe', 'see', 'requests', 'wait', 'nav', 'call', 'run', 'events', 'event', 'relaunch', 'dump'];
 
 /** A step's value as named parameters: a bare target (`"#save"`, or an index written as a number) is `target`. */
 // `timeout`, the command flag's spelling, is the step's `timeoutMs` too: read as nothing, it left a check on its defaults
@@ -1161,6 +1168,14 @@ export const waitsLikeSee = (value: StepValue): boolean => {
   return v.request === undefined && v.anyOf === undefined && v.contains === true;
 };
 
+/** What `app.dump` would not read: it takes nothing, or `points: true` for where each element sits. */
+const dumpProblem = (value: StepValue): string | undefined => {
+  if (value === null || value === undefined || value === true || value === '') return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) return `app.dump takes no value, or { points: true } (not ${JSON.stringify(value)})`;
+  const off = Object.keys(value).filter((k) => k !== 'points');
+  return off.length ? `app.dump has no ${off.join(', ')} (it takes points: true, each element's center as @x,y)` : undefined;
+};
+
 /**
  * A target written as an object (`target: { text: "Pay" }`): the step would look for that object's text, `{"text":"Pay"}`,
  * on screen. Said with the string it means.
@@ -1185,6 +1200,7 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (objectTarget) return objectTarget;
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', value);
   if (name === 'wait' && waitsLikeSee(value)) return lookProblem('app.wait', value);
+  if (name === 'dump') return dumpProblem(value);
   if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
   const waits = name === 'wait' && !(value && typeof value === 'object' && 'request' in value);
@@ -1494,6 +1510,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const started = Date.now();
   const steps: StepReport[] = [];
   const warnings: string[] = [];
+  const dumps: Dump[] = [];
+  // The app's last request when the last `app.dump` printed: the next lists the ones after it.
+  let dumpedRequest: number | undefined;
   // Said once per case: a press on part of a label inside a macro every step calls would say it at each call.
   const warn = (line: string) => {
     if (warnings.includes(line)) return;
@@ -2781,6 +2800,28 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const unread = lookProblem('app.see', value);
         if (unread) throw new Error(unread);
         await timed('look', () => see(value));
+        return undefined;
+      }
+      case 'dump': {
+        const unread = dumpProblem(value);
+        if (unread) throw new Error(unread);
+        // Printed as a failure prints its screen, and the case goes on: a look mid-case costs no failed run, and no
+        // scroll (a check's search may close a sheet or leave the screen).
+        await timed('look', async () => {
+          await d.idle({ quietMs: 150, timeoutMs: 2000 }).catch(() => undefined);
+          const [screen, sent] = await Promise.all([d.screen(), d.requests(dumpedRequest).catch(() => undefined)]);
+          const made = sent?.requests ?? [];
+          if (made.length) dumpedRequest = Math.max(...made.map((r) => r.id));
+          const requests = made.slice(-DUMP_REQUESTS).map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`);
+          const listing = describeScreen(screen, { limit: 120, frames: params?.points === true });
+          dumps.push({
+            step: stepAt + 1,
+            of: todo.length,
+            screen: listing,
+            ...(requests.length ? { requests: made.length > DUMP_REQUESTS ? [`… ${made.length - DUMP_REQUESTS} earlier`, ...requests] : requests } : {}),
+          });
+          log(`  📋 app.dump at step ${stepAt + 1}:\n${listing.replace(/^/gm, '      ')}`);
+        });
         return undefined;
       }
       case 'requests':
@@ -4205,6 +4246,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     ms: Date.now() - started,
     steps,
     ...(warnings.length ? { warnings } : {}),
+    ...(dumps.length ? { dumps } : {}),
   };
   if (options.events) report.events = recorded;
   if (routeTrace.cursor !== undefined) {

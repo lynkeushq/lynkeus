@@ -12,6 +12,7 @@ import type { Device } from '../../device/driver.js';
 import { type Base, find, register } from '../../registry.js';
 import { Fixtures } from '../fixtures.js';
 import { parseCase } from '../format.js';
+import { dumpLines } from '../onTargets.js';
 import {
   argvFor,
   expandSteps,
@@ -2798,6 +2799,34 @@ test('cases.refs takes a part of what an alias kept (user: p.user), as {{p.user.
     ['u_9', 'u_8'],
   );
   assert.match(report.steps[3]!.error ?? '', /alias 'p\.nobody' has no user_id/);
+});
+
+test('app.dump prints the screen and the requests since the last dump, and the case goes on', async () => {
+  const c = parseCase(
+    '---\nid: dump\n---\nsteps:\n  - app.dump\n  - app.press: "#refresh"\n  - app.dump: { points: true }\n  - app.see: "25 points"\n',
+    'dump.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(report.dumps?.length, 2);
+  assert.deepEqual(
+    report.dumps!.map((d) => [d.step, d.of]),
+    [
+      [1, 4],
+      [3, 4],
+    ],
+  );
+  assert.match(report.dumps![0]!.screen, /^Profile\.Main\n.*#refresh[\s\S]*"Hello"/);
+  assert.deepEqual(report.dumps![0]!.requests, ['200 GET http://x/api/points']);
+  assert.match(report.dumps![1]!.screen, /"25 points" @50,60/);
+  assert.deepEqual(report.dumps![1]!.requests, ['200 GET http://x/api/points']);
+  const printed = dumpLines(report).join('\n');
+  assert.match(printed, /^ {4}📋 app\.dump at step 1\/4:\n {6}Profile\.Main/);
+  assert.match(printed, /\n {6}requests:\n {8}200 GET http:\/\/x\/api\/points/);
+  assert.deepEqual(shapeProblems(parseCase('---\nid: d2\n---\nsteps:\n  - app.dump: { screen: all }\n', 'd2.md'), config), [
+    "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y)",
+  ]);
 });
 
 test('a case is checked whole before any host starts: every step it cannot run and every alias no step creates', () => {

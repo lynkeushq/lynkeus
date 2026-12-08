@@ -118,6 +118,28 @@ const screenRows = (report: CaseReport): string[] => {
   return [...shown, ...(left > 0 && rows.length > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
 };
 
+/** What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since. */
+export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    '): string[] =>
+  (report.dumps ?? []).flatMap((d) => [
+    `${by}📋 app.dump at step ${d.step}/${d.of}:`,
+    ...d.screen.split('\n').map((l) => `${by}  ${l}`),
+    ...(d.requests?.length ? [`${by}  requests:`, ...d.requests.map((r) => `${by}    ${r}`)] : []),
+  ]);
+
+let saidDumpHint = false;
+
+/**
+ * Said once a process, with the first failed check: a check for text no screen has was how authors printed a screen
+ * mid-case, a failed run each time (and a scroll that could close the sheet it looked at).
+ */
+export const dumpHint = (reports: Pick<CaseReport, 'steps' | 'result'>[]): string | undefined => {
+  if (saidDumpHint) return undefined;
+  const looked = reports.some((r) => r.result === 'failed' && r.steps.some((st) => st.status === 'failed' && /^app\.(see|wait)\b/.test(st.step)));
+  if (!looked) return undefined;
+  saidDumpHint = true;
+  return 'to see the screen at any step without failing (or scrolling), put `app.dump` there: the case prints it and goes on';
+};
+
 export type SuiteReport = CaseReport & { retried?: boolean; firstTry?: string };
 /** What one target's run answers: `reports` is missing when it could not start (its `text` says why). */
 export type SuiteResult = Result & { reports?: SuiteReport[]; notes?: string[] };
@@ -385,7 +407,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
       const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)) || UNDONE.test(w));
       const undone = telling.some((w) => UNDONE.test(w));
-      if (o.brief && report.result === 'passed' && !report.retried && !undone) {
+      if (o.brief && report.result === 'passed' && !report.retried && !undone && !report.dumps?.length) {
         if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
         continue;
       }
@@ -434,6 +456,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
       }
+      lines.push(...dumpLines(report));
     }
   if (warned.length)
     lines.push(
@@ -480,6 +503,8 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         ? "a failure's whole screen and requests: run that target again alone, or with verbose"
         : "a failure's whole screen and requests: run it again with verbose",
     );
+  const hint = dumpHint(results.flatMap(({ result }) => result.reports ?? []));
+  if (hint) lines.push(hint);
 
   // `case stop` in this process stops each target's run itself, not this one.
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : results.some(({ result }) => result.code === 130) ? 'stopped with case stop' : undefined;

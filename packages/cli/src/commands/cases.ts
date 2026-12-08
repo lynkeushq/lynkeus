@@ -58,6 +58,8 @@ import {
   budgetAdvice,
   DEVICE_TARGETS,
   declaredTargets,
+  dumpHint,
+  dumpLines,
   skippedOn,
   onRetry,
   parseTargets,
@@ -1845,7 +1847,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           : warned.length
             ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
-        (dry ? dryLines(r.id) : '')
+        (dry ? dryLines(r.id) : '') +
+        (r.dumps?.length ? `\n${dumpLines(r, '  ').join('\n')}` : '')
       );
     }),
     ...(warnedAgain.size
@@ -1857,6 +1860,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
       : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+    // The deliberate failure (a check for text no screen has) was how authors printed a screen mid-case.
+    ...(ctx.attached && !as.target && !dry ? [dumpHint(reports)].flatMap((h) => (h ? [`· ${h}`] : [])) : []),
     ...notes,
     ...uploadedUnder,
   ].join('\n');
