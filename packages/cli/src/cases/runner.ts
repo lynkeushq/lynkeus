@@ -1099,9 +1099,26 @@ const storesProblem = (value: StepValue): string | undefined => {
   return off ? `app.call stores expects ${off}, but ${STORES_NAMES}: ${storesHow}` : undefined;
 };
 
+/**
+ * A target written as an object (`target: { text: "Pay" }`): the step would look for that object's text, `{"text":"Pay"}`,
+ * on screen. Said with the string it means.
+ */
+export const objectTargetProblem = (verb: string, value: StepValue): string | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const key = ['target', 'what'].find((k) => v[k] !== null && typeof v[k] === 'object');
+  if (!key) return undefined;
+  const given = v[key] as Record<string, unknown>;
+  const meant =
+    typeof given.testId === 'string' ? `"#${given.testId}"` : typeof given.text === 'string' ? JSON.stringify(given.text) : '"#testId" or the text it shows';
+  return `${verb} ${key} is a string, not an object (${JSON.stringify(given)}): write ${key}: ${meant}`;
+};
+
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
+  const objectTarget = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? objectTargetProblem(step.verb, step.value) : undefined;
+  if (objectTarget) return objectTarget;
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', step.value);
   if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
@@ -2515,6 +2532,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   const app = async (name: string, value: StepValue): Promise<'skipped' | undefined> => {
     const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+    const objectTarget = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? objectTargetProblem(`app.${name}`, value) : undefined;
+    if (objectTarget) throw new Error(objectTarget);
     const d = await device();
     // An app in the background has no connection to answer with: the step that brings it back must still run.
     const lastSeq = () =>

@@ -3298,3 +3298,23 @@ test('a search swipe starts beside the controls, and a see whose search left the
   assert.match(report.steps[0]!.error!, /scrolling to look for it left Services\.Apps \(now on TV\.Main\), so the search stopped there/);
   assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
 });
+
+test('a target written as an object is refused, dry or not, with the string it means', async () => {
+  const c = parseCase(
+    '---\nid: obj\n---\nsteps:\n  - app.wait: { target: { text: Perpetuals } }\n  - app.press: { target: { testId: buy } }\n  - app.see: { what: { label: x } }\n',
+    'obj.md',
+  );
+  const { base } = fakeApp();
+  const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
+  assert.deepEqual(
+    dry.steps.map((s) => s.error),
+    [
+      'app.wait target is a string, not an object ({"text":"Perpetuals"}): write target: "Perpetuals"',
+      'app.press target is a string, not an object ({"testId":"buy"}): write target: "#buy"',
+      'app.see what is a string, not an object ({"label":"x"}): write what: "#testId" or the text it shows',
+    ],
+  );
+  const ran = await runCase(c, { base, config, fixtures, continue: true });
+  assert.equal(ran.steps[0]!.status, 'failed');
+  assert.match(ran.steps[0]!.error!, /^app\.wait target is a string, not an object/);
+});
