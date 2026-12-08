@@ -3695,3 +3695,31 @@ test('a request check that it was not made passes, and says when the app made it
   assert.equal(none.result, 'passed');
   assert.equal(none.warnings, undefined);
 });
+
+test('a press with contains passes over a search field that holds the words and presses the result row that says them', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const field = {
+    i: 3,
+    kind: 'input',
+    testId: 'search-input',
+    value: 'target_wsixdn',
+    focused: true,
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y: 60, w: 300, h: 40 },
+  };
+  const row = { i: 4, kind: 'button', testId: 'user-row-1', text: 'target_wsixdnFollow', enabled: true, depth: 0, frame: { x: 0, y: 120, w: 300, h: 40 } };
+  const screenOf = device.screen;
+  device.screen = async () => {
+    const s = await screenOf();
+    return { ...s, elements: [...s.elements, field, row] } as Screen;
+  };
+  const c = parseCase('---\nid: follow\n---\nsteps:\n  - app.press: { target: target_wsixdn, contains: true, timeoutMs: 300 }\n', 'follow.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    calls.filter((x) => x.method === 'press').map((x) => (x.params as { text?: string }).text),
+    ['target_wsixdnFollow'],
+  );
+});

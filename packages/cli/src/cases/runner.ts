@@ -2524,7 +2524,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const until = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : 5000);
     for (;;) {
       const screen = await d.screen();
-      const found = (await containing(screen, target)).find((e) => !e.hidden || e.hidden === 'inert');
+      // A field holding the words (a search box with what was typed) matches by its value, and has no text to press
+      // by: the element pressed is the first that says them, a result row below that field.
+      const found = (await containing(screen, target)).find((e) => (!e.hidden || e.hidden === 'inert') && !!(e.text ?? e.accessibilityLabel));
       const whole = found && (found.text ?? found.accessibilityLabel);
       if (found && whole) {
         const twins = (await containing(screen, { ...target, text: whole, nth: undefined })).filter((e) => (e.text ?? e.accessibilityLabel) === whole);

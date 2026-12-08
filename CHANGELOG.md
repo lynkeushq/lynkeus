@@ -167,6 +167,7 @@
 
 ### Fixed
 
+- `app.press` with `contains: true` on a text a field holds as well (a search box with the words typed into it) presses the first element that says it, a result row, instead of waiting on the field, which has no text to press by, and failing with `No element matches … inside any text`.
 - A failure's reasons no longer end with "the last command that failed was …" when that command is the failing step itself restated (the wait that timed out for the same screen) or one tried before the app reached its screen (an optional step on the way). A refusal (4xx) is no longer listed beside a testID or text the app renamed, which explains the miss on its own.
 - `case impact` no longer counts a case for a changed string when the case names, exactly, another key's text that differs from it only in letter case ("Account Summary" beside a changed "Account summary"). Text checks still ignore case; a case written in the changed text's own casing still counts.
 - A press lost on a busy screen no longer fails the case silently at the next route wait: when an `app.wait` for a route times out right after a press, and since that press the app went to no screen and sent only `GET` requests, Lynkeus presses the target once more and waits again, with a warning naming the lost press. If that fails too, the error says the press changed nothing.
