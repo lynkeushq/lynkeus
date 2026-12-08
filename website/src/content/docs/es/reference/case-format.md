@@ -749,7 +749,7 @@ steps:
   - app.login: { as: u, wait: Home.Main }
 ```
 
-Dentro del macro, `{{param.x}}` es lo que el caso pasó en la clave `x`. Si el valor de un parámetro es el nombre de un alias, el parámetro es ese alias: por eso `{{param.as.user_id}}` lee el `user_id` del usuario `u`. Si el caso pasa un valor simple en lugar de un objeto, está en `{{param.value}}`.
+Dentro del macro, `{{param.x}}` es lo que el caso pasó en la clave `x`. Si el valor de un parámetro es el nombre de un alias, el parámetro es ese alias: por eso `{{param.as.user_id}}` lee el `user_id` del usuario `u`. Un nombre con puntos apunta a una parte del alias: si un fixture devolvió el usuario un nivel más adentro (`{ user: { user_id } }`, guardado como `p`), `as: p.user` le pasa ese usuario al macro. Si el caso pasa un valor simple en lugar de un objeto, está en `{{param.value}}`.
 
 Un paso del macro puede ser condicional. Se escribe como un objeto con `do` y una o más condiciones:
 

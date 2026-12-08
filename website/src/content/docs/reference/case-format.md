@@ -818,7 +818,7 @@ steps:
 
 ### Parameters
 
-Inside a macro, `{{param.x}}` is what the case passed as `x`. A parameter whose value is the name of an alias is that alias, so with `as: u`, `{{param.as.user_id}}` is the user's id. When the case passes a plain value instead of an object, it is `{{param.value}}`.
+Inside a macro, `{{param.x}}` is what the case passed as `x`. A parameter whose value is the name of an alias is that alias, so with `as: u`, `{{param.as.user_id}}` is the user's id. A dotted name is that part of the alias: when a fixture answered the user one level down (`{ user: { user_id } }` kept as `p`), `as: p.user` passes the user. When the case passes a plain value instead of an object, it is `{{param.value}}`.
 
 ### Conditional entries
 

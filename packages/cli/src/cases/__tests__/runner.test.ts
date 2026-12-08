@@ -518,6 +518,18 @@ test('a macro is the steps a project gave a name to, with what the case passed',
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('a macro parameter that names a part of an alias is that part: as: p.user', async () => {
+  // A fixture that answers the user one level down ({ user: { … } }) passes it on without a step to bind it again.
+  const c = parseCase(
+    `---\nid: nested\n---\nsetup:\n  - exec: { run: "echo '{\\"user\\": {\\"name\\": \\"Hello\\"}}'", as: p }\nsteps:\n  - app.greet: { as: p.user }\n`,
+    'nested.md',
+  );
+  const { base } = fakeApp();
+  const macros = { 'app.greet': [{ 'app.see': { text: '{{param.as.name}}', timeoutMs: 100 } }] };
+  const report = await runCase(c, { base, config: { ...config, macros }, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+});
+
 test('a step that fails inside a macro is named in the failure, through a macro the macro calls', async () => {
   const c = parseCase('---\nid: m\n---\nsteps:\n  - app.enter: null\n', 'm.md');
   const { base } = fakeApp();

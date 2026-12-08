@@ -2978,8 +2978,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   const runMacro = async (steps: unknown[], value: StepValue, name: string): Promise<void> => {
     const given = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : { value };
-    // A parameter that names an alias is that alias: `as: u` makes `{{param.as.user_id}}` the user's.
-    const param = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' && v in scope ? scope[v] : v]));
+    // A parameter that names an alias is that alias: `as: u` makes `{{param.as.user_id}}` the user's. A dotted one is a
+    // part of it: `as: p.user`, for a fixture that answers the user one level down.
+    const aliased = (v: string): unknown => {
+      if (v in scope) return scope[v];
+      const dot = v.indexOf('.');
+      if (dot <= 0 || !(v.slice(0, dot) in scope)) return v;
+      const part = dig(scope[v.slice(0, dot)], v.slice(dot + 1));
+      return part === undefined ? v : part;
+    };
+    const param = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' ? aliased(v) : v]));
     const outer = scope.param;
     scope.param = param;
     try {
