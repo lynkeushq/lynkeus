@@ -407,6 +407,8 @@ exclusive: true
 
 Sumar trabajos no siempre acelera la corrida, porque todas las apps le hablan al mismo backend. Un servidor de desarrollo local (un solo proceso que recarga el código cuando cambia) suele aguantar unas dos apps a la vez. Con más, las peticiones tardan varios segundos o responden 503 o 429, los inicios de sesión vencen y los toques se quedan esperando datos: la corrida tarda más y falla más. Antes de subir, mide la suite con `--jobs 1` y con `--jobs 2`, y recuerda que con `--on` cada destino suma esa misma cantidad de apps. Un backend levantado como en producción (el código cargado una vez, varios workers) soporta más.
 
+La máquina también pone un tope. Cada host de FastSim o headless ocupa más o menos un núcleo, así que cuando hay más hosts a la vez que núcleos (los trabajos por la cantidad de destinos con host en `--on`), sumar trabajos solo vuelve más lento cada caso y manda más casos a un segundo intento. Si una corrida arranca más hosts que núcleos, `case run` lo avisa y dice cuántos trabajos entran. Correr dos destinos a la vez puede tardar más que correrlos uno detrás del otro.
+
 `--host-command <comando>` va un paso más allá: arranca un host nuevo para cada caso y lo detiene al terminar. En el comando, `{port}` es el puerto al que debe marcar el host y `{job}` el número de trabajo.
 
 ### Seguir una ejecución larga

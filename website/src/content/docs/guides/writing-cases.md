@@ -407,6 +407,8 @@ It waits for the cases in flight to end, no other case starts until it has ended
 
 More jobs are not always faster, because every job's app talks to the same backend. A local development server, one process that reloads code as it changes, often keeps up with about two apps at once. Past that, its requests take many seconds or answer 503 or 429, sign-ins time out and presses wait for data, so the run takes longer and fails more. Time the suite with `--jobs 1` and `--jobs 2` before going higher, and count each target of an `--on` run as that many more apps. A backend started the way it runs in production (code loaded once, several workers) takes more.
 
+The machine has a limit of its own. Each FastSim or headless host keeps about one core busy, so once the hosts at once (jobs times the host targets in `--on`) outnumber the cores, more jobs only make each case slower and send more of them to a second attempt. `case run` warns when a run starts more hosts than the machine has cores, and says the jobs that fit. Two targets at once can also take longer than the same two one after the other.
+
 ### Watch a long run
 
 A run of many cases says where it is. In a terminal a status line stays under the output: cases done and failed, the time spent and left, and what each job is running and in which numbered section. From another terminal, or after the run, `npx lynkeus case status` says the same; `--progress json` prints the events on stdout and `--progress none` turns the line off. See [Progress](/reference/cli/#progress).

@@ -22,7 +22,7 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
-import { caseCommands } from '../commands/cases.js';
+import { caseCommands, hostsLoadNote } from '../commands/cases.js';
 import { foreignMetro, metroRootOn } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
@@ -715,6 +715,16 @@ test('evidence answers a line per case with its result on each target and where 
     ]),
     ['login: ios ✅ · android ❌ — android step 2: not on screen: Welcome'],
   );
+});
+
+test('a run with more hosts at once than the machine has cores says so, with the jobs that fit', () => {
+  assert.equal(hostsLoadNote(8, 1, 10), undefined);
+  assert.equal(hostsLoadNote(10, 2, 10), undefined);
+  assert.equal(
+    hostsLoadNote(24, 2, 10),
+    '⚠ 24 hosts at once on 10 cores: past about one host per core more jobs add no speed, only slower cases and more second attempts; keep jobs × targets at 10 or below, jobs 5 here, or run the targets one after the other',
+  );
+  assert.match(hostsLoadNote(12, 1, 10)!, /^⚠ 12 hosts at once on 10 cores: .*; keep jobs at 10 or below$/);
 });
 
 test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {

@@ -350,6 +350,16 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
   return lines.join('\n');
 };
 
+/**
+ * Said when a run starts more hosts at once than the machine has cores: past about one per core, more jobs make no run
+ * faster, only each case slower and more of them in need of a second attempt (measured on a 10-core machine, two
+ * targets with jobs 12 took as long as with jobs 8, and one target after the other beat both at once).
+ */
+export const hostsLoadNote = (hosts: number, targets = 1, cores = os.availableParallelism()): string | undefined =>
+  hosts > cores
+    ? `⚠ ${hosts} hosts at once on ${cores} cores: past about one host per core more jobs add no speed, only slower cases and more second attempts; keep jobs${targets > 1 ? ' × targets' : ''} at ${cores} or below${targets > 1 ? `, jobs ${Math.max(1, Math.floor(cores / targets))} here, or run the targets one after the other` : ''}`
+    : undefined;
+
 /** The share of the machine's CPU that sat idle over the next 300 ms. */
 const idleShare = async (): Promise<number> => {
   const total = () =>
@@ -1002,6 +1012,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
+  let loadNote: string | undefined;
   // An app on a device relaunched to load newer source, said again with the summary.
   let staleJs: string | undefined;
   let freshJs: Promise<boolean> | undefined;
@@ -1025,6 +1036,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       );
     const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts;
     const headlessHosts = startsHeadless(hostCommand);
+    // Beside other targets the run over all of them says it, for all their hosts at once.
+    loadNote = !as.target && hostCommand && !dry ? hostsLoadNote(jobs) : undefined;
+    if (loadNote) ctx.err(loadNote);
     if (hostPerJob)
       ctx.err(
         jobs > 1
@@ -1702,6 +1716,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const freshChanges = verbose ? changeLines : changeLines.filter((c) => !saidBefore(ctx.root, changeKey(c.line)));
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
+    ...(loadNote ? [loadNote] : []),
     ...(copiesNote ? [copiesNote] : []),
     ...(nativeHttp ? [`⚠ ${httpKnown ? knownLine(nativeHttp) : nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
@@ -2212,7 +2227,10 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     const own = declaredTargets(c.meta, undefined);
     return Array.isArray(own) ? own : undefined;
   };
-  return runOnTargets(ctx, {
+  // Targets run side by side: their hosts load the machine together.
+  const loadNote = hostsLoadNote(jobs * hostTargets.length, hostTargets.length);
+  if (loadNote) ctx.err(loadNote);
+  const result = await runOnTargets(ctx, {
     targets,
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
     ...(declared ? { declared: true } : {}),
@@ -2226,6 +2244,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
   });
+  return loadNote && result.text ? { ...result, text: `${result.text}\n${loadNote}` } : result;
 };
 
 export const caseCommands = [
