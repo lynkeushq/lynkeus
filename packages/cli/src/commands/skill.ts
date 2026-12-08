@@ -18,7 +18,7 @@ export const AGENTS_DIR = path.join('.claude', 'agents');
 
 type Marker = { version: string; files: Record<string, string> };
 
-export const GUIDE_TOPICS = ['capabilities', 'cases', 'targets', 'evidence', 'ci', 'determinism', 'troubleshooting'] as const;
+export const GUIDE_TOPICS = ['capabilities', 'cases', 'coverage', 'targets', 'evidence', 'ci', 'determinism', 'troubleshooting'] as const;
 
 /** Every markdown file under `dir`, as forward-slash paths relative to it. */
 const markdownUnder = (dir: string, prefix = ''): string[] =>

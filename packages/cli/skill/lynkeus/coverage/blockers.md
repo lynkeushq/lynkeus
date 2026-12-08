@@ -1,0 +1,16 @@
+# What truly blocks a screen, and what does not
+
+Real blockers, and only these, after the way in was tried:
+- Hardware: camera, QR scanner, biometric sensor, NFC.
+- A native system sheet or picker the app hands control to: a wallet, the photo picker, the OS share sheet, a platform sign-in.
+- A third-party web page or a WebView the target cannot show (headless shows none).
+- A screen no person can reach: `case_coverage` already leaves dead and dev-only routes out and lists them; `cases.coverage.exclude` takes others with a reason.
+
+Not blockers:
+- Test data, a missing fixture, a flag, a campaign or promotion, a country, a balance, a status: build it (the `data` section).
+- No known way: `map_plan` from a walked screen, then `crawl` from the nearest one.
+- A screen opened only by a push or a link: `app.notification`, `app.deeplink`, then walk on from it.
+- The screen after a blocker: mock the blocker's answer and continue.
+- A backend error: report it, mock past it.
+
+Before calling a screen blocked, write what was tried (the fixture search, the mock, the plan) and the exact answer.

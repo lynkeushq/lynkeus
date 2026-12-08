@@ -487,7 +487,7 @@ Si la app de esa plataforma ya está conectada, se salta la compilación y el ar
 lynkeus guide [tema] [sección]
 ```
 
-Muestra una sección del skill de Lynkeus. Los temas son `cases`, `targets`, `evidence`, `ci`, `determinism` y `troubleshooting`. Con solo el tema, lista sus secciones, una por línea; con tema y sección, imprime esa sección y nada más, por ejemplo `lynkeus guide targets headless`. Sin argumentos, muestra el índice: el camino barato para escribir un caso y las secciones de cada tema. Por MCP es la herramienta `guide`, pensada para los clientes que no cargan skills. Más detalles en [Agentes de IA](/es/guides/ai-agents/#el-skill-de-lynkeus).
+Muestra una sección del skill de Lynkeus. Los temas son `cases`, `coverage`, `targets`, `evidence`, `ci`, `determinism` y `troubleshooting`. Con solo el tema, lista sus secciones, una por línea; con tema y sección, imprime esa sección y nada más, por ejemplo `lynkeus guide targets headless`. Sin argumentos, muestra el índice: el camino barato para escribir un caso y las secciones de cada tema. Por MCP es la herramienta `guide`, pensada para los clientes que no cargan skills. Más detalles en [Agentes de IA](/es/guides/ai-agents/#el-skill-de-lynkeus).
 
 ### `lynkeus skill install`
 

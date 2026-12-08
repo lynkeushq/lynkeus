@@ -271,7 +271,7 @@ Does what connecting an app takes: `init` when the agent is not set up; for each
 
 How to work with Lynkeus, one short section per call: the Lynkeus skill's text, for what the MCP instructions leave out
 
-A topic alone lists its sections; a topic and a section answer that section only. Neither gives the index. Topics: capabilities, cases, targets, evidence, ci, determinism, troubleshooting.
+A topic alone lists its sections; a topic and a section answer that section only. Neither gives the index. Topics: capabilities, cases, coverage, targets, evidence, ci, determinism, troubleshooting.
 
 | Argument | |
 |---|---|

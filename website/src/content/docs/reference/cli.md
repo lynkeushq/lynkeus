@@ -530,7 +530,7 @@ An app of the platform that is already attached skips the device's build and lau
 lynkeus guide [topic] [section]
 ```
 
-Prints one section of the Lynkeus skill. With a topic (`cases`, `targets`, `evidence`, `ci`, `determinism` or `troubleshooting`) and no section, it prints the topic's sections, one line each. With both, it prints that section only: `lynkeus guide cases mocks`. Without a topic, it prints the index: the cheap way to write a case and each topic's sections. Over MCP it is the `guide` tool, for clients that do not load skills. See [AI agents](/guides/ai-agents/#the-lynkeus-skill).
+Prints one section of the Lynkeus skill. With a topic (`cases`, `coverage`, `targets`, `evidence`, `ci`, `determinism` or `troubleshooting`) and no section, it prints the topic's sections, one line each. With both, it prints that section only: `lynkeus guide cases mocks`. Without a topic, it prints the index: the cheap way to write a case and each topic's sections. Over MCP it is the `guide` tool, for clients that do not load skills. See [AI agents](/guides/ai-agents/#the-lynkeus-skill).
 
 ### `lynkeus skill install`
 

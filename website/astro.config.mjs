@@ -40,6 +40,7 @@ export default defineConfig({
             'guides/lint-and-contrast',
             'guides/flaky-tests',
             'guides/ai-agents',
+            'guides/covering-an-app',
             'guides/recording-and-snapshots',
             'guides/ci',
           ].map(page),

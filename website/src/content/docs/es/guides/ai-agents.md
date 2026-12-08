@@ -197,7 +197,7 @@ Cada tema está partido en secciones cortas, un archivo por sección, de unos ci
 
 Si no lo quieres, usa `lynkeus init --no-skill`, que deja fuera también los subagentes; `LYNKEUS_NO_SKILL=1` hace lo mismo para cualquier `init`. Para pasar el skill y los subagentes a la versión de la CLI que tienes, `lynkeus skill install`. Lynkeus anota en `.lynkeus-skill.json` y en `.claude/agents/.lynkeus-agents.json` qué archivos escribió; si cambiaste alguno, no pisa esa parte y te dice cuál. Con `--force` la reemplaza igual.
 
-Los clientes que no cargan skills tienen el mismo texto en la herramienta `guide`. Sin argumentos devuelve el índice. Con `topic` (`cases`, `targets`, `evidence`, `ci`, `determinism` o `troubleshooting`) devuelve la lista de secciones de ese tema, una línea por sección. Con `topic` y `section` devuelve solo esa sección: `topic: "targets"`, `section: "headless"`. En una terminal, `npx lynkeus guide targets headless` muestra lo mismo.
+Los clientes que no cargan skills tienen el mismo texto en la herramienta `guide`. Sin argumentos devuelve el índice. Con `topic` (`cases`, `coverage` para [cubrir toda la app](/es/guides/covering-an-app/), `targets`, `evidence`, `ci`, `determinism` o `troubleshooting`) devuelve la lista de secciones de ese tema, una línea por sección. Con `topic` y `section` devuelve solo esa sección: `topic: "targets"`, `section: "headless"`. En una terminal, `npx lynkeus guide targets headless` muestra lo mismo.
 
 ### Subagentes para el trabajo de rutina
 
