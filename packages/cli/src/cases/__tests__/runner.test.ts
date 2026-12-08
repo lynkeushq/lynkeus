@@ -3318,3 +3318,18 @@ test('a target written as an object is refused, dry or not, with the string it m
   assert.equal(ran.steps[0]!.status, 'failed');
   assert.match(ran.steps[0]!.error!, /^app\.wait target is a string, not an object/);
 });
+
+test("assert takes contains as app.see does, for includes, and names every matcher when it has none", async () => {
+  const c = parseCase(
+    '---\nid: words\n---\nsetup:\n  - create_user: { as: u, name: "Ana Lima" }\nsteps:\n  - assert: { user: u, path: name, contains: "Lima" }\n  - assert: { user: u, path: name, contains: "Silva" }\n  - assert: { user: u, path: name, has: "Ana" }\n',
+    'words.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'passed', 'failed', 'failed'],
+  );
+  assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
+  assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent$/);
+});

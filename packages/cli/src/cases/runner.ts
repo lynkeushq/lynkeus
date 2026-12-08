@@ -1644,9 +1644,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const assert = async (value: StepValue): Promise<void> => {
     const params = (value ?? {}) as Record<string, unknown>;
     const matcher = matcherOf(params);
-    if (!matcher || typeof params.path !== 'string') throw new Error('assert needs a path and a matcher (equals, includes, gte, …)');
+    if (!matcher || typeof params.path !== 'string') throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
     if (!options.fixtures) throw new Error('assert reads the backend through fixtures, and the project declares none');
-    const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher)));
+    const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)));
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
     const sent = withRefs({ ...rest, section: params.path.split('.')[0] });

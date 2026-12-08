@@ -368,8 +368,10 @@ export type Matcher = {
 const MATCHERS = ['equals', 'near', 'gte', 'lte', 'present', 'absent', 'includes', 'matches'] as const;
 
 export const matcherOf = (params: Record<string, unknown>): Matcher | undefined => {
-  const found = MATCHERS.filter((m) => m in params);
-  return found.length ? (Object.fromEntries(found.map((m) => [m, params[m]])) as Matcher) : undefined;
+  // `contains` is what app.see calls looking inside a text: here it is `includes`, so one word works in both.
+  const given = 'contains' in params && !('includes' in params) ? { ...params, includes: params.contains } : params;
+  const found = MATCHERS.filter((m) => m in given);
+  return found.length ? (Object.fromEntries(found.map((m) => [m, given[m]])) as Matcher) : undefined;
 };
 
 const num = (v: unknown): number | undefined => {
