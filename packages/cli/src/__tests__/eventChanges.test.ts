@@ -103,6 +103,31 @@ test('an event that goes and comes back is reported lost once, then it flaps and
   );
 });
 
+test('an event that is new and then gone again is said once, then it flaps and is left out', () => {
+  // An SDK call some passes make and others do not: "now also sends", then "no longer sends", every run.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-new-'));
+  const chat: [string, string] = ['chat', 'updateUser'];
+  const other: [string, string] = ['mp', 'Home'];
+  const flapped = new Map<string, number>();
+  const run = (...events: [string, string][]) =>
+    compareWithLastPass(root, 'ios', [{ ...line(events), id: 'home', result: 'passed' } as RunCase], { at: '2026-12-08T10:00:00Z' }, {}, flapped);
+  assert.deepEqual(run(other), []);
+  assert.deepEqual(
+    run(other, chat).map((c) => c.added),
+    [['chat: updateUser']],
+    'the first time it is sent is said',
+  );
+  assert.deepEqual(run(other), [], 'gone right after it was new: it flips, and is no change');
+  assert.deepEqual(run(other, chat), []);
+  assert.equal(flapped.get('chat: updateUser'), 2);
+  // An event that changed once and then stayed is still a change when it changes later.
+  assert.deepEqual(run(other, chat), []);
+  assert.deepEqual(
+    run(chat).map((c) => c.lost),
+    [['mp: Home']],
+  );
+});
+
 test('a baseline kept before ever and flapping existed still compares', () => {
   const old = { events: ['a: x', 'a: y'], errors: [], at: '2026-11-01T10:00:00Z' };
   assert.deepEqual(changesFrom('c', old, { events: ['a: x'], errors: [] })?.lost, ['a: y']);
