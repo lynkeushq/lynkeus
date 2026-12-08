@@ -1587,6 +1587,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
   let noEffect: { n: number; step: string } | undefined;
+  // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
+  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; retried?: boolean } | undefined;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
@@ -2734,6 +2736,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
 
+  /** The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that changes data. */
+  const lostPress = async (d: Device): Promise<NonNullable<typeof lastPress> | undefined> => {
+    const last = lastPress;
+    if (!last || last.retried || last.from === undefined) return undefined;
+    const trace = await d.trace(last.from).catch(() => undefined);
+    if (!trace || trace.events.some((e) => e.kind === 'route')) return undefined;
+    const sent = await d.requests(last.requestFrom).catch(() => undefined);
+    if (!sent || sent.requests.some((r) => r.method.toUpperCase() !== 'GET' && r.method.toUpperCase() !== 'HEAD')) return undefined;
+    return last;
+  };
   const app = async (name: string, written: StepValue): Promise<'skipped' | undefined> => {
     const value = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? hoistTarget(name, written) : written;
     const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -2759,6 +2771,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // An interruption handled inside a wait is not the action the wait is about.
       if (!away && ((!LOOKING.has(name) && !handling && macroDepth === 0) || requestsAfter === undefined)) await markRequests(d).catch(() => undefined);
     });
+    if (!LOOKING.has(name) && name !== 'press' && name !== 'idle') lastPress = undefined;
     if (waitedRoute && !away) {
       const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
       const acting = !LOOKING.has(name);
@@ -2770,7 +2783,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     switch (name) {
       case 'press': {
         await interrupted(value);
+        const from = actedFrom;
         const outcome = await press(value);
+        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress };
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
         if (outcome !== 'skipped' && pressedBusy && !away) {
@@ -2861,33 +2876,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await markRequests(d, true);
         return undefined;
       case 'wait': {
-        const partOfAnyOf = (json: unknown) => {
-          const part = (json as { part?: unknown } | undefined)?.part;
-          if (typeof part === 'string') warn(`app.wait anyOf ${part}: if that is not the one, write its whole label or its testID`);
-        };
-        startTrail();
-        if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
-        // Part of a text or testID (`contains`): waited for as `app.see` checks it, for as long as a wait waits, and
-        // without the scroll a check makes unless it asks for one.
-        else if (params && waitsLikeSee(value)) {
-          const unread = lookProblem('app.wait', value);
-          if (unread) throw new Error(unread);
-          const { gone, what, timeout, timeoutMs, scroll, ...look } = params;
-          const ms = typeof timeoutMs === 'number' ? timeoutMs : typeof timeout === 'number' ? timeout : 10_000;
-          await timed('wait', () =>
-            see({
-              ...look,
-              ...(typeof what === 'string' && look.target === undefined ? { target: what } : {}),
-              ...(gone === true ? { absent: true } : {}),
-              scroll: scroll === true,
-              timeoutMs: ms,
-            } as StepValue),
-          );
-        }
-        // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
-        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
-        else {
-          const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
+        // The wait for a target or a route, as written (not a request, a time, or part of a text).
+        const waitFor = async (what: string): Promise<void> => {
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
           const named = [params?.target, ...(Array.isArray(params?.anyOf) ? params.anyOf : [])].filter((t): t is string => typeof t === 'string');
           if (named.some((t) => isRoute(t) && !isKnownRoute(t))) await learnRoutes(d);
@@ -2926,6 +2916,58 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
           if (isRoute(what) && params?.gone !== true) waitedRoute = { route: routeOf(what), at: Date.now(), since: actedFrom, checked: false };
+        };
+        const partOfAnyOf = (json: unknown) => {
+          const part = (json as { part?: unknown } | undefined)?.part;
+          if (typeof part === 'string') warn(`app.wait anyOf ${part}: if that is not the one, write its whole label or its testID`);
+        };
+        startTrail();
+        if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
+        // Part of a text or testID (`contains`): waited for as `app.see` checks it, for as long as a wait waits, and
+        // without the scroll a check makes unless it asks for one.
+        else if (params && waitsLikeSee(value)) {
+          const unread = lookProblem('app.wait', value);
+          if (unread) throw new Error(unread);
+          const { gone, what, timeout, timeoutMs, scroll, ...look } = params;
+          const ms = typeof timeoutMs === 'number' ? timeoutMs : typeof timeout === 'number' ? timeout : 10_000;
+          await timed('wait', () =>
+            see({
+              ...look,
+              ...(typeof what === 'string' && look.target === undefined ? { target: what } : {}),
+              ...(gone === true ? { absent: true } : {}),
+              scroll: scroll === true,
+              timeoutMs: ms,
+            } as StepValue),
+          );
+        }
+        // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
+        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
+        else {
+          const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
+          try {
+            await waitFor(what);
+          } catch (error) {
+            // A press that landed while the screen was still settling (a busy screen re-rendering) is lost: the app
+            // stays where it was, opens nothing and sends nothing that changes data. Pressed once more, as a person would.
+            const lost = isRoute(what) && params?.gone !== true && !away ? await lostPress(d) : undefined;
+            if (!lost) throw error;
+            const said = label({ verb: 'app.press', value: lost.value });
+            lost.retried = true;
+            try {
+              await interrupted(lost.value);
+              await press(lost.value);
+              await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
+              await waitFor(what);
+            } catch {
+              throw new Error(
+                `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${what}`,
+              );
+            }
+            why = undefined;
+            warn(
+              `${said} (step ${lost.n}) was lost: the app stayed on its screen and sent nothing that changes data, so it was pressed once more and then reached ${what}. A press on a screen still loading or re-rendering is dropped: wait for it first (app.idle, or app.wait for its last element)`,
+            );
+          }
         }
         // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
         // look. It is handled before the next step reads, whatever kind of wait this was (a route, a request, time).

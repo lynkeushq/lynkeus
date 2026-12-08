@@ -3641,3 +3641,29 @@ test('app.see on a testID several elements carry reads the first one in view, no
   assert.equal(report.result, 'passed', report.steps[0]!.error);
   assert.deepEqual(report.warnings, ['app.see #like: 2 elements carry this testID and the check read the first in view (nth: 1); `nth` picks another (nth: 1 is the second)']);
 });
+
+test('a press that did nothing before a route wait that times out is pressed once more, with a warning', async () => {
+  const c = parseCase('---\nid: lost\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Intro\n', 'lost.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  device.trace = (async () => ({ last: 0, events: [] })) as never;
+  device.waitFor = (async (p: { route?: string }) => {
+    if (p.route && calls.filter((x) => x.method === 'press').length < 2) throw new Error('Timed out waiting for Card.Intro  (on Home.Main)');
+    return { waitedMs: 0 };
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 2);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(step 1\) was lost: .*pressed once more and then reached Card\.Intro/);
+  // A press that went somewhere is not pressed again.
+  const other = fakeApp();
+  const went = await other.base.device();
+  went.trace = (async () => ({ last: 3, events: [{ seq: 3, t: 0, kind: 'route', route: 'Other' }] })) as never;
+  went.waitFor = (async (p: { route?: string }) => {
+    if (p.route) throw new Error('Timed out waiting for Card.Intro  (on Other)');
+    return { waitedMs: 0 };
+  }) as never;
+  const moved = await runCase(c, { base: other.base, config, fixtures });
+  assert.equal(moved.result, 'failed');
+  assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
+});
