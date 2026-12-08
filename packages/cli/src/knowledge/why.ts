@@ -158,7 +158,23 @@ const sameKind = (sought: string, texts: string[]): string[] => {
  */
 // Words that say what kind of control an id names, not which: `#card-limits-button` is nearer `#limits-item` than
 // `#header-back-button`.
-const CONTROL_WORDS = new Set(['button', 'btn', 'item', 'input', 'field', 'icon', 'view', 'container', 'row', 'cell', 'label', 'link', 'wrapper', 'touchable', 'pressable']);
+const CONTROL_WORDS = new Set([
+  'button',
+  'btn',
+  'item',
+  'input',
+  'field',
+  'icon',
+  'view',
+  'container',
+  'row',
+  'cell',
+  'label',
+  'link',
+  'wrapper',
+  'touchable',
+  'pressable',
+]);
 const telling = (all: Set<string>): Set<string> => {
   const kept = new Set([...all].filter((w) => !CONTROL_WORDS.has(w)));
   return kept.size ? kept : all;
@@ -657,12 +673,16 @@ export const explain = (e: Evidence): Finding[] => {
         });
       // Beside an error the app reported, a refusal (4xx) is one it may well ignore: said as such, after the error.
       const refusals = (blamed || shown) && failed.length > 0 && failed.every((r) => (r.status ?? 0) >= 400 && (r.status ?? 0) < 500);
-      if (refusals)
-        out.push({
-          rule: 'request-refused',
-          message: `${failed.slice(-3).map(describeRequest).join(', ')} answered with a refusal${blamed ? ' too' : ''}: it explains ${target} only if this screen sends that request${blamed ? "; the app's own error above is the likelier cause" : ''}`,
-        });
-      else if (failed.length)
+      // A testID or text the case names that the app no longer has (renamed, changed on the branch) explains the miss on
+      // its own: a refusal beside it is noise the reader chases.
+      const stale = out.some((f) => ['renamed-id', 'renamed', 'text-changed', 'text-absent'].includes(f.rule));
+      if (refusals) {
+        if (!stale || blamed)
+          out.push({
+            rule: 'request-refused',
+            message: `${failed.slice(-3).map(describeRequest).join(', ')} answered with a refusal${blamed ? ' too' : ''}: it explains ${target} only if this screen sends that request${blamed ? "; the app's own error above is the likelier cause" : ''}`,
+          });
+      } else if (failed.length)
         out.push({
           rule: 'request-failed',
           message: `${target} is not on screen and ${failed
@@ -765,10 +785,21 @@ export const explain = (e: Evidence): Finding[] => {
         .join(', ')} while this ran`,
     });
 
+  // A command that failed earlier says something only about this screen (one an optional step tried on the way is
+  // no reason), and only when it is not the failure itself restated (the wait that timed out for the same target).
+  const sinceScreen = screenSince(e.trace);
+  const failedFor = [e.target?.route, e.target?.text, e.target?.testId].filter((s): s is string => !!s);
   const lastCommand = e.trace
     ?.slice()
     .reverse()
-    .find((t) => t.kind === 'command' && t.error && !OWN_PROBES.has(t.method));
+    .find(
+      (t) =>
+        t.kind === 'command' &&
+        t.error &&
+        !OWN_PROBES.has(t.method) &&
+        (sinceScreen === undefined || t.t >= sinceScreen) &&
+        !failedFor.some((s) => t.error!.includes(s)),
+    );
   if (lastCommand && lastCommand.kind === 'command' && out.length === 0)
     out.push({ rule: 'last-error', message: `the last command that failed was ${lastCommand.method}: ${lastCommand.error}` });
 
