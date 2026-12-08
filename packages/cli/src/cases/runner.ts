@@ -2153,6 +2153,22 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return ` (inside ${shown}: \`text\` looks inside every text, so a longer one that holds it counts; check what went away by its testId instead)`;
   };
 
+  /**
+   * A request check that it was not made counts from the last action, as every request check does: a request the app
+   * made earlier on the same visit (when the screen opened, before the press) is outside it, and the check passes.
+   */
+  const absentButEarlier = async (wanted: string): Promise<void> => {
+    const d = await device().catch(() => undefined);
+    if (!d || requestsAfter === undefined) return;
+    const earlier = (await d.requests().catch(() => ({ requests: [] as RequestRecord[] }))).requests.filter(
+      (e) => e.id <= requestsAfter! && requestMatches(e, wanted),
+    );
+    const last = earlier.at(-1);
+    if (last)
+      warn(
+        `app.see ${wanted} absent passed, but the app made ${last.method} ${urlPath(last.url)} earlier in the case, before ${markedByHand ? 'the mark' : 'the action before this step'}: a request check counts only what started after that. To check it was never made on this screen, put \`app.requests: mark\` before the screen opens`,
+      );
+  };
   const see = async (value: StepValue): Promise<void> => {
     if (value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Record<string, unknown>).browser === 'string')
       return seeBrowser(value as Record<string, unknown>);
@@ -2172,6 +2188,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     while (true) {
       await interrupted(value);
       const missing = await seen(params);
+      if (absent && missing !== undefined && typeof params.request === 'string') await absentButEarlier(params.request);
       if (absent ? missing !== undefined : missing === undefined) return;
       if (looks < 3 && what && missing?.startsWith('not on screen')) {
         const d = await device();

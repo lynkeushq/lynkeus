@@ -3667,3 +3667,17 @@ test('a press that did nothing before a route wait that times out is pressed onc
   assert.equal(moved.result, 'failed');
   assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
 });
+
+test('a request check that it was not made passes, and says when the app made it earlier, before the action it counts from', async () => {
+  const c = parseCase('---\nid: cached\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { request: "GET /api/membership", absent: true }\n', 'cached.md');
+  const { base, requests } = fakeApp();
+  // Asked for when the screen opened, before the press.
+  requests.push({ id: 1, method: 'GET', url: 'http://x/api/membership', status: 200, startedAt: 0 });
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join('\n'));
+  assert.match((report.warnings ?? []).join('\n'), /absent passed, but the app made GET \/api\/membership earlier in the case.*app\.requests: mark/);
+  const clean = fakeApp();
+  const none = await runCase(c, { base: clean.base, config, fixtures });
+  assert.equal(none.result, 'passed');
+  assert.equal(none.warnings, undefined);
+});

@@ -845,6 +845,8 @@ Cuando un paso busca una petición, con `app.see` o `app.wait` y el parámetro `
 
 La razón es que una pantalla anterior pudo haber hecho la misma petición. Sin este límite, esa petición vieja pasaría por la que provocó tu acción.
 
+Con `absent: true` el límite es el mismo. `app.see: { request: "GET /api/membership", absent: true }` después de un toque comprueba que ese toque no provocó la petición, no que la pantalla nunca la hizo. Si la pantalla la pidió al abrirse, antes del toque, queda fuera de lo que se cuenta y la comprobación pasa, con una advertencia que nombra esa petición anterior. Para comprobar toda la visita a la pantalla, pon `app.requests: mark` antes del paso que la abre.
+
 Los pasos que solo observan (`app.see`, `app.wait`, `app.event`) no mueven ese punto de partida. Por eso puedes encadenar varias comprobaciones después de una acción:
 
 ```yaml

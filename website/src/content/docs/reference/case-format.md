@@ -408,6 +408,8 @@ Marks a point in the app's requests by hand.
 
 A `request` condition normally counts only what the app asked for after the previous acting step began. `app.requests` marks further back: the mark holds until a step has looked for a request, so a request made several steps earlier still counts.
 
+The same window holds for `absent: true`: `app.see: { request: "GET /api/membership", absent: true }` after a press says the press caused no such request, not that the screen never made one. A request the screen made as it opened, before the press, is outside the window and the check passes. It passes with a warning that names the earlier request. To check a whole visit, put `app.requests: mark` before the step that opens the screen.
+
 ### `app.call`
 
 Runs a command the app registered with `qa.register`. See the [Agent API](/reference/agent-api/).
