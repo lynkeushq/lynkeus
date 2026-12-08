@@ -22,8 +22,8 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
-import { caseCommands, hostsLoadNote } from '../commands/cases.js';
-import { foreignMetro, metroRootOn } from '../commands/headless.js';
+import { caseCommands, hostsAtOnce, hostsLoadNote, jobsThatFit } from '../commands/cases.js';
+import { foreignMetro, metroRootOn, needsMetro } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
 import { execute } from '../runtime.js';
@@ -722,7 +722,7 @@ test('a run with more hosts at once than the machine has cores says so, with the
   assert.equal(hostsLoadNote(10, 2, 10), undefined);
   assert.equal(
     hostsLoadNote(24, 2, 10),
-    '⚠ 24 hosts at once on 10 cores: past about one host per core more jobs add no speed, only slower cases and more second attempts; keep jobs × targets at 10 or below, jobs 5 here, or run the targets one after the other',
+    '⚠ 24 hosts at once on 10 cores: past about one host per core more jobs add no speed, only slower cases and more second attempts; keep the hosts of all targets at 10 or below, jobs 5 here, or run the targets one after the other',
   );
   assert.match(hostsLoadNote(12, 1, 10)!, /^⚠ 12 hosts at once on 10 cores: .*; keep jobs at 10 or below$/);
   // Filmed, each host also encodes its film: a quarter as many fit.
@@ -731,7 +731,22 @@ test('a run with more hosts at once than the machine has cores says so, with the
     hostsLoadNote(8, 1, 10, true),
     '⚠ 8 filmed hosts at once on 10 cores: past a filmed host per four cores (each also encodes its film) more jobs add no speed, only slower cases and more second attempts; keep jobs at 2 or below',
   );
-  assert.match(hostsLoadNote(4, 2, 10, true)!, /keep jobs × targets at 2 or below, jobs 1 here/);
+  assert.match(hostsLoadNote(4, 2, 10, true)!, /keep the hosts of all targets at 2 or below, jobs 1 here/);
+});
+
+test('the hosts of targets side by side are counted as each really starts them, and the jobs advised are the most that fit', () => {
+  // ios and android with 95 cases each and headless with 2, at jobs 5: 12 hosts, not 15.
+  assert.equal(hostsAtOnce(5, [95, 95, 2]), 12);
+  // On 10 cores jobs 4 starts 10 hosts and ran in 160 s; the old advice, jobs 3 (10 / 3 targets), took 181 s.
+  assert.equal(jobsThatFit([95, 95, 2], 10), 4);
+  assert.equal(hostsLoadNote(hostsAtOnce(4, [95, 95, 2]), 3, 10, false, 4), undefined);
+  assert.match(
+    hostsLoadNote(hostsAtOnce(5, [95, 95, 2]), 3, 10, false, jobsThatFit([95, 95, 2], 10))!,
+    /^⚠ 12 hosts at once on 10 cores: .*, jobs 4 here, or run the targets one after the other$/,
+  );
+  // Never more jobs than the largest target has cases, nor fewer than one.
+  assert.equal(jobsThatFit([3, 3], 32), 3);
+  assert.equal(jobsThatFit([50, 50, 50], 2), 1);
 });
 
 test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {
@@ -945,6 +960,11 @@ test("the folder a Metro serves is read from its status page; Expo's, which does
   assert.match(foreignMetro('/work/app', '/work/other', 8081) ?? '', /^port 8081 is held by a Metro serving \/work\/other, not this app \(\/work\/app\)/);
   assert.equal(foreignMetro('/work/repo/apps/shop', '/work/repo', 8081), undefined);
   assert.equal(foreignMetro('/work/app', undefined, 8081), undefined);
+  // Only a device target loads the app from Metro: a project on FastSim or headless alone is never told about one.
+  assert.equal(needsMetro(['fastsim:ios', 'fastsim:android']), false);
+  assert.equal(needsMetro(['headless', 'fastsim:ios']), false);
+  assert.equal(needsMetro(['fastsim:ios', 'ios']), true);
+  assert.equal(needsMetro(undefined), true);
 });
 
 register(evidenceCommands);

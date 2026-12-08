@@ -481,17 +481,21 @@ export const driveCommands = [
       const device = await ctx.device();
       if (routes.length && !raw) return { json: await anyRouteOrTarget(device, routes, anyOf, ctx.flags.timeout as number, given) };
       try {
-        return {
-          json: await device.waitFor({
-            ...(raw ? (isRoute(raw) ? { route: routeOf(raw) } : { target: scopedTarget(raw, ctx.flags) }) : {}),
-            ...(anyOf?.length ? { anyOf } : {}),
-            gone: ctx.flags.gone ? true : undefined,
-            scroll: ctx.flags.scroll ? true : undefined,
-            ...(ctx.flags.enabled ? { enabled: true } : {}),
-            timeoutMs: ctx.flags.timeout as number,
-            since: ctx.flags.since as number | undefined,
-          }),
-        };
+        const waited = await device.waitFor({
+          ...(raw ? (isRoute(raw) ? { route: routeOf(raw) } : { target: scopedTarget(raw, ctx.flags) }) : {}),
+          ...(anyOf?.length ? { anyOf } : {}),
+          gone: ctx.flags.gone ? true : undefined,
+          scroll: ctx.flags.scroll ? true : undefined,
+          ...(ctx.flags.enabled ? { enabled: true } : {}),
+          timeoutMs: ctx.flags.timeout as number,
+          since: ctx.flags.since as number | undefined,
+        });
+        // A text of anyOf matches part of a label, as a press does: "Google" holds for "Link Google", and the wait ends
+        // on the screen before the one meant. Said, as a press says it.
+        const matched = anyOf.length ? waited.matched : undefined;
+        const found = matched && 'text' in matched ? ((await device.server.call('find', matched).catch(() => null)) as Element | null) : null;
+        const part = matched && found ? partMatchNote(matched, found) : undefined;
+        return part ? { text: `! anyOf ${part}: if that is not the one, write its whole label or its testID`, json: { ...waited, part } } : { json: waited };
       } catch (error) {
         const note = raw && !ctx.flags.gone ? await bareWordOnScreen(ctx, device, raw) : undefined;
         if (!note || !(error instanceof Error)) throw error;

@@ -106,6 +106,10 @@
 - `app.wait: { request }` and `app.see: { request }` take `*` in a path for one segment or part of one and `**` for any number of segments (`GET /api/v3/*/status`); a path that starts with `^` is a regular expression, as in `app.mock`.
 - `report list` shows the runs of `report.project` unless given `--all` (or `--project`); `--events` lists each run's event changes, which are otherwise one count. `report push` takes the folder a `case run --on` wrote and pushes each target's run in it.
 - `evidence --jobs <n>` (`jobs`), with `--on` or `--host`, runs cases side by side as `case run --jobs` does. Evidence still runs one case at a time by default; filming loads the host, so a tight wait that passes in `case run` can fail under evidence.
+- `assert` takes `timeoutMs`: it reads the backend again, every half second, until the value holds, for a change the backend books a moment after the app shows it (a credit a background job writes). A failure says how often it read (`balance is 100 (read 11 times in 5000 ms)`). Without it the assert reads once, as before.
+- Inside a macro, a parameter that names a part of an alias is that part: `as: p.user` passes the user a fixture answered one level down (`{ user: { user_id } }`), with no extra step to bind it again.
+- Each step's `phases` add up to its `ms`: what the runner's own reads take between the timed phases is `other` (in `cases.jsonl`, the console and the report).
+- A step on FastSim that fails at a testID that never appeared names a `__DEV__` check in the app's source when there is one: in the file that draws the testID, or in a file that uses it (directly or through a function of its own that checks `__DEV__`). FastSim runs a release bundle and headless runs with `__DEV__` true, so a sheet shown only in a development build (a test sign-in) passes on one and is never drawn on the other. Keep such a case to headless, or show the sheet from a setting.
 
 ### Changed
 
@@ -139,6 +143,10 @@
 - `login` and `fastsim install` use lynkeus.io or the service you signed in to, not `LYNKEUS_REPORTS_URL`; `--cloud` names another.
 - A call that times out while the app is busy waits half its timeout more (10 s at most) for the answer, and its message says what happened: the app's JavaScript thread was blocked (no heartbeat came) or the command was still waiting (heartbeats came), and that a press may have landed. The agent sends a `heartbeat` every second while it runs a command and names the interval in `hello` (`heartbeatMs`).
 - `ci setup`'s time estimate says it assumes the backend keeps up with every host and suggests timing `--jobs 1` against `--jobs N`; `case status` stretches the time left when this run's cases take longer than their past runs, and says by how much. The guides say how many hosts a development backend usually takes.
+- A text in `app.wait`'s `anyOf` that matched only part of a label (`"Google"` on a "Link Google" button) passes with a warning naming the label, as a press on part of one does; it ended the wait on the screen before the one the case meant.
+- The jobs warning counts the hosts each target really starts: as many as its jobs, never more than the cases it takes. Its advice is the most jobs that fit the cores over all targets: on 10 cores, two targets of 95 cases and one of 2 now get jobs 4 (160 s) instead of jobs 3 (181 s).
+- `status` checks the Metro on port 8081 only when a project target loads the app from it: with `cases.targets` all FastSim or headless, another project's Metro is no failure.
+- An analytics event that flips twice between passes of a case is one that comes and goes, whichever way it flipped first. One new in one pass and gone in the next used to be said as "now also sends" and then "no longer sends" before it was grouped.
 
 ### Fixed
 
@@ -295,6 +303,7 @@
 - An `optional: true` press of a target that is there but moving (an auto-advancing carousel) waits for it to hold still, as a plain press does, and says so when it is skipped because it never did.
 - `crawl` finds a change in place anywhere on the screen after a press (a balance emptied by an eye button), not only when every element kept its frame, and checks that pressing again makes the screen read as before. A press that also wrote is listed but not pressed again.
 - A number under `text:` (and a target with `contains: true`) is text in `app.press` and `app.wait`, as in `app.see`: `{ text: "33", contains: true }` no longer fails as "No element matches {\"i\":33}". Only a bare number step (`app.press: 2`) is an index.
+- `smoke` no longer calls screens clean under a view an earlier route left in front (a scanner, a sheet): when the controls the last route's front held are still there, it starts the app again and opens the route once more, and a screen whose controls are all covered by a view over the whole window is a problem that names what covers them. A front a relaunch does not take away is the app's own and is not relaunched for again.
 
 ## 0.7.6
 

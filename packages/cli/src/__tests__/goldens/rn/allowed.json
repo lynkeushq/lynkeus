@@ -84,16 +84,16 @@
     "now": "d8ad44037b000d1a"
   },
   "wire/screenshots-each-step": {
-    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "03ab1517d723e423"
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "0e70ed4a390a11aa"
   },
   "report/answer": {
-    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press",
-    "now": "5301961c1a26ce5d"
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "9bb649225360e97a"
   },
   "report/file/cases.jsonl": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press",
-    "now": "bd9d601118c7e824"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "28728244926b5057"
   },
   "report/file/progress.ndjson": {
     "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press",
@@ -140,8 +140,8 @@
     "now": "84ef32e9c6a51b37"
   },
   "wire/interruptions": {
-    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "a7a3b9039f811aef"
+    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "ff04c3f11915d5d4"
   },
   "surface/help/os language": {
     "why": "os language says that a language the app stores itself wins over it.",
@@ -168,8 +168,8 @@
     "now": "f4c1e8c699c4a901"
   },
   "wire/macros-blocks-and-commands": {
-    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "a0c6aa6d919ea4ba"
+    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "ed1878d1513444b0"
   },
   "surface/help/fastsim install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
@@ -208,12 +208,12 @@
     "now": "cf606d7eba40149c"
   },
   "wire/every-wait": {
-    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "2e08ebfc5f3142f7"
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "892019a2150464d9"
   },
   "wire/failure-stops-and-tears-down": {
-    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "5b140f47cc8f95a4"
+    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "db9cd8aa0c007c6d"
   },
   "devices/reverse/phones only": {
     "why": "adb reverse runs only on the device named (--device, LYNKEUS_DEVICE, device in the config), else on the emulators: Lynkeus leaves alone a phone nobody asked it to use",
@@ -332,16 +332,16 @@
     "now": "db57b156f56361e9"
   },
   "wire/compare-run-frames": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "abfec18b65427d59"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "79e68b5894f7a814"
   },
   "wire/counter-name-and-countdown": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
     "now": "77d04861ad5d946c"
   },
   "wire/events": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "1e046e10c318ad80"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "488cda151cadf1f8"
   },
   "wire/failure-evidence-and-continue": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",

@@ -114,21 +114,36 @@ export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): Event
 
 /**
  * `knownThirdParty`: third-party failures already said, met in each pass since: not new again while they last.
- * `ever`: events seen in any pass of the case. `flapping`: events that went missing and came back; an SDK call that
- * only happens on some passes would otherwise be reported as lost and as added again and again. Both are absent in
- * entries kept before they existed.
+ * `ever`: events seen in any pass of the case. `flapping`: events that went missing and came back, or changed in two
+ * passes in a row; an SDK call that only happens on some passes would otherwise be reported as lost and as added again
+ * and again. `changed`: the events lost or added at the last comparison. All are absent in entries kept before they
+ * existed.
  */
-export type Baseline = EventKeys & { at: string; commit?: string; knownThirdParty?: string[]; ever?: string[]; flapping?: string[] };
+export type Baseline = EventKeys & {
+  at: string;
+  commit?: string;
+  knownThirdParty?: string[];
+  ever?: string[];
+  flapping?: string[];
+  changed?: string[];
+};
+
+const differing = (before: EventKeys, now: EventKeys): string[] => [
+  ...before.events.filter((e) => !now.events.includes(e)),
+  ...now.events.filter((e) => !before.events.includes(e)),
+];
 
 /**
- * The first loss of an event is a change; once it has come back it is flapping, and neither its loss nor its return is
- * one again. `quiet`: the flapping events that differ between the two passes, left out of the change.
+ * The first change of an event (lost, or new) is a change; once it has flipped twice (come back after a loss, or gone
+ * again right after it was new) it is flapping, and neither its loss nor its return is one again. `quiet`: the flapping
+ * events that differ between the two passes, left out of the change.
  */
-export const flappingOf = (before: Baseline, now: EventKeys): { flapping: string[]; quiet: string[] } => {
+export const flappingOf = (before: Baseline, now: EventKeys): { flapping: string[]; quiet: string[]; differs: string[] } => {
+  const differs = differing(before, now);
   const back = now.events.filter((e) => !before.events.includes(e) && before.ever?.includes(e));
-  const flapping = [...new Set([...(before.flapping ?? []), ...back])].sort().slice(0, MAX_KEYS);
-  const differs = [...before.events.filter((e) => !now.events.includes(e)), ...now.events.filter((e) => !before.events.includes(e))];
-  return { flapping, quiet: differs.filter((e) => flapping.includes(e)) };
+  const again = differs.filter((e) => before.changed?.includes(e));
+  const flapping = [...new Set([...(before.flapping ?? []), ...back, ...again])].sort().slice(0, MAX_KEYS);
+  return { flapping, quiet: differs.filter((e) => flapping.includes(e)), differs };
 };
 
 export const THIRD_PARTY = 'third-party: ';
@@ -176,7 +191,7 @@ export const compareWithLastPass = (
     const before = kept[c.id];
     const change = before && changesFrom(c.id, before, now);
     if (change) out.push(change);
-    const { flapping, quiet } = before ? flappingOf(before, now) : { flapping: [], quiet: [] };
+    const { flapping, quiet, differs } = before ? flappingOf(before, now) : { flapping: [], quiet: [], differs: [] };
     for (const e of quiet) flapped?.set(e, (flapped.get(e) ?? 0) + 1);
     const ever = [...new Set([...(before?.ever ?? before?.events ?? []), ...now.events])].sort().slice(0, MAX_KEYS);
     const known = (now.thirdParty ?? []).filter((e) => before?.thirdParty?.includes(e));
@@ -187,6 +202,7 @@ export const compareWithLastPass = (
       ...(known.length ? { knownThirdParty: known } : {}),
       ever,
       ...(flapping.length ? { flapping } : {}),
+      ...(differs.length ? { changed: differs.slice(0, MAX_KEYS) } : {}),
     };
   }
   if (cases.some((c) => c.result === 'passed')) {

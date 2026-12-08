@@ -249,7 +249,7 @@ Con una ruta o un objetivo:
 | `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Si el objetivo está en otra página de un paginador (pestañas que se pasan de lado, un carrusel), primero se recorre la página actual y después se arrastra el paginador de a una página hacia el objetivo, hasta 10 veces; si así no aparece, el paso falla y avisa que hay que abrir esa página primero. |
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. Con una ruta, alcanza con que ya no sea la pantalla de adelante ni el navegador que la contiene: si quedó debajo de otra en una pila, ya se fue. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
-| `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. Un nombre con punto, como `Welcome.Main`, siempre es una ruta. La pantalla que se ve en ese momento ya cuenta como ruta conocida, aunque todavía no haya mapa de rutas porque nadie corrió `crawl`. No se combina con `gone`. |
+| `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. Un nombre con punto, como `Welcome.Main`, siempre es una ruta. La pantalla que se ve en ese momento ya cuenta como ruta conocida, aunque todavía no haya mapa de rutas porque nadie corrió `crawl`. Un texto alcanza con que esté dentro de la etiqueta, igual que en `app.press`. Si el que apareció coincidió solo en parte (`"Google"` contra un botón "Link Google"), el caso pasa con una advertencia que muestra la etiqueta completa. Para no depender de eso, escribe la etiqueta entera o un testID. No se combina con `gone`. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar, medido con el reloj real. En Lynkeus FastSim el reloj de la app se adelanta mientras anima o duerme, y antes una espera de 15 s podía vencer a los pocos cientos de milisegundos; ya no. |
 
 En un simulador o emulador, después de que aparece la ruta el paso espera a que la pantalla termine de entrar. La transición nativa no pasa por React, así que no hay render que la muestre: el paso termina cuando la app lleva medio segundo sin renderizar. Si la pantalla sigue renderizando sin moverse (un saldo que va subiendo, por ejemplo), alcanza con que todos los elementos sigan en el mismo lugar durante ese medio segundo y no haya nada cargando. Nunca espera más de 8 s.
@@ -573,6 +573,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 |---|---|
 | `path` | Obligatorio. La ruta del campo, con puntos: `a.b.0.c`. Un número es una posición en una lista. `a.*.b` reúne el campo `b` de cada elemento de la lista `a`. Terminada en `length`, da cuántos elementos tiene una lista (o cuántos caracteres un texto): `{ path: accounts.length, equals: 2 }`. |
 | un comparador | Obligatorio. Uno de la tabla de abajo. |
+| `timeoutMs` | Milisegundos durante los que el paso vuelve a consultar el backend, cada medio segundo, hasta que el valor cumple. Sirve cuando el backend registra el cambio un rato después de que la app lo muestra, como un crédito que asienta un proceso en segundo plano. Sin este parámetro, `assert` consulta una sola vez. |
 | todo lo demás | Se le pasa al fixture de inspección, con las mismas reglas de `refs` que cualquier fixture. |
 
 | Comparador | Pasa cuando |
@@ -588,7 +589,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 
 El fixture de inspección recibe además un parámetro `section`, con el primer segmento de `path`. Un servidor que arma su respuesta por partes puede calcular solo esa. Varios `assert` seguidos sobre la misma sección leen una única respuesta.
 
-Cuando no coincide, el error dice el valor que encontró: `points is 20`.
+Cuando no coincide, el error dice el valor que encontró: `points is 20`. Con `timeoutMs` agrega cuántas consultas hizo: `points is 20 (read 11 times in 5000 ms)`.
 
 ### `exec`
 
@@ -748,7 +749,7 @@ steps:
   - app.login: { as: u, wait: Home.Main }
 ```
 
-Dentro del macro, `{{param.x}}` es lo que el caso pasó en la clave `x`. Si el valor de un parámetro es el nombre de un alias, el parámetro es ese alias: por eso `{{param.as.user_id}}` lee el `user_id` del usuario `u`. Si el caso pasa un valor simple en lugar de un objeto, está en `{{param.value}}`.
+Dentro del macro, `{{param.x}}` es lo que el caso pasó en la clave `x`. Si el valor de un parámetro es el nombre de un alias, el parámetro es ese alias: por eso `{{param.as.user_id}}` lee el `user_id` del usuario `u`. Un nombre con puntos apunta a una parte del alias: si un fixture devolvió el usuario un nivel más adentro (`{ user: { user_id } }`, guardado como `p`), `as: p.user` le pasa ese usuario al macro. Si el caso pasa un valor simple en lugar de un objeto, está en `{{param.value}}`.
 
 Un paso del macro puede ser condicional. Se escribe como un objeto con `do` y una o más condiciones:
 

@@ -50,6 +50,8 @@ Si el paquete se hizo con otros valores, `case run` y `fastsim start` lo rehacen
 
 El paquete es de release, así que `__DEV__` vale `false`. Si registras comandos de la app (`reset`, un atajo para iniciar sesión) dentro de `if (__DEV__)`, en FastSim no existen: llama a `qa.register` fuera de esa condición. En producción no tiene efecto (mira la [API del agente](/es/reference/agent-api/#qa)).
 
+Lo mismo vale para pantallas u hojas que la app solo muestra en un build de desarrollo, como una hoja de inicio de sesión de prueba que reemplaza el login real con Google o Apple. Headless corre la app con `__DEV__` en `true`: un caso que llega a esa hoja pasa ahí, y en FastSim espera un control que nunca aparece, porque la app sigue el camino de release (el SDK de inicio de sesión real). Si un paso falla en FastSim esperando un testID que nunca estuvo en pantalla, y el código de la app dibuja ese testID detrás de un `__DEV__` (en su propio archivo, o en uno que lo importa, de forma directa o a través de una función propia), los motivos del fallo nombran el archivo y la línea. Para un caso así, limítalo a headless con `targets: [headless]`, o haz que la app muestre la hoja según una opción o una variable de entorno en vez de `__DEV__`.
+
 ## Desde un agente de IA
 
 El [servidor MCP](/es/guides/ai-agents/) ofrece lo mismo como herramientas: `fastsim_install` para instalarlo, `case_run` para correr casos y `fastsim_start` y `fastsim_stop` para recorrer la app en FastSim antes de escribir un caso. Si `fastsim_start` recibe una carpeta vacía, o no hay paquete para esa plataforma, primero lo crea. Cada respuesta empieza diciendo dónde corre la app, por ejemplo `[FastSim iOS]` o `[iOS Simulator]`.

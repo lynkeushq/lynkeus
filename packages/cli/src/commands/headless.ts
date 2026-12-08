@@ -26,7 +26,7 @@ import { ciCheck } from './ciSetup.js';
 import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } from './init.js';
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
-import { declaredTargets, TARGETS } from '../cases/onTargets.js';
+import { DEVICE_TARGETS, declaredTargets, TARGETS } from '../cases/onTargets.js';
 import { bundlePlatform, casesIn, fastsimBundles, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
@@ -218,6 +218,15 @@ export const foreignMetro = (root: string, served: string | undefined, port: num
   const inside = (a: string, b: string) => a === b || a.startsWith(`${b}${path.sep}`);
   if (inside(ours, theirs) || inside(theirs, ours)) return undefined;
   return `port ${port} is held by a Metro serving ${theirs}, not this app (${ours}): an app opened now loads that project's JavaScript. Stop that Metro, or give this app a port of its own (RCT_METRO_PORT=8082 for setup and the build)`;
+};
+
+/**
+ * Whether the project's targets load the app from Metro: a device target does, FastSim and headless do not. Undecided
+ * (no targets declared, or one that is not a target name) counts as needing it.
+ */
+export const needsMetro = (targets: unknown): boolean => {
+  const named = declaredTargets({}, targets as readonly string[] | undefined);
+  return !Array.isArray(named) || named.length === 0 || named.some((t) => DEVICE_TARGETS.includes(t));
 };
 
 /** The status line for the app on the driver's port, from its latest hello; none is an app that was attached and left. */
@@ -445,7 +454,8 @@ export const headlessCommands = [
           checks.push(attachFailureCheck(error, port, runtime.attachFix, taken ? describeHolder(port, await portHolder(port), ctx.root) : undefined));
         }
       }
-      if (!offline) {
+      // Only an app on a device loads its JavaScript from Metro: FastSim bundles its own and headless reads the source.
+      if (!offline && needsMetro(ctx.config.cases?.targets)) {
         const metroPort = Number(process.env.RCT_METRO_PORT ?? 8081);
         const foreign = foreignMetro(ctx.root, await metroRootOn(metroPort), metroPort);
         if (foreign) checks.push({ what: `Metro on port ${metroPort} serves this app`, ok: false, fix: foreign });

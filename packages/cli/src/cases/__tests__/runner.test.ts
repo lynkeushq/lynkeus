@@ -20,6 +20,7 @@ import {
   newSince,
   pathMatches,
   phaseNote,
+  phased,
   slowTargetNote,
   type Prepared,
   preparable,
@@ -518,6 +519,18 @@ test('a macro is the steps a project gave a name to, with what the case passed',
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('a macro parameter that names a part of an alias is that part: as: p.user', async () => {
+  // A fixture that answers the user one level down ({ user: { … } }) passes it on without a step to bind it again.
+  const c = parseCase(
+    `---\nid: nested\n---\nsetup:\n  - exec: { run: "echo '{\\"user\\": {\\"name\\": \\"Hello\\"}}'", as: p }\nsteps:\n  - app.greet: { as: p.user }\n`,
+    'nested.md',
+  );
+  const { base } = fakeApp();
+  const macros = { 'app.greet': [{ 'app.see': { text: '{{param.as.name}}', timeoutMs: 100 } }] };
+  const report = await runCase(c, { base, config: { ...config, macros }, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+});
+
 test('a step that fails inside a macro is named in the failure, through a macro the macro calls', async () => {
   const c = parseCase('---\nid: m\n---\nsteps:\n  - app.enter: null\n', 'm.md');
   const { base } = fakeApp();
@@ -546,18 +559,23 @@ test('each step says where its time went, a macro summing its steps, and a slow 
   const [press, see, again] = report.steps;
   // In the order they happen; marks and target take no time against a stand-in app that answers at once.
   assert.deepEqual(
-    Object.keys(press?.phases ?? {}).filter((p) => p !== 'marks' && p !== 'target'),
+    Object.keys(press?.phases ?? {}).filter((p) => p !== 'marks' && p !== 'target' && p !== 'other'),
     ['action', 'settle'],
   );
   assert.ok((press?.phases?.settle ?? 0) >= 25, JSON.stringify(press?.phases));
   assert.ok(
-    Object.keys(see?.phases ?? {}).every((p) => p === 'marks' || p === 'look'),
+    Object.keys(see?.phases ?? {}).every((p) => p === 'marks' || p === 'look' || p === 'other'),
     JSON.stringify(see?.phases),
   );
   // Two presses, each settling for at least 25 ms, under the one step.
   assert.ok((again?.phases?.settle ?? 0) >= 50, JSON.stringify(again?.phases));
-  const sum = Object.values(press?.phases ?? {}).reduce((a, b) => a + b, 0);
-  assert.ok(sum <= (press?.ms ?? 0), `${sum} > ${press?.ms}`);
+  // What the phases leave of the step is `other`: they add up to its ms.
+  for (const step of [press, see, again].filter((s) => s?.phases)) {
+    const sum = Object.values(step?.phases ?? {}).reduce((a, b) => a + b, 0);
+    assert.equal(sum, step?.ms, JSON.stringify(step));
+  }
+  assert.deepEqual(phased({ action: 45, target: 3221, settle: 12, marks: 0 }, 5237), { phases: { action: 45, target: 3221, settle: 12, other: 1959 } });
+  assert.deepEqual(phased({}, 40), {});
   assert.equal(phaseNote({ ms: 120, phases: { action: 100 } }), '');
   assert.equal(phaseNote({ ms: 548, phases: { target: 66, action: 420, settle: 62 } }), ': target 66 · action 420 · settle 62');
 });
@@ -3351,4 +3369,52 @@ test('assert takes contains as app.see does, for includes, and names every match
   );
   assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
   assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent$/);
+});
+
+test('assert with timeoutMs reads the backend again until the value holds, and says how often it read when it never does', async () => {
+  // A backend that books a credit a moment after the app says it is done: the third read has it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-assert-poll-'));
+  fs.writeFileSync(
+    path.join(dir, 'slow.mjs'),
+    `import readline from 'node:readline';
+let reads = 0;
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const { command } = JSON.parse(line);
+  if (command === 'lynkeus.describe') { console.log(JSON.stringify({ commands: ['inspect'] })); continue; }
+  reads += 1;
+  console.log(JSON.stringify({ ok: true, balance: reads >= 3 ? 125 : 100 }));
+}
+`,
+  );
+  const slow = new Fixtures({ command: 'node slow.mjs' }, dir);
+  after(() => slow.close());
+  const c = parseCase(
+    '---\nid: credited\n---\nsteps:\n  - assert: { path: balance, near: 125, timeoutMs: 3000 }\n  - assert: { path: balance, equals: 0, timeoutMs: 600 }\n',
+    'credited.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: slow, continue: true });
+  assert.equal(report.steps[0]!.status, 'passed', report.steps[0]!.error);
+  assert.equal(report.steps[1]!.status, 'failed');
+  assert.match(report.steps[1]!.error!, /^balance is 125 \(read \d+ times in 600 ms\)$/);
+});
+
+test('a text of anyOf that matched only part of a label passes with a warning, as a press on part of one does', async () => {
+  // "Google" ended the wait on "Link Google", a screen before the one the case meant.
+  const c = parseCase('---\nid: linked\n---\nsteps:\n  - app.wait: { anyOf: ["Google", "Apple"] }\n  - app.wait: { anyOf: ["Hello"] }\n', 'linked.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  device.waitFor = async (params) => ({ waitedMs: 0, matched: params.anyOf?.[0] });
+  const call = device.server.call;
+  // The whole label "Hello" is no part match; "Link Google" holds "Google" only in part.
+  device.server.call = (async (method: string, params: { text?: string }) => {
+    if (method === 'find' && params.text)
+      return { i: 3, kind: 'button', text: params.text === 'Hello' ? 'Hello' : 'Link Google', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 10, h: 10 } };
+    return call(method, params as never);
+  }) as typeof device.server.call;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed');
+  assert.deepEqual(report.warnings, [
+    'app.wait anyOf "Google" matched only part of "Link Google" (button): if that is not the one, write its whole label or its testID',
+  ]);
 });

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import type { Element, Screen } from 'lynkeus-protocol';
+
 import { emptyAnswer } from '../cases/stateHints.js';
 import { edgesFile, lynkeusDir } from '../config.js';
 import { androidInFront } from '../device/devices.js';
@@ -201,6 +203,44 @@ const stillShot = async (device: Device, file: string): Promise<void> => {
  * Routes that cannot be opened by name: their params type requires one, their screen reads `route.params` with no
  * default, or an earlier smoke run in `smokeDir` saw them throw or crash the app without params. Each with why.
  */
+const CONTROLS = new Set(['button', 'input', 'switch']);
+
+const controlsOf = (screen: Screen): Element[] => screen.elements.filter((e) => CONTROLS.has(e.kind) && e.enabled && !e.hidden && !e.system && !e.offscreen);
+
+const nameOf = (e: Element): string | undefined =>
+  e.testId ? `#${e.testId}` : (e.text ?? e.accessibilityLabel) ? JSON.stringify((e.text ?? e.accessibilityLabel)!.slice(0, 40)) : undefined;
+
+/** A view in front of every control a screen drew: what it shows (its texts and controls), and its controls, to know it again. */
+export type Front = { named: string; controls: string[] };
+
+/**
+ * The view in front of a screen whose controls are all covered: a touch at each reaches something drawn after it, and
+ * what is drawn after the last of them fills the window (a scanner, a sheet an earlier screen left open). Its controls
+ * are the ones drawn after the covered ones.
+ */
+export const frontOf = (screen: Screen): Front | undefined => {
+  const controls = controlsOf(screen).sort((a, b) => a.i - b.i);
+  // A touch that reaches an element drawn before the control reaches what holds it (a pressable row): nothing in front.
+  const blocked = (c: Element) => !!c.covered && (c.coveredBy === undefined || c.coveredBy > c.i);
+  const last = controls.filter(blocked).at(-1);
+  if (!last || !controls.filter((c) => c.i <= last.i).every(blocked)) return undefined;
+  const window = screen.window.w * screen.window.h;
+  const start = screen.elements.find((e) => e.i > last.i && !e.hidden && e.frame.w * e.frame.h >= 0.9 * window);
+  if (!start) return undefined;
+  const shown = [...new Set(screen.elements.filter((e) => e.i >= start.i && !e.hidden && !e.system).flatMap((e) => nameOf(e) ?? []))];
+  return {
+    named: shown.length ? `${shown.slice(0, 4).join(', ')}${shown.length > 4 ? ', …' : ''}` : 'a view over the whole window',
+    controls: [...new Set(controls.filter((c) => c.i >= start.i).flatMap((c) => nameOf(c) ?? []))],
+  };
+};
+
+/** Whether the view an earlier screen had in front is on this one too: every control it held is here. */
+export const stillInFront = (screen: Screen, front: Front): boolean => {
+  if (!front.controls.length) return false;
+  const here = new Set(controlsOf(screen).flatMap((c) => nameOf(c) ?? []));
+  return front.controls.every((c) => here.has(c));
+};
+
 export const routesNeedingParams = (read: RouteParamsInfo[], smokeDir: string): Map<string, string> => {
   const out = new Map<string, string>();
   for (const p of read) if (!p.free) out.set(p.route, p.why ?? `its params type requires one: ${p.shape}`);
@@ -355,6 +395,9 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
   const walked = fixedEdges(loadEdges(edgesFile(options.appRoot)));
   let thrown: string | undefined;
   let same = 0;
+  // What the last route left in front of the screen, and fronts a relaunch did not take away.
+  let front: Front | undefined;
+  const lasting = new Set<string>();
   for (const [n, route] of routes.entries()) {
     const t0 = performance.now();
     let result: SmokeResult = { route, ok: true, elements: 0, ms: 0, problems: [] };
@@ -388,6 +431,24 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       result = { route, ok: true, elements: 0, ms: 0, problems: [] };
       opened = await open(route, result);
     }
+    // A view the route before opened over the app (a scanner, a sheet) can stay over every route after it, each read
+    // under it as clean: the app starts again and the route opens once more. One a relaunch keeps is the app's own.
+    if (front && opened.screen && !lasting.has(front.named) && stillInFront(opened.screen, front)) {
+      const cannot = await relaunch(undefined, false);
+      if (cannot) {
+        stopped = {
+          why: `${front.named} stayed in front of the screens after ${results.at(-1)?.route ?? 'an earlier route'}, and ${cannot}`,
+          untried: routes.slice(n),
+        };
+        break;
+      }
+      result = { route, ok: true, elements: 0, ms: 0, problems: [] };
+      opened = await open(route, result);
+      if (opened.screen && stillInFront(opened.screen, front)) lasting.add(front.named);
+    }
+    const covered = opened.screen ? frontOf(opened.screen) : undefined;
+    if (covered) result.problems.push(`every control on it is covered: a touch reaches ${covered.named} instead, a view in front of the screen`);
+    front = covered ?? (front && opened.screen && stillInFront(opened.screen, front) ? front : undefined);
     if (options.logbox === 'dismiss') result.problems.push(...(await logboxDismissed(device, { warnings: false })));
     // A system alert or permission prompt the screen raised stays in front of the app, and of every route and case
     // after it: said on this route, and closed before the next.
@@ -527,8 +588,9 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
    * Opens one route and records what it shows into `result`; answers whether the app had no navigation left, whether it
    * crashed under this route's navigation, and what threw.
    */
-  async function open(route: string, result: SmokeResult): Promise<{ gone: boolean; crashed?: boolean; threw?: string }> {
+  async function open(route: string, result: SmokeResult): Promise<{ gone: boolean; crashed?: boolean; threw?: string; screen?: Screen }> {
     let sent = false;
+    let shown: Screen | undefined;
     try {
       if (!device.server.connected) await recover();
       const before = await device.requests();
@@ -554,6 +616,7 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       }
       // A screen still sliding in reads its controls as covered.
       const screen = await settledScreen(device, 1500);
+      shown = screen;
       const { requests } = await device.requests(before.requests.at(-1)?.id);
       result.reached = screen.route;
       const writes = requests.filter((r) => !READ_METHODS.has(r.method.toUpperCase()));
@@ -584,8 +647,8 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       const message = error instanceof Error ? error.message : String(error);
       if (sent && (CRASHED.test(message) || !device.server.connected)) return { gone: false, crashed: true, threw: options.crashReason?.() ?? message };
       result.problems.push(message);
-      return { gone: NO_NAVIGATION.test(message), threw: message };
+      return { gone: NO_NAVIGATION.test(message), threw: message, ...(shown ? { screen: shown } : {}) };
     }
-    return { gone: false };
+    return { gone: false, ...(shown ? { screen: shown } : {}) };
   }
 };

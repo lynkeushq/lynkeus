@@ -53,6 +53,7 @@ import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativ
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
+import { devOnlyReason } from './devOnly.js';
 import { type Case, dig, fillParams, interpolate, matcherOf, matches, type Scope, seeded, type Step, stepOf, type StepValue } from './format.js';
 
 export type NativeMock = {
@@ -193,7 +194,7 @@ export type StepReport = {
   route?: string;
   /** On a failed `app.see` or `app.wait` for a target: the whole listing, the scrolls made and what the target was last seen as. */
   looked?: RunLooked;
-  /** Where its time went, in ms (see `RunStepPhase`); what is left of `ms` is the runner's own work. */
+  /** Where its time went, in ms (see `RunStepPhase`); `other` is what the runner's own work took of `ms`. */
   phases?: Partial<Record<StepPhase, number>>;
 };
 
@@ -368,10 +369,15 @@ export const newSince = (before: AppEvent[], now: AppEvent[]): AppEvent[] => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The phases a step spent time in, in the order they happen; none when it spent none. */
-const phased = (phases: Partial<Record<StepPhase, number>>): Pick<StepReport, 'phases'> => {
-  const spent = Object.entries(phases).filter(([, ms]) => ms > 0);
-  return spent.length > 0 ? { phases: Object.fromEntries(spent) } : {};
+/**
+ * The phases a step spent time in, in the order they happen; none when it spent none. What they leave of the step's
+ * `ms` is `other` (the runner's own reads between them), so they add up to it.
+ */
+export const phased = (phases: Partial<Record<StepPhase, number>>, ms: number): Pick<StepReport, 'phases'> => {
+  const spent = Object.entries(phases).filter(([, t]) => t > 0);
+  if (spent.length === 0) return {};
+  const other = ms - spent.reduce((sum, [, t]) => sum + t, 0);
+  return { phases: Object.fromEntries(other > 0 ? [...spent, ['other', other]] : spent) };
 };
 
 /** How a case's warnings start for a frame that shows something other than the app; `evidence` lists them. */
@@ -661,6 +667,8 @@ const EFFECT_WAIT_MS = 1000;
 const IGNORED_PRESS_MS = 1000;
 const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
 const EFFECT_POLL_MS = 100;
+// How often an assert with timeoutMs reads the backend again: each read is a fixture call.
+const ASSERT_POLL_MS = 500;
 // Reads after an action across which a changed text stood still: then the action changed it, not a ticker.
 const STILL_READS = 2;
 /** What the app's screen says and where: the route, the layer open, and each element's id, text, value, state and place. */
@@ -1663,19 +1671,35 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!matcher || typeof params.path !== 'string')
       throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
     if (!options.fixtures) throw new Error('assert reads the backend through fixtures, and the project declares none');
-    const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)));
+    if (params.timeoutMs !== undefined && (typeof params.timeoutMs !== 'number' || params.timeoutMs < 0))
+      throw new Error(`assert's timeoutMs is milliseconds to keep reading the backend until the value holds, not ${JSON.stringify(params.timeoutMs)}`);
+    const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 0;
+    const rest = Object.fromEntries(
+      Object.entries(params).filter(([k]) => k !== 'path' && k !== 'timeoutMs' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)),
+    );
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
     const sent = withRefs({ ...rest, section: params.path.split('.')[0] });
     const ask = sent.params;
     const key = JSON.stringify(ask);
-    let answer = inspected.get(key);
-    if (!answer) {
-      answer = await options.fixtures.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
-      inspected.set(key, answer);
+    const read = async (fresh: boolean) => {
+      let answer = fresh ? undefined : inspected.get(key);
+      if (!answer) {
+        answer = await options.fixtures!.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
+        inspected.set(key, answer);
+      }
+      return dig(answer, params.path as string);
+    };
+    // A backend that settles a moment after the screen says so (a credit a job books): read again until it holds.
+    const until = Date.now() + timeoutMs;
+    let got = await read(false);
+    let reads = 1;
+    while (!matches(got, matcher) && Date.now() < until) {
+      await new Promise((resolve) => wallTimer(resolve, Math.min(ASSERT_POLL_MS, Math.max(0, until - Date.now()))));
+      got = await read(true);
+      reads += 1;
     }
-    const got = dig(answer, params.path);
-    if (!matches(got, matcher)) throw new Error(`${params.path} is ${JSON.stringify(got)}`);
+    if (!matches(got, matcher)) throw new Error(`${params.path} is ${JSON.stringify(got)}${timeoutMs ? ` (read ${reads} times in ${timeoutMs} ms)` : ''}`);
   };
 
   const targetIn = (params: Record<string, unknown>): Target | undefined => {
@@ -2651,6 +2675,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await markRequests(d, true);
         return undefined;
       case 'wait': {
+        const partOfAnyOf = (json: unknown) => {
+          const part = (json as { part?: unknown } | undefined)?.part;
+          if (typeof part === 'string') warn(`app.wait anyOf ${part}: if that is not the one, write its whole label or its testID`);
+        };
         startTrail();
         if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
         // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
@@ -2669,21 +2697,28 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
               const outcome = await timed('wait', () =>
                 execute(argvFor(find('wait')!, { ...asked, timeoutMs: Math.max(Math.min(left, 1000), 100) } as StepValue, isKnownRoute), base),
               );
-              if (!outcome.error && outcome.code === 0) break;
+              if (!outcome.error && outcome.code === 0) {
+                partOfAnyOf(outcome.json);
+                break;
+              }
               if (Date.now() >= deadline) {
                 why = outcome.why;
                 throw new Error(outcome.error ?? outcome.text ?? 'wait failed');
               }
             }
           } else
-            await timed('wait', () =>
-              cli(
-                argvFor(
-                  find('wait')!,
-                  'since' in since ? { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since } : value,
-                  isKnownRoute,
-                ),
-              ),
+            partOfAnyOf(
+              (
+                await timed('wait', () =>
+                  cli(
+                    argvFor(
+                      find('wait')!,
+                      'since' in since ? { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since } : value,
+                      isKnownRoute,
+                    ),
+                  ),
+                )
+              ).json,
             );
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
@@ -2949,8 +2984,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   const runMacro = async (steps: unknown[], value: StepValue, name: string): Promise<void> => {
     const given = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : { value };
-    // A parameter that names an alias is that alias: `as: u` makes `{{param.as.user_id}}` the user's.
-    const param = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' && v in scope ? scope[v] : v]));
+    // A parameter that names an alias is that alias: `as: u` makes `{{param.as.user_id}}` the user's. A dotted one is a
+    // part of it: `as: p.user`, for a fixture that answers the user one level down.
+    const aliased = (v: string): unknown => {
+      if (v in scope) return scope[v];
+      const dot = v.indexOf('.');
+      if (dot <= 0 || !(v.slice(0, dot) in scope)) return v;
+      const part = dig(scope[v.slice(0, dot)], v.slice(dot + 1));
+      return part === undefined ? v : part;
+    };
+    const param = Object.fromEntries(Object.entries(given).map(([k, v]) => [k, typeof v === 'string' ? aliased(v) : v]));
     const outer = scope.param;
     scope.param = param;
     try {
@@ -3897,7 +3940,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (commitBefore && pressedCommit !== undefined && pressedCommit > commitBefore.commit) commitBefore = { ...commitBefore, commit: pressedCommit };
       await unshapedMock();
       if (step.verb.startsWith('app.') || config.macros?.[step.verb]) await timed('events', () => collect(steps.length + 1));
-      const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms: Date.now() - t0, ...phased(phases) };
+      const ms = Date.now() - t0;
+      const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms, ...phased(phases, ms) };
       steps.push(done);
       const slow = slowTargetNote(done);
       if (slow) warn(slow);
@@ -3934,7 +3978,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!failed && !why) sought = soughtBy(filledValues.has(step) ? { ...step, value: filledValues.get(step)! } : step);
       failed = true;
       if (index < setupLength) setupFailed = true;
-      const broke: StepReport = { step: text, status: 'failed', ms: Date.now() - t0, error: message, ...phased(phases) };
+      const ms = Date.now() - t0;
+      const broke: StepReport = { step: text, status: 'failed', ms, error: message, ...phased(phases, ms) };
       lookedScreen = undefined;
       const looked = await lookedAfter(step);
       // A see or wait has just read the screen; a press or a type reads it once more, only when it fails. LogBox is
@@ -4165,6 +4210,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         : undefined;
       if (gate) why = [`  • ${gate}`, why].filter(Boolean).join('\n');
     }
+    // A control the release bundle FastSim runs never drew, which the app's source draws only behind __DEV__.
+    const failure = steps.find((st) => st.status === 'failed')?.error;
+    const devOnly = answersNative === 'fastsim' && failure ? devOnlyReason(base.root, failure) : undefined;
+    if (devOnly) why = [`  • ${devOnly}`, why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
       const events = await d.trace(mark).catch(() => undefined);
       const made = events?.events.flatMap((e) => (e.kind === 'request' ? [e] : [])) ?? [];
