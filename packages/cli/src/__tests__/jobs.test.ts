@@ -9,7 +9,7 @@ import type { HelloEvent } from 'lynkeus-protocol';
 
 import type { CaseReport } from '../cases/runner.js';
 import { FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED } from '../cases/runner.js';
-import { bandShift, bandSuspects, caseResults, evidenceCommands, suspectFrames } from '../commands/evidence.js';
+import { bandShift, bandSuspects, caseResults, evidenceCommands, suspectFrames, unrunLines } from '../commands/evidence.js';
 import {
   androidVariants,
   emulatorBinary,
@@ -715,6 +715,22 @@ test('evidence answers a line per case with its result on each target and where 
     ]),
     ['login: ios ✅ · android ❌ — android step 2: not on screen: Welcome'],
   );
+});
+
+test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {
+  const run = [
+    '  ⚠ checkout is flaky on fastsim:android: 1 of its last 2 runs failed or needed a second chance',
+    'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
+    "a failure's screen and requests: run that target again alone, or with verbose",
+    "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+  ].join('\n');
+  assert.deepEqual(unrunLines(run), [
+    'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
+    "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+  ]);
+  assert.deepEqual(unrunLines('fastsim:ios 133/133 passed'), []);
 });
 
 test('evidence and the count lines say a case passed on its second attempt, and why the first failed', async () => {
