@@ -103,7 +103,7 @@ Las herramientas básicas son:
 | `fastsim_install` | Instala Lynkeus FastSim para esta máquina y una plataforma (`ios` o `android`), en una organización que lo tiene habilitado. Ver [Correr casos en Lynkeus FastSim](/es/guides/fastsim/). |
 | `fastsim_start`, `fastsim_stop` | Arrancan Lynkeus FastSim con un bundle de la app y le conectan el servidor, para que `screen`, `press` y `type` recorran la app en FastSim antes de escribir un caso; y lo detienen. |
 | `case_init` | Escribe un caso de ejemplo y la referencia del formato. |
-| `case_run` | Corre casos, de a uno o en paralelo. Uno que pasa ocupa una línea; uno que falla vuelve con su paso, su pantalla y su motivo (con `verbose`, completo). Con `on: targets` y `brief`, una suite en varios destinos devuelve solo lo que no pasó y el conteo de cada destino. |
+| `case_run` | Corre casos, de a uno o en paralelo. Uno que pasa ocupa una línea; uno que falla vuelve con su paso, su pantalla y su motivo (con `verbose`, completo). Con `on: targets` y `brief`, una suite en varios destinos devuelve solo lo que no pasó, con las primeras líneas de la pantalla donde falló cada caso, y el conteo de cada destino. |
 | `evidence` | Corre casos con una captura por paso, un video por caso y `report.html`, y responde solo con la ruta del reporte, el resultado de cada caso en cada destino y las capturas sospechosas (una acción que no cambió la pantalla, una vista del sistema delante de la app). |
 | `case_status` | En qué va una corrida: casos terminados, qué corre cada trabajo y en qué sección, cuánto falta. |
 | `case_here` | Arma un caso con la pantalla que la app muestra ahora, con verificaciones que ya pasan. |

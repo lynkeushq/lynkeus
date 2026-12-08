@@ -101,7 +101,7 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `fastsim_install` | Installs Lynkeus FastSim for a platform (`ios` or `android`), for organizations Lynkeus has enabled it for. See [Run cases on Lynkeus FastSim](/guides/fastsim/). |
 | `fastsim_start`, `fastsim_stop` | Start a Lynkeus FastSim host on a bundle and attach the server to it, so `screen`, `press` and `type` explore the app on FastSim before a case is written; stop it again. |
 | `case_init` | Writes an example case and the reference of the format. |
-| `case_run` | Runs cases, one at a time or side by side. A passing case is one line; a failure comes back with its step, its screen and the reason (`verbose` for all of it). With `on: targets` and `brief`, a suite on several targets answers only the cases that did not pass and each target's count. |
+| `case_run` | Runs cases, one at a time or side by side. A passing case is one line; a failure comes back with its step, its screen and the reason (`verbose` for all of it). With `on: targets` and `brief`, a suite on several targets answers only the cases that did not pass, each with the first lines of the screen it failed on, and each target's count. |
 | `evidence` | Runs cases with a frame per step, a film per case and `report.html`, and answers only the report's path, each case's result per target and the frames that look wrong (an action that changed nothing on screen, a system view in front). |
 | `case_status` | Where a run is: cases done, what each job runs and in which section, the time left. |
 | `case_here` | Drafts a case from the screen the app shows now, with checks that pass as it is. |
