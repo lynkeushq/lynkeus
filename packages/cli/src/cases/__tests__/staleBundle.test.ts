@@ -4,7 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { type Bundle, fastsimBundleDir, fastsimBundler, freshBundle, rebundleCommand, staleBundle, staleDeviceJs, staleJsWarning } from '../staleBundle.js';
+import {
+  type Bundle,
+  fastsimBundleDir,
+  fastsimBundler,
+  freshBundle,
+  rebundleCommand,
+  staleBundle,
+  staleDeviceJs,
+  staleJsWarning,
+  withBundleLock,
+} from '../staleBundle.js';
 
 const at = (file: string, seconds: number, body = '') => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -528,4 +538,38 @@ test("a bundle with the config's environment and no fastsim-bundle at hand is re
   const refused = await freshBundle(RUN, root, { envPath: '', env: { API_URL: 'http://localhost:3006/a b' }, apiEnv: 'API_URL' });
   assert.equal(refused.ok, false);
   assert.match(refused.ok ? '' : refused.text, /\n {2}API_URL='http:\/\/localhost:3006\/a b' <FastSim folder>\/bin\/fastsim-bundle /);
+});
+
+test('two runs that find the same stale bundle bundle it once: the second waits for the first and runs on its bundle', async () => {
+  const root = project();
+  const k = kit();
+  at(path.join(root, 'app', 'screens', 'Login.tsx'), 3000);
+  let calls = 0;
+  const bundle: Bundle = async () => {
+    calls += 1;
+    await new Promise((r) => setTimeout(r, 300));
+    fs.utimesSync(path.join(root, '.lynkeus', 'fastsim-ios', 'app.hbc'), 4000, 4000);
+    return { code: 0, output: 'bundled' };
+  };
+  const lines: string[] = [];
+  const command = `${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`;
+  const [a, b] = await Promise.all([
+    freshBundle(command, root, { bundle, log: (l) => lines.push(l) }),
+    freshBundle(command, root, { bundle, log: (l) => lines.push(l) }),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(a.ok && b.ok, true);
+  assert.ok(lines.some((l) => /another run \(pid \d+\) is checking or bundling .*fastsim-ios.*: waiting for it and using its bundle/.test(l)));
+  assert.equal(fs.existsSync(path.join(root, '.lynkeus', 'fastsim-ios.bundling')), false);
+});
+
+test('a bundle lock left by a process that is gone is taken over, and the wait says how long it took', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-lock-'));
+  const lock = `${path.join(dir, 'b')}.bundling`;
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: 2 ** 22 + 12345, at: Date.now() }));
+  const { value, waitedMs } = await withBundleLock(path.join(dir, 'b'), async () => 'ran', { pollMs: 10 });
+  assert.equal(value, 'ran');
+  assert.ok(waitedMs < 1000);
+  assert.equal(fs.existsSync(lock), false);
 });

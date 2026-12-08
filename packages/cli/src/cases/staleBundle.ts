@@ -281,30 +281,113 @@ const spawnBundle: Bundle = (bundler, args, o) =>
 
 export type FreshBundle = { ok: true; note?: string } | { ok: false; text: string };
 
+// Held beside a bundle folder (`<folder>.bundling`, outside it, which a bundler may empty) while one run checks it and
+// bundles it again. Two fastsim-bundle runs in one folder share Metro's cache there and clash (ENOTEMPTY on .metro-tmp),
+// and each takes minutes for the same bundle.
+const LOCK = '.bundling';
+// A run that held the lock this long and still holds it is stuck: its lock is taken over.
+const LOCK_STALE_MS = 20 * 60_000;
+const LOCK_POLL_MS = 500;
+
+type LockOwner = { pid: number; at: number };
+
+const lockOwner = (lock: string): LockOwner | undefined => {
+  try {
+    const owner = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')) as Partial<LockOwner>;
+    return typeof owner.pid === 'number' && typeof owner.at === 'number' ? { pid: owner.pid, at: owner.at } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/**
+ * Runs `work` holding the bundle folder's lock, across processes: a run that finds another run checking or bundling
+ * the same folder waits for it, says so, and then finds the bundle current. A lock whose process is gone, or held past
+ * {@link LOCK_STALE_MS}, is taken over.
+ */
+export const withBundleLock = async <T>(
+  dir: string,
+  work: () => Promise<T>,
+  o: { log?: (line: string) => void; signal?: AbortSignal; pollMs?: number } = {},
+): Promise<{ value: T; waitedMs: number }> => {
+  const lock = `${dir}${LOCK}`;
+  const t0 = Date.now();
+  let said = false;
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const owner = lockOwner(lock);
+    // Just made, its owner not written yet: looked at again on the next turn.
+    const made = fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    const gone = owner ? !alive(owner.pid) || Date.now() - owner.at > LOCK_STALE_MS : Date.now() - made > 5000;
+    if (gone) {
+      fs.rmSync(lock, { recursive: true, force: true });
+      continue;
+    }
+    if (!said && owner) {
+      said = true;
+      o.log?.(
+        `another run (pid ${owner.pid}) is checking or bundling ${dir} since ${Math.round((Date.now() - owner.at) / 1000)} s ago: waiting for it and using its bundle, as two bundlers in one folder clash in Metro's cache there`,
+      );
+    }
+    if (o.signal?.aborted) throw new Error(`stopped while waiting for another run to bundle ${dir}`);
+    await new Promise((r) => setTimeout(r, o.pollMs ?? LOCK_POLL_MS));
+  }
+  const waitedMs = Date.now() - t0;
+  try {
+    return { value: await work(), waitedMs };
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
+};
+
 /**
  * Makes sure a FastSim host command runs the app's current code: a bundle folder with no bundle in it yet is made, and
  * a stale bundle is bundled again, both with the fastsim-bundle beside the command's fastsim-run; when that is not
  * there or fails, the run is refused with the command to run. A run never goes on to report on code older than the
  * app's. `platform` is what a bundle not made yet draws (default: the platform of the command's FastSim).
  */
-export const freshBundle = async (
-  command: string,
-  appDir: string,
-  o: {
-    skip?: string[];
-    log?: (line: string) => void;
-    signal?: AbortSignal;
-    bundle?: Bundle;
-    envPath?: string;
-    token?: string;
-    /** What lynkeus.config.json adds to the bundler's environment (`projectBuildEnv`). */
-    env?: Record<string, string>;
-    /** The variable the app reads its API address from. */
-    apiEnv?: string;
-    /** The platform to make a bundle for when there is none yet. */
-    platform?: string;
-  } = {},
-): Promise<FreshBundle> => {
+export const freshBundle = async (command: string, appDir: string, o: FreshBundleOptions = {}): Promise<FreshBundle> => {
+  const dir = fastsimBundleDir(command, appDir);
+  if (!dir) return bundleIfStale(command, appDir, o);
+  const { value, waitedMs } = await withBundleLock(dir, () => bundleIfStale(command, appDir, o), { log: o.log, signal: o.signal });
+  // Waited for another run's bundle: said beside what this run found, which is that bundle, current.
+  if (waitedMs < 2000 || !value.ok) return value;
+  const waited = `waited ${(waitedMs / 1000).toFixed(1)} s for another run to bundle ${dir}, and runs on its bundle`;
+  return { ok: true, note: value.note ? `${value.note}; ${waited}` : waited };
+};
+
+type FreshBundleOptions = {
+  skip?: string[];
+  log?: (line: string) => void;
+  signal?: AbortSignal;
+  bundle?: Bundle;
+  envPath?: string;
+  token?: string;
+  /** What lynkeus.config.json adds to the bundler's environment (`projectBuildEnv`). */
+  env?: Record<string, string>;
+  /** The variable the app reads its API address from. */
+  apiEnv?: string;
+  /** The platform to make a bundle for when there is none yet. */
+  platform?: string;
+};
+
+const bundleIfStale = async (command: string, appDir: string, o: FreshBundleOptions): Promise<FreshBundle> => {
   const project = o.env ?? {};
   // A bundle with no token keeps its agent off, unless the host hands it the token: as stale as one on old code.
   const tokenless = (b: string) => !kitGivesToken(command, appDir) && bundleToken(b, o.token) === 'missing';
