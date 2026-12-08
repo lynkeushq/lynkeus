@@ -258,7 +258,7 @@ Con una petición:
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin la cadena de consulta y sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Admite comodines (ver abajo). |
+| `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Si le agregas `?` con parámetros, la consulta de la petición tiene que incluirlos todos, en cualquier orden y aunque traiga otros: `GET /api/rates?to=USD` sirve para `/api/rates?from=ARS&to=USD`. Con `to=*` vale cualquier valor. Admite comodines (ver abajo). |
 | `status` | número | cualquier `2xx` | El estado HTTP esperado. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. |
 

@@ -1209,6 +1209,33 @@ test('a request match tolerates the trailing slash added by Android HTTP stacks'
   );
 });
 
+test('a request step may name the query it expects, among other parameters, and a dynamic id with *', async () => {
+  const { queryHolds } = await import('../runner.js');
+  assert.equal(queryHolds('http://x/api/rates?from=ARS&to=USD&page=1', 'to=USD&from=ARS'), true);
+  assert.equal(queryHolds('http://x/api/rates?from=ARS', 'from=*'), true);
+  assert.equal(queryHolds('http://x/api/rates?from=ARS', 'from=BOB'), false);
+  assert.equal(queryHolds('http://x/api/rates', 'from=*'), false);
+  assert.equal(queryHolds('http://x/api/rates/?', ''), true);
+  const c = parseCase(
+    '---\nid: query\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/rates?to=USD", timeoutMs: 100 }\n  - app.see: { request: "POST /api/steps/*/complete/" }\n  - app.wait: { request: "GET /api/rates?to=BOB", timeoutMs: 100 }\n',
+    'query.md',
+  );
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { press: () => Promise<unknown> }).press = async () => {
+    requests.push({ id: requests.length + 1, method: 'GET', url: 'http://x/api/rates?from=ARS&to=USD', status: 200, startedAt: 0 });
+    requests.push({ id: requests.length + 1, method: 'POST', url: 'http://x/api/steps/stp_1A2B/complete/?', status: 200, startedAt: 0 });
+    return { x: 0, y: 0, mode: 'native' };
+  };
+  const report = await runCase(c, { base, config, fixtures, continue: true });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['passed', 'passed', 'passed', 'failed'],
+    report.steps.map((s) => s.error).join('\n'),
+  );
+  assert.match(report.steps[3]!.error!, /^no 2xx GET \/api\/rates\?to=BOB within 100 ms/);
+});
+
 test('a step waits only for requests started after the action before it began', async () => {
   const c = parseCase(
     '---\nid: req\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/points", timeoutMs: 400 }\n  - app.press: "#refresh"\n  - app.see: { request: "POST /api/points", timeoutMs: 200 }\n',

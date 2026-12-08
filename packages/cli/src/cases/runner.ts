@@ -894,9 +894,21 @@ export const splitRoute = (wanted: string): [method: string, route: string] => {
   return [method!.replace(/^\((?:\?:)?|\)$/g, '').toUpperCase(), anchored && !route!.startsWith('^') ? `^${route}` : route!];
 };
 
+/**
+ * Whether a request's query holds every parameter a route's `?a=1&b=*` names, in any order and among others; `*`
+ * stands for any value. A route with an empty query (`/orders/?`) asks nothing of it.
+ */
+export const queryHolds = (url: string, query: string): boolean => {
+  const got = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '');
+  return [...new URLSearchParams(query)].every(([name, value]) => (value === '*' ? got.has(name) : got.getAll(name).includes(value)));
+};
+
 const requestMatches = (event: RequestRecord, wanted: string, status?: number): boolean => {
   if (event.status === undefined) return false;
-  const [method, route] = splitRoute(wanted);
+  const [method, written] = splitRoute(wanted);
+  // A regular expression keeps its `?` as a quantifier; any other route may end in the query it expects.
+  const cut = written.startsWith('^') ? -1 : written.indexOf('?');
+  const route = cut < 0 ? written : written.slice(0, cut);
   let pathname = event.url;
   try {
     pathname = new URL(event.url).pathname;
@@ -905,8 +917,9 @@ const requestMatches = (event: RequestRecord, wanted: string, status?: number): 
   }
   if (method !== '*' && !method.split('|').includes(event.method.toUpperCase())) return false;
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
-  const normalizedRoute = route!.replace(/\/+$/, '') || '/';
+  const normalizedRoute = route.replace(/\/+$/, '') || '/';
   if (!pathMatches(normalizedPath, normalizedRoute)) return false;
+  if (cut >= 0 && !queryHolds(event.url, written.slice(cut + 1))) return false;
   return status === undefined ? true : event.status === status;
 };
 
@@ -939,10 +952,12 @@ export const closestRequests = (wanted: string, made: RequestRecord[], max = 3):
 
 /** A request pattern with each lone `*` made `**`, which reaches into subpaths; undefined when that changes nothing. */
 export const subpathsGlob = (wanted: string): string | undefined => {
-  const [, route] = splitRoute(wanted);
-  if (route.startsWith('^') || !/(^|[^*])\*(?!\*)/.test(route)) return undefined;
+  const [, written] = splitRoute(wanted);
+  if (written.startsWith('^')) return undefined;
+  const [route = '', query] = written.split(/\?(.*)/s);
+  if (!/(^|[^*])\*(?!\*)/.test(route)) return undefined;
   const whole = wanted.trim();
-  return `${whole.slice(0, whole.length - route.length)}${route.replace(/(^|[^*])\*(?!\*)/g, '$1**')}`;
+  return `${whole.slice(0, whole.length - written.length)}${route.replace(/(^|[^*])\*(?!\*)/g, '$1**')}${query === undefined ? '' : `?${query}`}`;
 };
 
 /**
