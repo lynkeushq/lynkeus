@@ -200,7 +200,7 @@ A client that does not load skills reads the same text through the `guide` tool:
 | `guide` with `topic: "cases"` | That topic's sections, one line each: `mocks: Mocks: app.mock, errors, lost answers, loading states`. |
 | `guide` with `topic: "cases"`, `section: "mocks"` | That section only. |
 
-The topics are `cases`, `targets`, `evidence`, `ci`, `determinism` and `troubleshooting`. In a terminal, `npx lynkeus guide cases mocks` prints the same text.
+The topics are `cases`, `coverage` (covering a whole app, see [Covering a whole app](/guides/covering-an-app/)), `targets`, `evidence`, `ci`, `determinism` and `troubleshooting`. In a terminal, `npx lynkeus guide cases mocks` prints the same text.
 
 ### Subagents for routine work
 

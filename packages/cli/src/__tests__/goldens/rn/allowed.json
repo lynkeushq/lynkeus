@@ -20,8 +20,8 @@
     "now": "9c720e0d544069cc"
   },
   "surface/mcp/instructions": {
-    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs.",
-    "now": "d4a9622eaac9ded4"
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs. They point an agent asked to cover an app to guide coverage, and list coverage among the guide topics.",
+    "now": "55814f1d83a728fc"
   },
   "surface/mcp/tool/crawl": {
     "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles, known also by a toggle component's name or a testID word. It says in-place presses are restored and interruption screens are not learned.",
@@ -269,67 +269,67 @@
   },
   "detect/empty/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "9694b97cca8b76eb"
+    "now": "d235220793f6fca0"
   },
   "detect/expo app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "575dcf87080b0cf1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "266ff49a2eedd988"
   },
   "detect/node package, no react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "ae315aef958663f5"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
   },
   "detect/pubspec.yaml app beside a broken package.json/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "1fb5956c57027151"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
   },
   "detect/pubspec.yaml app beside a package.json without react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "1fb5956c57027151"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
   },
   "detect/pubspec.yaml app with a tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "ff8c362cccacd638"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "45e17ea20eb62bf1"
   },
   "detect/pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "9daf4c8dffdb99d7"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
   },
   "detect/pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "9daf4c8dffdb99d7"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
   },
   "detect/pubspec.yaml package without an sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "9daf4c8dffdb99d7"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
   },
   "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "9daf4c8dffdb99d7"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
   },
   "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "1fb5956c57027151"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
   },
   "detect/react-native beside a pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "1fb5956c57027151"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
   },
   "detect/react-native dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "ae315aef958663f5"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
   },
   "detect/react-native dev dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "ae315aef958663f5"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
   },
   "detect/react-native peer dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "ae315aef958663f5"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
   },
   "detect/react-native with tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "516987e21de4699a"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "db57b156f56361e9"
   },
   "wire/compare-run-frames": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
@@ -354,5 +354,13 @@
   "wire/press-by-number": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
     "now": "46c852f43c4ca427"
+  },
+  "surface/help/guide": {
+    "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
+    "now": "f3a5d72d0df3a8af"
+  },
+  "surface/mcp/tool/guide": {
+    "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
+    "now": "9c39f5e1e49895f7"
   }
 }
