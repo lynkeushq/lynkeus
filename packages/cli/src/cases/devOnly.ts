@@ -43,19 +43,31 @@ const regionsOf = (text: string): Region[] => {
   });
 };
 
+type Gate = { line: number; env: string[] };
+
+// The build-time values a gate also accepts (`__DEV__ || process.env.QA_BUILD === '1'`), as NAME=value, so a release
+// bundle can be made with them through build.env.
+const buildValues = (gate: string): string[] => [
+  ...new Set(
+    [...gate.matchAll(/process\.env(?:\.([A-Za-z_]\w*)|\[['"]([A-Za-z_]\w*)['"]\])(?:\s*===?\s*['"]([^'"]*)['"])?/g)]
+      .filter((m) => (m[1] ?? m[2]) !== 'NODE_ENV')
+      .map((m) => `${m[1] ?? m[2]}=${m[3] ?? '1'}`),
+  ),
+];
+
 const mentions = (text: string, name: string) => new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(text);
 
 /**
  * The line of a `__DEV__` check that guards what `uses` finds: in the same top-level declaration, or in one (a
  * function such as `isSandboxActive`) the declaration that uses it calls.
  */
-const guardLine = (text: string, uses: (r: Region) => boolean): number | undefined => {
+const guardLine = (text: string, uses: (r: Region) => boolean): Gate | undefined => {
   const regions = regionsOf(text);
   const checks = regions.filter((r) => DEV.test(r.text));
   if (!checks.length) return undefined;
   for (const r of regions.filter(uses)) {
     const gate = checks.find((c) => c === r || (c.name !== undefined && mentions(r.text, c.name)));
-    if (gate) return lineOf(text, gate.from + DEV.exec(gate.text)!.index);
+    if (gate) return { line: lineOf(text, gate.from + DEV.exec(gate.text)!.index), env: buildValues(gate.text) };
   }
   return undefined;
 };
@@ -90,7 +102,9 @@ const importedFrom = (from: string, text: string, file: string): string[] => {
  * one and is never there on the other. Undefined when the source says nothing of it (a testID built at run time, a
  * gate further away).
  */
-export const devOnlyNote = (appRoot: string, testId: string): string | undefined => {
+export const devOnlyNote = (appRoot: string, testId: string): string | undefined => devOnlyGate(appRoot, testId)?.where;
+
+const devOnlyGate = (appRoot: string, testId: string): { where: string; env: string[] } | undefined => {
   const quoted = [`'${testId}'`, `"${testId}"`, `\`${testId}\``];
   const files = sourcesUnder(appRoot);
   const texts = new Map<string, string>();
@@ -109,15 +123,15 @@ export const devOnlyNote = (appRoot: string, testId: string): string | undefined
   const holders = files.filter((f) => quoted.some((q) => read(f).includes(q)));
   const rel = (f: string) => path.relative(appRoot, f);
   for (const holder of holders) {
-    const line = guardLine(read(holder), (r) => quoted.some((q) => r.text.includes(q)));
-    if (line) return `#${testId} is drawn in ${rel(holder)} under a __DEV__ check (line ${line})`;
+    const gate = guardLine(read(holder), (r) => quoted.some((q) => r.text.includes(q)));
+    if (gate) return { where: `#${testId} is drawn in ${rel(holder)} under a __DEV__ check (line ${gate.line})`, env: gate.env };
   }
   for (const holder of holders)
     for (const file of files) {
       if (file === holder || !DEV.test(read(file))) continue;
       const names = importedFrom(file, read(file), holder);
-      const line = names.length ? guardLine(read(file), (r) => names.some((n) => mentions(r.text, n))) : undefined;
-      if (line) return `#${testId} is drawn in ${rel(holder)}, which ${rel(file)} uses under a __DEV__ check (line ${line})`;
+      const gate = names.length ? guardLine(read(file), (r) => names.some((n) => mentions(r.text, n))) : undefined;
+      if (gate) return { where: `#${testId} is drawn in ${rel(holder)}, which ${rel(file)} uses under a __DEV__ check (line ${gate.line})`, env: gate.env };
     }
   return undefined;
 };
@@ -126,7 +140,12 @@ export const devOnlyNote = (appRoot: string, testId: string): string | undefined
 export const devOnlyReason = (appRoot: string, failure: string): string | undefined => {
   if (!/never in the tree|^No element matches/m.test(failure)) return undefined;
   const testId = /\{"testId":"([^"]+)"/.exec(failure)?.[1];
-  const where = testId ? devOnlyNote(appRoot, testId) : undefined;
+  const gate = testId ? devOnlyGate(appRoot, testId) : undefined;
+  if (gate?.env.length) {
+    const values = gate.env.map((v) => v.split('=')).map(([name, value]) => `"${name}": "${value}"`).join(', ');
+    return `${gate.where}, which also accepts ${gate.env.join(', ')} from the bundle's environment: Lynkeus FastSim runs a release bundle, where __DEV__ is false, so set it in lynkeus.config.json (build: { env: { ${values} } }) and run again; Lynkeus bundles the app again with it`;
+  }
+  const where = gate?.where;
   return where
     ? `${where}: Lynkeus FastSim runs a release bundle, where __DEV__ is false, and headless runs the app with it true. If the control is there only in a development build, keep the case to headless (targets: [headless]), or let the app show it outside __DEV__ (a setting, an environment value)`
     : undefined;

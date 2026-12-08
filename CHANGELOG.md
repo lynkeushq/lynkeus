@@ -110,6 +110,7 @@
 - Inside a macro, a parameter that names a part of an alias is that part: `as: p.user` passes the user a fixture answered one level down (`{ user: { user_id } }`), with no extra step to bind it again.
 - Each step's `phases` add up to its `ms`: what the runner's own reads take between the timed phases is `other` (in `cases.jsonl`, the console and the report).
 - A step on FastSim that fails at a testID that never appeared names a `__DEV__` check in the app's source when there is one: in the file that draws the testID, or in a file that uses it (directly or through a function of its own that checks `__DEV__`). FastSim runs a release bundle and headless runs with `__DEV__` true, so a sheet shown only in a development build (a test sign-in) passes on one and is never drawn on the other. Keep such a case to headless, or show the sheet from a setting.
+- When that `__DEV__` check also accepts a build-time value (`__DEV__ || process.env.QA_BUILD === '1'`), the failure's reasons say so and give the `build.env` entry for `lynkeus.config.json` that makes the FastSim bundle carry it, instead of suggesting headless.
 
 ### Changed
 
