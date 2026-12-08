@@ -62,6 +62,7 @@ import {
   parseTargets,
   retryNote,
   runOnTargets,
+  wants,
   type SuiteReport,
   type SuiteResult,
   TARGETS,
@@ -357,11 +358,30 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
  * also encodes its film, and takes about four times the share: on the same machine 138 filmed cases failed 13 at jobs
  * 8, needed second attempts for 7 at jobs 4, and none at jobs 2.
  */
-export const hostsLoadNote = (hosts: number, targets = 1, cores = os.availableParallelism(), filming = false): string | undefined => {
-  const most = filming ? Math.max(1, Math.floor(cores / 4)) : cores;
+export const hostsLoadNote = (hosts: number, targets = 1, cores = os.availableParallelism(), filming = false, fits?: number): string | undefined => {
+  const most = mostHosts(cores, filming);
   if (hosts <= most) return undefined;
   const per = filming ? 'a filmed host per four cores (each also encodes its film)' : 'about one host per core';
-  return `⚠ ${hosts} ${filming ? 'filmed ' : ''}hosts at once on ${cores} cores: past ${per} more jobs add no speed, only slower cases and more second attempts; keep jobs${targets > 1 ? ' × targets' : ''} at ${most} or below${targets > 1 ? `, jobs ${Math.max(1, Math.floor(most / targets))} here, or run the targets one after the other` : ''}`;
+  return `⚠ ${hosts} ${filming ? 'filmed ' : ''}hosts at once on ${cores} cores: past ${per} more jobs add no speed, only slower cases and more second attempts; keep ${targets > 1 ? 'the hosts of all targets' : 'jobs'} at ${most} or below${targets > 1 ? `, jobs ${fits ?? Math.max(1, Math.floor(most / targets))} here, or run the targets one after the other` : ''}`;
+};
+
+/** The hosts a machine of `cores` runs at once before more only slow each case: one per core, a filmed one per four. */
+export const mostHosts = (cores: number, filming: boolean): number => (filming ? Math.max(1, Math.floor(cores / 4)) : cores);
+
+/**
+ * The hosts targets run side by side really start: each as many as its jobs, and never more than the cases it takes
+ * (a target with 2 cases starts 2 hosts whatever the jobs).
+ */
+export const hostsAtOnce = (jobs: number, casesPerTarget: number[]): number => casesPerTarget.reduce((n, k) => n + Math.min(jobs, k), 0);
+
+/**
+ * The most jobs whose hosts, over targets side by side, stay within `most`: a target with few cases leaves its share to
+ * the others (on 10 cores, two full targets and one of 2 cases ran fastest with jobs 4, 160 s, where jobs 3 took 181 s).
+ */
+export const jobsThatFit = (casesPerTarget: number[], most: number): number => {
+  let jobs = 1;
+  while (hostsAtOnce(jobs + 1, casesPerTarget) <= most && jobs < Math.max(1, ...casesPerTarget)) jobs += 1;
+  return jobs;
 };
 
 /** The share of the machine's CPU that sat idle over the next 300 ms. */
@@ -1048,7 +1068,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts;
     const headlessHosts = startsHeadless(hostCommand);
     // Beside other targets the run over all of them says it, for all their hosts at once.
-    loadNote = !as.target && hostCommand && !dry ? hostsLoadNote(jobs, 1, undefined, !!ctx.flags.video) : undefined;
+    loadNote = !as.target && hostCommand && !dry ? hostsLoadNote(hostsAtOnce(jobs, [cases.length]), 1, undefined, !!ctx.flags.video) : undefined;
     if (loadNote) ctx.err(loadNote);
     if (hostPerJob)
       ctx.err(
@@ -2244,8 +2264,16 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     const own = declaredTargets(c.meta, undefined);
     return Array.isArray(own) ? own : undefined;
   };
-  // Targets run side by side: their hosts load the machine together.
-  const loadNote = hostsLoadNote(jobs * hostTargets.length, hostTargets.length, undefined, !!ctx.flags.video);
+  // Targets run side by side: their hosts load the machine together, each as many as the cases it takes allow.
+  const casesPerTarget = hostTargets.map((t) => cases.filter((c, i) => wants({ targets: targetsOf(i, c) }, t)).length).filter((n) => n > 0);
+  const filming = !!ctx.flags.video;
+  const loadNote = hostsLoadNote(
+    hostsAtOnce(jobs, casesPerTarget),
+    casesPerTarget.length,
+    undefined,
+    filming,
+    jobsThatFit(casesPerTarget, mostHosts(os.availableParallelism(), filming)),
+  );
   if (loadNote) ctx.err(loadNote);
   const result = await runOnTargets(ctx, {
     targets,

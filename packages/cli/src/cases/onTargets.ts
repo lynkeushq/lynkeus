@@ -224,7 +224,7 @@ const indent = (text: string, by: string) =>
 const stopPlans = (planned: { plan: TargetPlan }[]) =>
   Promise.all(planned.map(({ plan }) => ('stop' in plan && plan.stop ? plan.stop().catch(() => undefined) : undefined)));
 
-const wants = (c: OnTargetsOptions['cases'][number], t: TargetName) => !c.targets || c.targets.includes(t);
+export const wants = (c: Pick<OnTargetsOptions['cases'][number], 'targets'>, t: TargetName) => !c.targets || c.targets.includes(t);
 
 // Skipped cases are in no count: said beside the count, so `91/98 passed` does not read as counting them as passed.
 const skippedNote = (n: number) => (n ? `, ${n} skipped (not among their targets, out of the count)` : '');
