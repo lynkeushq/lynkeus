@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { describeKept, keptCaseFailure, noteCaseEnd, noteRunStart } from '../../runtime.js';
-import { foldWhy, knownNoiseProblem, notePrinted, noisy } from '../whyNoise.js';
+import { foldWhy, knownNoiseProblem, notePrinted, noisy, saidInSession } from '../whyNoise.js';
 
 const why = [
   '  • this host has no network: GET /api/v1/apps/ckz1abcd2efgh3ijkl4mnop5q never left it (it reaches only this machine)',
@@ -14,8 +14,20 @@ test('a reason said in full once in the session is said in one line after the re
   assert.equal(foldWhy(why, { session }), why);
   const again = foldWhy(why.replace('ckz1abcd2efgh3ijkl4mnop5q', 'ckq1zz9lp00n0ii0c2putx8ab').replace('card-banner', 'card-footer'), { session });
   assert.match(again, /^ {2}• #card-footer is not on screen/);
-  assert.match(again, /\n {2}· said earlier in this session, left out \(verbose repeats them\): this host has no network$/);
-  assert.equal(foldWhy(why, { session, verbose: true }), why);
+  assert.match(again, /\n {2}· said earlier in this session, left out: this host has no network$/);
+  // Verbose is read for the whole screen, run after run: a repeated reason is folded there too.
+  const verbose = foldWhy(why, { session, verbose: true });
+  assert.doesNotMatch(verbose, /•/);
+  assert.match(verbose, /^ {2}· said earlier in this session, left out: this host has no network; #card-banner is not on screen/);
+});
+
+test('a notice is said in full once a session: from the answer that reached the caller with it, ids and counts aside', () => {
+  const line = '3 request(s) off this machine got no answer, as this host has no network: auth.example.com';
+  assert.equal(saidInSession(line.replace(/^\d+ /, ''), line), false);
+  notePrinted('an answer without it');
+  assert.equal(saidInSession(line.replace(/^\d+ /, ''), line), false);
+  notePrinted(`— requests:\n    ${line}`);
+  assert.equal(saidInSession('1 request(s) off this machine got no answer, as this host has no network: auth.example.com'.replace(/^\d+ /, '')), true);
 });
 
 test('cases.knownNoise leaves out the reasons it names, by words or /regex/, and counts them', () => {

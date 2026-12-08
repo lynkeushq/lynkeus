@@ -105,7 +105,7 @@ test('the native values notice is one line unless verbose, the same whichever pl
   assert.deepEqual(shortNotice([]), []);
 });
 
-test('a reason an earlier failure of the same answer gave in the same words is left out of the next one, unless verbose', () => {
+test('a reason an earlier failure of the same answer gave in the same words is left out of the next one, verbose or not', () => {
   const saidWhy = new Set<string>();
   const first = describe(failed(), { headline: false, saidWhy });
   assert.match(first, /401 GET \/v2\/cards/);
@@ -114,8 +114,11 @@ test('a reason an earlier failure of the same answer gave in the same words is l
   const second = describe(other, { headline: false, saidWhy });
   assert.doesNotMatch(second, /401 GET \/v2\/cards: the app/);
   assert.match(second, /#filter-card is behind the filter sheet/);
-  assert.match(second, /· said earlier in this session, left out \(verbose repeats them\): 401 GET \/v2\/cards/);
-  assert.match(describe(other, { headline: false, verbose: true, saidWhy }), /401 GET \/v2\/cards: the app/);
+  assert.match(second, /· said earlier in this session, left out: 401 GET \/v2\/cards/);
+  // Verbose gives the whole screen and every request, not the same reason again.
+  const verbose = describe(other, { headline: false, verbose: true, saidWhy });
+  assert.doesNotMatch(verbose, /401 GET \/v2\/cards: the app/);
+  assert.match(verbose, /· said earlier in this session, left out: 401 GET \/v2\/cards/);
   // A reason the project calls noise is counted, never said.
   const quiet = describe(failed(), { headline: false, saidWhy: new Set(), noise: ['/^401 GET/'] });
   assert.doesNotMatch(quiet, /401 GET \/v2\/cards: the app/);

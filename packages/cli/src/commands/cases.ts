@@ -48,7 +48,7 @@ import { compareWithLastPass, describeEventChanges, describeFlapping, type Error
 import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
-import { foldWhy, knownNoiseProblem, noisy, saidThisSession } from '../knowledge/whyNoise.js';
+import { foldWhy, knownNoiseProblem, noisy, saidInSession, saidThisSession } from '../knowledge/whyNoise.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
 import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
 import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
@@ -308,6 +308,8 @@ export const stopHost = async (host: ChildProcess): Promise<void> => {
   clearTimeout(late);
 };
 
+const OFFLINE_REQUESTS = /^\d+ request\(s\) off this machine got no answer, as this host has no network: /;
+
 // A request worth a look: one that failed, never answered or was answered by the case's own mock.
 const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mocked)');
 
@@ -339,7 +341,10 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
     }
   const screen = report.evidence?.screen;
   if (screen) lines.push('— screen at the failure:', ...(o.verbose ? screen.split('\n') : screenGist(screen)).map((l) => `    ${l}`));
-  const requests = o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable);
+  // The third-party hosts a host with no network never reaches are said once a session, not under every failure.
+  const requests = (o.verbose ? report.evidence?.requests : report.evidence?.requests?.filter(notable))?.filter(
+    (l) => !OFFLINE_REQUESTS.test(l) || !saidInSession(l.replace(/^\d+ /, ''), l),
+  );
   if (requests?.length) lines.push(o.verbose ? '— requests:' : '— requests that failed or were mocked:', ...requests.map((l) => `    ${l}`));
   if (report.evidence?.why) {
     // A reason an earlier case (of this answer or an earlier one in the session) gave in the same words, or one the
@@ -1787,7 +1792,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           ownHost: typeof ctx.flags['host-command'] === 'string' || !!ctx.flags.host,
         })
       : []),
-    ...(verbose ? nativeNotice : shortNotice(nativeNotice)),
+    // In full once a session: verbose is asked for the whole screen, run after run, and the list does not change.
+    ...(verbose && nativeNotice.length && !saidInSession(nativeNotice.join('\n'), nativeNotice[0])
+      ? nativeNotice
+      : shortNotice(nativeNotice).map((l) => (verbose ? l.replace(/; verbose says .*$/, '; said in full earlier in this session') : l))),
     ...hostHintsNote(reports),
     ...nativeRequestsNote(reports),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
@@ -1802,7 +1810,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     }),
     ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
     ...describeFlapping(flapped),
-    ...(offlineNote ? [offlineNote] : []),
+    ...(offlineNote && !saidInSession(offlineNote.replace(/^· \d+ cases?/, '·'), offlineNote) ? [offlineNote] : []),
     ...(knownChanges.length
       ? [
           `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
