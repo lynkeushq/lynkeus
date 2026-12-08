@@ -2444,7 +2444,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const left = error instanceof Error && error.message.includes('No element matches') ? await leftDuringPress(d, target) : undefined;
       if (left?.landed) {
         warn(
-          `app.press ${shownAs}: the app reached ${left.route}, where ${shownAs} leads, before the press touched it (a scroll toward it that the host took as a tap, or an earlier touch the app answered late); the step counts it as pressed`,
+          left.touched
+            ? `app.press ${shownAs}: a touch before the press (a scroll toward it) landed on ${shownAs}, and the app went to ${left.route}; the step counts it as pressed`
+            : `app.press ${shownAs}: the app reached ${left.route}, where ${shownAs} leads, before the press touched it (a scroll toward it that the host took as a tap, or an earlier touch the app answered late); the step counts it as pressed`,
         );
         return undefined;
       }
@@ -2459,18 +2461,23 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * screen reached since the step began came from something else (a scroll toward the target that a host took as a
    * tap). `landed` when an earlier run saw that control lead to that screen (edges.jsonl).
    */
-  const leftDuringPress = async (d: Device, target: Target): Promise<{ route: string; landed: boolean } | undefined> => {
+  const leftDuringPress = async (d: Device, target: Target): Promise<{ route: string; landed: boolean; touched: boolean } | undefined> => {
     if (actedFrom === undefined) return undefined;
     const events = await d.trace(actedFrom).then(
       (t) => t.events,
       () => [],
     );
-    const moved = [...events].reverse().find((e) => e.kind === 'route');
+    const movedAt = events.findLastIndex((e) => e.kind === 'route');
+    const moved = events[movedAt];
     const route = moved?.kind === 'route' ? moved.route : undefined;
     if (!route) return undefined;
+    // The agent names what a touch landed on: one on the target itself, before the route changed, is what pressed it.
+    const touched = events
+      .slice(0, movedAt + 1)
+      .some((e) => e.kind === 'touch' && ('testId' in target ? e.testId === target.testId : 'text' in target && e.text === target.text));
     const via = 'testId' in target ? target.testId : 'text' in target ? `text:${target.text}` : undefined;
-    const landed = !!via && loadEdges(edgesFile(base.root)).some((e) => e.via === via && e.to === route && !e.typed);
-    return { route, landed };
+    const landed = touched || (!!via && loadEdges(edgesFile(base.root)).some((e) => e.via === via && e.to === route && !e.typed));
+    return { route, landed, touched };
   };
 
   /**
@@ -2528,6 +2535,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // Covered near an edge is the screen's own header or tab bar over a scrolled page, not an overlay.
       const top = found.frame.y,
         bottom = found.frame.y + found.frame.h;
+      // Taller than the window (a full-width card scaled past the screen) it never fits, so no scroll clears it, and
+      // a scroll's finger lands on it: a tap that opens it before the press. Its centre in the window is where the press lands.
+      const middle = top + found.frame.h / 2;
+      if (found.frame.h >= h && middle > 0 && middle < h) return undefined;
       if (top < 0 || (found.covered && top < h * 0.2)) return 'above';
       if (bottom > h || (found.covered && bottom > h * 0.8)) return 'below';
       return undefined;

@@ -185,7 +185,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `js` | boolean | `false` | Call the element's `onPress` directly instead of synthesizing a touch. |
 | `covered` | boolean | `false` | Press the target where it is even though something covers it. The touch reaches what covers it. |
 
-When the target is not listed, the step waits half a second and then scrolls to find it. When it is listed but outside the window, the step scrolls toward it.
+When the target is not listed, the step waits half a second and then scrolls to find it. When it is listed but outside the window, the step scrolls toward it. A target taller than the window (a card scaled past the screen edges) never fits in it, so when its center is on screen the step presses it there without scrolling.
 
 On FastSim and devices, a target on another page of a horizontal pager (a `ScrollView` or `FlatList` with `pagingEnabled`, a `ViewPager`, a carousel of slides) is reached the way a person reaches it. The page is searched first, since tabs often repeat the same control further down. Then the pager is dragged across its own frame, a page at a time towards the target, up to 10 pages, and the target is pressed once it is in the window. If the pager does not turn under a drag (it changes page only from a button), the step fails with `on another page of a pager` and the drag coordinates to use instead. The headless host presses such a target where it is, without turning the pager.
 

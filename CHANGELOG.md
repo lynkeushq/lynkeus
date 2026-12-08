@@ -161,6 +161,7 @@
 
 ### Fixed
 
+- `app.press` on a control taller than the window whose center is on screen (a full-width card scaled past the screen edges) presses it at once. The step read it as cut by the window's top edge and scrolled toward it; the scroll's finger landed on the card, the app opened what it leads to, and the step failed with `the app went to … before the press touched it`. A press whose target a touch before it (a scroll toward it) landed on, sending the app on, now passes with a warning saying so.
 - An `app.mock` or `patch` route anchored with `^…$` matches on a Simulator, an emulator, a phone and FastSim. The agent read a request's path through React Native's `URL`, which adds a trailing slash to a URL with no query, so `GET ^/api/user$` never matched `/api/user`, and a patch set before a sign-in looked lost.
 - A patch that never matched or changed nothing is said under the case's line in `case run --on`, and a patch that never matched is among the reasons of the failure. It was only in `cases.jsonl`.
 - A request wait that runs out takes a matching request sent in time that is still waiting for its answer, and gives an app still busy with the step before up to 3 s to go quiet and send it, as on a loaded machine. Its failure no longer says no request the app made matches when one is in flight: it says how long ago it was sent.

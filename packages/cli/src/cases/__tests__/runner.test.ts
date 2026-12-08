@@ -3224,6 +3224,49 @@ test('a press whose target left because the app already reached where it leads p
   );
 });
 
+test('a press whose target is taller than the window, its centre in it, is pressed without a scroll toward it', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true };
+  // A full-width card scaled past the screen: cut at the top and wider than the window, its centre on screen.
+  const card = { i: 0, kind: 'button', testId: 'refresh', enabled: true, depth: 0, frame: { x: -300, y: -170, w: 1000, h: 900 } };
+  device.server.call = async (method: string, params: unknown) => {
+    calls.push({ method, params });
+    return method === 'find' ? card : null;
+  };
+  const shown = await device.screen();
+  device.screen = async () => ({ ...shown, elements: [card as never] });
+  const report = await runCase(parseCase('---\nid: card\n---\nsteps:\n  - app.press: "#refresh"\n', 'card.md'), { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(calls.filter((c) => c.method === 'swipe').length, 0);
+  assert.equal(calls.filter((c) => c.method === 'press').length, 1);
+});
+
+test('a press whose target a touch before it landed on, sending the app on, passes and says so', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  let moved = false;
+  device.trace = async (since?: number) => {
+    const all = moved
+      ? [
+          { seq: 2, t: 0, kind: 'touch' as const, x: 200, y: 540, testId: 'refresh', moved: 110 },
+          { seq: 3, t: 0, kind: 'route' as const, route: 'TV.Main', path: ['TV.Main'] },
+        ]
+      : [];
+    return { last: all.at(-1)?.seq ?? 1, events: all.filter((e) => since === undefined || e.seq > since) };
+  };
+  device.press = async () => {
+    moved = true;
+    throw new Error('No element matches {"testId":"refresh"}');
+  };
+  const report = await runCase(parseCase('---\nid: touched\n---\nsteps:\n  - app.press: "#refresh"\n', 'touched.md'), { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.match(
+    (report.warnings ?? []).join('\n'),
+    /app\.press #refresh: a touch before the press \(a scroll toward it\) landed on #refresh, and the app went to TV\.Main/,
+  );
+});
+
 test('a request wait reads * as one path segment, ** as any number, and ^ as a regular expression', () => {
   assert.equal(pathMatches('/api/v3/cards/42/limits', '/api/v3/cards/*/limits'), true);
   assert.equal(pathMatches('/api/v3/cards/42', '/api/v3/cards/*'), true);

@@ -170,7 +170,7 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 | `js` | booleano | `false` | Llama a `onPress` directamente, sin sintetizar un toque. |
 | `covered` | booleano | `false` | Pulsa el control aunque algo lo tape. El toque le llega a lo que está encima. |
 
-Si el objetivo no aparece en el listado, `app.press` espera un momento y después se desplaza por la página para buscarlo. Lo mismo si está en el listado pero fuera de la ventana.
+Si el objetivo no aparece en el listado, `app.press` espera un momento y después se desplaza por la página para buscarlo. Lo mismo si está en el listado pero fuera de la ventana. Hay una excepción: si el objetivo es más alto que la pantalla (una tarjeta ampliada más allá de los bordes), desplazarse nunca lo deja entero a la vista; mientras su centro esté en pantalla, el paso lo pulsa ahí mismo.
 
 Un carrusel o un paginador horizontal (`pagingEnabled`, un `ViewPager`) también se recorre solo en FastSim y en dispositivos. Si el control está en otra página, el paso primero revisa la página actual hasta abajo, porque varias pestañas suelen repetir el mismo botón. Si no lo encuentra, arrastra el paginador de a una página hacia el lado donde está el control, hasta 10 páginas, y lo pulsa en cuanto entra en la ventana. Cuando el paginador no se mueve con el dedo (solo cambia con un botón), el paso falla con `on another page of a pager` y da las coordenadas para arrastrarlo a mano. En el host headless el control se pulsa donde está, sin mover el paginador.
 
