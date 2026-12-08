@@ -33,6 +33,7 @@
 
 ### Added
 
+- A run on FastSim lists, under `restarts Lynkeus FastSim did not do`, the calls the app made to a method of its own module named like a restart (`restart`, `reload`, `relaunch`, `restartApp`) that FastSim answered with nothing, with the `nativeMocks` entry (`restart: true`) that makes FastSim start the app over.
 - `case run --fresh-hosts` starts a headless host for every case, with `--host` and `--on headless` too, which keep one per job and reset it between cases. A case that fails on a kept host after another case ran there gets a note that names the flag: module-scope state outlives the reset. `--host-command` takes `{lynkeus}`, this same CLI, so `LYNKEUS_PORT={port} {lynkeus} headless start` works where the project does not install `lynkeus` (it ran under `npx -y lynkeus@…`); the headless guide no longer says `npx lynkeus headless start` there, which failed without a local install.
 - `app.mock` takes `remove: [user, data.items.0]` and `lynkeus mock` `--remove <paths>`: the request reaches the server and those dotted paths are deleted from the JSON of its answer, with or without a `patch` (a `null` in a patch still sets null). It needs an agent that knows it; an older one fails the step instead of passing with the fields still there.
 - The coverage guide (website, and `guide coverage` data) says what bounds how much of an app an AI covers: a test-data tool that builds any backend state in seconds, as commands against a local backend or a test-only endpoint on development or staging, and what makes one good.

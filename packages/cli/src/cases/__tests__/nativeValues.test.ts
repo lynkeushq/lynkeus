@@ -356,3 +356,17 @@ test("the app's own native version constants are read from the files that name o
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a call to an app's own restart that FastSim answered with nothing says to mark it restart in nativeMocks", () => {
+  const reads = [
+    fastsim('restart', { module: 'AppUpdater', called: true }),
+    fastsim('reloadApp', { module: 'ThemeModule', called: true }),
+    fastsim('restartTimer', { module: 'Clock', called: true }),
+  ];
+  const lines = describeNativeValues(reads, {});
+  const text = lines.join('\n');
+  assert.match(text, /^restarts Lynkeus FastSim did not do \(2\):\n {2}• AppUpdater\.restart\n {2}• ThemeModule\.reloadApp/m);
+  assert.match(text, /"AppUpdater\.restart": \{\n\s+"restart": true/);
+  assert.doesNotMatch(text, /restarts[^\n]*\n( {2}• [^\n]*\n)* {2}• Clock/);
+  assert.match(shortNotice(lines).join('\n'), /^restarts Lynkeus FastSim did not do \(2\): AppUpdater\.restart, ThemeModule\.reloadApp/m);
+});

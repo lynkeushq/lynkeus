@@ -183,8 +183,34 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
     options.entry,
   );
   const kind = (r: RunNativeValue) => (r.property === undefined ? undefined : options.specs?.get(r.module)?.get(r.property));
+  // A method of the app's own module that restarts it (an updater's restart, a theme change's reload), answered with
+  // nothing: the app waits for a restart that never comes and its screen stays blank. FastSim restarts it once told.
+  const restarts = [
+    ...new Set(
+      reads
+        .filter(
+          (r) =>
+            r.host === 'fastsim' &&
+            r.called &&
+            r.property !== undefined &&
+            /^(restart|reload|relaunch|reboot)(App|Application|Bundle|JS|WithReason)?$/i.test(r.property),
+        )
+        .map((r) => `${r.module}.${r.property}`),
+    ),
+  ];
+  const restartLines = restarts.length
+    ? [
+        `restarts Lynkeus FastSim did not do (${restarts.length}):`,
+        ...restarts.map((key) => `  • ${key}`),
+        `  your app called ${restarts.length === 1 ? 'it' : 'them'} and Lynkeus FastSim answered with nothing. If ${restarts.length === 1 ? 'it restarts' : 'they restart'} the app (its screen stays blank after it), mark ${restarts.length === 1 ? 'it' : 'them'} in nativeMocks, and FastSim starts its JavaScript over, keeping its storage:`,
+        JSON.stringify({ nativeMocks: Object.fromEntries(restarts.map((key) => [key, { restart: true }])) }, null, 2)
+          .split('\n')
+          .map((l) => `  ${l}`)
+          .join('\n'),
+      ]
+    : [];
   const shown = reads.filter((r) => !r.called && !fallback.has(`${r.platform}:${r.module}`) && !(r.readAs === 'function' && kind(r) === 'method'));
-  if (shown.length === 0) return answered;
+  if (shown.length === 0) return [...answered, ...restartLines];
   const unsure = (r: RunNativeValue) => r.readAs === 'function' && kind(r) === undefined;
   const lines = shown.map((r) => {
     const what = r.property === undefined ? `the native module ${r.module}` : `${r.module}.${r.property}`;
@@ -212,7 +238,14 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
             .join('\n'),
         ]
       : [];
-  return [...answered, `native values ${HOST[shown[0]!.host]} could not answer (${shown.length}):`, ...lines.slice(0, SHOWN_READS), ...cut, ...snippet];
+  return [
+    ...answered,
+    `native values ${HOST[shown[0]!.host]} could not answer (${shown.length}):`,
+    ...lines.slice(0, SHOWN_READS),
+    ...cut,
+    ...snippet,
+    ...restartLines,
+  ];
 };
 
 const list = (names: string[], max = 6) => (names.length > max ? `${names.slice(0, max).join(', ')} and ${names.length - max} more` : names.join(', '));
@@ -224,7 +257,7 @@ const list = (names: string[], max = 6) => (names.length > max ? `${names.slice(
 export const shortNotice = (lines: string[]): string[] => {
   const out: { title: string; names: Set<string> }[] = [];
   for (const line of lines) {
-    const title = /^(native values .+?|nativeMocks not in place .+?|answered empty by default) \((\d+)/.exec(line)?.[1];
+    const title = /^(native values .+?|nativeMocks not in place .+?|answered empty by default|restarts Lynkeus FastSim did not do) \((\d+)/.exec(line)?.[1];
     if (title) out.push({ title, names: new Set() });
     const name = /^ {2}• (?:your app read (?:the native module )?)?([\w$.]+)/.exec(line)?.[1];
     if (name) out.at(-1)?.names.add(name);
@@ -235,7 +268,9 @@ export const shortNotice = (lines: string[]): string[] => {
         ? ' (this FastSim does not apply nativeMocks to them)'
         : /^nativeMocks not in place/.test(title)
           ? ' (the latest FastSim gets them as it starts: `lynkeus fastsim install`)'
-          : '';
+          : /^restarts/.test(title)
+            ? ' (a restart nativeMocks marks `restart: true` starts the app over)'
+            : '';
     return `${title} (${names.size}): ${list([...names], 4)}${note}; verbose says what each read as and how to answer it`;
   });
 };
