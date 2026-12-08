@@ -869,3 +869,113 @@ test('smoke --read-only blocks writes before the first route, counts them, and c
   await smoke({ device, graph: { screens: { About: {} } } as never, appRoot: outDir, outDir, routeParams: [], readOnly: true }).catch(() => undefined);
   assert.equal(calls.at(-1)!.action, 'clear');
 });
+
+// A scanner one screen opens stays over every route after it until the app starts again: each was read as clean.
+test('a view an earlier route left in front is taken away by starting the app again, and a screen whose controls are all covered is a problem', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-front-'));
+  let scanner = false;
+  let at = 'Home';
+  let launches = 0;
+  const onHello = new Set<() => void>();
+  const own: Record<string, string[]> = { Activate: ['activate-next'], Billing: ['save-address', 'billing-back'], Pin: [] };
+  const device = {
+    server: {
+      connected: true,
+      hello: { platform: 'ios', native: true, commands: ['clock', 'relaunch'] },
+      on: (_: string, f: () => void) => onHello.add(f),
+      off: (_: string, f: () => void) => onHello.delete(f),
+      expectBack: () => undefined,
+    },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      at = name;
+      if (name === 'Activate') scanner = true;
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => {
+      const mine = (own[at] ?? []).map((testId, i) => ({
+        i: i + 1,
+        kind: 'button',
+        enabled: true,
+        depth: 1,
+        testId,
+        frame: { x: 20, y: 100 + 60 * i, w: 300, h: 50 },
+        ...(scanner ? { covered: true, coveredBy: 11 } : {}),
+      }));
+      const over = scanner
+        ? [
+            { i: 10, kind: 'view', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 390, h: 844 } },
+            { i: 11, kind: 'button', enabled: true, depth: 0, testId: 'scanner-back', frame: { x: 20, y: 76, w: 20, h: 20 } },
+            { i: 12, kind: 'text', enabled: true, depth: 0, text: 'Scan a code', frame: { x: 0, y: 110, w: 390, h: 20 } },
+          ]
+        : [];
+      return {
+        route: at,
+        path: [at],
+        window: { w: 390, h: 844 },
+        elements: [{ i: 0, kind: 'view', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 390, h: 844 } }, ...mine, ...over],
+      };
+    },
+    command: async (name: string) => {
+      if (name !== 'relaunch') return undefined;
+      launches += 1;
+      scanner = false;
+      at = 'Home';
+      for (const f of [...onHello]) f();
+      return { relaunched: true };
+    },
+  } as unknown as Device;
+  const graph = { screens: { Activate: {}, Billing: {}, Pin: {} } };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [] });
+  const by = Object.fromEntries(results.map((r) => [r.route, r]));
+  assert.equal(by.Activate!.ok, false);
+  assert.match(by.Activate!.problems.join('; '), /every control on it is covered: a touch reaches #scanner-back, "Scan a code" instead/);
+  assert.ok(by.Billing!.ok, by.Billing!.problems.join('; '));
+  assert.ok(by.Pin!.ok, by.Pin!.problems.join('; '));
+  // Once, for Billing: Pin opened on an app the scanner had already left.
+  assert.equal(launches, 1);
+  const saved = JSON.parse(fs.readFileSync(by.Billing!.screen!, 'utf8')) as { screen: { elements: { testId?: string }[] } };
+  assert.ok(!saved.screen.elements.some((e) => e.testId === 'scanner-back'));
+});
+
+test('a view in front that a relaunch does not take away is the app’s own: it is not relaunched for again', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-smoke-front-kept-'));
+  let at = 'Home';
+  let launches = 0;
+  const onHello = new Set<() => void>();
+  const device = {
+    server: {
+      connected: true,
+      hello: { platform: 'ios', native: true, commands: ['clock', 'relaunch'] },
+      on: (_: string, f: () => void) => onHello.add(f),
+      off: (_: string, f: () => void) => onHello.delete(f),
+      expectBack: () => undefined,
+    },
+    requests: async () => ({ requests: [] }),
+    navigate: async (name: string) => {
+      at = name;
+    },
+    idle: async () => ({ idle: true }),
+    screen: async () => ({
+      route: at,
+      path: [at],
+      window: { w: 390, h: 844 },
+      elements: [
+        { i: 0, kind: 'button', enabled: true, depth: 0, testId: `${at}-go`, covered: true, coveredBy: 2, frame: { x: 0, y: 0, w: 40, h: 40 } },
+        { i: 1, kind: 'view', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 390, h: 844 } },
+        { i: 2, kind: 'button', enabled: true, depth: 1, parent: 1, testId: 'consent-accept', frame: { x: 0, y: 0, w: 40, h: 40 } },
+      ],
+    }),
+    command: async (name: string) => {
+      if (name !== 'relaunch') return undefined;
+      launches += 1;
+      at = 'Home';
+      for (const f of [...onHello]) f();
+      return { relaunched: true };
+    },
+  } as unknown as Device;
+  const graph = { screens: { A: {}, B: {}, C: {}, D: {} } };
+  const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [] });
+  assert.equal(launches, 1);
+  assert.ok(results.every((r) => r.problems.some((p) => p.includes('#consent-accept'))));
+});
