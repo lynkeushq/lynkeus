@@ -301,7 +301,9 @@ export const osCommands = [
       const removed = ctx.flags.remove === undefined ? undefined : removeProblem(String(ctx.flags.remove));
       if (removed && 'text' in removed) return removed;
       const patch =
-        ctx.flags.patch === undefined && removed === undefined ? undefined : patchProblem(ctx.flags.patch === undefined ? '{}' : String(ctx.flags.patch), ctx.flags);
+        ctx.flags.patch === undefined && removed === undefined
+          ? undefined
+          : patchProblem(ctx.flags.patch === undefined ? '{}' : String(ctx.flags.patch), ctx.flags);
       if (patch && 'text' in patch) return patch;
       const url = fullUrlRoute(ctx.args[0]) ?? unanchoredRoute(ctx.args[0]);
       if (url) return { text: url, code: 2 };

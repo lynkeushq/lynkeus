@@ -300,7 +300,12 @@ test('a case whose last run failed counts only what it reached before the failin
   // Impact still runs it when that screen changes: the case is about it.
   assert.deepEqual(cov.byRoute['Membership.Main'], ['membership']);
   // Passing, the same case walks it.
-  const passed = coverageOf([k], screens, { membership: ['Card.Main', 'Membership.Main'] }, { runs: { membership: { routes: ['Card.Main', 'Membership.Main'] } } });
+  const passed = coverageOf(
+    [k],
+    screens,
+    { membership: ['Card.Main', 'Membership.Main'] },
+    { runs: { membership: { routes: ['Card.Main', 'Membership.Main'] } } },
+  );
   assert.ok(passed.walked.includes('Membership.Main'));
   assert.deepEqual(passed.failing, {});
 });

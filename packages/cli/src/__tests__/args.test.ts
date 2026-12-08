@@ -272,7 +272,10 @@ test('mock --remove deletes paths from the real answer, alone or with --patch, a
     (await mock.run(ctx(flags, answer))) as { code?: number; text?: string; json?: unknown };
 
   assert.deepEqual((await run({ remove: 'user, data.items.0' })).json, { patches: 1, removes: 1 });
-  assert.deepEqual(sent.at(-1), ['netpatch', { action: 'add', method: 'GET', path: '/api/user', patch: {}, remove: ['user', 'data.items.0'], times: undefined }]);
+  assert.deepEqual(sent.at(-1), [
+    'netpatch',
+    { action: 'add', method: 'GET', path: '/api/user', patch: {}, remove: ['user', 'data.items.0'], times: undefined },
+  ]);
   await run({ patch: '{"plan":"pro"}', remove: '["user"]' });
   assert.deepEqual(sent.at(-1), ['netpatch', { action: 'add', method: 'GET', path: '/api/user', patch: { plan: 'pro' }, remove: ['user'], times: undefined }]);
   const refused = await run({ remove: 'user', status: 500 });
@@ -280,13 +283,15 @@ test('mock --remove deletes paths from the real answer, alone or with --patch, a
   assert.match(refused.text ?? '', /--remove keeps the server's answer.*--status/);
   assert.match((await run({ remove: 'user..name' })).text ?? '', /takes dotted paths/);
   sent.length = 0;
-  await assert.rejects(
-    Promise.resolve(mock.run(ctx({ remove: 'user' }, () => ({ patches: 1 })))),
-    /predates mock --remove: update lynkeus-agent/,
-  );
+  await assert.rejects(Promise.resolve(mock.run(ctx({ remove: 'user' }, () => ({ patches: 1 })))), /predates mock --remove: update lynkeus-agent/);
   assert.deepEqual(
     sent.map((s) => (s as [string, { action: string }])[1].action),
     ['add', 'clear'],
   );
-  assert.deepEqual(stepArgv(mock, { route: 'GET /api/user', remove: ['user', 'data.items.0'] }), ['mock', 'GET /api/user', '--remove', '["user","data.items.0"]']);
+  assert.deepEqual(stepArgv(mock, { route: 'GET /api/user', remove: ['user', 'data.items.0'] }), [
+    'mock',
+    'GET /api/user',
+    '--remove',
+    '["user","data.items.0"]',
+  ]);
 });

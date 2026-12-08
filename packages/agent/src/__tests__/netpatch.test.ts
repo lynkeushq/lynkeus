@@ -78,7 +78,14 @@ describe('netpatch', () => {
   });
 
   it('deletes the keys a rule removes after the merge, a list item by its index, and leaves a missing path alone', () => {
-    const rule: PatchRule = { method: '*', path: '/api/user', patch: { plan: 'pro' }, remove: ['user.can_serve', 'user.tags.0', 'nothing.here'], hits: 1, patched: 0 };
+    const rule: PatchRule = {
+      method: '*',
+      path: '/api/user',
+      patch: { plan: 'pro' },
+      remove: ['user.can_serve', 'user.tags.0', 'nothing.here'],
+      hits: 1,
+      patched: 0,
+    };
     expect(JSON.parse(patchText(rule, REAL)!)).toEqual({ user: { name: 'Ada', tags: ['b'] }, plan: 'pro' });
     const only: PatchRule = { method: '*', path: '/api/user', patch: {}, remove: ['user'], hits: 1, patched: 0 };
     expect(JSON.parse(patchText(only, REAL)!)).toEqual({ plan: 'free' });

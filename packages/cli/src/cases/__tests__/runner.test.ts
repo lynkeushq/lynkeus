@@ -3619,7 +3619,15 @@ test('a text of anyOf that matched only part of a label passes with a warning, a
 });
 
 test('app.see on a testID several elements carry reads the first one in view, not one find answered from outside it', async () => {
-  const like = (i: number, text: string, y: number) => ({ i, kind: 'button', testId: 'like', text, enabled: true, depth: 0, frame: { x: 0, y, w: 200, h: 20 } });
+  const like = (i: number, text: string, y: number) => ({
+    i,
+    kind: 'button',
+    testId: 'like',
+    text,
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y, w: 200, h: 20 },
+  });
   // The first in the tree is scrolled above the window; the one a person sees says 1¢.
   const elements = [like(0, '', -400), like(1, '1¢', 300)];
   const device = {
@@ -3637,9 +3645,15 @@ test('app.see on a testID several elements carry reads the first one in view, no
     command: async () => ({}),
   } as unknown as Device;
   const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device };
-  const report = await runCase(parseCase('---\nid: likes\n---\nsteps:\n  - app.see: { testId: like, text: "1¢", scroll: false }\n', 'likes.md'), { base, config, fixtures });
+  const report = await runCase(parseCase('---\nid: likes\n---\nsteps:\n  - app.see: { testId: like, text: "1¢", scroll: false }\n', 'likes.md'), {
+    base,
+    config,
+    fixtures,
+  });
   assert.equal(report.result, 'passed', report.steps[0]!.error);
-  assert.deepEqual(report.warnings, ['app.see #like: 2 elements carry this testID and the check read the first in view (nth: 1); `nth` picks another (nth: 1 is the second)']);
+  assert.deepEqual(report.warnings, [
+    'app.see #like: 2 elements carry this testID and the check read the first in view (nth: 1); `nth` picks another (nth: 1 is the second)',
+  ]);
 });
 
 test('a press that did nothing before a route wait that times out is pressed once more, with a warning', async () => {

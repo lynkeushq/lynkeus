@@ -1959,8 +1959,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const shared = carriers.length;
       const reads = text !== undefined || typeof params.enabled === 'boolean' || wanted !== undefined;
       const holds = params.contains === true ? says : saysAll;
-      const found = shared > 1 && params.absent !== true ? (carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
-      const place = Math.max(0, carriers.findIndex((e) => e.i === found.i));
+      const found =
+        shared > 1 && params.absent !== true ? (carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
+      const place = Math.max(
+        0,
+        carriers.findIndex((e) => e.i === found.i),
+      );
       const which = place > 0 ? `the first in view (nth: ${place})` : 'the first';
       const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)` : '';
       if (id !== undefined && shared > 1 && reads && params.absent !== true && !saidShared.has(id)) {

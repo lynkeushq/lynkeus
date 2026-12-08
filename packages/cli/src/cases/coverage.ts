@@ -208,7 +208,10 @@ export const coverageOf = (
     const run = o.runs?.[c.id] ?? (seen[c.id] ? { routes: seen[c.id]! } : undefined);
     if (run?.failedAt !== undefined) {
       const top = [...c.setup, ...c.steps].slice(0, run.failedAt);
-      const reached = new Set([...routesNamed({ ...c, setup: top.slice(0, c.setup.length), steps: top.slice(c.setup.length) }, o.macros, routes), ...run.routes]);
+      const reached = new Set([
+        ...routesNamed({ ...c, setup: top.slice(0, c.setup.length), steps: top.slice(c.setup.length) }, o.macros, routes),
+        ...run.routes,
+      ]);
       pastFailure.set(c.id, new Set(routesNamed(c, o.macros, routes).filter((r) => !reached.has(r))));
     }
     for (const r of walkedAndJumped(c, o.macros, routes, run).walked) walkedTo.add(r);
