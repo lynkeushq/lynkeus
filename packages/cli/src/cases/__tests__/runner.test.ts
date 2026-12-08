@@ -3352,3 +3352,31 @@ test('assert takes contains as app.see does, for includes, and names every match
   assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
   assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent$/);
 });
+
+test('assert with timeoutMs reads the backend again until the value holds, and says how often it read when it never does', async () => {
+  // A backend that books a credit a moment after the app says it is done: the third read has it.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-assert-poll-'));
+  fs.writeFileSync(
+    path.join(dir, 'slow.mjs'),
+    `import readline from 'node:readline';
+let reads = 0;
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const { command } = JSON.parse(line);
+  if (command === 'lynkeus.describe') { console.log(JSON.stringify({ commands: ['inspect'] })); continue; }
+  reads += 1;
+  console.log(JSON.stringify({ ok: true, balance: reads >= 3 ? 125 : 100 }));
+}
+`,
+  );
+  const slow = new Fixtures({ command: 'node slow.mjs' }, dir);
+  after(() => slow.close());
+  const c = parseCase(
+    '---\nid: credited\n---\nsteps:\n  - assert: { path: balance, near: 125, timeoutMs: 3000 }\n  - assert: { path: balance, equals: 0, timeoutMs: 600 }\n',
+    'credited.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: slow, continue: true });
+  assert.equal(report.steps[0]!.status, 'passed', report.steps[0]!.error);
+  assert.equal(report.steps[1]!.status, 'failed');
+  assert.match(report.steps[1]!.error!, /^balance is 125 \(read \d+ times in 600 ms\)$/);
+});

@@ -661,6 +661,8 @@ const EFFECT_WAIT_MS = 1000;
 const IGNORED_PRESS_MS = 1000;
 const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
 const EFFECT_POLL_MS = 100;
+// How often an assert with timeoutMs reads the backend again: each read is a fixture call.
+const ASSERT_POLL_MS = 500;
 // Reads after an action across which a changed text stood still: then the action changed it, not a ticker.
 const STILL_READS = 2;
 /** What the app's screen says and where: the route, the layer open, and each element's id, text, value, state and place. */
@@ -1663,19 +1665,35 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!matcher || typeof params.path !== 'string')
       throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
     if (!options.fixtures) throw new Error('assert reads the backend through fixtures, and the project declares none');
-    const rest = Object.fromEntries(Object.entries(params).filter(([k]) => k !== 'path' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)));
+    if (params.timeoutMs !== undefined && (typeof params.timeoutMs !== 'number' || params.timeoutMs < 0))
+      throw new Error(`assert's timeoutMs is milliseconds to keep reading the backend until the value holds, not ${JSON.stringify(params.timeoutMs)}`);
+    const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 0;
+    const rest = Object.fromEntries(
+      Object.entries(params).filter(([k]) => k !== 'path' && k !== 'timeoutMs' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)),
+    );
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
     const sent = withRefs({ ...rest, section: params.path.split('.')[0] });
     const ask = sent.params;
     const key = JSON.stringify(ask);
-    let answer = inspected.get(key);
-    if (!answer) {
-      answer = await options.fixtures.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
-      inspected.set(key, answer);
+    const read = async (fresh: boolean) => {
+      let answer = fresh ? undefined : inspected.get(key);
+      if (!answer) {
+        answer = await options.fixtures!.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
+        inspected.set(key, answer);
+      }
+      return dig(answer, params.path as string);
+    };
+    // A backend that settles a moment after the screen says so (a credit a job books): read again until it holds.
+    const until = Date.now() + timeoutMs;
+    let got = await read(false);
+    let reads = 1;
+    while (!matches(got, matcher) && Date.now() < until) {
+      await new Promise((resolve) => wallTimer(resolve, Math.min(ASSERT_POLL_MS, Math.max(0, until - Date.now()))));
+      got = await read(true);
+      reads += 1;
     }
-    const got = dig(answer, params.path);
-    if (!matches(got, matcher)) throw new Error(`${params.path} is ${JSON.stringify(got)}`);
+    if (!matches(got, matcher)) throw new Error(`${params.path} is ${JSON.stringify(got)}${timeoutMs ? ` (read ${reads} times in ${timeoutMs} ms)` : ''}`);
   };
 
   const targetIn = (params: Record<string, unknown>): Target | undefined => {

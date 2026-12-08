@@ -623,6 +623,7 @@ Reads the backend through the `inspect` fixture (or the one named in `cases.insp
 |---|---|---|
 | `path` | string | Required. Where to look in the answer, with dots: `orders.0.status`. A number indexes a list. `list.*.field` collects `field` from every item of the list. `list.length` is how many items the list holds (and a text's length): `{ path: accounts.length, equals: 2 }`. |
 | One matcher | | Required. See the table below. |
+| `timeoutMs` | number | Keep reading the backend, every half second, until the value holds or this many milliseconds have passed. For a change the backend books a moment after the app shows it, such as a credit a background job writes. Without it the assert reads once. |
 | Anything else | any | Sent to the `inspect` fixture as its params, after `cases.refs`. |
 
 | Matcher | Passes when the value |
@@ -638,7 +639,7 @@ Reads the backend through the `inspect` fixture (or the one named in `cases.insp
 
 The fixture also receives `section`, set to the first segment of `path`, so a server that builds its answer part by part needs to build only that part. Asserts in a row that ask for the same thing read one answer.
 
-A failed assert reports the value it found: `points is 20`.
+A failed assert reports the value it found: `points is 20`. With `timeoutMs` it also says how many times it read: `points is 20 (read 11 times in 5000 ms)`.
 
 ### `exec`
 

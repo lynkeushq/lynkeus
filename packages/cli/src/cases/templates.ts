@@ -151,6 +151,8 @@ anything runs. A server that answers \`"ok": false\` is not checked.
 \`as: u\` keeps the answer; \`{{u.user_id}}\` reads it later. \`assert\` calls
 the \`inspect\` fixture and checks one path of its answer with \`equals\`,
 \`includes\` (or \`contains\`), \`gte\`, \`lte\`, \`near\`, \`matches\`, \`present\` or \`absent\`.
+With \`timeoutMs\` it reads again until the value holds, for a backend that
+books a change a moment after the app shows it.
 \`exec: { run: "…", as? }\` runs a shell command and keeps its JSON output.
 
 A fixture, an \`assert\` or an \`exec\` goes anywhere in \`steps\`, not only

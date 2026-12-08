@@ -573,6 +573,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 |---|---|
 | `path` | Obligatorio. La ruta del campo, con puntos: `a.b.0.c`. Un número es una posición en una lista. `a.*.b` reúne el campo `b` de cada elemento de la lista `a`. Terminada en `length`, da cuántos elementos tiene una lista (o cuántos caracteres un texto): `{ path: accounts.length, equals: 2 }`. |
 | un comparador | Obligatorio. Uno de la tabla de abajo. |
+| `timeoutMs` | Milisegundos durante los que el paso vuelve a consultar el backend, cada medio segundo, hasta que el valor cumple. Sirve cuando el backend registra el cambio un rato después de que la app lo muestra, como un crédito que asienta un proceso en segundo plano. Sin este parámetro, `assert` consulta una sola vez. |
 | todo lo demás | Se le pasa al fixture de inspección, con las mismas reglas de `refs` que cualquier fixture. |
 
 | Comparador | Pasa cuando |
@@ -588,7 +589,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 
 El fixture de inspección recibe además un parámetro `section`, con el primer segmento de `path`. Un servidor que arma su respuesta por partes puede calcular solo esa. Varios `assert` seguidos sobre la misma sección leen una única respuesta.
 
-Cuando no coincide, el error dice el valor que encontró: `points is 20`.
+Cuando no coincide, el error dice el valor que encontró: `points is 20`. Con `timeoutMs` agrega cuántas consultas hizo: `points is 20 (read 11 times in 5000 ms)`.
 
 ### `exec`
 
