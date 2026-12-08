@@ -20,7 +20,31 @@ export type Pushed = {
   files: number;
   refused: string[];
   skipped: string[];
-  changes?: { newFailures: string[]; fixed: string[]; events?: RunEventChange[] };
+  /** `notRun`: cases that failed the run before and are not in this one, which says nothing about whether they pass now. */
+  changes?: { newFailures: string[]; fixed: string[]; notRun?: string[]; events?: RunEventChange[] };
+};
+
+/** The ids of the cases in a run's cases.jsonl lines (each attempt is a line; a case may have two). */
+const caseIds = (lines: string[]): Set<string> =>
+  new Set(
+    lines.flatMap((line) => {
+      try {
+        const id = (JSON.parse(line) as { id?: unknown }).id;
+        return typeof id === 'string' ? [id] : [];
+      } catch {
+        return [];
+      }
+    }),
+  );
+
+/**
+ * What the service says changed, with a case it calls fixed that is not in this run moved to `notRun`: it failed the
+ * run before and did not run now, which fixes nothing.
+ */
+export const changesOfRun = (changes: Pushed['changes'] | undefined, ran: Set<string>): Pushed['changes'] | undefined => {
+  if (!changes) return undefined;
+  const notRun = changes.fixed.filter((id) => !ran.has(id));
+  return notRun.length ? { ...changes, fixed: changes.fixed.filter((id) => ran.has(id)), notRun: [...new Set([...(changes.notRun ?? []), ...notRun])] } : changes;
 };
 
 /** What a push left out, for the person: the plan's refusals and the service's. */
@@ -38,6 +62,7 @@ export const describeChanges = (changes: Pushed['changes']): string[] =>
     ? [
         ...(changes.newFailures.length ? [`newly failing (${changes.newFailures.length}): ${changes.newFailures.join(', ')}`] : []),
         ...(changes.fixed.length ? [`fixed since the run before (${changes.fixed.length}): ${changes.fixed.join(', ')}`] : []),
+        ...(changes.notRun?.length ? [`failed the run before, not run in this one (${changes.notRun.length}): ${changes.notRun.join(', ')}`] : []),
         ...describeEventChanges(changes.events ?? []),
       ]
     : [];
@@ -459,7 +484,7 @@ const sendRun = async (
       }
     }),
   );
-  const changes = finished.changes as Pushed['changes'] | undefined;
+  const changes = changesOfRun(finished.changes as Pushed['changes'] | undefined, caseIds(lines));
   closeUpload(dir, up.done);
   await up.pictures();
   const { files, refused, skipped } = up.done;
@@ -520,7 +545,7 @@ export const startLiveRun = async (dir: string, o: Target & { project: string; p
     else for (const [n, text] of unsent) await up.sendPart(n, text);
     for (const files of filesLeft) await up.sendCase(files);
     const finished = await up.finish(manifest);
-    const changes = finished.changes as Pushed['changes'] | undefined;
+    const changes = changesOfRun(finished.changes as Pushed['changes'] | undefined, caseIds(lines));
     closeUpload(dir, up.done);
     await up.pictures();
     const { files, refused, skipped } = up.done;

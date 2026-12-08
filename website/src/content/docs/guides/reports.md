@@ -172,7 +172,7 @@ If the service cannot make the report ahead (a reports service older than this C
 newly failing (1): checkout-declined-card
 ```
 
-The lines after it compare this run to the one before it: `newly failing (n): …` and `fixed since the run before (n): …`. They appear only when there is something to say.
+The lines after it compare this run to the one before it: `newly failing (n): …` and `fixed since the run before (n): …`. They appear only when there is something to say. A case counts as fixed only when this run ran it and it passed. One that failed before and was left out of this run (a run of a few files, or one its budget stopped) is listed apart as `failed the run before, not run in this one (n): …`.
 
 A run you already have on disk goes up with `report push`:
 

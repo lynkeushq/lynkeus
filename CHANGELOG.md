@@ -138,6 +138,7 @@
 
 ### Fixed
 
+- A pushed run no longer calls a case `fixed since the run before` when the case is not in it: a case that failed the run before and did not run now is listed as `failed the run before, not run in this one`, and `--json` has it under `changes.notRun`.
 - `evidence` says in its answer when the run stopped before every case ran (its budget, `case stop`, a run that could not go on), with each target's `N not run` and the cases left out. Only the end of `answer.txt` said so.
 - `case coverage` (and `case impact`) no longer counts a screen named only in a macro's conditional block (`when`, `unless`, `on`) as touched by every case that calls the macro: such a screen counts for a case only when its last passing run went through it. A sign-in macro's branch for switching users made its screens look covered by nearly every case.
 - `app.wait: { request }` and `app.see: { request }` read a `?` part as query parameters the request must hold, in any order and among others (`GET /api/rates?to=USD`, `to=*` for any value). Such a step used to compare the query with the request's path and never matched.
