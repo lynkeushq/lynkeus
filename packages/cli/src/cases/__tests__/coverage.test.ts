@@ -50,7 +50,7 @@ test('a case touches the routes its macros reach, through nested macros and thei
   assert.deepEqual(cov.covered, ['Welcome', 'DemoShowroom']);
 });
 
-test("a screen a sign-in macro names only in a branch that did not run is neither touched nor walked", () => {
+test('a screen a sign-in macro names only in a branch that did not run is neither touched nor walked', () => {
   const macros = {
     'app.login': [
       { when: 'switch', do: [{ 'app.nav': 'Profile.Main' }, { 'app.press': '#sign-out' }] },
@@ -71,7 +71,12 @@ test("a screen a sign-in macro names only in a branch that did not run is neithe
   assert.deepEqual(unrun.uncovered, ['Profile.Main', 'Home.Main']);
   assert.equal(unrun.byRoute['Profile.Main'], undefined);
   // The last passing run went through Home.Main: that branch ran, the switch branch did not.
-  const ran = coverageOf([k], screens, { pay: ['Intro.Main', 'Home.Main', 'Pay.Main'] }, { macros, runs: { pay: { routes: ['Intro.Main', 'Home.Main', 'Pay.Main'] } } });
+  const ran = coverageOf(
+    [k],
+    screens,
+    { pay: ['Intro.Main', 'Home.Main', 'Pay.Main'] },
+    { macros, runs: { pay: { routes: ['Intro.Main', 'Home.Main', 'Pay.Main'] } } },
+  );
   assert.deepEqual(ran.covered, ['Intro.Main', 'Home.Main', 'Pay.Main']);
   assert.deepEqual(ran.walked, ['Intro.Main', 'Home.Main', 'Pay.Main']);
   assert.deepEqual(ran.uncovered, ['Profile.Main']);

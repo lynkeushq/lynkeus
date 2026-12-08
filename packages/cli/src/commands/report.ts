@@ -44,7 +44,9 @@ const caseIds = (lines: string[]): Set<string> =>
 export const changesOfRun = (changes: Pushed['changes'] | undefined, ran: Set<string>): Pushed['changes'] | undefined => {
   if (!changes) return undefined;
   const notRun = changes.fixed.filter((id) => !ran.has(id));
-  return notRun.length ? { ...changes, fixed: changes.fixed.filter((id) => ran.has(id)), notRun: [...new Set([...(changes.notRun ?? []), ...notRun])] } : changes;
+  return notRun.length
+    ? { ...changes, fixed: changes.fixed.filter((id) => ran.has(id)), notRun: [...new Set([...(changes.notRun ?? []), ...notRun])] }
+    : changes;
 };
 
 /** What a push left out, for the person: the plan's refusals and the service's. */

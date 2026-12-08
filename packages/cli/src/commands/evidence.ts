@@ -197,9 +197,7 @@ export const filmLine = (runs: TargetRun[]): string | undefined => {
  * and each target's count when some of its cases did not run. A case left out is no case passed, so the summary says it.
  */
 export const unrunLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .filter((line) => /^(⏹ stopped|✖ the run could not go on|not run: )/.test(line) || /^\S.* \d+\/\d+ passed\b.*, \d+ not run\b/.test(line));
+  text.split('\n').filter((line) => /^(⏹ stopped|✖ the run could not go on|not run: )/.test(line) || /^\S.* \d+\/\d+ passed\b.*, \d+ not run\b/.test(line));
 
 /** A line per case: its result on each target, and for one that failed, where. */
 export const caseResults = (runs: TargetRun[]): string[] => {
