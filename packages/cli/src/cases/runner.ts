@@ -4098,14 +4098,30 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     interruptionNotes = [];
     if (acts) noEffect = undefined;
     // A swipe is checked without frames too: one that moved nothing is what a failure after it most often comes from.
+    // Headless lays out no window and scrolls nothing, so a swipe there moves nothing by design.
     const swiping = !commitBefore && step.verb === 'app.swipe' && !away ? await device().catch(() => undefined) : undefined;
-    const swipeBefore = swiping && onWallClock(swiping) ? await swiping.screen().then(contentOf, () => undefined) : undefined;
+    const swipeBefore =
+      swiping && helloOf(swiping)?.native
+        ? await swiping.screen().then(
+            (sc) => ({ content: contentOf(sc), commit: sc.commit }),
+            () => undefined,
+          )
+        : undefined;
     try {
       const outcome = await performClear(step);
       if (swipeBefore !== undefined && outcome !== 'skipped') {
         const d = await device().catch(() => undefined);
-        // The swipe step already waited for the scroll to stop coasting: one read says whether anything moved.
-        if (d && (await d.screen().then(contentOf, () => undefined)) === swipeBefore) noEffect = { n: steps.length + 1, step: text };
+        // On a device the swipe step already waited for the scroll to stop coasting; a host with its own clock gets
+        // there once it is quiet. Then one read says whether anything moved: no element, no text, and on a host, no render.
+        const wall = !!d && onWallClock(d);
+        if (d && !wall) await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
+        const after = d ? await d.screen().catch(() => undefined) : undefined;
+        if (after && contentOf(after) === swipeBefore.content && (wall || after.commit === swipeBefore.commit)) {
+          noEffect = { n: steps.length + 1, step: text };
+          warn(
+            `${text} changed nothing: the screen read the same after it (no element moved, no text changed${wall ? '' : ', the app rendered nothing'}), so the finger landed on something that does not take that gesture (a slider whose knob sits elsewhere, a pager at its last page, a list at its end). Check where it lands: app.dump: { points: true } gives each element's center, for a drag with from and to`,
+          );
+        }
       }
       // A render before the tap (an earlier step's, arriving late) is not this step's effect.
       if (commitBefore && pressedCommit !== undefined && pressedCommit > commitBefore.commit) commitBefore = { ...commitBefore, commit: pressedCommit };

@@ -196,7 +196,13 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 const UNMATCHED_MOCK = /^mock (rule|hold|patch) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
-const TELLING = [UNMATCHED_MOCK, /^mock patch .* changed none: /, /^app\.press .* matched only part of /, /^app\.wait anyOf .* matched only part of /];
+const TELLING = [
+  UNMATCHED_MOCK,
+  /^mock patch .* changed none: /,
+  /^app\.press .* matched only part of /,
+  /^app\.wait anyOf .* matched only part of /,
+  /^app\.swipe .* changed nothing: /,
+];
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
 const UNDONE = /^teardown .* failed: /;

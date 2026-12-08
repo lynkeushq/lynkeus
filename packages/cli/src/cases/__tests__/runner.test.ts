@@ -1607,6 +1607,45 @@ steps:
   assert.ok(looks >= 4);
 });
 
+test('a swipe that changes nothing on a host that draws is warned about; one that moves the screen, or on headless, is not', async () => {
+  const c = parseCase('---\nid: slider\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n', 'slider.md');
+  const run = async (native: boolean, moves: boolean) => {
+    const { base } = fakeApp();
+    const device = (await base.device()) as unknown as {
+      server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ commit: number; elements: { frame: { x: number } }[] }>;
+    };
+    device.server.hello = { native, commands: ['clock'] };
+    let swiped = false;
+    const call = device.server.call;
+    device.server.call = async (method, params) => {
+      if (method === 'swipe') {
+        swiped = true;
+        return {};
+      }
+      return call(method, params);
+    };
+    const listed = device.screen;
+    device.screen = async () => {
+      const screen = await listed();
+      if (swiped && moves) {
+        screen.commit = 2;
+        screen.elements[1]!.frame.x = 200;
+      }
+      return screen;
+    };
+    return runCase(c, { base, config, fixtures });
+  };
+  const still = await run(true, false);
+  assert.equal(still.result, 'passed');
+  assert.match(
+    still.warnings?.join('\n') ?? '',
+    /^app\.swipe from: 60,805, to: 380,805 changed nothing: the screen read the same after it \(no element moved, no text changed, the app rendered nothing\).*app\.dump: \{ points: true \}/,
+  );
+  assert.equal((await run(true, true)).warnings, undefined);
+  assert.equal((await run(false, false)).warnings, undefined);
+});
+
 // A native host whose window lists only part of the page; `below` is where the button sits, or undefined when it is never in the tree.
 const longPage = async (below: number | undefined, scrolls: 'moves' | 'stuck') => {
   const { base } = fakeApp();
