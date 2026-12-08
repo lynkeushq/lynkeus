@@ -3380,3 +3380,23 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   assert.equal(report.steps[1]!.status, 'failed');
   assert.match(report.steps[1]!.error!, /^balance is 125 \(read \d+ times in 600 ms\)$/);
 });
+
+test('a text of anyOf that matched only part of a label passes with a warning, as a press on part of one does', async () => {
+  // "Google" ended the wait on "Link Google", a screen before the one the case meant.
+  const c = parseCase('---\nid: linked\n---\nsteps:\n  - app.wait: { anyOf: ["Google", "Apple"] }\n  - app.wait: { anyOf: ["Hello"] }\n', 'linked.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  device.waitFor = async (params) => ({ waitedMs: 0, matched: params.anyOf?.[0] });
+  const call = device.server.call;
+  // The whole label "Hello" is no part match; "Link Google" holds "Google" only in part.
+  device.server.call = (async (method: string, params: { text?: string }) => {
+    if (method === 'find' && params.text)
+      return { i: 3, kind: 'button', text: params.text === 'Hello' ? 'Hello' : 'Link Google', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 10, h: 10 } };
+    return call(method, params as never);
+  }) as typeof device.server.call;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed');
+  assert.deepEqual(report.warnings, [
+    'app.wait anyOf "Google" matched only part of "Link Google" (button): if that is not the one, write its whole label or its testID',
+  ]);
+});

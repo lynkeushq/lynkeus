@@ -2669,6 +2669,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await markRequests(d, true);
         return undefined;
       case 'wait': {
+        const partOfAnyOf = (json: unknown) => {
+          const part = (json as { part?: unknown } | undefined)?.part;
+          if (typeof part === 'string') warn(`app.wait anyOf ${part}: if that is not the one, write its whole label or its testID`);
+        };
         startTrail();
         if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
         // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
@@ -2687,21 +2691,28 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
               const outcome = await timed('wait', () =>
                 execute(argvFor(find('wait')!, { ...asked, timeoutMs: Math.max(Math.min(left, 1000), 100) } as StepValue, isKnownRoute), base),
               );
-              if (!outcome.error && outcome.code === 0) break;
+              if (!outcome.error && outcome.code === 0) {
+                partOfAnyOf(outcome.json);
+                break;
+              }
               if (Date.now() >= deadline) {
                 why = outcome.why;
                 throw new Error(outcome.error ?? outcome.text ?? 'wait failed');
               }
             }
           } else
-            await timed('wait', () =>
-              cli(
-                argvFor(
-                  find('wait')!,
-                  'since' in since ? { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since } : value,
-                  isKnownRoute,
-                ),
-              ),
+            partOfAnyOf(
+              (
+                await timed('wait', () =>
+                  cli(
+                    argvFor(
+                      find('wait')!,
+                      'since' in since ? { ...(typeof value === 'string' ? { what: value } : (params ?? {})), ...since } : value,
+                      isKnownRoute,
+                    ),
+                  ),
+                )
+              ).json,
             );
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));

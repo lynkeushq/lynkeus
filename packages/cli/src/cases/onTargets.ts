@@ -174,7 +174,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 const UNMATCHED_MOCK = /^mock (rule|hold|patch) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
-const TELLING = [UNMATCHED_MOCK, /^mock patch .* changed none: /, /^app\.press .* matched only part of /];
+const TELLING = [UNMATCHED_MOCK, /^mock patch .* changed none: /, /^app\.press .* matched only part of /, /^app\.wait anyOf .* matched only part of /];
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
 const UNDONE = /^teardown .* failed: /;
@@ -437,7 +437,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     }
   if (warned.length)
     lines.push(
-      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing (a mock no request matched, a press on part of a label): ${warned.slice(0, 5).join(', ')}${warned.length > 5 ? ` and ${warned.length - 5} more` : ''}; without brief, each says which`,
+      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing (a mock no request matched, a press or an anyOf on part of a label): ${warned.slice(0, 5).join(', ')}${warned.length > 5 ? ` and ${warned.length - 5} more` : ''}; without brief, each says which`,
     );
   for (const { lane, result } of results)
     if (!result.reports) {
