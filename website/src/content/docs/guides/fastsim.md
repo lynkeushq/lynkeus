@@ -52,6 +52,8 @@ A bundle made with other values is bundled again before the run. Lynkeus can tel
 
 The bundle is a release bundle, so `__DEV__` is false in it. The agent turns itself on anyway, but app code behind `if (__DEV__)` does not run. Register the app's commands (`reset`, a sign-in shortcut) with `qa.register` outside that check, as the [Agent API](/reference/agent-api/#qa) says.
 
+The same goes for screens and sheets the app shows only in a development build, such as a test sign-in sheet that stands in for a real Google or Apple login. Headless runs the app with `__DEV__` true, so a case that reaches such a sheet passes there and on FastSim waits for a control that is never drawn; the app takes its release path instead (the real sign-in SDK). When a step on FastSim fails at a testID that never appeared, and the app's source draws that testID under a `__DEV__` check (in its own file, or in a file that imports it, directly or through a function of its own), the failure's reasons name the file and line. Keep such a case to headless with `targets: [headless]`, or let the app show the sheet from a setting or an environment value instead of `__DEV__`.
+
 ## From an AI agent over MCP
 
 The [MCP server](/guides/ai-agents/) has the same steps as tools. `fastsim_install` installs it, and `case_run` with `on` set to `fastsim:ios` or `fastsim:android` runs cases. To look around the app first, the agent calls `fastsim_start` (with `platform`, or a bundle folder, which it makes first when it holds no bundle yet); `screen`, `press` and `type` then drive the app on FastSim, and `fastsim_stop` ends it. Every answer about the app starts with the lane it came from, such as `[FastSim iOS]` or `[iOS Simulator]`.

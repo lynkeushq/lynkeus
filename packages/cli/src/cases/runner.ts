@@ -53,6 +53,7 @@ import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativ
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
+import { devOnlyReason } from './devOnly.js';
 import { type Case, dig, fillParams, interpolate, matcherOf, matches, type Scope, seeded, type Step, stepOf, type StepValue } from './format.js';
 
 export type NativeMock = {
@@ -4209,6 +4210,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         : undefined;
       if (gate) why = [`  • ${gate}`, why].filter(Boolean).join('\n');
     }
+    // A control the release bundle FastSim runs never drew, which the app's source draws only behind __DEV__.
+    const failure = steps.find((st) => st.status === 'failed')?.error;
+    const devOnly = answersNative === 'fastsim' && failure ? devOnlyReason(base.root, failure) : undefined;
+    if (devOnly) why = [`  • ${devOnly}`, why].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
       const events = await d.trace(mark).catch(() => undefined);
       const made = events?.events.flatMap((e) => (e.kind === 'request' ? [e] : [])) ?? [];

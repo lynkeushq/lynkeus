@@ -740,7 +740,10 @@ test('the hosts of targets side by side are counted as each really starts them, 
   // On 10 cores jobs 4 starts 10 hosts and ran in 160 s; the old advice, jobs 3 (10 / 3 targets), took 181 s.
   assert.equal(jobsThatFit([95, 95, 2], 10), 4);
   assert.equal(hostsLoadNote(hostsAtOnce(4, [95, 95, 2]), 3, 10, false, 4), undefined);
-  assert.match(hostsLoadNote(hostsAtOnce(5, [95, 95, 2]), 3, 10, false, jobsThatFit([95, 95, 2], 10))!, /^⚠ 12 hosts at once on 10 cores: .*, jobs 4 here, or run the targets one after the other$/);
+  assert.match(
+    hostsLoadNote(hostsAtOnce(5, [95, 95, 2]), 3, 10, false, jobsThatFit([95, 95, 2], 10))!,
+    /^⚠ 12 hosts at once on 10 cores: .*, jobs 4 here, or run the targets one after the other$/,
+  );
   // Never more jobs than the largest target has cases, nor fewer than one.
   assert.equal(jobsThatFit([3, 3], 32), 3);
   assert.equal(jobsThatFit([50, 50, 50], 2), 1);

@@ -205,8 +205,7 @@ const stillShot = async (device: Device, file: string): Promise<void> => {
  */
 const CONTROLS = new Set(['button', 'input', 'switch']);
 
-const controlsOf = (screen: Screen): Element[] =>
-  screen.elements.filter((e) => CONTROLS.has(e.kind) && e.enabled && !e.hidden && !e.system && !e.offscreen);
+const controlsOf = (screen: Screen): Element[] => screen.elements.filter((e) => CONTROLS.has(e.kind) && e.enabled && !e.hidden && !e.system && !e.offscreen);
 
 const nameOf = (e: Element): string | undefined =>
   e.testId ? `#${e.testId}` : (e.text ?? e.accessibilityLabel) ? JSON.stringify((e.text ?? e.accessibilityLabel)!.slice(0, 40)) : undefined;
@@ -437,7 +436,10 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
     if (front && opened.screen && !lasting.has(front.named) && stillInFront(opened.screen, front)) {
       const cannot = await relaunch(undefined, false);
       if (cannot) {
-        stopped = { why: `${front.named} stayed in front of the screens after ${results.at(-1)?.route ?? 'an earlier route'}, and ${cannot}`, untried: routes.slice(n) };
+        stopped = {
+          why: `${front.named} stayed in front of the screens after ${results.at(-1)?.route ?? 'an earlier route'}, and ${cannot}`,
+          untried: routes.slice(n),
+        };
         break;
       }
       result = { route, ok: true, elements: 0, ms: 0, problems: [] };
