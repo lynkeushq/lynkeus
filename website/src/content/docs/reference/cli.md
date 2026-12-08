@@ -711,7 +711,7 @@ lynkeus os gallery ./fixtures/id.jpg --name id.jpg --mime image/jpeg
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
 ```
 
 Answers a request before it reaches the network, or holds it there until you let it go. On the headless host, the host stands in for the network. On a device, a simulator or an emulator, the agent answers inside the app. A rule without `--sticky` is dropped by the app's `reset` command.
@@ -731,6 +731,7 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 | `--sticky` | | Keep the rule across an app reset. The headless host honors it; on a device the agent keeps no sticky rules. |
 | `--lost` | | Send the request to the server and lose only its answer: the app sees a failed request, and the server has acted on it, as after a dropped connection. A lost request gets no answer to shape, so `--status`, `--body` and `--delay` with it are refused (exit 2). |
 | `--patch <json>` | | Let the request reach the server and merge this JSON object into the JSON body of its answer before the app reads it: objects key by key, any other value replaces. The server's status and headers stay. The agent applies it in the app on every target (it needs `lynkeus-agent` 0.7.7 or later), and a request it changed is marked `patched`. Refused (exit 2) with `--status`, `--body`, `--delay`, `--lost`, `--hold` or `--release`, or when the value is not a JSON object. `--clear` drops patches too and `--list` shows them. |
+| `--remove <paths>` | | With or without `--patch`: let the request reach the server and delete these keys from the JSON of its answer, dotted paths separated by commas or a JSON list (`user,data.items.0`). A `null` in `--patch` sets null and does not delete. An agent that predates it fails the command. |
 | `--hold` | | Hold the requests that match the route (required) where they are, until `--release`. Takes no answer to shape: `--status`, `--body`, `--delay` and `--lost` with it are refused (exit 2). With `--times n` only the first `n` are held. With `--sticky` the gate survives an app reset on the headless host. |
 | `--release` | | Let the held requests go on: all of them, or those that match the route. They go to a rule or to the network, oldest first. The gate stays, so the next matching request is held again. |
 | `--clear` | | Drop every rule and gate, and let whatever is held go on. |

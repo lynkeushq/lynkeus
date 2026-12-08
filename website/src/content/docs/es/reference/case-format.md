@@ -514,6 +514,15 @@ Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con 
 
 Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo. Ese aviso, y el de un patch que nunca coincidió, aparecen debajo de la línea del caso en `case run --on`; el segundo también figura entre los motivos de una falla.
 
+Un `null` en el patch deja el campo en `null`, no lo saca. Para quitar campos de la respuesta, nómbralos en `remove` como rutas con puntos; un elemento de una lista se nombra por su índice. Funciona con o sin `patch` y se aplica después de combinar:
+
+```yaml
+- app.mock: { route: "GET /api/session", remove: [user] }
+- app.mock: { route: "GET /api/cart", patch: { coupon: "SPRING" }, remove: [items.0, totals.discount] }
+```
+
+Si la respuesta no tiene esa ruta, queda como estaba. `remove` necesita un agente que lo conozca; con uno anterior el paso falla y dice que es anterior a `mock --remove`.
+
 `route` coincide con una petición cuya ruta y consulta lo contienen. Si empieza con `^`, es una expresión regular sobre ellas: `GET ^/api/user$` es solo esa ruta. Una ruta que termina en `$` pero no empieza con `^` se rechaza al leer el caso, porque no coincidiría con nada, y el error propone las dos rutas que pudiste haber querido escribir.
 
 `times` limita cuántas peticiones contesta la regla y tiene que ser un entero desde 1. Para que conteste todas las que coincidan, no lo pongas. `times: 0` se rechaza, al ejecutar y con `--dry-run`, porque esa regla no contestaría ninguna. Si una regla nunca coincidió, al final de la ejecución aparece con el motivo más probable: su `times`, un cliente HTTP nativo que las reglas no contestan, o un reinicio o relanzamiento entre el mock y la petición.

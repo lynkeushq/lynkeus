@@ -1641,7 +1641,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const listMocks = async (d: Device | undefined): Promise<NetList | undefined> => {
     const [listed, patches] = await Promise.all([
       d?.command('netmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>,
-      caseMocks.some((argv) => argv.includes('--patch'))
+      caseMocks.some((argv) => argv.includes('--patch') || argv.includes('--remove'))
         ? (d?.command('netpatch', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
         : undefined,
     ]);

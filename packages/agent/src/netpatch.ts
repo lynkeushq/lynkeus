@@ -11,6 +11,8 @@ export type PatchRule = {
   method: string;
   path: string;
   patch: Json;
+  /** Dotted paths deleted from the answer after the merge (`data.user`, `items.0.price`): a patch's null sets null. */
+  remove?: string[];
   times?: number;
   /** Requests the rule matched. */
   hits: number;
@@ -40,6 +42,20 @@ export const mergePatch = (base: unknown, patch: unknown): unknown => {
   return out;
 };
 
+/** The answer with the key at a dotted path deleted (a list's item by its index, the list closing up); nothing when absent. */
+export const removePath = (body: unknown, path: string): void => {
+  const parts = path.split('.');
+  let at: unknown = body;
+  for (const part of parts.slice(0, -1)) {
+    if (typeof at !== 'object' || at === null || !Object.hasOwn(at, part)) return;
+    at = (at as Json)[part];
+  }
+  const last = parts.at(-1)!;
+  if (Array.isArray(at)) {
+    if (/^\d+$/.test(last) && Number(last) < at.length) at.splice(Number(last), 1);
+  } else if (isObject(at) && Object.hasOwn(at, last)) delete at[last];
+};
+
 /** The rule that patches this request's answer, counted as used; null when none does. */
 export const patchFor = (method: string, url: string): PatchRule | null => {
   if (rules.length === 0) return null;
@@ -67,7 +83,9 @@ export const patchText = (rule: PatchRule, text: unknown): string | null => {
     return null;
   }
   rule.patched += 1;
-  return JSON.stringify(mergePatch(body, rule.patch));
+  const merged = mergePatch(body, rule.patch);
+  for (const path of rule.remove ?? []) removePath(merged, path);
+  return JSON.stringify(merged);
 };
 
 type RnXhr = XMLHttpRequest & {
@@ -171,6 +189,13 @@ export const patchingFetch =
     return patchResponse(method, url, response);
   };
 
+const removeOf = (value: unknown): string[] | undefined => {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((p) => typeof p !== 'string' || p === '' || p.split('.').includes('')))
+    throw new Error('netpatch: remove is a list of dotted paths into the answer, like ["user", "data.items.0.price"]');
+  return value as string[];
+};
+
 const patchOf = (value: unknown): Json => {
   const parsed = typeof value === 'string' ? JSON.parse(value) : value;
   if (!isObject(parsed)) throw new Error('netpatch: patch is a JSON object, merged into the JSON body of the answer');
@@ -179,12 +204,23 @@ const patchOf = (value: unknown): Json => {
 
 export const installNetpatch = (): void => {
   addDefault('netpatch', (params) => {
-    const p = (params ?? {}) as { action?: string; method?: string; path?: string; patch?: unknown; times?: number };
+    const p = (params ?? {}) as { action?: string; method?: string; path?: string; patch?: unknown; remove?: unknown; times?: number };
     switch (p.action ?? 'add') {
-      case 'add':
+      case 'add': {
         if (!p.path) throw new Error('netpatch: add needs a path (substring, or ^regex)');
-        rules.unshift({ method: (p.method ?? '*').toUpperCase(), path: p.path, patch: patchOf(p.patch), times: p.times, hits: 0, patched: 0 });
-        return { patches: rules.length };
+        const remove = removeOf(p.remove);
+        rules.unshift({
+          method: (p.method ?? '*').toUpperCase(),
+          path: p.path,
+          patch: p.patch === undefined && remove ? {} : patchOf(p.patch),
+          ...(remove ? { remove } : {}),
+          times: p.times,
+          hits: 0,
+          patched: 0,
+        });
+        // Said back, so a caller knows the paths were kept (an older agent drops what it does not read).
+        return { patches: rules.length, ...(remove ? { removes: remove.length } : {}) };
+      }
       case 'clear':
         rules = [];
         return { patches: 0 };

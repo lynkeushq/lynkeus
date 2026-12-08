@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { mergePatch } from '../netpatch';
+import { mergePatch, patchText, removePath } from '../netpatch';
+import type { PatchRule } from '../netpatch';
 
 // The callbacks React Native's networking module calls on every XMLHttpRequest; each keeps its own request's.
 class RnXhr {
@@ -74,6 +75,26 @@ describe('netpatch', () => {
     const hostile = mergePatch({}, JSON.parse('{"__proto__":{"polluted":true}}')) as Record<string, unknown>;
     expect(Object.getPrototypeOf(hostile)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('deletes the keys a rule removes after the merge, a list item by its index, and leaves a missing path alone', () => {
+    const rule: PatchRule = { method: '*', path: '/api/user', patch: { plan: 'pro' }, remove: ['user.can_serve', 'user.tags.0', 'nothing.here'], hits: 1, patched: 0 };
+    expect(JSON.parse(patchText(rule, REAL)!)).toEqual({ user: { name: 'Ada', tags: ['b'] }, plan: 'pro' });
+    const only: PatchRule = { method: '*', path: '/api/user', patch: {}, remove: ['user'], hits: 1, patched: 0 };
+    expect(JSON.parse(patchText(only, REAL)!)).toEqual({ plan: 'free' });
+    const body = { a: { b: 1 } };
+    removePath(body, 'a.b.c');
+    expect(body).toEqual({ a: { b: 1 } });
+  });
+
+  it('takes remove alone, says it kept it, and refuses a path that is no dotted path', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const { host } = require('../registry') as typeof import('../registry');
+      const { installNetpatch } = require('../netpatch') as typeof import('../netpatch');
+      installNetpatch();
+      expect(await host.get('netpatch')!({ method: 'GET', path: '/api/user', remove: ['user'] })).toEqual({ patches: 1, removes: 1 });
+      expect(() => host.get('netpatch')!({ path: '/api/user', remove: ['user..name'] })).toThrow(/dotted paths/);
+    });
   });
 
   it("patches the real answer a request gets through React Native's XMLHttpRequest, and leaves other requests' alone", async () => {

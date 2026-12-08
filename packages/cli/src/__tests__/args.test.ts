@@ -253,3 +253,40 @@ test("over MCP a tool takes a case step's spelling, and case coverage answers it
   assert.deepEqual(argvFor(coverage, { json: true }), ['case', 'coverage']);
   assert.equal(schemaFor(wait).properties.json, undefined);
 });
+
+test('mock --remove deletes paths from the real answer, alone or with --patch, and refuses an agent that would drop them', async () => {
+  const mock = osCommands.find((c) => c.name === 'mock')!;
+  const sent: unknown[] = [];
+  const ctx = (flags: Record<string, unknown>, answer: (method: string, params: unknown) => unknown = () => ({ patches: 1, removes: 1 })) =>
+    ({
+      args: ['GET /api/user'],
+      flags: { status: 200, ...flags },
+      device: async () => ({
+        command: async (method: string, params: unknown) => {
+          sent.push([method, params]);
+          return answer(method, params);
+        },
+      }),
+    }) as unknown as Parameters<typeof mock.run>[0];
+  const run = async (flags: Record<string, unknown>, answer?: (method: string, params: unknown) => unknown) =>
+    (await mock.run(ctx(flags, answer))) as { code?: number; text?: string; json?: unknown };
+
+  assert.deepEqual((await run({ remove: 'user, data.items.0' })).json, { patches: 1, removes: 1 });
+  assert.deepEqual(sent.at(-1), ['netpatch', { action: 'add', method: 'GET', path: '/api/user', patch: {}, remove: ['user', 'data.items.0'], times: undefined }]);
+  await run({ patch: '{"plan":"pro"}', remove: '["user"]' });
+  assert.deepEqual(sent.at(-1), ['netpatch', { action: 'add', method: 'GET', path: '/api/user', patch: { plan: 'pro' }, remove: ['user'], times: undefined }]);
+  const refused = await run({ remove: 'user', status: 500 });
+  assert.equal(refused.code, 2);
+  assert.match(refused.text ?? '', /--remove keeps the server's answer.*--status/);
+  assert.match((await run({ remove: 'user..name' })).text ?? '', /takes dotted paths/);
+  sent.length = 0;
+  await assert.rejects(
+    Promise.resolve(mock.run(ctx({ remove: 'user' }, () => ({ patches: 1 })))),
+    /predates mock --remove: update lynkeus-agent/,
+  );
+  assert.deepEqual(
+    sent.map((s) => (s as [string, { action: string }])[1].action),
+    ['add', 'clear'],
+  );
+  assert.deepEqual(stepArgv(mock, { route: 'GET /api/user', remove: ['user', 'data.items.0'] }), ['mock', 'GET /api/user', '--remove', '["user","data.items.0"]']);
+});

@@ -581,6 +581,15 @@ To change one field of a real answer and keep the rest, patch it. The request re
 
 Objects merge key by key, so a nested field is reached by nesting. Any other value, a list or `null` included, replaces what was there. The server's status and headers stay. A patch cannot go with `status`, `body`, `delay`, `lost`, `hold` or `release`. The agent applies it inside the app, wherever it runs (a device, FastSim, the headless host), so it needs `lynkeus-agent` 0.7.7 or later; an older agent answers that it predates `mock --patch`. A request a patch changed is marked `patched` in the request log. A patch that matched requests and changed none (the answer was not a JSON object, or a mock had answered it) is a warning after the case, with the reason; one that never matched is reported as any other rule is. Both are said under the case's line in `case run --on`, and a patch that never matched is among the reasons of a failure.
 
+A `null` in a patch sets the field to `null`; it does not take the field away. To take fields out of the answer, list them in `remove`, as dotted paths (a list item by its index). It works with or without a `patch`, and runs after the merge:
+
+```yaml
+- app.mock: { route: "GET /api/session", remove: [user] }
+- app.mock: { route: "GET /api/cart", patch: { coupon: "SPRING" }, remove: [items.0, totals.discount] }
+```
+
+A path the answer does not have is left alone. `remove` needs an agent that knows it: an older one fails the step, saying it predates `mock --remove`.
+
 To keep a loading state on screen, hold the request, check the screen, then release it:
 
 ```yaml

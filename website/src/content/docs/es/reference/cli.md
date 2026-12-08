@@ -666,7 +666,7 @@ Solo sin pantalla. Define qué responde el próximo selector de imágenes. Forma
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
 ```
 
 Responde una petición antes de que llegue a la red. Con esto, un estado de error, una espera larga o una lista vacía se consiguen con una línea, sin preparar nada en el backend.
@@ -688,6 +688,7 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--sticky` | Conserva la regla cuando la app se reinicia con `reset`. Sin esta opción, `reset` la borra. |
 | `--lost` | Pierde la respuesta, no la petición: la petición sale y el servidor la recibe y actúa, y a la app le llega un fallo de red. Así se prueba lo que pasa cuando la app cree que algo falló y en el servidor ya ocurrió. No se combina con `--status`, `--body` ni `--delay`: una petición perdida no tiene respuesta que moldear, y el comando termina con código `2` y lo dice. |
 | `--patch <json>` | La petición llega al servidor y, antes de que la app lea la respuesta, ese objeto JSON se combina con el cuerpo que respondió: los objetos clave por clave, y cualquier otro valor reemplaza al que había. El estado y los encabezados no cambian. Lo aplica el agente dentro de la app en cualquier destino (pide `lynkeus-agent` 0.7.7 o posterior), y la petición que cambió queda marcada `patched`. Termina con código `2` si va junto a `--status`, `--body`, `--delay`, `--lost`, `--hold` o `--release`, o si el valor no es un objeto JSON. `--clear` también borra los patch y `--list` los muestra. |
+| `--remove <rutas>` | Con o sin `--patch`: la petición llega al servidor y se quitan de su JSON las claves nombradas, como rutas con puntos separadas por comas o en una lista JSON (`user,data.items.0`). Un `null` en `--patch` deja el valor en `null`, no lo quita. Pide un agente que lo conozca; uno anterior hace fallar el comando. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
 | `--release` | Deja seguir a las peticiones retenidas: todas, o las que coinciden con la ruta. Siguen hacia una regla o hacia la red, de la más antigua a la más nueva. El filtro se mantiene, así que la próxima petición que coincida se retiene de nuevo. |
 | `--clear` | Borra todas las reglas y filtros, y deja seguir a lo que estuviera retenido. |
