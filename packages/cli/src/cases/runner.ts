@@ -1606,7 +1606,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   const fixture = async (name: string, value: StepValue): Promise<void> => {
-    if (!options.fixtures) throw new Error(`${name} is not a step Lynkeus has, and the project declares no fixtures (cases.fixtures in lynkeus.config.json)`);
+    if (!options.fixtures)
+      throw new Error(
+        config.fixtures
+          ? `${name} is a fixture, and what runs these steps started no fixtures server (cases.fixtures) for them`
+          : `${name} is not a step Lynkeus has, and the project declares no fixtures (cases.fixtures in lynkeus.config.json)`,
+      );
     const given = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;

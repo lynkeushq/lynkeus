@@ -25,6 +25,7 @@ import { wayHere, writeCase } from './coverage.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { parseTarget } from '../targets.js';
 import { stepOf } from '../cases/format.js';
+import { Fixtures } from '../cases/fixtures.js';
 import { type CasesConfig, runCase } from '../cases/runner.js';
 import { isRoute, routeOf } from '../targets.js';
 import { crawl, describeCrawl, describeGate, rememberScreens } from './crawl.js';
@@ -42,7 +43,22 @@ const VAR_FLAG = { var: { type: 'list' as const, help: 'a flow variable (repeata
  * The sign-in `crawl.login` declares, run as a one-step case (a macro's name, or its own steps), and the screen it
  * begins on (its first wait for, or look at, a route); a sentence when it names no macro the project has.
  */
-const crawlLogin = (ctx: Ctx): { signIn: () => Promise<string | undefined>; from?: string; shows?: Record<string, unknown> } | string | undefined => {
+type CrawlLogin = { signIn: () => Promise<string | undefined>; from?: string; shows?: Record<string, unknown> };
+
+/**
+ * The project's fixtures server, for a sign-in or an interruption that prepares the backend (`create_user` in a
+ * crawl.login macro), started on first use; `close` ends it with the command.
+ */
+export const fixturesOf = (ctx: Ctx): { get: () => Fixtures | undefined; close: () => void } => {
+  let open: Fixtures | undefined;
+  const declared = ctx.config.cases?.fixtures;
+  return {
+    get: () => (open ??= declared ? new Fixtures(declared, ctx.config.cases?.base ?? ctx.root) : undefined),
+    close: () => open?.close(),
+  };
+};
+
+export const crawlLogin = (ctx: Ctx, fixtures?: () => Fixtures | undefined): CrawlLogin | string | undefined => {
   const login = ctx.config.crawl?.login;
   if (login === undefined) return undefined;
   const macros = ctx.config.cases?.macros ?? {};
@@ -60,7 +76,7 @@ const crawlLogin = (ctx: Ctx): { signIn: () => Promise<string | undefined>; from
   const shows = !from && typeof sought === 'string' ? (parseTarget(sought) as Record<string, unknown>) : undefined;
   const signIn = async () => {
     const c = { file: 'crawl.login', id: 'crawl-login', meta: {}, setup: [], steps: steps.map((s) => stepOf(s, 'crawl.login')), teardown: [] };
-    const report = await runCase(c, { base: ctx, config: ctx.config.cases ?? {} });
+    const report = await runCase(c, { base: ctx, config: ctx.config.cases ?? {}, fixtures: fixtures?.() });
     if (report.result === 'passed') return undefined;
     const broke = report.steps.find((s) => s.status !== 'passed' && s.status !== 'skipped');
     return `${broke?.step ?? 'a step'}: ${(broke?.error ?? 'failed').split('\n')[0]}`;
@@ -73,7 +89,12 @@ const crawlLogin = (ctx: Ctx): { signIn: () => Promise<string | undefined>; from
  * screen, a passcode the app raises on launch), its `do` run as a case would, then `crawl.login` when its first screen
  * or control is up. Without it, such a screen reads as a press that signed out.
  */
-const afterRelaunchOf = (ctx: Ctx, device: Awaited<ReturnType<Ctx['device']>>, login: ReturnType<typeof crawlLogin>): (() => Promise<void>) | undefined => {
+const afterRelaunchOf = (
+  ctx: Ctx,
+  device: Awaited<ReturnType<Ctx['device']>>,
+  login: ReturnType<typeof crawlLogin>,
+  fixtures?: () => Fixtures | undefined,
+): (() => Promise<void>) | undefined => {
   const interruptions = ctx.config.cases?.interruptions ?? [];
   const signIn = typeof login === 'object' ? login : undefined;
   if (!interruptions.length && !signIn) return undefined;
@@ -94,7 +115,7 @@ const afterRelaunchOf = (ctx: Ctx, device: Awaited<ReturnType<Ctx['device']>>, l
         steps: one.do.map((s) => stepOf(s, 'cases.interruptions')),
         teardown: [],
       };
-      await runCase(c, { base: ctx, config: { ...(ctx.config.cases ?? {}), interruptions: [] } });
+      await runCase(c, { base: ctx, config: { ...(ctx.config.cases ?? {}), interruptions: [] }, fixtures: fixtures?.() });
     }
     if (!signIn) return;
     const shown = signIn.from
@@ -419,6 +440,7 @@ export const runsCommands = [
       const device = await ctx.device();
       const outDir = path.join(runsDir(ctx.root), 'smoke', stamp());
       const started = performance.now();
+      const fixtures = fixturesOf(ctx);
       const { results, skipped, navigators, stopped } = await smoke({
         device,
         graph,
@@ -432,7 +454,7 @@ export const runsCommands = [
         appId: (ctx.flags.app as string | undefined) ?? device.appId ?? undefined,
         errorCopy: anyOf(ctx.config.errorCopy),
         routeParams: (await runtimeAt(ctx.root)).routeParams(ctx.root, ctx.flags.params as string | undefined, graph),
-        afterRelaunch: afterRelaunchOf(ctx, device, crawlLogin(ctx)),
+        afterRelaunch: afterRelaunchOf(ctx, device, crawlLogin(ctx, fixtures.get), fixtures.get),
         crashReason: () => exploringCrash(device.server.port),
         restartHost: () => restartExploring(device.server.port),
         ...(ctx.config.logbox ? { logbox: ctx.config.logbox } : {}),
@@ -441,7 +463,7 @@ export const runsCommands = [
             `  ${r.ok ? '✓' : '✗'} ${String(r.ms).padStart(5)}ms ${r.route.padEnd(36)} ${String(r.elements).padStart(3)} el${r.problems.length ? `  ${r.problems.join('; ')}` : ''}`,
           ),
         onSkip: (s) => ctx.err(`  – ${''.padStart(7)} ${s.route.padEnd(36)} needs params: ${s.why}`),
-      });
+      }).finally(fixtures.close);
       const bad = results.filter((r) => !r.ok);
       // Asked by an agent, the answer carries what failed: it saw none of the progress lines.
       // Cut between words, and only past a whole message: half a sentence lost what to do.
@@ -525,9 +547,10 @@ export const runsCommands = [
     run: async (ctx) => {
       const device = await ctx.device();
       const outDir = path.join(runsDir(ctx.root), 'crawl', stamp());
-      const login = crawlLogin(ctx);
+      const fixtures = fixturesOf(ctx);
+      const login = crawlLogin(ctx, fixtures.get);
       if (typeof login === 'string') return { text: login, code: 2 };
-      const afterRelaunch = afterRelaunchOf(ctx, device, login);
+      const afterRelaunch = afterRelaunchOf(ctx, device, login, fixtures.get);
       const started = performance.now();
       const learned = { added: 0, reinforced: 0 };
       const newEdges: string[] = [];
@@ -641,6 +664,7 @@ export const runsCommands = [
         throw new Error(`${error.message}\n${crash}`);
       } finally {
         unpin?.();
+        fixtures.close();
         known.compact();
         memory?.compact();
       }
