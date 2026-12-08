@@ -1553,12 +1553,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                     why: [report.evidence?.why, `  • during this case the host ${lost}`].filter(Boolean).join('\n'),
                   };
                 }
-                if (seenDir && report.result === 'passed' && report.routes) {
+                // A failing case is kept too, with the step it failed at: coverage counts only what it reached before it.
+                const failedAt = report.result === 'failed' ? report.steps.findIndex((s) => s.status === 'failed') : -1;
+                if (seenDir && (report.result === 'passed' || failedAt >= 0) && report.routes) {
                   fs.mkdirSync(seenDir, { recursive: true });
                   const walked = report.steps.map((s) => (s.route ? { step: s.step, route: s.route } : { step: s.step }));
                   // A case that never navigates still passed on a screen, and a record says where it was.
                   const routes = [...new Set([...report.routes, ...report.steps.flatMap((s) => s.route ?? [])])].sort();
-                  fs.writeFileSync(path.join(seenDir, `${caseArtifactId(c.id)}.json`), `${JSON.stringify({ id: c.id, routes, steps: walked }, null, 2)}\n`);
+                  const record = { id: c.id, routes, steps: walked, ...(failedAt >= 0 ? { failedAt } : {}) };
+                  fs.writeFileSync(path.join(seenDir, `${caseArtifactId(c.id)}.json`), `${JSON.stringify(record, null, 2)}\n`);
                 }
                 return { report, startedAt, hello: (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined };
               } finally {

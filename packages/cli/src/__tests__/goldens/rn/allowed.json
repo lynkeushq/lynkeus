@@ -100,12 +100,12 @@
     "now": "c007bddd7fff6ca1"
   },
   "surface/help/case coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it.",
-    "now": "dd7a7257eb3d2bfd"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
+    "now": "052f6afdab7c8aec"
   },
   "surface/mcp/tool/case_coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON.",
-    "now": "b611adcb2b051df1"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
+    "now": "362a3f9c04f55b1b"
   },
   "surface/mcp/tool/record": {
     "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",

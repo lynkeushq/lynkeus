@@ -280,3 +280,27 @@ test('a case a changed string reaches by its text counts the screen it checks th
   const impact = withTextCases(impactOf([], cov), [withdraw, loose], [{ text: 'Choose a destination', file: 'i18n/en.json' }], {}, cov);
   assert.deepEqual(Object.fromEntries(impact.cases.map((k) => [k.id, k.routes])), { loose: ['Home.Main'], withdraw: ['Withdraw.Selector'] });
 });
+
+test('a case whose last run failed counts only what it reached before the failing step; what it names after is not walked', () => {
+  const k = c('membership', [
+    { verb: 'app.press', value: '#card' },
+    { verb: 'app.wait', value: 'Card.Main' },
+    { verb: 'app.press', value: '#slide' },
+    { verb: 'app.wait', value: 'Membership.Main' },
+    { verb: 'app.see', value: { text: 'Join' } },
+  ]);
+  const screens = ['Card.Main', 'Membership.Main', 'Activity.List'];
+  // It failed at its fourth step: the wait for Membership.Main timed out on Activity.List.
+  const failed = { routes: ['Card.Main', 'Activity.List'], failedAt: 3 };
+  const cov = coverageOf([k], screens, { membership: failed.routes }, { runs: { membership: failed } });
+  assert.deepEqual(cov.walked.sort(), ['Activity.List', 'Card.Main']);
+  assert.deepEqual(cov.jumped, []);
+  assert.deepEqual(cov.failing, { 'Membership.Main': ['membership'] });
+  assert.ok(cov.uncovered.includes('Membership.Main'));
+  // Impact still runs it when that screen changes: the case is about it.
+  assert.deepEqual(cov.byRoute['Membership.Main'], ['membership']);
+  // Passing, the same case walks it.
+  const passed = coverageOf([k], screens, { membership: ['Card.Main', 'Membership.Main'] }, { runs: { membership: { routes: ['Card.Main', 'Membership.Main'] } } });
+  assert.ok(passed.walked.includes('Membership.Main'));
+  assert.deepEqual(passed.failing, {});
+});
