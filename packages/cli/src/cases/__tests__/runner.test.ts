@@ -2868,6 +2868,40 @@ test('app.dump prints the screen and the requests since the last dump, and the c
   ]);
 });
 
+test('app.see on a testID several elements carry says it read the first, and nth reads another', async () => {
+  const row = (i: number, text: string) => ({ i, kind: 'text', testId: 'row', text, enabled: true, depth: 0, frame: { x: 0, y: 50 * i, w: 200, h: 20 } });
+  const elements = [row(0, 'Alpha'), row(1, 'Beta')];
+  const device = {
+    server: {
+      connected: true,
+      hello: { native: false },
+      call: async (method: string, params: { testId?: string; nth?: number }) =>
+        method === 'find' ? (elements.filter((e) => e.testId === params.testId)[params.nth ?? 0] ?? null) : null,
+    },
+    screen: async () => ({ route: 'List', path: ['List'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => ({ waitedMs: 0 }),
+    idle: async () => ({ settled: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device };
+  const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
+  const first = await run('app.see: { testId: row, text: Alpha }');
+  assert.equal(first.result, 'passed');
+  assert.deepEqual(first.warnings, ['app.see #row: 2 elements carry this testID and the check read the first; `nth` picks another (nth: 1 is the second)']);
+  const second = await run('app.see: { testId: row, text: Beta, timeoutMs: 100 }');
+  assert.equal(second.result, 'failed');
+  assert.match(
+    second.steps[0]!.error!,
+    /says "Alpha", not "Beta" \(2 elements carry testID row and this read the first: `nth: 1` reads the second, counted from 0\)/,
+  );
+  const nth = await run('app.see: { testId: row, text: Beta, nth: 1 }');
+  assert.equal(nth.result, 'passed', nth.steps[0]!.error);
+  assert.equal(nth.warnings, undefined);
+  assert.equal((await run('app.see: "#row"')).warnings, undefined);
+});
+
 test('a case is checked whole before any host starts: every step it cannot run and every alias no step creates', () => {
   const c = parseCase(
     '---\nid: shapes\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.wait: { text: "Log", contains: true, absent: true }\n  - app.see: { text: "{{v.name}}" }\n  - give_points: { user: w, points: 1 }\n  - give_points: { user: u, points: 1 }\n  - on: tablet\n    do:\n      - app.press: "#a"\n  - app.see: { text: "{{u.name}} {{random.letters}}" }\n',
@@ -3449,7 +3483,10 @@ test('a search swipe starts beside the controls, and a see whose search left the
   const c = parseCase('---\nid: away\n---\nsteps:\n  - app.see: { testId: nowhere, timeoutMs: 3000 }\n', 'away.md');
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'failed');
-  assert.match(report.steps[0]!.error!, /scrolling to look for it left Services\.Apps \(now on TV\.Main\), so the search stopped there/);
+  assert.match(
+    report.steps[0]!.error!,
+    /^not on screen: .*: scrolling to look for it left Services\.Apps \(`scroll: false` keeps the step on it: .*\); now on TV\.Main, so the search stopped there$/,
+  );
   assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
 });
 

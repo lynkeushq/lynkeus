@@ -1891,6 +1891,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   /** Every condition a `see` names, read off one screen and the trace since the mark; what is missing, or nothing. */
+  // The testIDs several elements carry that a check was warned about: once a case.
+  const saidShared = new Set<string>();
   const seen = async (params: Record<string, unknown>): Promise<string | undefined> => {
     const d = await device();
     const screen = await d.screen();
@@ -1944,18 +1946,28 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const why = params.absent === true && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (params.absent !== true && listed.covered && listed.coveredBy !== undefined) coveredSeen(target, listed, screen.elements);
+      // A testID several elements carry (a row's, in a list): the check reads the first, which may not be the one meant.
+      const id = 'testId' in target && target.nth === undefined ? target.testId : undefined;
+      const shared = id === undefined ? 0 : elements.filter((e) => e.testId === id).length;
+      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read the first: \`nth: 1\` reads the second, counted from 0)` : '';
+      const reads = text !== undefined || typeof params.enabled === 'boolean' || wanted !== undefined;
+      if (id !== undefined && sharedNote && reads && params.absent !== true && !saidShared.has(id)) {
+        saidShared.add(id);
+        warn(`app.see #${id}: ${shared} elements carry this testID and the check read the first; \`nth\` picks another (nth: 1 is the second)`);
+      }
       const holds = params.contains === true ? says : saysAll;
       if (text !== undefined && !holds(found, text) && !elements.some((e) => e.parent === found.i && holds(e, text))) {
         const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
-        return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}`;
+        return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}${sharedNote}`;
       }
       if (typeof params.enabled === 'boolean' && params.absent !== true && listed.enabled !== params.enabled)
-        return `${JSON.stringify(target)} is ${listed.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}`;
+        return `${JSON.stringify(target)} is ${listed.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}${sharedNote}`;
       if (wanted !== undefined) {
         const field = found.kind === 'input' ? found : elements.find((e) => e.parent === found.i && e.kind === 'input');
         if (!field)
           return `${JSON.stringify(target)} is no field (it is a ${found.kind}): \`value\` reads what an input holds; check what it shows with \`text\``;
-        if (!holdsValue(field, wanted, params.contains === true)) return `${JSON.stringify(target)} holds ${valueSaid(field)}, not ${JSON.stringify(wanted)}`;
+        if (!holdsValue(field, wanted, params.contains === true))
+          return `${JSON.stringify(target)} holds ${valueSaid(field)}, not ${JSON.stringify(wanted)}${sharedNote}`;
       }
     } else if (wanted !== undefined) {
       const fields = elements.filter((e) => e.kind === 'input');
@@ -2010,7 +2022,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * pull springs back, where a long one would drag the sheet shut).
    */
   const searchLeft = (closed: { screen: Screen; now: Screen }): string =>
-    `scrolling to look for it ${closed.screen.presenting ? `closed the ${closed.screen.presenting.modal ? 'modal' : 'sheet'} it searched` : `left ${closed.screen.route ?? 'the screen'}`} (now on ${closed.now.route ?? '?'}${closed.now.presenting ? ' with a layer' : ''}), so the search stopped there; give the step scroll: false, or scroll inside it with app.swipe first`;
+    `${closed.screen.presenting ? `scrolling to look for it closed the ${closed.screen.presenting.modal ? 'modal' : 'sheet'} it searched (\`scroll: false\` keeps it open` : `scrolling to look for it left ${closed.screen.route ?? 'the screen'} (\`scroll: false\` keeps the step on it`}: the step then reads only what is in view, or scroll inside it with app.swipe first); now on ${closed.now.route ?? '?'}${closed.now.presenting ? ' with a layer' : ''}, so the search stopped there`;
   const scrollTo = async (there: () => Promise<boolean>, upward = false, until?: number): Promise<boolean> => {
     const d = await device();
     if (!d.server.hello?.native) return false;
@@ -4373,7 +4385,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         ? `closed the ${searchClosed.screen.presenting.modal ? 'modal' : 'sheet'} it searched`
         : `left ${searchClosed.screen.route ?? 'the screen'}`;
       why = [
-        `  • scrolling to look for the target ${was} (now on ${searchClosed.now.route ?? '?'}${searchClosed.now.presenting ? ' with a layer' : ''}); the screen below is as it was before the search. Give the step scroll: false, or scroll inside it with app.swipe first`,
+        `  • scrolling to look for the target ${was} (now on ${searchClosed.now.route ?? '?'}${searchClosed.now.presenting ? ' with a layer' : ''}); the screen below is as it was before the search. \`scroll: false\` keeps the step from scrolling (it reads only what is in view), or scroll inside it with app.swipe first`,
         why,
       ]
         .filter(Boolean)

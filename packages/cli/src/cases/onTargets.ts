@@ -202,6 +202,7 @@ const TELLING = [
   /^app\.press .* matched only part of /,
   /^app\.wait anyOf .* matched only part of /,
   /^app\.swipe .* changed nothing: /,
+  /^app\.see #\S+: \d+ elements carry this testID/,
 ];
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
