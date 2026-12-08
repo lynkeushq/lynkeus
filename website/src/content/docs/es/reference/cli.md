@@ -449,7 +449,7 @@ Si hay más de una app llamando al puerto (por ejemplo, el build de desarrollo d
 
 La línea muestra el bundle id de la app cuando el agente lo informa. Si la app corre en un simulador, emulador o teléfono con un build que no trae el módulo nativo de Lynkeus (porque instalaron otro build encima del que hizo `setup`, o porque se compiló antes de agregar `lynkeus-agent`), este chequeo falla y da el comando para recompilarla. `case run` también la rechaza, en vez de confundirla con el host sin pantalla.
 
-Sin `--offline`, también revisa el Metro del puerto 8081 (o de `RCT_METRO_PORT`): si sirve otro proyecto, por ejemplo otro worktree del mismo repositorio, aparece una línea en rojo, porque una app que abras ahora cargaría el JavaScript de ese proyecto. El Metro de la CLI de React Native avisa qué carpeta sirve; el de Expo no lo dice, así que en ese caso no se revisa.
+Sin `--offline`, también revisa el Metro del puerto 8081 (o de `RCT_METRO_PORT`): si sirve otro proyecto, por ejemplo otro worktree del mismo repositorio, aparece una línea en rojo, porque una app que abras ahora cargaría el JavaScript de ese proyecto. El Metro de la CLI de React Native avisa qué carpeta sirve; el de Expo no lo dice, así que en ese caso no se revisa. Tampoco se revisa si los targets del proyecto (`cases.targets`) son solo FastSim o headless: ninguno de los dos carga la app desde Metro.
 
 Cada línea empieza con `✓` si se cumple, con `✗` si falta algo necesario o con `○` si falta algo opcional. Las `✗` y las `○` terminan con la solución tras un guion largo.
 

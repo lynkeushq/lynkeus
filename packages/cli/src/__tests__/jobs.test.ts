@@ -23,7 +23,7 @@ import {
   setupText,
 } from '../commands/setup.js';
 import { caseCommands, hostsLoadNote } from '../commands/cases.js';
-import { foreignMetro, metroRootOn } from '../commands/headless.js';
+import { foreignMetro, metroRootOn, needsMetro } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
 import { execute } from '../runtime.js';
@@ -945,6 +945,11 @@ test("the folder a Metro serves is read from its status page; Expo's, which does
   assert.match(foreignMetro('/work/app', '/work/other', 8081) ?? '', /^port 8081 is held by a Metro serving \/work\/other, not this app \(\/work\/app\)/);
   assert.equal(foreignMetro('/work/repo/apps/shop', '/work/repo', 8081), undefined);
   assert.equal(foreignMetro('/work/app', undefined, 8081), undefined);
+  // Only a device target loads the app from Metro: a project on FastSim or headless alone is never told about one.
+  assert.equal(needsMetro(['fastsim:ios', 'fastsim:android']), false);
+  assert.equal(needsMetro(['headless', 'fastsim:ios']), false);
+  assert.equal(needsMetro(['fastsim:ios', 'ios']), true);
+  assert.equal(needsMetro(undefined), true);
 });
 
 register(evidenceCommands);
