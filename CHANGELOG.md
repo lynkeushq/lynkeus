@@ -163,6 +163,7 @@
 
 ### Fixed
 
+- `app.see` with `testId` and `text`, `enabled` or `value`, on a testID several elements carry, reads the first one in view (not covered) instead of the first in the tree, which could be scrolled away and said `says ""` while the listing showed the right text. The warning says which one it read (`nth`).
 - `case coverage` no longer counts a screen as walked when the only case naming it fails before reaching it (a failing `app.wait` for it). `case run` keeps a failing case's record in `.lynkeus/seen` with the step it failed at, and coverage counts only what that case reached before it; such screens are listed apart (`failing` in `--json`).
 - `app.type` with no `target` while no field has the focus, or into a field drawn under another view (`~inert`) that never took the keys, fails with `nothing was typed: no field had the focus` when nothing on screen changed. It passed with the field unchanged.
 - `app.press` on a control taller than the window whose center is on screen (a full-width card scaled past the screen edges) presses it at once. The step read it as cut by the window's top edge and scrolled toward it; the scroll's finger landed on the card, the app opened what it leads to, and the step failed with `the app went to … before the press touched it`. A press whose target a touch before it (a scroll toward it) landed on, sending the app on, now passes with a warning saying so.

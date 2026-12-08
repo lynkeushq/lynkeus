@@ -3617,3 +3617,27 @@ test('a text of anyOf that matched only part of a label passes with a warning, a
     'app.wait anyOf "Google" matched only part of "Link Google" (button): if that is not the one, write its whole label or its testID',
   ]);
 });
+
+test('app.see on a testID several elements carry reads the first one in view, not one find answered from outside it', async () => {
+  const like = (i: number, text: string, y: number) => ({ i, kind: 'button', testId: 'like', text, enabled: true, depth: 0, frame: { x: 0, y, w: 200, h: 20 } });
+  // The first in the tree is scrolled above the window; the one a person sees says 1¢.
+  const elements = [like(0, '', -400), like(1, '1¢', 300)];
+  const device = {
+    server: {
+      connected: true,
+      hello: { native: true },
+      call: async (method: string, params: { testId?: string; nth?: number }) =>
+        method === 'find' ? (elements.filter((e) => e.testId === params.testId)[params.nth ?? 0] ?? null) : null,
+    },
+    screen: async () => ({ route: 'Feed', path: ['Feed'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => ({ waitedMs: 0 }),
+    idle: async () => ({ settled: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device };
+  const report = await runCase(parseCase('---\nid: likes\n---\nsteps:\n  - app.see: { testId: like, text: "1¢", scroll: false }\n', 'likes.md'), { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]!.error);
+  assert.deepEqual(report.warnings, ['app.see #like: 2 elements carry this testID and the check read the first in view (nth: 1); `nth` picks another (nth: 1 is the second)']);
+});

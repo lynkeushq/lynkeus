@@ -1937,32 +1937,40 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (typeof params.enabled === 'boolean' && params.absent !== true && found.enabled !== params.enabled)
         return `${JSON.stringify(target)} is ${found.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}`;
     } else if (target) {
-      const found = (await d.server.call('find', target)) as Element | null;
-      note(found ?? hiddenMatch(screen, target), screen.window, screen.elements);
-      if (!found || (found.hidden && found.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
+      const answered = (await d.server.call('find', target)) as Element | null;
+      note(answered ?? hiddenMatch(screen, target), screen.window, screen.elements);
+      if (!answered || (answered.hidden && answered.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
       // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
-      const listed = elements.find((e) => (found.tag !== undefined ? e.tag === found.tag : e.i === found.i)) ?? found;
+      const first = elements.find((e) => (answered.tag !== undefined ? e.tag === answered.tag : e.i === answered.i)) ?? answered;
+      const listed = first;
       const twin = (e: Element) => (listed.testId ? e.testId === listed.testId : textOf(e) === textOf(listed));
       // `find` may answer the one scrolled away while another like it is in view.
-      const why = params.absent === true && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
+      // So may it answer one scrolled away while another carrying the testID is in view: that one is read below.
+      const sharing = 'testId' in target && target.nth === undefined && elements.filter((e) => e.testId === target.testId).length > 1;
+      const why = (params.absent === true || sharing) && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (params.absent !== true && listed.covered && listed.coveredBy !== undefined) coveredSeen(target, listed, screen.elements);
-      // A testID several elements carry (a row's, in a list): the check reads the first, which may not be the one meant.
+      // A testID several elements carry (a row's, in a list): the check reads the first a person sees, not one `find`
+      // answered from outside the window or behind another; it may still not be the one meant, so `nth` names another.
       const id = 'testId' in target && target.nth === undefined ? target.testId : undefined;
-      const shared = id === undefined ? 0 : elements.filter((e) => e.testId === id).length;
-      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read the first: \`nth: 1\` reads the second, counted from 0)` : '';
+      const carriers = id === undefined ? [] : elements.filter((e) => e.testId === id);
+      const shared = carriers.length;
       const reads = text !== undefined || typeof params.enabled === 'boolean' || wanted !== undefined;
-      if (id !== undefined && sharedNote && reads && params.absent !== true && !saidShared.has(id)) {
-        saidShared.add(id);
-        warn(`app.see #${id}: ${shared} elements carry this testID and the check read the first; \`nth\` picks another (nth: 1 is the second)`);
-      }
       const holds = params.contains === true ? says : saysAll;
+      const found = shared > 1 && params.absent !== true ? (carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
+      const place = Math.max(0, carriers.findIndex((e) => e.i === found.i));
+      const which = place > 0 ? `the first in view (nth: ${place})` : 'the first';
+      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)` : '';
+      if (id !== undefined && shared > 1 && reads && params.absent !== true && !saidShared.has(id)) {
+        saidShared.add(id);
+        warn(`app.see #${id}: ${shared} elements carry this testID and the check read ${which}; \`nth\` picks another (nth: 1 is the second)`);
+      }
       if (text !== undefined && !holds(found, text) && !elements.some((e) => e.parent === found.i && holds(e, text))) {
         const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
         return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}${sharedNote}`;
       }
-      if (typeof params.enabled === 'boolean' && params.absent !== true && listed.enabled !== params.enabled)
-        return `${JSON.stringify(target)} is ${listed.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}${sharedNote}`;
+      if (typeof params.enabled === 'boolean' && params.absent !== true && found.enabled !== params.enabled)
+        return `${JSON.stringify(target)} is ${found.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}${sharedNote}`;
       if (wanted !== undefined) {
         const field = found.kind === 'input' ? found : elements.find((e) => e.parent === found.i && e.kind === 'input');
         if (!field)
