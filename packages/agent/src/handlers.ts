@@ -691,7 +691,11 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // Found while the list still coasts from this wait's own swipe is not found where a press will look: the
       // scroll may carry it out of the window (a list virtualizes it away, or recycles its row for another).
       const landed = swipes === 0 || still;
-      if (routeOk && targetOk && anyOk && landed) return { route, matched, waitedMs: Date.now() - started };
+      // A route gone is one no longer focused (nor a navigator the focused screen is in): a screen left behind in a
+      // stack, under the one in front, has gone for the person using the app.
+      if (params.gone && params.route !== undefined && !params.target && !params.anyOf) {
+        if (!routeOk) return { route, waitedMs: Date.now() - started };
+      } else if (routeOk && targetOk && anyOk && landed) return { route, matched, waitedMs: Date.now() - started };
       if (params.route !== undefined && params.since !== undefined && !params.target && !params.anyOf && !params.gone) {
         const reached = traceSince(params.since).some((e) => e.kind === 'route' && (e.route === params.route || e.path.includes(params.route!)));
         if (reached) return { route, waitedMs: Date.now() - started, passed: true };
