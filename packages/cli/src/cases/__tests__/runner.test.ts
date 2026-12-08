@@ -16,6 +16,7 @@ import {
   argvFor,
   expandSteps,
   fetchFilm,
+  hoistTarget,
   missingFixtures,
   newSince,
   pathMatches,
@@ -25,6 +26,7 @@ import {
   type Prepared,
   preparable,
   setupBeforeApp,
+  shapeProblems,
   runCase,
   type StepReport,
   stepRoutes,
@@ -2758,14 +2760,61 @@ test('the time app.relaunch takes is one of the step’s phases', async () => {
   assert.ok((report.steps[0]!.phases?.relaunch ?? 0) >= 30, JSON.stringify(report.steps[0]));
 });
 
-test('a dry run refuses the key app.wait would refuse', () => {
+test('app.wait takes contains as app.see does, and a dry run refuses a key it would not read', () => {
   const c = parseCase(
     '---\nid: w\n---\nsteps:\n  - app.wait: { text: "Log", contains: true }\n  - app.wait: { what: "#a", gone: true, timeoutMs: 500 }\n  - app.wait: 800\n',
     'w.md',
   );
   const listed = expandSteps(c, config).join('\n');
-  assert.match(listed, /✗ wait has no contains/);
-  assert.equal(listed.match(/✗/g)?.length, 1, listed);
+  assert.equal(listed.match(/✗/g), null, listed);
+  const off = parseCase('---\nid: w2\n---\nsteps:\n  - app.wait: { text: "Log", contains: true, absent: true }\n', 'w2.md');
+  assert.match(expandSteps(off, config).join('\n'), /✗ app\.wait has no absent/);
+});
+
+test('cases.refs takes a part of what an alias kept (user: p.user), as {{p.user.user_id}} reads it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-refs-'));
+  const sent: Record<string, unknown>[] = [];
+  const echo = path.join(dir, 'echo.mjs');
+  fs.writeFileSync(
+    echo,
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: true, user: { user_id: 'u_9' }, owner: 'u_8', got: r })); }\n",
+  );
+  const echoing = new Fixtures({ command: `node ${echo}` }, dir);
+  const call = echoing.call.bind(echoing);
+  echoing.call = async (...args: Parameters<Fixtures['call']>) => {
+    const answer = await call(...args);
+    sent.push(answer.got as Record<string, unknown>);
+    return answer;
+  };
+  const c = parseCase(
+    '---\nid: dotted\n---\nsetup:\n  - create_pair: { as: p }\nsteps:\n  - give_points: { user: p.user, points: 1 }\n  - give_points: { user: p.owner, points: 2 }\n  - give_points: { user: p.nobody, points: 3 }\n',
+    'dotted.md',
+  );
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures: echoing, continue: true });
+  echoing.close();
+  assert.deepEqual(
+    sent.filter((r) => r.command === 'give_points').map((r) => (r.params as { user_id?: string }).user_id),
+    ['u_9', 'u_8'],
+  );
+  assert.match(report.steps[3]!.error ?? '', /alias 'p\.nobody' has no user_id/);
+});
+
+test('a case is checked whole before any host starts: every step it cannot run and every alias no step creates', () => {
+  const c = parseCase(
+    '---\nid: shapes\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.wait: { text: "Log", contains: true, absent: true }\n  - app.see: { text: "{{v.name}}" }\n  - give_points: { user: w, points: 1 }\n  - give_points: { user: u, points: 1 }\n  - on: tablet\n    do:\n      - app.press: "#a"\n  - app.see: { text: "{{u.name}} {{random.letters}}" }\n',
+    'shapes.md',
+  );
+  const problems = shapeProblems(c, config);
+  assert.equal(problems.length, 4, problems.join('\n'));
+  assert.match(problems[0]!, /^step 2 app\.wait .*: app\.wait has no absent/);
+  assert.match(problems[1]!, /^step 6 .*on: tablet is no condition/);
+  assert.match(problems[2]!, /app\.see text: \{\{v\.name\}\} reads alias 'v', which no step creates: add `as: v`/);
+  assert.match(problems[3]!, /give_points user: w reads alias 'w'/);
+  assert.deepEqual(
+    shapeProblems(parseCase('---\nid: ok\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.see: { text: "{{u.name}}" }\n', 'ok.md'), config),
+    [],
+  );
 });
 
 test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
@@ -3336,24 +3385,25 @@ test('a search swipe starts beside the controls, and a see whose search left the
   assert.equal(calls.filter((x) => x.method === 'swipe').length, 1);
 });
 
-test('a target written as an object is refused, dry or not, with the string it means', async () => {
+test('a target written as an object is read as the keys it holds; one holding anything else is refused with the string it means', async () => {
   const c = parseCase(
-    '---\nid: obj\n---\nsteps:\n  - app.wait: { target: { text: Perpetuals } }\n  - app.press: { target: { testId: buy } }\n  - app.see: { what: { label: x } }\n',
+    '---\nid: obj\n---\nsteps:\n  - app.wait: { target: { text: Perpetuals } }\n  - app.press: { target: { testId: buy } }\n  - app.see: { what: { label: x } }\n  - app.type: { target: { testId: email }, text: a@b.co }\n',
     'obj.md',
   );
   const { base } = fakeApp();
   const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
   assert.deepEqual(
     dry.steps.map((s) => s.error),
-    [
-      'app.wait target is a string, not an object ({"text":"Perpetuals"}): write target: "Perpetuals"',
-      'app.press target is a string, not an object ({"testId":"buy"}): write target: "#buy"',
-      'app.see what is a string, not an object ({"label":"x"}): write what: "#testId" or the text it shows',
-    ],
+    [undefined, undefined, 'app.see what is a string, not an object ({"label":"x"}): write what: "#testId" or the text it shows', undefined],
   );
-  const ran = await runCase(c, { base, config, fixtures, continue: true });
-  assert.equal(ran.steps[0]!.status, 'failed');
-  assert.match(ran.steps[0]!.error!, /^app\.wait target is a string, not an object/);
+  assert.deepEqual(hoistTarget('wait', { target: { text: 'Perpetuals', contains: true }, timeoutMs: 500 }), {
+    text: 'Perpetuals',
+    contains: true,
+    timeoutMs: 500,
+  });
+  assert.deepEqual(hoistTarget('press', { target: { testId: 'buy' } }), { testId: 'buy' });
+  assert.deepEqual(hoistTarget('type', { target: { testId: 'email' }, text: 'a@b.co' }), { text: 'a@b.co', target: '#email' });
+  assert.deepEqual(hoistTarget('swipe', { target: { text: 'Card' }, direction: 'left' }), { direction: 'left', target: '"Card"' });
 });
 
 test('assert takes contains as app.see does, for includes, and names every matcher when it has none', async () => {

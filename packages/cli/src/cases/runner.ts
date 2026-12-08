@@ -1082,12 +1082,14 @@ const SEE_KEYS = [
 // Read only with `event`: on their own they check nothing (`props: { disabled: true }` passed whatever the control was).
 const EVENT_ONLY_KEYS = ['props', 'properties', 'sdk'];
 const EVENT_KEYS = ['name', 'props', 'properties', 'sdk', 'absent', 'timeoutMs', 'timeout'];
+// An `app.wait` for part of a text (`contains`) reads what `app.see` reads of a target, and `gone`.
+const WAIT_SEE_KEYS = ['target', 'what', 'testId', 'text', 'contains', 'within', 'nth', 'scroll', 'timeoutMs', 'timeout', 'enabled', 'value', 'gone'];
 const STATE_KEYS = /^(enabled|disabled|checked|selected|focused|editable|visible|hidden)$/;
 
 /** What `app.see` or `app.event` would not read in a step's value; undefined when it reads every key. */
-export const lookProblem = (verb: 'app.see' | 'app.event', value: StepValue): string | undefined => {
+export const lookProblem = (verb: 'app.see' | 'app.event' | 'app.wait', value: StepValue): string | undefined => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const known = verb === 'app.see' ? SEE_KEYS : EVENT_KEYS;
+  const known = verb === 'app.see' ? SEE_KEYS : verb === 'app.wait' ? WAIT_SEE_KEYS : EVENT_KEYS;
   const keys = Object.keys(value);
   const unknown = keys.filter((k) => !known.includes(k));
   const stateHint =
@@ -1123,6 +1125,42 @@ const storesProblem = (value: StepValue): string | undefined => {
   return off ? `app.call stores expects ${off}, but ${STORES_NAMES}: ${storesHow}` : undefined;
 };
 
+// What a target written as an object may hold to be read as the step's own keys (`target: { text: "Pay" }`).
+const HOISTED = ['text', 'testId', 'contains', 'nth', 'within'];
+
+/**
+ * A target written as an object (`target: { text: "Pay" }`, as a check elsewhere names it) read as what it says: its
+ * keys become the step's own (`text: "Pay"`), the forms press, see and wait take. `app.type` and `app.swipe`, whose own
+ * keys mean other things, get the string it stands for (`target: '"Pay"'`, `target: "#pay"`). Anything else is left
+ * as it is, for {@link objectTargetProblem} to refuse.
+ */
+export const hoistTarget = (name: string, value: StepValue): StepValue => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const v = value as Record<string, unknown>;
+  const key = ['target', 'what'].find((k) => v[k] !== null && typeof v[k] === 'object' && !Array.isArray(v[k]));
+  if (!key) return value;
+  const given = v[key] as Record<string, unknown>;
+  const named = typeof given.text === 'string' || typeof given.testId === 'string';
+  if (!named || !Object.keys(given).every((k) => HOISTED.includes(k))) return value;
+  const { [key]: _, ...rest } = v;
+  if (name === 'type' || name === 'swipe') {
+    if (given.contains !== undefined) return value;
+    const { text, testId, ...scope } = given;
+    return { ...scope, ...rest, target: typeof testId === 'string' ? `#${testId}` : quoteText(String(text)) } as StepValue;
+  }
+  return { ...given, ...rest } as StepValue;
+};
+
+/**
+ * An `app.wait` for part of a text or testID (`contains: true`, as `app.see` takes it), which the agent's own wait has
+ * not: waited for by that check. A whole `text` or `testId` is the agent's wait, as before.
+ */
+export const waitsLikeSee = (value: StepValue): boolean => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return v.request === undefined && v.anyOf === undefined && v.contains === true;
+};
+
 /**
  * A target written as an object (`target: { text: "Pay" }`): the step would look for that object's text, `{"text":"Pay"}`,
  * on screen. Said with the string it means.
@@ -1141,20 +1179,23 @@ export const objectTargetProblem = (verb: string, value: StepValue): string | un
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
-  const objectTarget = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? objectTargetProblem(step.verb, step.value) : undefined;
+  const targeted = ['press', 'wait', 'see', 'type', 'swipe'].includes(name);
+  const value = targeted ? hoistTarget(name, step.value) : step.value;
+  const objectTarget = targeted ? objectTargetProblem(step.verb, value) : undefined;
   if (objectTarget) return objectTarget;
-  if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', step.value);
+  if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', value);
+  if (name === 'wait' && waitsLikeSee(value)) return lookProblem('app.wait', value);
   if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
-  const waits = name === 'wait' && !(step.value && typeof step.value === 'object' && 'request' in step.value);
+  const waits = name === 'wait' && !(value && typeof value === 'object' && 'request' in value);
   if (BUILT_IN.includes(name) && !waits) return undefined;
   const command = find(name) ?? find(`os ${name}`);
   if (!command) return `${step.verb} is not a step: Lynkeus has no command ${name}, and the project declares no macro for it`;
   try {
-    const argv = argvFor(command, step.value);
+    const argv = argvFor(command, value);
     // Parsed as the run parses it: a dry run refuses what the run would (`app.back: true`). A reference is only
     // known at run time.
-    if (!JSON.stringify(step.value ?? null).includes('{{')) parseFor(command, argv.slice(command.name.split(' ').length));
+    if (!JSON.stringify(value ?? null).includes('{{')) parseFor(command, argv.slice(command.name.split(' ').length));
   } catch (error) {
     return (error as Error).message;
   }
@@ -1253,6 +1294,69 @@ export const expandSteps = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, confi
         ]
       : [];
   return [...part('setup', c.setup, true), ...part('steps', c.steps, true), ...part('teardown', c.teardown, false)];
+};
+
+// Names a `{{name.path}}` reads that no step creates: Lynkeus's own.
+const BUILT_IN_REFS = new Set(['random', 'env', 'todo', 'param']);
+
+/**
+ * The aliases a case reads (`{{u.user_id}}`, and `user: u` where `cases.refs` takes it) that no step of it creates with
+ * `as:`. A macro that creates one under a name its caller passes is not followed: a case that calls one is not judged.
+ */
+const aliasProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, config: CasesConfig): string[] => {
+  const all = [...c.setup, ...c.steps, ...c.teardown];
+  const made = new Set<string>();
+  const visit = (value: unknown, found: (key: string, v: unknown) => void) => {
+    if (Array.isArray(value)) for (const v of value) visit(v, found);
+    else if (value && typeof value === 'object')
+      for (const [k, v] of Object.entries(value)) {
+        found(k, v);
+        visit(v, found);
+      }
+  };
+  for (const step of all) visit(step.value, (k, v) => typeof v === 'string' && k === 'as' && made.add(v));
+  const macroMakes = Object.values(config.macros ?? {}).some((body) => JSON.stringify(body).includes('"as":'));
+  if (macroMakes && all.some((step) => config.macros?.[step.verb])) return [];
+  const problems: string[] = [];
+  const said = new Set<string>();
+  const say = (name: string, how: string) => {
+    if (made.has(name) || said.has(name)) return;
+    said.add(name);
+    problems.push(`${how} reads alias '${name}', which no step creates: add \`as: ${name}\` to the step that creates it`);
+  };
+  const refs = Object.keys(config.refs ?? {});
+  for (const step of all) {
+    const text = JSON.stringify(step.value ?? null);
+    for (const m of text.matchAll(/\{\{\s*([\w-]+)\.[\w.*-]+\s*\}\}/g)) if (!BUILT_IN_REFS.has(m[1]!)) say(m[1]!, `${label(step)}`);
+    const fixtureStep = !step.verb.startsWith('app.') && !config.macros?.[step.verb] && step.verb !== 'exec';
+    if (!fixtureStep || !step.value || typeof step.value !== 'object' || Array.isArray(step.value)) continue;
+    for (const param of refs) {
+      const named = (step.value as Record<string, unknown>)[param];
+      if (typeof named === 'string' && !named.includes('{{')) say(named.split('.')[0]!, `${step.verb} ${param}: ${named}`);
+    }
+  }
+  return problems;
+};
+
+/**
+ * What a case has that no run of it could get past, found before any host starts: a step Lynkeus has not, a key a
+ * step does not read, a condition it does not know, an alias no step creates. One line per problem, each with where.
+ */
+export const shapeProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, config: CasesConfig): string[] => {
+  const problems: string[] = [];
+  const sections = [
+    ['setup', c.setup],
+    ['steps', c.steps],
+    ['teardown', c.teardown],
+  ] as const;
+  let n = 0;
+  for (const [section, list] of sections)
+    for (const step of list) {
+      const at = section === 'teardown' ? `teardown ${label(step)}` : `step ${++n} ${label(step)}`;
+      const problem = (step.on ? conditionProblem(step.on) : undefined) ?? macroProblem(step.verb, config) ?? unknownStep(step, config);
+      if (problem) problems.push(`${at}: ${problem}`);
+    }
+  return [...problems, ...aliasProblems(c, config)];
 };
 
 /**
@@ -1633,9 +1737,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const alias = out[param];
       delete out[param];
       if (typeof alias === 'string') {
-        if (!(alias in scope)) throw new Error(`no alias '${alias}'`);
-        const found = dig(scope[alias], field);
-        if (found === undefined) throw new Error(`alias '${alias}' has no ${field}`);
+        // `user: p.user`: the part of what `as: p` kept that holds the user, as `{{p.user.user_id}}` would read it.
+        const [head = '', ...path] = alias.split('.');
+        const known = alias in scope || (path.length > 0 && head in scope);
+        if (!known) throw new Error(`no alias '${alias}'${path.length ? ` (nor '${head}')` : ''}: add \`as: ${head}\` to the step that creates it`);
+        const held = alias in scope ? scope[alias] : dig(scope[head], path.join('.'));
+        // What it names may be the id itself (`user: p.user_id`).
+        const found = dig(held, field) ?? (path.length && (typeof held === 'string' || typeof held === 'number') ? held : undefined);
+        if (found === undefined)
+          throw new Error(
+            `alias '${alias}' has no ${field}${held && typeof held === 'object' ? ` (it holds ${Object.keys(held).slice(0, 8).join(', ')})` : ''}`,
+          );
         out[field] = found;
       } else if (named && (alias === false || alias === null)) continue;
       else if (!(field in out) && latest[field] !== undefined) {
@@ -2571,7 +2683,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
 
-  const app = async (name: string, value: StepValue): Promise<'skipped' | undefined> => {
+  const app = async (name: string, written: StepValue): Promise<'skipped' | undefined> => {
+    const value = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? hoistTarget(name, written) : written;
     const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
     const objectTarget = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? objectTargetProblem(`app.${name}`, value) : undefined;
     if (objectTarget) throw new Error(objectTarget);
@@ -2681,6 +2794,23 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         };
         startTrail();
         if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
+        // Part of a text or testID (`contains`): waited for as `app.see` checks it, for as long as a wait waits, and
+        // without the scroll a check makes unless it asks for one.
+        else if (params && waitsLikeSee(value)) {
+          const unread = lookProblem('app.wait', value);
+          if (unread) throw new Error(unread);
+          const { gone, what, timeout, timeoutMs, scroll, ...look } = params;
+          const ms = typeof timeoutMs === 'number' ? timeoutMs : typeof timeout === 'number' ? timeout : 10_000;
+          await timed('wait', () =>
+            see({
+              ...look,
+              ...(typeof what === 'string' && look.target === undefined ? { target: what } : {}),
+              ...(gone === true ? { absent: true } : {}),
+              scroll: scroll === true,
+              timeoutMs: ms,
+            } as StepValue),
+          );
+        }
         // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
         else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
         else {

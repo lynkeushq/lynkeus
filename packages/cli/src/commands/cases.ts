@@ -20,6 +20,7 @@ import {
   type CasesConfig,
   type CaseReport,
   expandSteps,
+  shapeProblems,
   interruptionsProblem,
   missingFixtures,
   NO_FILM,
@@ -2141,6 +2142,29 @@ export const casesDeclared = (cases: Case[], project: readonly string[] | undefi
   return out;
 };
 
+/**
+ * Cases that cannot run as written, refused before any host starts or bundle is made: every problem of every case
+ * named at once, each with its file and step, rather than one per run a few minutes in. Undefined when all can run
+ * (or the files cannot be read: the run says why).
+ */
+const misshapen = (ctx: Ctx): Result | undefined => {
+  const config = ctx.config.cases ?? {};
+  const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
+  if (typeof files === 'string') return undefined;
+  let cases: Case[];
+  try {
+    cases = files.flatMap(readCases);
+  } catch {
+    return undefined;
+  }
+  const found = cases.flatMap((c) => shapeProblems(c, config).map((p) => `  ${path.relative(ctx.root, c.file)} (${c.id}) ${p}`));
+  if (!found.length) return undefined;
+  return {
+    text: [`✗ nothing run: ${found.length} problem(s) found before starting any host; fix them and run again`, ...found].join('\n'),
+    code: 2,
+  };
+};
+
 // The flags that pick one place to run: `--on` picks each target's itself.
 const ONE_PLACE = ['host', 'host-command', 'keep-hosts', 'ports'];
 
@@ -2463,6 +2487,10 @@ export const caseCommands = [
       ctx = withConfiguredPush(ctx);
       const ended = ctx.flags['dry-run'] ? () => undefined : noteRunStart();
       try {
+        if (!ctx.flags['dry-run']) {
+          const refused = misshapen(ctx);
+          if (refused) return refused;
+        }
         if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return await casesOnTargets(ctx);
         const { reports: _reports, notes: _notes, ...result } = await runSuite(ctx);
         return result;

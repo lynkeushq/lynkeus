@@ -382,6 +382,28 @@ test('a case run on a FastSim bundle older than the app, with no fastsim-bundle 
   p.free();
 });
 
+test('case run refuses cases it cannot run as written before any host starts or bundle is made, listing every problem', async () => {
+  const p = project();
+  const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
+  fs.mkdirSync(bundle, { recursive: true });
+  fs.writeFileSync(path.join(bundle, 'app.hbc'), '');
+  fs.utimesSync(path.join(bundle, 'app.hbc'), 1000, 1000);
+  fs.writeFileSync(path.join(p.root, 'index.js'), '');
+  fs.writeFileSync(
+    path.join(p.root, 'cases', 'bad.md'),
+    '---\nid: bad\n---\nsteps:\n  - app.wait: { target: "#a", shiny: true }\n  - app.see: { text: "{{nobody.name}}" }\n',
+  );
+  const t0 = Date.now();
+  const outcome = await execute(['case', 'run', '--once', '--host-command', `/nowhere/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], p.base);
+  assert.equal(outcome.code, 2);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.match(outcome.text ?? '', /^✗ nothing run: 2 problem\(s\) found before starting any host/);
+  assert.match(outcome.text ?? '', /\n {2}cases\/bad\.md \(bad\) step 1 app\.wait .*: wait has no shiny/);
+  assert.match(outcome.text ?? '', /\n {2}cases\/bad\.md \(bad\) app\.see .*reads alias 'nobody'/);
+  assert.equal(fs.existsSync(path.join(bundle, 'hosts')), false);
+  p.free();
+});
+
 test("a case run bundles a stale FastSim bundle again with the config's build.env, not this process's environment", async () => {
   const p = project();
   const bundle = path.join(p.root, '.lynkeus', 'fastsim-ios');
