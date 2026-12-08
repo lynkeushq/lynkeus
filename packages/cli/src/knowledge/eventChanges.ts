@@ -14,8 +14,12 @@ import type { RunCase, RunEventChange } from 'lynkeus-protocol';
  */
 export type EventKeys = { events: string[]; errors: string[]; thirdParty?: string[] };
 
-/** Whose requests a failure is: the app's backend (local, or `apiUrl`'s host), a host to leave out, or anyone else's. */
-export type ErrorHosts = { own?: string[]; ignore?: string[] };
+/**
+ * Whose requests a failure is: the app's backend (local, or `apiUrl`'s host), a host to leave out, or anyone else's.
+ * `offline`: the target reaches only this machine (FastSim), so another host's request that got no answer is how it
+ * works there, not an error.
+ */
+export type ErrorHosts = { own?: string[]; ignore?: string[]; offline?: boolean };
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|10\.0\.2\.2|10\.0\.3\.2)$/;
 
@@ -62,6 +66,27 @@ const pathOf = (url: string) => {
   }
 };
 
+const unanswered = (r: { status?: number }) => !r.status;
+
+/**
+ * On a target with no network, the hosts other than the app's backend whose requests got no answer, and in how many
+ * of the cases: said once for the run, where each case would otherwise name them.
+ */
+export const offlineHosts = (cases: Pick<RunCase, 'steps'>[], hosts: ErrorHosts = {}): { hosts: string[]; cases: number } => {
+  const met = new Set<string>();
+  let count = 0;
+  for (const c of cases) {
+    const here = c.steps
+      .flatMap((step) => step.requests ?? [])
+      .filter(unanswered)
+      .map((r) => hostOf(r.url))
+      .filter((host): host is string => !!host && !LOCAL.test(host) && !listed(host, hosts.own) && !listed(host, hosts.ignore));
+    if (here.length) count += 1;
+    for (const host of here) met.add(host);
+  }
+  return { hosts: [...met].sort(), cases: count };
+};
+
 export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): EventKeys => {
   const events = new Set<string>();
   const errors = new Set<string>();
@@ -79,7 +104,7 @@ export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): Event
       const host = hostOf(r.url);
       if (host && listed(host, hosts.ignore)) continue;
       if (!host || LOCAL.test(host) || listed(host, hosts.own)) errors.add(`${r.method} ${steady(pathOf(r.url))} failed: ${failed}`);
-      else thirdParty.add(`${r.method} ${host}${steady(pathOf(r.url))} failed: ${failed}`);
+      else if (!(hosts.offline && unanswered(r))) thirdParty.add(`${r.method} ${host}${steady(pathOf(r.url))} failed: ${failed}`);
     }
     for (const b of step.backend ?? []) if (b.error) errors.add(`backend: ${steady(b.name)}`);
   }

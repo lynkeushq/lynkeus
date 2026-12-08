@@ -43,7 +43,7 @@ import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
-import { compareWithLastPass, describeEventChanges, describeFlapping } from '../knowledge/eventChanges.js';
+import { compareWithLastPass, describeEventChanges, describeFlapping, type ErrorHosts, offlineHosts } from '../knowledge/eventChanges.js';
 import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
@@ -967,6 +967,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Each case's last attempt as the run folder keeps it, to compare with its last pass.
   const lastLines = new Map<string, RunCase>();
   let eventChanges: RunEventChange[] = [];
+  // Whose failed requests count as errors: on FastSim, which reaches only this machine, another host's unanswered is none.
+  const errorHosts = (target: string | undefined): ErrorHosts => ({
+    own: backendHosts(ctx.config.apiUrl),
+    ignore: ctx.config.cases?.ignoreErrorHosts,
+    ...(target?.startsWith('fastsim') ? { offline: true } : {}),
+  });
+  let offlineNote: string | undefined;
   const flapped = new Map<string, number>();
   // A line the report cannot take (a frame named outside the run folder) leaves the whole upload to the end, not the run.
   const addLive = (line: Parameters<LiveRun['add']>[0]) => {
@@ -1634,9 +1641,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           target,
           [...lastLines.values()],
           { at: out.current.startedAt, commit: out.current.git?.commit },
-          { own: backendHosts(ctx.config.apiUrl), ignore: ctx.config.cases?.ignoreErrorHosts },
+          errorHosts(target),
           flapped,
         );
+      if (target?.startsWith('fastsim')) {
+        const off = offlineHosts([...lastLines.values()], errorHosts(target));
+        if (off.hosts.length)
+          offlineNote = `· ${off.cases} case${off.cases === 1 ? '' : 's'} asked hosts off this machine, which FastSim does not reach by design (${off.hosts.slice(0, 4).join(', ')}${off.hosts.length > 4 ? ` and ${off.hosts.length - 4} more` : ''}): not counted as new errors; mock one (app.mock) where a screen needs its answer`;
+      }
       out.finish({
         platform: seen?.platform,
         native: seen?.native,
@@ -1763,6 +1775,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     }),
     ...describeEventChanges(eventChanges.filter((c) => freshChanges.some((f) => f.id === c.id))),
     ...describeFlapping(flapped),
+    ...(offlineNote ? [offlineNote] : []),
     ...(knownChanges.length
       ? [
           `· ${knownChanges.length} event change(s) said in earlier runs hold again (${knownChanges
