@@ -138,6 +138,7 @@
 
 ### Fixed
 
+- `case coverage` (and `case impact`) no longer counts a screen named only in a macro's conditional block (`when`, `unless`, `on`) as touched by every case that calls the macro: such a screen counts for a case only when its last passing run went through it. A sign-in macro's branch for switching users made its screens look covered by nearly every case.
 - `app.wait: { request }` and `app.see: { request }` read a `?` part as query parameters the request must hold, in any order and among others (`GET /api/rates?to=USD`, `to=*` for any value). Such a step used to compare the query with the request's path and never matched.
 - `why --run <folder>` (`run` over MCP) heads its answer with the lane of that run, read from the folder's `run.json` or its name (`[FastSim Android]` for a `fastsim-android` folder), not with the lane of the app attached now; `--on` finds a target's own folder too, and a folder outside the project is named whole instead of as a climb of `../`.
 - `case coverage`'s macro hint no longer offers a macro that reads an alias each case makes in its own setup (`{{p.phone_national}}`) as if the macro had it: the alias is a parameter of the same name (`- app.createGoogle: { p: p }`, with `{{param.p.phone_national}}` in the steps), an alias handed to another macro included. The macro is named after what its steps do: the last press that signs in, signs up or creates something, else the screen they stop on (`app.goToHomeMain` only when nothing moves on from it), else that screen and the last press.

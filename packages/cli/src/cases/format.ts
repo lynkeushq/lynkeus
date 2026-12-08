@@ -10,7 +10,13 @@ import fs from 'node:fs';
 import { isMap, isSeq, parse, parseDocument } from 'yaml';
 
 export type StepValue = string | number | boolean | null | Record<string, unknown> | unknown[];
-export type Step = { verb: string; value: StepValue; on?: string };
+export type Step = {
+  verb: string;
+  value: StepValue;
+  on?: string;
+  /** Opened from a macro's `do` block under `when`, `unless` or `on`: a step a case may run, not one it always runs. */
+  branch?: true;
+};
 
 export type Case = {
   file: string;
@@ -235,7 +241,8 @@ export const fillParams = (value: unknown, given: Record<string, unknown>): unkn
 
 /**
  * Steps with every macro opened into the steps it stands for, through macros that call macros, `{{param.*}}` filled with
- * what the caller passed. Every `do` block counts, whatever its `when`/`unless`/`on`: what a case may run, not what one run did.
+ * what the caller passed. Every `do` block counts, whatever its `when`/`unless`/`on`: what a case may run, not what one run did;
+ * the steps of such a block are marked `branch`.
  */
 export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = {}, within: string[] = []): Step[] =>
   steps.flatMap((step) => {
@@ -243,18 +250,19 @@ export const expandMacros = (steps: Step[], macros: Record<string, unknown[]> = 
     if (!body || within.includes(step.verb)) return [step];
     const given = step.value && typeof step.value === 'object' && !Array.isArray(step.value) ? (step.value as Record<string, unknown>) : { value: step.value };
     // A block's `on` stays on its steps, joined with the macro step's own as blockSteps joins nested blocks.
-    const open = (raw: unknown, outer?: string): { raw: unknown; on?: string }[] => {
+    const open = (raw: unknown, outer?: string, branch = false): { raw: unknown; on?: string; branch: boolean }[] => {
       const entry = raw as Record<string, unknown> | null;
-      if (!entry || typeof entry !== 'object' || !('do' in entry)) return [{ raw, on: outer }];
+      if (!entry || typeof entry !== 'object' || !('do' in entry)) return [{ raw, on: outer, branch }];
       const on = typeof entry.on === 'string' ? (outer ? `${outer}&${entry.on}` : entry.on) : outer;
-      return (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap((d) => open(d, on));
+      const conditional = branch || 'when' in entry || 'unless' in entry || 'on' in entry;
+      return (Array.isArray(entry.do) ? entry.do : [entry.do]).flatMap((d) => open(d, on, conditional));
     };
     const inner = body.flatMap((raw) => {
-      return open(raw, step.on).flatMap((item) => {
+      return open(raw, step.on, !!step.branch).flatMap((item) => {
         try {
           const sub = stepOf(item.raw);
           const on = [item.on, sub.on].filter(Boolean).join('&');
-          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(on ? { on } : {}) }];
+          return [{ ...sub, value: fillParams(sub.value, given) as StepValue, ...(on ? { on } : {}), ...(item.branch ? { branch: true as const } : {}) }];
         } catch {
           return [];
         }
