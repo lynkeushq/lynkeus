@@ -506,6 +506,8 @@ Algunas opciones tienen un nombre alternativo, más claro dentro de un caso:
 
 `app.mock` responde una petición antes de que llegue a la red. La ruta se escribe `MÉTODO /ruta`; sin método coincide con cualquiera, y se compara por contenido (con `^` al principio, como expresión regular).
 
+`app.mock` responde peticiones HTTP, las que la app manda con `fetch` o `XMLHttpRequest`. Un WebSocket no es una de ellas, así que una regla para el endpoint de un socket (el `/cable` de Action Cable, la URL de Socket.IO o de una suscripción GraphQL) nunca coincide. En un dispositivo y en FastSim el socket llega a su servidor; el host headless deja todos los sockets en silencio, abiertos y sin mensajes. Si una regla no coincide nunca y la app depende de un cliente de WebSocket, la advertencia lo dice. Para probar lo que un socket mandaría, mockea las peticiones HTTP de la pantalla o deja ese estado en el backend.
+
 Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con el JSON que respondió antes de que la app lo lea. Sirve para cambiar un campo de una respuesta real sin escribirla entera:
 
 ```yaml

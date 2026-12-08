@@ -100,7 +100,7 @@ the server (a route that starts with \`^\` is a regular expression, \`GET ^/path
 lost, as a dropped connection would. \`patch: { "can_serve": "no" }\` lets the
 request reach the server and merges that object into the JSON body of its
 answer; \`remove: [user, data.items.0]\` deletes those paths from it (a
-null in a patch sets null). \`times\` (1 or more) limits how many requests
+null in a patch sets null). Mocks answer HTTP only, never a WebSocket. \`times\` (1 or more) limits how many requests
 it answers; leave it out for no limit. A request a mock answered is marked
 \`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result

@@ -557,7 +557,9 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 ### Mocked answers
 
-`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`.
+`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`, `remove`.
+
+It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so. To test what a socket would push, mock the HTTP requests the screen makes, or put the state in the backend.
 
 A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
 

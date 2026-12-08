@@ -124,6 +124,7 @@
 
 ### Changed
 
+- A mock rule that never matched, in an app that depends on a WebSocket client (Action Cable, Socket.IO, GraphQL subscriptions, SignalR, Pusher, Phoenix, Centrifugo), says that `app.mock` answers HTTP requests only and cannot answer a socket, when no HTTP request fits the rule. The case format reference says so too.
 - A request check with `absent: true` that passes while the app made that request earlier in the case, before the action the check counts from, warns and names the earlier request: it checked only what the last action caused. `app.requests: mark` before the screen opens checks the whole visit.
 - Concurrent runs no longer bundle one FastSim bundle folder at once: the first takes a lock beside it (`<folder>.bundling`) while it checks and bundles, and a second run says another run is bundling, waits for it and runs on its bundle. Four runs that each found the bundle stale bundled together (about 260 s each) and Metro's cache clashed (`ENOTEMPTY … .metro-tmp`), so runs could not start. A lock whose process is gone is taken over.
 - Within one session (an MCP server, a CLI session) a reason a failure gives, the run's native values list, the line about third-party hosts a host with no network got no answer from, and the run's note about them are said in full once, `verbose` or not; after that each is one line (`· said earlier in this session, left out: …`) or left out. `verbose` still gives the whole screen and every request.

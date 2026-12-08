@@ -40,3 +40,20 @@ export const nativeHttpNote = (clients: string[]): string | undefined =>
   clients.length
     ? `this app depends on ${clients.join(', ')}, a native HTTP client: requests it sends leave from native code; lynkeus-agent 0.7.7 and later sees those of a client whose module name says HTTP, or that cases.nativeHttp names (marked "via" their module), earlier agents none, and app.mock answers them once cases.nativeHttp gives the shape of the client's answer`
     : undefined;
+
+// Clients that talk to their server over a WebSocket (Action Cable, Socket.IO, GraphQL subscriptions, SignalR, Pusher,
+// Phoenix channels, Centrifugo), whose endpoint a case may try to mock as if it were an HTTP route.
+const WEBSOCKET =
+  /^(@rails\/actioncable|actioncable|@anycable\/.+|socket\.io-client|graphql-ws|subscriptions-transport-ws|@microsoft\/signalr|pusher-js|@pusher\/.+|phoenix|centrifuge|reconnecting-websocket|partysocket|@supabase\/realtime-js)$/;
+
+/** The WebSocket clients the app depends on, by package name. */
+export const websocketClients = (root: string): string[] => {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    return Object.keys(manifest.dependencies ?? {}).filter((name) => WEBSOCKET.test(name));
+  } catch {
+    return [];
+  }
+};

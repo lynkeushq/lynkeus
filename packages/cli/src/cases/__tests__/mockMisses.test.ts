@@ -78,3 +78,17 @@ test('the part that differs is named: the method, a host in the rule, or the pat
   );
   assert.equal(describeMockMiss('mock rule GET /feed', { method: 'GET', path: '/feed' }, [], { from: 1 }), 'mock rule GET /feed never matched');
 });
+
+test('a rule no HTTP request fits, in an app that keeps a WebSocket, says app.mock cannot answer a socket', () => {
+  const rule = { method: 'GET', path: '/api/cable' };
+  const requests = [sent(3, 'GET', 'http://localhost/api/home')];
+  const miss = describeMockMiss('mock rule GET /api/cable', rule, requests, { from: 1 }, ['@rails/actioncable']);
+  assert.match(miss, /^mock rule GET \/api\/cable never matched; GET \/api\/home went to the network/);
+  assert.match(miss, /If it is a WebSocket endpoint \(this app depends on @rails\/actioncable, which talks over one\), app\.mock cannot answer it/);
+  // A request that fits the rule's path explains the miss on its own; an app with no socket client gets no such note.
+  assert.doesNotMatch(
+    describeMockMiss('mock rule GET /api/home', { method: 'GET', path: '/api/home' }, requests, { from: 5 }, ['@rails/actioncable']),
+    /WebSocket/,
+  );
+  assert.doesNotMatch(describeMockMiss('mock rule GET /api/cable', rule, requests, { from: 1 }), /WebSocket/);
+});

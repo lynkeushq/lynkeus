@@ -47,7 +47,7 @@ import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../t
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
-import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
+import { nativeHttpClients, nativeHttpNote, websocketClients } from '../knowledge/nativeHttp.js';
 import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
@@ -4029,7 +4029,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             (r) => r.requests,
             () => [],
           );
-    return [...idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule)))), ...unchanged];
+    const sockets = websocketClients(base.root);
+    return [...idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule)), sockets)), ...unchanged];
   };
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
