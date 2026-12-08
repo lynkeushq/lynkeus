@@ -211,14 +211,14 @@ export const argvFor = (c: Command, given: Record<string, unknown>): string[] =>
 // a test for this" need nothing more from the person asking.
 export const INSTRUCTIONS = `Lynkeus drives a React Native app (bare or Expo) by what is on its screen, through lynkeus-agent inside it, and runs cases: markdown files of readable steps.
 
-Prefer the one-call jobs to driving builds, Metro and devices through your shell: setup connects an app from scratch (init, the device, Metro, the development build, launch, attach, status; safe to re-run), case_run with on: targets and brief runs a suite on the project's targets, evidence runs it with frames, film and report.html. Each answers a few lines and keeps its logs in files: open one only when the answer points at it. If your client can run a task in a separate context, give it the one-call jobs and keep only their summaries. In a project you do not know, call status first. With no device: headless_init, headless_doctor, then case_run with host (the backend must be local: apiUrl in lynkeus.config.json).
+Prefer the one-call jobs to driving builds, Metro and devices through your shell: setup connects an app from scratch (init, device, Metro, development build, launch, attach, status; safe to re-run), case_run with on: targets and brief runs a suite on the project's targets, evidence runs it with frames, film and report.html. Each answers a few lines and keeps its logs in files: open one only when the answer points at it. If your client can run a task in a separate context, give it the one-call jobs and keep only their summaries. In a project you do not know, call status first. With no device: headless_init, headless_doctor, then case_run with host (the backend must be local: apiUrl in lynkeus.config.json).
 
 To write cases, spend tokens in this order and stop as soon as you know enough:
 1. case_coverage: the app's screens, which no case reaches yet and, when coverage is low, the cheapest to cover next.
 2. case_new with the screen: a draft with the way there (an existing case's steps when one reaches it), the backend setup to pick from and the checks left to write. Keep the way it offers; steps several cases open with belong in a macro (case_coverage names it). On the screen already, case_here drafts from what is shown; map_plan answers the way between two screens.
 3. No known way to the screen: crawl from the nearest one.
 4. Only then drive the app (press, type, wait; press with settle: true answers with the settled screen) and call screen to fill what the draft could not know. Prefer testIDs (#id) over texts. Read the app's source only for what the screen cannot tell.
-5. Write the case as a markdown file in the cases folder (case_init writes it once, with a README.md of the format) and run it with case_run. A failed step comes back with its error and screen; why explains it. Fix the case or report the app's bug, never weaken the check.
+5. Write the case as a markdown file in the cases folder (case_init writes it once, with a README.md of the format) and run it with case_run. A failed step returns its error and screen; why explains it. To see a screen mid-case, add an app.dump step, not a failing check. Fix the case or report the app's bug, never weaken the check.
 6. A case is done when one case_run with on: targets passes it on the project's targets (cases.targets in lynkeus.config.json; a case's own targets: frontmatter overrides them). Run nowhere else. If the project declares none, ask the person which targets matter (status proposes a value). Write it where it is cheapest among them.
 Asked to cover an app, repeat case_coverage and write cases until only screens needing data or backend state you cannot produce remain (guide coverage: how to produce it); name those. Named flows are a start, not the end. smoke checks every screen opens in one run; record start/stop turns a flow you drive into a case.
 
@@ -234,7 +234,7 @@ React Native's LogBox over the app (a development build) is named in the failure
 
 Lynkeus FastSim is optional and enabled by Lynkeus for specific organizations: use it only when the person asks or their organization already has it. When the service refuses (not enabled for the organization, no key), tell the person what it said (to ask for FastSim, they write to admin@lynkeus.io) and carry on with headless or a device; never retry with other credentials.
 
-Asked what Lynkeus can do, or whether it can do something, answer from guide capabilities (one short call), not from memory.
+Asked what Lynkeus can do, answer from guide capabilities, not from memory.
 
 Everything else is in the guide tool: a topic lists its sections, topic and section answer one. Read a section when the task reaches it, not up front. Topics: capabilities, cases (format, text matching, steps, app commands, macros, on: blocks, interruptions, mocks, app.relaunch), coverage, targets (cases.targets, on: targets, headless, FastSim, jobs), evidence (out, film, report.html, sharing, reading a failure), ci, determinism, troubleshooting. Clients that load Agent Skills have the same text as the Lynkeus skill.`;
 
