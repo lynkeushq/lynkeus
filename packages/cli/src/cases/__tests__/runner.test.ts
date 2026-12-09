@@ -2666,6 +2666,28 @@ test("a press's timeoutMs bounds every wait for its target, the scrolls included
 test('a step that spends more than a few seconds finding its target is warned about', () => {
   assert.equal(slowTargetNote({ step: 'app.press #go', phases: { target: 2900 } }), undefined);
   assert.match(slowTargetNote({ step: 'app.press 390,450', phases: { target: 20937, action: 282 } }) ?? '', /^app\.press 390,450: 20\.9 s finding its target/);
+  assert.match(
+    slowTargetNote({ step: 'app.type #pin', phases: { target: 5000 } }, 'stayed inert (a view over it takes no touches)') ?? '',
+    /^app\.type #pin: 5\.0 s finding its target, which stayed inert \(a view over it takes no touches\) until its wait ran out/,
+  );
+});
+
+test('app.type does not wait on a field drawn under views of its own (inert), which takes keys all the same', async () => {
+  const c = parseCase('---\nid: code\n---\nsteps:\n  - app.type: { text: "123456", target: "#code-input" }\n', 'code.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  const input = { i: 2, kind: 'input', testId: 'code-input', enabled: true, focused: true, hidden: 'inert', depth: 0, frame: { x: 0, y: 90, w: 100, h: 40 } };
+  device.server.call = (async (method: string) => (method === 'find' ? input : null)) as never;
+  // As the agent does: a wait for an inert target runs its whole timeout.
+  device.waitFor = (async (p: { timeoutMs?: number }) => {
+    await new Promise((r) => setTimeout(r, p.timeoutMs ?? 5000));
+    throw new Error('Timed out waiting for {"testId":"code-input"}: it is in the tree but inert');
+  }) as never;
+  (device as unknown as { type: () => Promise<unknown> }).type = async () => ({});
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.ok((report.steps[0]?.phases?.target ?? 0) < 500, `target phase ${report.steps[0]?.phases?.target} ms`);
+  assert.equal(report.warnings, undefined);
 });
 
 test('a run that asked for frames says which steps the host left without one', async () => {

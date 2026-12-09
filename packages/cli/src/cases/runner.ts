@@ -481,10 +481,14 @@ const SLOW_STEP_MS = 500;
 // usually a target that is never listed or never clear (a point on an overlay, a control the keyboard covers).
 export const SLOW_TARGET_MS = 3000;
 
-/** The warning for a step whose target took long to find, or undefined. */
-export const slowTargetNote = (step: Pick<StepReport, 'step' | 'phases'>): string | undefined => {
+/**
+ * The warning for a step whose target took long to find, or undefined. `because` is the condition it was still waiting
+ * on when its wait ran out (`it stayed inert`), when the step knows it.
+ */
+export const slowTargetNote = (step: Pick<StepReport, 'step' | 'phases'>, because?: string): string | undefined => {
   const ms = step.phases?.target ?? 0;
   if (ms <= SLOW_TARGET_MS) return undefined;
+  if (because) return `${step.step}: ${(ms / 1000).toFixed(1)} s finding its target, which ${because} until its wait ran out, and then the step went on; a shorter timeoutMs makes it fast`;
   return `${step.step}: ${(ms / 1000).toFixed(1)} s finding its target (listed, in the window, clear and still); a testID or a shorter timeoutMs makes it fast, a target that never clears is said by \`guide evidence slow-step\``;
 };
 
@@ -1623,6 +1627,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
   let noEffect: { n: number; step: string } | undefined;
+  // What a step's target was still short of when the step's own wait for it ran out (`stayed inert`), for its slow note.
+  let slowBecause: string | undefined;
   // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
   let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; retried?: boolean } | undefined;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
@@ -2938,7 +2944,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const field = name === 'type' && params ? targetIn(params) : undefined;
         if (field)
           await timed('target', async () => {
-            await d.waitFor({ target: field, timeoutMs: typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000 }).catch(() => undefined);
+            // A field takes keys once it is listed: one drawn under views of its own (a code input behind its digit
+            // boxes) reads as inert, and a tap first is the type command's. Only a field not listed yet is waited for.
+            const until = Date.now() + (typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000);
+            let seen: Element | null = null;
+            for (;;) {
+              seen = (await d.server.call('find', field).catch(() => null)) as Element | null;
+              if (seen && (seen.kind === 'input' || seen.focused || (seen.hidden !== 'inert' && !seen.hidden))) break;
+              if (Date.now() >= until) {
+                slowBecause = seen ? `stayed ${seen.hidden === 'inert' ? 'inert (a view over it takes no touches)' : `hidden (${seen.hidden})`}` : 'was never listed';
+                break;
+              }
+              await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => sleep(100));
+            }
             // A device's field may still be sliding in with its screen; a host's is where it will be once it is listed.
             if (helloOf(d)?.native) await d.idle({ quietMs: 100, timeoutMs: 800 }).catch(() => undefined);
           });
@@ -4240,6 +4258,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     const t0 = Date.now();
     phases = {};
+    slowBecause = undefined;
     const place = {
       index,
       steps: todo.length,
@@ -4317,7 +4336,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const ms = Date.now() - t0;
       const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms, ...phased(phases, ms) };
       steps.push(done);
-      const slow = slowTargetNote(done);
+      const slow = slowTargetNote(done, slowBecause);
       if (slow) warn(slow);
       log(`  ${outcome === 'skipped' ? '⏭️' : '✅'} ${text}  (${Date.now() - t0}ms${phaseNote(done)})`);
       ended(done.status);
