@@ -103,6 +103,10 @@ export type Screen = {
         frame: Frame;
     };
     logbox?: LogBoxShown;
+    sheet?: {
+        kind: string;
+        at: number;
+    };
     costMs: number;
 };
 export type LogBoxEntry = {
@@ -259,6 +263,8 @@ export type CoreMethods = {
             element?: Element;
             mode: 'native' | 'js';
             opened?: string;
+            sheet?: string;
+            at?: number;
             moved?: {
                 from: Frame;
                 to: Frame;
