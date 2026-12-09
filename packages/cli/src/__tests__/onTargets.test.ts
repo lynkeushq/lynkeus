@@ -946,7 +946,7 @@ test('cases grouped as failing alike name each screen they failed on, not the fi
 });
 
 test('a device condition that held on no target of a run with a host of its platform is said once, with what to write', () => {
-  const ran = [
+  const ran: Parameters<typeof skippedEverywhere>[0] = [
     { label: 'fastsim:ios', reports: [{ id: 'card', onSkipped: { ios: 2, android: 1 } }, { id: 'pay', onSkipped: { ios: 1 }, onHeld: ['fastsim'] }] },
     { label: 'fastsim:android', reports: [{ id: 'card', onSkipped: { ios: 2 }, onHeld: ['android'] }] },
   ];

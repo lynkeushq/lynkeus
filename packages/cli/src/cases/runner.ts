@@ -2007,15 +2007,28 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const shared = carriers.length;
       const reads = text !== undefined || typeof params.enabled === 'boolean' || wanted !== undefined;
       const holds = params.contains === true ? says : saysAll;
+      const textIn = (e: Element) => text !== undefined && (holds(e, text) || elements.some((c) => c.parent === e.i && holds(c, text)));
+      // With a text, the carrier that says it is the one meant (a list's rows share a testID): read that one.
+      const saying = shared > 1 && params.absent !== true && text !== undefined ? carriers.find((e) => !unseen(e) && textIn(e)) : undefined;
       const found =
-        shared > 1 && params.absent !== true ? (carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
+        shared > 1 && params.absent !== true
+          ? (saying ?? carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first)
+          : first;
       const place = Math.max(
         0,
         carriers.findIndex((e) => e.i === found.i),
       );
       const which = place > 0 ? `the first in view (nth: ${place})` : 'the first';
-      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)` : '';
-      if (id !== undefined && shared > 1 && reads && params.absent !== true && !saidShared.has(id)) {
+      const sharedNote =
+        shared > 1
+          ? text !== undefined && params.absent !== true
+            ? ` (${shared} elements carry testID ${id} and none in view says it; they say ${carriers
+                .slice(0, 3)
+                .map((e) => JSON.stringify(textOf(e)))
+                .join(', ')}${shared > 3 ? ' …' : ''})`
+            : ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)`
+          : '';
+      if (id !== undefined && shared > 1 && reads && params.absent !== true && !saying && !saidShared.has(id)) {
         saidShared.add(id);
         warn(`app.see #${id}: ${shared} elements carry this testID and the check read ${which}; \`nth\` picks another (nth: 1 is the second)`);
       }

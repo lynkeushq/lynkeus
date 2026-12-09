@@ -2906,7 +2906,7 @@ test('app.dump prints the screen and the requests since the last dump, and the c
   ]);
 });
 
-test('app.see on a testID several elements carry says it read the first, and nth reads another', async () => {
+test('app.see on a testID several elements carry reads the one that says the text, and says what they say when none does', async () => {
   const row = (i: number, text: string) => ({ i, kind: 'text', testId: 'row', text, enabled: true, depth: 0, frame: { x: 0, y: 50 * i, w: 200, h: 20 } });
   const elements = [row(0, 'Alpha'), row(1, 'Beta')];
   const device = {
@@ -2927,13 +2927,16 @@ test('app.see on a testID several elements carry says it read the first, and nth
   const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
   const first = await run('app.see: { testId: row, text: Alpha }');
   assert.equal(first.result, 'passed');
-  assert.deepEqual(first.warnings, ['app.see #row: 2 elements carry this testID and the check read the first; `nth` picks another (nth: 1 is the second)']);
+  assert.equal(first.warnings, undefined);
   const second = await run('app.see: { testId: row, text: Beta, timeoutMs: 100 }');
-  assert.equal(second.result, 'failed');
-  assert.match(
-    second.steps[0]!.error!,
-    /says "Alpha", not "Beta" \(2 elements carry testID row and this read the first: `nth: 1` reads the second, counted from 0\)/,
-  );
+  assert.equal(second.result, 'passed', second.steps[0]!.error);
+  assert.equal(second.warnings, undefined);
+  const none = await run('app.see: { testId: row, text: Gamma, timeoutMs: 100 }');
+  assert.equal(none.result, 'failed');
+  assert.match(none.steps[0]!.error!, /says "Alpha", not "Gamma" \(2 elements carry testID row and none in view says it; they say "Alpha", "Beta"\)/);
+  // With no text to tell them apart, the check reads the first and says so.
+  const enabled = await run('app.see: { testId: row, enabled: true }');
+  assert.deepEqual(enabled.warnings, ['app.see #row: 2 elements carry this testID and the check read the first; `nth` picks another (nth: 1 is the second)']);
   const nth = await run('app.see: { testId: row, text: Beta, nth: 1 }');
   assert.equal(nth.result, 'passed', nth.steps[0]!.error);
   assert.equal(nth.warnings, undefined);
@@ -3655,7 +3658,7 @@ test('a text of anyOf that matched only part of a label passes with a warning, a
   ]);
 });
 
-test('app.see on a testID several elements carry reads the first one in view, not one find answered from outside it', async () => {
+test('app.see on a testID several elements carry reads one in view, not one find answered from outside it', async () => {
   const like = (i: number, text: string, y: number) => ({
     i,
     kind: 'button',
@@ -3688,7 +3691,15 @@ test('app.see on a testID several elements carry reads the first one in view, no
     fixtures,
   });
   assert.equal(report.result, 'passed', report.steps[0]!.error);
-  assert.deepEqual(report.warnings, [
+  // The one in view says the text: read, with nothing to warn about.
+  assert.equal(report.warnings, undefined);
+  // Nothing to tell them apart by: the first in view is read, and named.
+  const state = await runCase(parseCase('---\nid: likes\n---\nsteps:\n  - app.see: { testId: like, enabled: true, scroll: false }\n', 'likes.md'), {
+    base,
+    config,
+    fixtures,
+  });
+  assert.deepEqual(state.warnings, [
     'app.see #like: 2 elements carry this testID and the check read the first in view (nth: 1); `nth` picks another (nth: 1 is the second)',
   ]);
 });
