@@ -595,3 +595,48 @@ test('a testID a few edits from the one sought is said as renamed first, and an 
   const other = explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'withdraw-sheet' }, logs: [{ level: 'error', text: 'TypeError: x' }] });
   assert.ok(rules(other).includes('app-error'), rules(other).join(', '));
 });
+
+test('the last command that failed is neither the failure restated nor one tried on an earlier screen', () => {
+  const s = screen([el({}, 0)], 'Home.Main');
+  const touch: TraceEvent = { seq: 2, t: 20, kind: 'touch', x: 1, y: 1 };
+  const arrived: TraceEvent = { seq: 3, t: 25, kind: 'route', route: 'Home.Main', path: ['Home.Main'] };
+  // An optional step's wait that timed out before the press that brought the app to this screen.
+  const before: TraceEvent = { seq: 1, t: 10, kind: 'command', method: 'waitFor', ms: 1, error: 'Timed out waiting for Promo.Sheet' };
+  // The failing step's own wait.
+  const own: TraceEvent = { seq: 4, t: 30, kind: 'command', method: 'waitFor', ms: 1, error: 'Timed out waiting for Card.Intro  (on Home.Main)' };
+  const failed = { screen: s, requests: [req(200, 'http://x/api/home')], inFlight: 0, target: { route: 'Card.Intro' } };
+  assert.ok(!rules(explain({ ...failed, trace: [before, touch, arrived, own] })).includes('last-error'));
+  const here: TraceEvent = { seq: 5, t: 28, kind: 'command', method: 'press', ms: 1, error: 'No element matches #card-button' };
+  assert.match(
+    explain({ ...failed, trace: [before, touch, arrived, here, own] }).find((f) => f.rule === 'last-error')?.message ?? '',
+    /press: No element matches #card-button/,
+  );
+});
+
+test("a case's step that looked for nothing (a request wait, an absent check) blames no optional step of an earlier screen", () => {
+  const s = screen([el({}, 0)], 'Profile.Main');
+  const optional: TraceEvent = {
+    seq: 1,
+    t: 10,
+    kind: 'command',
+    method: 'waitFor',
+    ms: 1,
+    error: 'Timed out waiting for {"testId":"numpad-1-button"} (on Home.Main)',
+  };
+  const touch: TraceEvent = { seq: 2, t: 20, kind: 'touch', x: 1, y: 1 };
+  const arrived: TraceEvent = { seq: 3, t: 25, kind: 'route', route: 'Profile.Main', path: ['Profile.Main'] };
+  const failed = { screen: s, requests: [req(200, 'http://x/api/profile')], inFlight: 0, trace: [optional, touch, arrived] };
+  assert.ok(!rules(explain({ ...failed, inCase: true })).includes('last-error'));
+  // A bare why after a command still names the last one that failed, wherever it was.
+  assert.ok(rules(explain(failed)).includes('last-error'));
+});
+
+test('a refusal is not said beside a testID the app renamed, which explains the miss alone', () => {
+  const s = screen([el({ testId: 'activity-button', text: 'Transactions' }, 0), el({ testId: 'card-button', text: 'Get card' }, 1)], 'Home.Main');
+  const found = explain({ screen: s, requests: [req(403, 'http://x/api/transfer/quote')], inFlight: 0, target: { testId: 'activities-button' } });
+  assert.deepEqual(rules(found), ['renamed-id']);
+  // Beside an amount the screen shows in its place, the data may be the cause: the refusal is still said.
+  const amount = screen([el({ testId: 'balance', text: '$50.00001729' }, 0)], 'Home.Main');
+  const near = explain({ screen: amount, requests: [req(403, 'http://x/api/membership/enrollment')], inFlight: 0, target: { text: '$500' } });
+  assert.ok(rules(near).includes('request-refused'), rules(near).join(', '));
+});

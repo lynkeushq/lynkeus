@@ -197,6 +197,8 @@ A step that names nothing to press fails with `app.press needs a target`.
 
 While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first. Any other press the app did not answer at all, with no render and no request in the second after it, is a warning too (`app.press #withdraw changed nothing: …`): the app may have ignored a touch that came mid-transition, or the control does nothing yet. The step still passes, since a press whose effect is native only (a haptic, a share sheet) renders nothing either, but a failure in the next step names that press first.
 
+A press can still be lost on a screen that keeps re-rendering (a balance that ticks, a refetch when a screen comes back). When the `app.wait` for a route right after a press times out, and since that press the app went to no screen and sent no request other than a `GET`, Lynkeus presses the same target once more and waits again. If that reaches the route, the case passes with a warning naming the lost press; if not, the error says the press changed nothing. Wait for such a screen to settle before pressing (`app.idle`, or `app.wait` for its last element).
+
 ### `app.type`
 
 Types text. With a `target`, the step waits for the field to be there and taps it first.
@@ -218,6 +220,8 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 | `timeoutMs` | number (ms) | `5000` | With a target: how long the field may take to arrive. A field that mounts a moment after its screen, such as a code input, takes what is typed only once it is there. Since 0.3.0; before, the step refused it with `type has no timeoutMs`. |
 
 The target must be a text field, or hold one. A PIN or amount keypad the app draws as buttons is not a field: typing on it fails, naming what was found, and nothing is typed. Press its keys instead (`app.press: "1"`, then `"2"`, …).
+
+Without a `target`, the keys go to the field that has the focus. When no field has it (a failed attempt took it away, say) and nothing on screen changes, the step fails with `nothing was typed: no field had the focus`, instead of passing with the field unchanged. The same holds for a target field drawn under another view (listed as `~inert`), which the step does not tap: press the view drawn over it first, or name a field that takes a tap.
 
 If the field ends up under the software keyboard, a step that looks for something below it fails with `the software keyboard is up … and is over it`. Close it with `app.call: { command: dismissKeyboard }`, or press something outside the field, before the next step looks there.
 
@@ -296,7 +300,7 @@ no 2xx GET /api/cards within 10000 ms; GET /api/cards answered 200 before the ac
 When no request the app made matches the pattern at all, the error names the closest ones it did make, so a typo or a different path shows at once (`no request the app made matches it, the closest: GET /api/v3/card/42`). A lone `*` stays inside one path segment, so `POST /api/loans*` does not match `POST /api/loans/12/accept`. When a request under the path would match with `**`, the error says that first, with the pattern to write: `` `*` stays in one path segment: POST /api/loans** matches POST /api/loans/12/accept``.
 
 :::caution
-A one-word label that starts with a capital letter, such as `Continue`, is read as a route by `app.wait`. Wait for such a control by its `testID`, or put the text in quotes of its own so that it is always a text: `app.wait: '"Continue"'`. See [Quoted targets](#quoted-targets). When such a wait fails and the app has no route of that name that Lynkeus knows of, but the word (or one close to it) is on screen, the error says so and suggests the quotes; `lynkeus why Continue` says the same.
+A one-word label that starts with a capital letter, such as `Continue`, is read as a route by `app.wait`. Wait for such a control by its `testID`, with the `text` key (`app.wait: { text: Continue }`, which is always a text), or put the text in quotes of its own: `app.wait: '"Continue"'`. See [Quoted targets](#quoted-targets). When such a wait fails and the app has no route of that name that Lynkeus knows of, but the word (or one close to it) is on screen, the error says so and suggests the quotes; `lynkeus why Continue` says the same.
 :::
 
 ### `app.see`
@@ -349,7 +353,7 @@ A key the step does not read is an error, in a run and in a dry run: `app.see: {
 
 A scroll search swipes in a column of the window where neither end lands on a control or a list that scrolls sideways, so a drag is not taken as a tap on a tile. If a search still leaves the screen (another route, or the sheet it searched closed), the step fails there, naming where the app went, with `scroll: false` first so that a short summary keeps it: ``scrolling to look for it left Services.Apps (`scroll: false` keeps the step on it: the step then reads only what is in view, or scroll inside it with app.swipe first); now on TV.Main, so the search stopped there``. `app.press` stops the same way. A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
 
-Several elements may carry one `testID`, such as the rows of a list. A check that reads one of them (`text`, `enabled` or `value` with `testId`) reads the first. The case then warns that several carry it, and a failure says so too: `"#row" says "Alpha", not "Beta" (2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Give `nth` to read another.
+Several elements may carry one `testID`, such as the rows of a list. A check that reads one of them (`text`, `enabled` or `value` with `testId`) reads the first one a person sees: one scrolled out of the window or covered by another view is passed over. The case then warns that several carry it, and a failure says so too: `"#row" says "Alpha", not "Beta" (2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Give `nth` to read another.
 
 ### `app.dump`
 
@@ -403,6 +407,8 @@ Marks a point in the app's requests by hand.
 ```
 
 A `request` condition normally counts only what the app asked for after the previous acting step began. `app.requests` marks further back: the mark holds until a step has looked for a request, so a request made several steps earlier still counts.
+
+The same window holds for `absent: true`: `app.see: { request: "GET /api/membership", absent: true }` after a press says the press caused no such request, not that the screen never made one. A request the screen made as it opened, before the press, is outside the window and the check passes. It passes with a warning that names the earlier request. To check a whole visit, put `app.requests: mark` before the step that opens the screen.
 
 ### `app.call`
 
@@ -551,7 +557,9 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 ### Mocked answers
 
-`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`.
+`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`, `remove`.
+
+It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so. To test what a socket would push, mock the HTTP requests the screen makes, or put the state in the backend.
 
 A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
 
@@ -574,6 +582,15 @@ To change one field of a real answer and keep the rest, patch it. The request re
 ```
 
 Objects merge key by key, so a nested field is reached by nesting. Any other value, a list or `null` included, replaces what was there. The server's status and headers stay. A patch cannot go with `status`, `body`, `delay`, `lost`, `hold` or `release`. The agent applies it inside the app, wherever it runs (a device, FastSim, the headless host), so it needs `lynkeus-agent` 0.7.7 or later; an older agent answers that it predates `mock --patch`. A request a patch changed is marked `patched` in the request log. A patch that matched requests and changed none (the answer was not a JSON object, or a mock had answered it) is a warning after the case, with the reason; one that never matched is reported as any other rule is. Both are said under the case's line in `case run --on`, and a patch that never matched is among the reasons of a failure.
+
+A `null` in a patch sets the field to `null`; it does not take the field away. To take fields out of the answer, list them in `remove`, as dotted paths (a list item by its index). It works with or without a `patch`, and runs after the merge:
+
+```yaml
+- app.mock: { route: "GET /api/session", remove: [user] }
+- app.mock: { route: "GET /api/cart", patch: { coupon: "SPRING" }, remove: [items.0, totals.discount] }
+```
+
+A path the answer does not have is left alone. An answer that is a list at its top takes `remove` alone (`remove: ["0"]` drops its first item); a `patch` cannot merge into a list. `remove` needs an agent that knows it: an older one fails the step, saying it predates `mock --remove`.
 
 To keep a loading state on screen, hold the request, check the screen, then release it:
 

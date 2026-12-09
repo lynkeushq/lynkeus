@@ -47,7 +47,7 @@ import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../t
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
-import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
+import { nativeHttpClients, nativeHttpNote, websocketClients } from '../knowledge/nativeHttp.js';
 import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
@@ -580,9 +580,10 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   const first = positionals[0]?.name;
   for (const alias of ['target', 'request', 'route', 'url', 'state', 'text']) {
     if (first && !(first in given) && alias in given && !positionals.some((p) => p.name === alias) && !(alias in (command.flags ?? {}))) {
-      // A `text:` is text: quoted where bare it would read as an index or milliseconds ("33"), a point or an id. A word
-      // that reads as a route stays one in `app.wait` for React Native, as on main (its runtime's waitTextIsText).
-      given[first] = alias === 'text' && typeof given[alias] === 'string' && !isRoute(given[alias] as string) ? asText(given[alias] as string) : given[alias];
+      // A `text:` is text: quoted where bare it would read as an index or milliseconds ("33"), a point, an id, or a
+      // route (a capitalized word such as "Idioma" is a route when bare).
+      const v = given[alias];
+      given[first] = alias === 'text' && typeof v === 'string' ? (isRoute(v) ? quoteText(v) : asText(v)) : v;
       delete given[alias];
       break;
     }
@@ -1586,6 +1587,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
   let noEffect: { n: number; step: string } | undefined;
+  // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
+  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; retried?: boolean } | undefined;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
@@ -1638,7 +1641,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const listMocks = async (d: Device | undefined): Promise<NetList | undefined> => {
     const [listed, patches] = await Promise.all([
       d?.command('netmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>,
-      caseMocks.some((argv) => argv.includes('--patch'))
+      caseMocks.some((argv) => argv.includes('--patch') || argv.includes('--remove'))
         ? (d?.command('netpatch', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
         : undefined,
     ]);
@@ -1936,32 +1939,44 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (typeof params.enabled === 'boolean' && params.absent !== true && found.enabled !== params.enabled)
         return `${JSON.stringify(target)} is ${found.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}`;
     } else if (target) {
-      const found = (await d.server.call('find', target)) as Element | null;
-      note(found ?? hiddenMatch(screen, target), screen.window, screen.elements);
-      if (!found || (found.hidden && found.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
+      const answered = (await d.server.call('find', target)) as Element | null;
+      note(answered ?? hiddenMatch(screen, target), screen.window, screen.elements);
+      if (!answered || (answered.hidden && answered.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
       // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
-      const listed = elements.find((e) => (found.tag !== undefined ? e.tag === found.tag : e.i === found.i)) ?? found;
+      const first = elements.find((e) => (answered.tag !== undefined ? e.tag === answered.tag : e.i === answered.i)) ?? answered;
+      const listed = first;
       const twin = (e: Element) => (listed.testId ? e.testId === listed.testId : textOf(e) === textOf(listed));
       // `find` may answer the one scrolled away while another like it is in view.
-      const why = params.absent === true && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
+      // So may it answer one scrolled away while another carrying the testID is in view: that one is read below.
+      const sharing = 'testId' in target && target.nth === undefined && elements.filter((e) => e.testId === target.testId).length > 1;
+      const why = (params.absent === true || sharing) && elements.some((e) => twin(e) && !unseen(e)) ? undefined : unseen(listed);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
       if (params.absent !== true && listed.covered && listed.coveredBy !== undefined) coveredSeen(target, listed, screen.elements);
-      // A testID several elements carry (a row's, in a list): the check reads the first, which may not be the one meant.
+      // A testID several elements carry (a row's, in a list): the check reads the first a person sees, not one `find`
+      // answered from outside the window or behind another; it may still not be the one meant, so `nth` names another.
       const id = 'testId' in target && target.nth === undefined ? target.testId : undefined;
-      const shared = id === undefined ? 0 : elements.filter((e) => e.testId === id).length;
-      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read the first: \`nth: 1\` reads the second, counted from 0)` : '';
+      const carriers = id === undefined ? [] : elements.filter((e) => e.testId === id);
+      const shared = carriers.length;
       const reads = text !== undefined || typeof params.enabled === 'boolean' || wanted !== undefined;
-      if (id !== undefined && sharedNote && reads && params.absent !== true && !saidShared.has(id)) {
-        saidShared.add(id);
-        warn(`app.see #${id}: ${shared} elements carry this testID and the check read the first; \`nth\` picks another (nth: 1 is the second)`);
-      }
       const holds = params.contains === true ? says : saysAll;
+      const found =
+        shared > 1 && params.absent !== true ? (carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
+      const place = Math.max(
+        0,
+        carriers.findIndex((e) => e.i === found.i),
+      );
+      const which = place > 0 ? `the first in view (nth: ${place})` : 'the first';
+      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)` : '';
+      if (id !== undefined && shared > 1 && reads && params.absent !== true && !saidShared.has(id)) {
+        saidShared.add(id);
+        warn(`app.see #${id}: ${shared} elements carry this testID and the check read ${which}; \`nth\` picks another (nth: 1 is the second)`);
+      }
       if (text !== undefined && !holds(found, text) && !elements.some((e) => e.parent === found.i && holds(e, text))) {
         const part = params.contains !== true && (says(found, text) || elements.some((e) => e.parent === found.i && says(e, text)));
         return `${JSON.stringify(target)} says ${JSON.stringify(textOf(found))}, not ${JSON.stringify(text)}${part ? ' (a text matches the whole text; `contains: true` checks part of it)' : ''}${sharedNote}`;
       }
-      if (typeof params.enabled === 'boolean' && params.absent !== true && listed.enabled !== params.enabled)
-        return `${JSON.stringify(target)} is ${listed.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}${sharedNote}`;
+      if (typeof params.enabled === 'boolean' && params.absent !== true && found.enabled !== params.enabled)
+        return `${JSON.stringify(target)} is ${found.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}${sharedNote}`;
       if (wanted !== undefined) {
         const field = found.kind === 'input' ? found : elements.find((e) => e.parent === found.i && e.kind === 'input');
         if (!field)
@@ -2142,6 +2157,22 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return ` (inside ${shown}: \`text\` looks inside every text, so a longer one that holds it counts; check what went away by its testId instead)`;
   };
 
+  /**
+   * A request check that it was not made counts from the last action, as every request check does: a request the app
+   * made earlier on the same visit (when the screen opened, before the press) is outside it, and the check passes.
+   */
+  const absentButEarlier = async (wanted: string): Promise<void> => {
+    const d = await device().catch(() => undefined);
+    if (!d || requestsAfter === undefined) return;
+    const earlier = (await d.requests().catch(() => ({ requests: [] as RequestRecord[] }))).requests.filter(
+      (e) => e.id <= requestsAfter! && requestMatches(e, wanted),
+    );
+    const last = earlier.at(-1);
+    if (last)
+      warn(
+        `app.see ${wanted} absent passed, but the app made ${last.method} ${urlPath(last.url)} earlier in the case, before ${markedByHand ? 'the mark' : 'the action before this step'}: a request check counts only what started after that. To check it was never made on this screen, put \`app.requests: mark\` before the screen opens`,
+      );
+  };
   const see = async (value: StepValue): Promise<void> => {
     if (value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Record<string, unknown>).browser === 'string')
       return seeBrowser(value as Record<string, unknown>);
@@ -2161,6 +2192,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     while (true) {
       await interrupted(value);
       const missing = await seen(params);
+      if (absent && missing !== undefined && typeof params.request === 'string') await absentButEarlier(params.request);
       if (absent ? missing !== undefined : missing === undefined) return;
       if (looks < 3 && what && missing?.startsWith('not on screen')) {
         const d = await device();
@@ -2492,7 +2524,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const until = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : 5000);
     for (;;) {
       const screen = await d.screen();
-      const found = (await containing(screen, target)).find((e) => !e.hidden || e.hidden === 'inert');
+      // A field holding the words (a search box with what was typed) matches by its value, and has no text to press
+      // by: the element pressed is the first that says them, a result row below that field.
+      const found = (await containing(screen, target)).find((e) => (!e.hidden || e.hidden === 'inert') && !!(e.text ?? e.accessibilityLabel));
       const whole = found && (found.text ?? found.accessibilityLabel);
       if (found && whole) {
         const twins = (await containing(screen, { ...target, text: whole, nth: undefined })).filter((e) => (e.text ?? e.accessibilityLabel) === whole);
@@ -2725,6 +2759,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
 
+  /** The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that changes data. */
+  const lostPress = async (d: Device): Promise<NonNullable<typeof lastPress> | undefined> => {
+    const last = lastPress;
+    if (!last || last.retried || last.from === undefined) return undefined;
+    const trace = await d.trace(last.from).catch(() => undefined);
+    if (!trace || trace.events.some((e) => e.kind === 'route')) return undefined;
+    const sent = await d.requests(last.requestFrom).catch(() => undefined);
+    if (!sent || sent.requests.some((r) => r.method.toUpperCase() !== 'GET' && r.method.toUpperCase() !== 'HEAD')) return undefined;
+    return last;
+  };
   const app = async (name: string, written: StepValue): Promise<'skipped' | undefined> => {
     const value = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? hoistTarget(name, written) : written;
     const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -2750,6 +2794,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // An interruption handled inside a wait is not the action the wait is about.
       if (!away && ((!LOOKING.has(name) && !handling && macroDepth === 0) || requestsAfter === undefined)) await markRequests(d).catch(() => undefined);
     });
+    if (!LOOKING.has(name) && name !== 'press' && name !== 'idle') lastPress = undefined;
     if (waitedRoute && !away) {
       const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
       const acting = !LOOKING.has(name);
@@ -2761,7 +2806,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     switch (name) {
       case 'press': {
         await interrupted(value);
+        const from = actedFrom;
         const outcome = await press(value);
+        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress };
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
         if (outcome !== 'skipped' && pressedBusy && !away) {
@@ -2852,33 +2899,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await markRequests(d, true);
         return undefined;
       case 'wait': {
-        const partOfAnyOf = (json: unknown) => {
-          const part = (json as { part?: unknown } | undefined)?.part;
-          if (typeof part === 'string') warn(`app.wait anyOf ${part}: if that is not the one, write its whole label or its testID`);
-        };
-        startTrail();
-        if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
-        // Part of a text or testID (`contains`): waited for as `app.see` checks it, for as long as a wait waits, and
-        // without the scroll a check makes unless it asks for one.
-        else if (params && waitsLikeSee(value)) {
-          const unread = lookProblem('app.wait', value);
-          if (unread) throw new Error(unread);
-          const { gone, what, timeout, timeoutMs, scroll, ...look } = params;
-          const ms = typeof timeoutMs === 'number' ? timeoutMs : typeof timeout === 'number' ? timeout : 10_000;
-          await timed('wait', () =>
-            see({
-              ...look,
-              ...(typeof what === 'string' && look.target === undefined ? { target: what } : {}),
-              ...(gone === true ? { absent: true } : {}),
-              scroll: scroll === true,
-              timeoutMs: ms,
-            } as StepValue),
-          );
-        }
-        // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
-        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
-        else {
-          const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
+        // The wait for a target or a route, as written (not a request, a time, or part of a text).
+        const waitFor = async (what: string): Promise<void> => {
           const since = isRoute(what) && actedFrom !== undefined ? { since: actedFrom } : {};
           const named = [params?.target, ...(Array.isArray(params?.anyOf) ? params.anyOf : [])].filter((t): t is string => typeof t === 'string');
           if (named.some((t) => isRoute(t) && !isKnownRoute(t))) await learnRoutes(d);
@@ -2917,6 +2939,58 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           // A screen that just arrived on a device is still sliding in, which no render shows: a press then lands on the one it left.
           if (onWallClock(d) && isRoute(what)) await timed('settle', () => settleOnWallClock(d, ROUTE_SETTLE_MS));
           if (isRoute(what) && params?.gone !== true) waitedRoute = { route: routeOf(what), at: Date.now(), since: actedFrom, checked: false };
+        };
+        const partOfAnyOf = (json: unknown) => {
+          const part = (json as { part?: unknown } | undefined)?.part;
+          if (typeof part === 'string') warn(`app.wait anyOf ${part}: if that is not the one, write its whole label or its testID`);
+        };
+        startTrail();
+        if (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) await timed('wait', () => sleep(Number(value)));
+        // Part of a text or testID (`contains`): waited for as `app.see` checks it, for as long as a wait waits, and
+        // without the scroll a check makes unless it asks for one.
+        else if (params && waitsLikeSee(value)) {
+          const unread = lookProblem('app.wait', value);
+          if (unread) throw new Error(unread);
+          const { gone, what, timeout, timeoutMs, scroll, ...look } = params;
+          const ms = typeof timeoutMs === 'number' ? timeoutMs : typeof timeout === 'number' ? timeout : 10_000;
+          await timed('wait', () =>
+            see({
+              ...look,
+              ...(typeof what === 'string' && look.target === undefined ? { target: what } : {}),
+              ...(gone === true ? { absent: true } : {}),
+              scroll: scroll === true,
+              timeoutMs: ms,
+            } as StepValue),
+          );
+        }
+        // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
+        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
+        else {
+          const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
+          try {
+            await waitFor(what);
+          } catch (error) {
+            // A press that landed while the screen was still settling (a busy screen re-rendering) is lost: the app
+            // stays where it was, opens nothing and sends nothing that changes data. Pressed once more, as a person would.
+            const lost = isRoute(what) && params?.gone !== true && !away ? await lostPress(d) : undefined;
+            if (!lost) throw error;
+            const said = label({ verb: 'app.press', value: lost.value });
+            lost.retried = true;
+            try {
+              await interrupted(lost.value);
+              await press(lost.value);
+              await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
+              await waitFor(what);
+            } catch {
+              throw new Error(
+                `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${what}`,
+              );
+            }
+            why = undefined;
+            warn(
+              `${said} (step ${lost.n}) was lost: the app stayed on its screen and sent nothing that changes data, so it was pressed once more and then reached ${what}. A press on a screen still loading or re-rendering is dropped: wait for it first (app.idle, or app.wait for its last element)`,
+            );
+          }
         }
         // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
         // look. It is handled before the next step reads, whatever kind of wait this was (a route, a request, time).
@@ -3957,7 +4031,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             (r) => r.requests,
             () => [],
           );
-    return [...idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule)))), ...unchanged];
+    const sockets = websocketClients(base.root);
+    return [...idle.map(({ label, rule }) => describeMockMiss(label, rule, asked, ruleSetAt.get(ruleKey(rule)), sockets)), ...unchanged];
   };
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
@@ -4373,7 +4448,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const other = front.window && !(appPackage && front.window.startsWith(`${appPackage}/`)) ? front.window : undefined;
     if (prompt) why = `  • ${promptNote(prompt)}${seen}`;
     else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}${other ? `; in front: ${other}` : ''}${seen}`;
-    else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark).catch(() => '')) || undefined;
+    else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark, true).catch(() => '')) || undefined;
     // Said first: a request error the app shrugged off reads as the cause when the gesture before did nothing.
     if (noEffect && !prompt && !away)
       why = [

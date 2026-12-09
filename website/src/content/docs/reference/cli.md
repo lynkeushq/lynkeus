@@ -711,7 +711,7 @@ lynkeus os gallery ./fixtures/id.jpg --name id.jpg --mime image/jpeg
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
 ```
 
 Answers a request before it reaches the network, or holds it there until you let it go. On the headless host, the host stands in for the network. On a device, a simulator or an emulator, the agent answers inside the app. A rule without `--sticky` is dropped by the app's `reset` command.
@@ -731,6 +731,7 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 | `--sticky` | | Keep the rule across an app reset. The headless host honors it; on a device the agent keeps no sticky rules. |
 | `--lost` | | Send the request to the server and lose only its answer: the app sees a failed request, and the server has acted on it, as after a dropped connection. A lost request gets no answer to shape, so `--status`, `--body` and `--delay` with it are refused (exit 2). |
 | `--patch <json>` | | Let the request reach the server and merge this JSON object into the JSON body of its answer before the app reads it: objects key by key, any other value replaces. The server's status and headers stay. The agent applies it in the app on every target (it needs `lynkeus-agent` 0.7.7 or later), and a request it changed is marked `patched`. Refused (exit 2) with `--status`, `--body`, `--delay`, `--lost`, `--hold` or `--release`, or when the value is not a JSON object. `--clear` drops patches too and `--list` shows them. |
+| `--remove <paths>` | | With or without `--patch`: let the request reach the server and delete these keys from the JSON of its answer, dotted paths separated by commas or a JSON list (`user,data.items.0`). A `null` in `--patch` sets null and does not delete. An agent that predates it fails the command. |
 | `--hold` | | Hold the requests that match the route (required) where they are, until `--release`. Takes no answer to shape: `--status`, `--body`, `--delay` and `--lost` with it are refused (exit 2). With `--times n` only the first `n` are held. With `--sticky` the gate survives an app reset on the headless host. |
 | `--release` | | Let the held requests go on: all of them, or those that match the route. They go to a rule or to the network, oldest first. The gate stays, so the next matching request is held again. |
 | `--clear` | | Drop every rule and gate, and let whatever is held go on. |
@@ -1229,8 +1230,9 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--prepared <dir>` | | Where `case prepare` leaves setups made ahead. A case found there skips its setup. |
 | `--jobs <n>` | `1` | How many cases run at once, each on its own host. Needs `--ports`. |
 | `--ports <list>` | | The driver port of each job, comma-separated: where its host dials in. |
-| `--host-command <command>` | | A command that starts a fresh host for every case; Lynkeus stops it afterwards. `{port}` is replaced by the port the host must dial, `{job}` by the job's number, and `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` by the run's [launch facts](#launch-facts) (empty when the run sets none). |
+| `--host-command <command>` | | A command that starts a fresh host for every case; Lynkeus stops it afterwards. `{port}` is replaced by the port the host must dial, `{job}` by the job's number, `{lynkeus}` by this same CLI (so `LYNKEUS_PORT={port} {lynkeus} headless start` works where the project does not install `lynkeus`, as under `npx -y lynkeus@…`), and `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` by the run's [launch facts](#launch-facts) (empty when the run sets none). |
 | `--keep-hosts` | | With `--host-command`: start each job's host once and keep it for that job's cases, instead of a fresh host per case. It is started again before a case when it exited, its app stopped answering, or its heap is past `--host-heap`. A case that failed because its host died says so. A FastSim host (`fastsim-run`) is started for every case anyway, since nothing would reset the app a kept one holds. |
+| `--fresh-hosts` | | Start a headless host for every case instead of keeping one per job and resetting it between cases, as `--host` and `--on headless` do. Slower, but nothing the app keeps in module scope (a store, a cache, a flag set at import) carries over to the next case. A run whose case failed on a kept host after another case ran there says so and names this flag. |
 | `--host-timeout <ms>` | `600000` | How long a host this run starts may take to attach, kept or started for a case (a headless host builds the app first, which is the slow part). One that doesn't attach in time ends its job, and the cases left are not run. |
 | `--in-order` | | With `--jobs`: take the cases in the order given, not the longest first. |
 | `--ahead <n>` | `0` | Make up to this many setups ahead of their cases while others run. `0` makes none. |
@@ -1250,7 +1252,7 @@ A notice that comes back unchanged run after run (a native HTTP client the app d
 ```bash
 lynkeus case run cases/gift.md --host
 lynkeus case run --out run --screenshots --video --push
-lynkeus case run --jobs 2 --ports 8123,8124 --host-command 'LYNKEUS_PORT={port} npx lynkeus headless start'
+lynkeus case run --jobs 2 --ports 8123,8124 --host-command 'LYNKEUS_PORT={port} {lynkeus} headless start'
 ```
 
 #### Progress
@@ -1379,7 +1381,7 @@ lynkeus case coverage [--route <Route>] [--seen <dir>]
 
 Says which of the app's screens the cases walk to, which they only jump to, which none touches, and which screens a case names that the app no longer has.
 
-A screen counts as touched when a case goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (kept by `case run` in `.lynkeus/seen`). The screens come from the route graph, which is built or rebuilt first when it is missing or older than the source.
+A screen counts as touched when a case goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (kept by `case run` in `.lynkeus/seen`). A case whose last run failed counts only what it reached before the step it failed at: a screen it names only from that step on (a wait that timed out) was never reached, is not counted, and is listed apart with the case. The screens come from the route graph, which is built or rebuilt first when it is missing or older than the source.
 
 The figure it leads with is the screens walked to: reached after something a person does, such as a press, a swipe, typing, back, the app starting or a sign-in macro. It reads that from the steps and from the screen after each step of the last passing run. A screen that every case reaches only as the target of `app.nav`, with only looks after it, is jumped to. It gets a line of its own and `jumped` in `--json` (beside `walked`), because opening a screen directly shows that it renders, not that a person can get there. An `app.nav` to the screen where a flow begins is fine: the screens that the presses after it reach are walked.
 

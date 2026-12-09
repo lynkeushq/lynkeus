@@ -463,6 +463,8 @@ Hay apps que se reinician después de cambiar el idioma, el tema o la cuenta, y 
 
 Con eso, la app arranca de nuevo desde su entrada, con el almacenamiento, MMKV y el llavero intactos, y el caso sigue desde la pantalla que abra. No hace falta declarar nada para `DevSettings.reload()` de React Native, `RNRestart.restart()` de `react-native-restart` ni `reloadAsync()` de `expo-updates`: FastSim ya los reinicia por su cuenta.
 
+Si la app llama a un método con nombre de reinicio (`restart`, `reload`, `relaunch`, `restartApp`) y no tiene entrada, una corrida en FastSim lo muestra bajo `restarts Lynkeus FastSim did not do`, junto con la entrada que falta.
+
 La corrida no arranca, y el error nombra la entrada, si `restart` no es `true` ni `false`, si la clave no tiene la forma `Módulo.método`, o si la entrada mezcla `restart` con campos de constante (`value`, `ios`, `android`, `absent`) o con `screen`. Junto a `restart` solo caben `result` y `sync`. El host sin pantalla no reinicia la app.
 
 #### Constantes nativas

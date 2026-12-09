@@ -28,8 +28,8 @@
     "now": "94d025072022a332"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run.",
-    "now": "890bc43f2481ef9b"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "f1d44ec9828ba834"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -60,12 +60,12 @@
     "now": "d16bb231e0ad20fe"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first",
-    "now": "5cc58af95e3dbd70"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "0103419521aca3eb"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first",
-    "now": "52ff705db71e8da9"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "8319c25cfcb529cb"
   },
   "surface/help/evidence": {
     "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.",
@@ -100,12 +100,12 @@
     "now": "c007bddd7fff6ca1"
   },
   "surface/help/case coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it.",
-    "now": "dd7a7257eb3d2bfd"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
+    "now": "052f6afdab7c8aec"
   },
   "surface/mcp/tool/case_coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON.",
-    "now": "b611adcb2b051df1"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
+    "now": "362a3f9c04f55b1b"
   },
   "surface/mcp/tool/record": {
     "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",
@@ -200,16 +200,16 @@
     "now": "be535e5caa001a2e"
   },
   "surface/help/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag",
-    "now": "87e402a16f482104"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away.",
+    "now": "ac8de36db1ba03ad"
   },
   "surface/mcp/tool/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag",
-    "now": "cf606d7eba40149c"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away.",
+    "now": "a1368fa434a59f87"
   },
   "wire/every-wait": {
-    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
-    "now": "892019a2150464d9"
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next).",
+    "now": "89dc80e95477d4d7"
   },
   "wire/failure-stops-and-tears-down": {
     "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
@@ -362,5 +362,9 @@
   "surface/mcp/tool/guide": {
     "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
     "now": "9c39f5e1e49895f7"
+  },
+  "parse/corpus/drive-steps.md": {
+    "why": "app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next).",
+    "now": "6cd27d0436c6dd60"
   }
 }

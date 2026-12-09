@@ -410,7 +410,7 @@ Some apps restart themselves after a change of language, theme or account, throu
 }
 ```
 
-The app then starts again from its entry with what it saved (storage, MMKV, keychain), and the case goes on with the screen it opens on. FastSim already restarts by itself on React Native's `DevSettings.reload()`, `react-native-restart`'s `RNRestart.restart()` and `expo-updates`' `reloadAsync()`; those need no entry. `restart` is `true` or `false`, its key is `Module.method`, and beside it an entry takes only `result` and `sync`: a constant's keys (`value`, `ios`, `android`, `absent`) or a `screen` stop the run before it starts, naming the entry. The headless host does not restart.
+The app then starts again from its entry with what it saved (storage, MMKV, keychain), and the case goes on with the screen it opens on. FastSim already restarts by itself on React Native's `DevSettings.reload()`, `react-native-restart`'s `RNRestart.restart()` and `expo-updates`' `reloadAsync()`; those need no entry. `restart` is `true` or `false`, its key is `Module.method`, and beside it an entry takes only `result` and `sync`: a constant's keys (`value`, `ios`, `android`, `absent`) or a `screen` stop the run before it starts, naming the entry. The headless host does not restart. When the app calls a method named like a restart (`restart`, `reload`, `relaunch`, `restartApp`) that has no entry, a run on FastSim lists it under `restarts Lynkeus FastSim did not do`, with the entry to add.
 
 The mocks are sent to the app at the start of every case, so one case cannot leak its changes into the next. A step changes them during a case with `app.call: { command: nativeMocks, params: { set: { … } } }`; a value of `null` takes a key's mock away.
 

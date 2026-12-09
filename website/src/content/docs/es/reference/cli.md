@@ -666,7 +666,7 @@ Solo sin pantalla. Define qué responde el próximo selector de imágenes. Forma
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
 ```
 
 Responde una petición antes de que llegue a la red. Con esto, un estado de error, una espera larga o una lista vacía se consiguen con una línea, sin preparar nada en el backend.
@@ -688,6 +688,7 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--sticky` | Conserva la regla cuando la app se reinicia con `reset`. Sin esta opción, `reset` la borra. |
 | `--lost` | Pierde la respuesta, no la petición: la petición sale y el servidor la recibe y actúa, y a la app le llega un fallo de red. Así se prueba lo que pasa cuando la app cree que algo falló y en el servidor ya ocurrió. No se combina con `--status`, `--body` ni `--delay`: una petición perdida no tiene respuesta que moldear, y el comando termina con código `2` y lo dice. |
 | `--patch <json>` | La petición llega al servidor y, antes de que la app lea la respuesta, ese objeto JSON se combina con el cuerpo que respondió: los objetos clave por clave, y cualquier otro valor reemplaza al que había. El estado y los encabezados no cambian. Lo aplica el agente dentro de la app en cualquier destino (pide `lynkeus-agent` 0.7.7 o posterior), y la petición que cambió queda marcada `patched`. Termina con código `2` si va junto a `--status`, `--body`, `--delay`, `--lost`, `--hold` o `--release`, o si el valor no es un objeto JSON. `--clear` también borra los patch y `--list` los muestra. |
+| `--remove <rutas>` | Con o sin `--patch`: la petición llega al servidor y se quitan de su JSON las claves nombradas, como rutas con puntos separadas por comas o en una lista JSON (`user,data.items.0`). Un `null` en `--patch` deja el valor en `null`, no lo quita. Pide un agente que lo conozca; uno anterior hace fallar el comando. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
 | `--release` | Deja seguir a las peticiones retenidas: todas, o las que coinciden con la ruta. Siguen hacia una regla o hacia la red, de la más antigua a la más nueva. El filtro se mantiene, así que la próxima petición que coincida se retiene de nuevo. |
 | `--clear` | Borra todas las reglas y filtros, y deja seguir a lo que estuviera retenido. |
@@ -1201,8 +1202,9 @@ Opciones para ejecutar en paralelo:
 |---|---|
 | `--jobs <n>` | Cuántos casos a la vez, cada uno en su propio host. Requiere `--ports`. Por defecto `1`. Un caso con `exclusive: true` en su encabezado corre solo: [más abajo](#casos-que-corren-solos). |
 | `--ports <list>` | El puerto del driver para cada job, separados por comas: es adonde se conecta su host. |
-| `--host-command <command>` | Un comando que arranca un host nuevo para cada caso y lo detiene después. `{port}` se reemplaza por el puerto al que se conecta el host, `{job}` por el número de job y `{seed}`, `{locale}`, `{time-zone}` y `{epoch}` por los [datos de arranque](#datos-de-arranque) de la ejecución (vacíos si no los fijaste). |
+| `--host-command <command>` | Un comando que arranca un host nuevo para cada caso y lo detiene después. `{port}` se reemplaza por el puerto al que se conecta el host, `{job}` por el número de job, `{lynkeus}` por esta misma CLI y `{seed}`, `{locale}`, `{time-zone}` y `{epoch}` por los [datos de arranque](#datos-de-arranque) de la ejecución (vacíos si no los fijaste). Con `{lynkeus}`, `LYNKEUS_PORT={port} {lynkeus} headless start` funciona aunque el proyecto no tenga `lynkeus` instalado, por ejemplo cuando corre con `npx -y lynkeus@…`. |
 | `--keep-hosts` | Con `--host-command`: en lugar de un host por caso, arranca el host de cada job una sola vez y lo conserva para todos los casos del job. Antes de cada caso lo revisa y lo arranca de nuevo si terminó, si su app dejó de contestar o si su heap pasó de `--host-heap`. Un caso que falló porque su host murió lo dice. Con Lynkeus FastSim cada caso sigue teniendo su propio host. |
+| `--fresh-hosts` | Arranca un host headless para cada caso. Sin esta opción, `--host` y `--on headless` conservan el host de cada job y lo reinician entre casos, pero lo que la app guarda a nivel de módulo (un store, una caché, una bandera que se fija al importar) pasa al caso siguiente. Es más lento. Si un caso falla en un host conservado después de que otro corrió ahí, la corrida lo avisa y sugiere esta opción. |
 | `--host-timeout <ms>` | Cuánto puede tardar en conectarse un host que arranca la ejecución, conservado o de un solo caso (un host headless primero compila la app, y eso es lo lento). Si no se conecta a tiempo, su job termina y los casos que faltaban no corren. Por defecto `600000`. |
 | `--in-order` | Con `--jobs`: toma los casos en el orden dado, en lugar de empezar por los más largos. |
 | `--ahead <n>` | Prepara hasta esa cantidad de `setup` por adelantado mientras otros casos corren. `0` significa ninguno. Por defecto `0`. |
@@ -1221,7 +1223,7 @@ lynkeus case run --out run --screenshots --video --push
 
 # Cuatro casos a la vez, cada uno en su host
 lynkeus case run --jobs 4 --ports 8123,8124,8125,8126 \
-  --host-command 'LYNKEUS_PORT={port} npx lynkeus headless start'
+  --host-command 'LYNKEUS_PORT={port} {lynkeus} headless start'
 ```
 
 Si mezclas opciones que dependen unas de otras, el comando lo dice y no ejecuta nada. Estos son los mensajes:
@@ -1396,7 +1398,7 @@ lynkeus case coverage [--route <Route>] [--seen <dir>]
 
 Dice a qué pantallas de la app llegan caminando los casos, a cuáles solo saltan, cuáles no toca ninguno y cuáles nombra algún caso que la app ya no tiene.
 
-Una pantalla cuenta como tocada cuando un caso va a ella (`app.nav`), la espera (`app.wait`), la comprueba (`app.see: { route }`), o pasó por ella en su última ejecución aprobada (lo guarda `case run` en `.lynkeus/seen`). Las pantallas salen del grafo de rutas, que se arma solo la primera vez y se rehace cuando el código cambia.
+Una pantalla cuenta como tocada cuando un caso va a ella (`app.nav`), la espera (`app.wait`), la comprueba (`app.see: { route }`), o pasó por ella en su última ejecución aprobada (lo guarda `case run` en `.lynkeus/seen`). Si la última ejecución de un caso falló, de ese caso cuenta solo lo que alcanzó antes del paso que falló. Una pantalla que nombra recién desde ese paso (por ejemplo, una espera que se agotó) nunca se alcanzó: no suma y aparece aparte, junto al caso. Las pantallas salen del grafo de rutas, que se arma solo la primera vez y se rehace cuando el código cambia.
 
 La cifra con la que empieza son las pantallas a las que se llega caminando, es decir, después de algo que haría una persona: tocar, deslizar, escribir, volver atrás, abrir la app o pasar por una macro de inicio de sesión. Lo deduce de los pasos y de la pantalla en que quedó la app tras cada paso de la última ejecución aprobada. Si todos los casos llegan a una pantalla solo como destino de `app.nav`, y después solo miran, esa pantalla está alcanzada con un salto: va en una línea aparte y en `jumped` dentro de `--json` (junto a `walked`). Abrirla de golpe demuestra que se dibuja, no que alguien sepa llegar. Saltar con `app.nav` a la pantalla donde empieza un recorrido no es problema: las pantallas a las que llevan los toques siguientes cuentan como caminadas.
 

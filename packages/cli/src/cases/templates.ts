@@ -83,7 +83,7 @@ who never opened the file knows what they are looking at.
 | \`app.events\` / \`app.event\` | \`clear\` / \`{ name, props?, absent? }\` | What the app told its analytics. |
 | \`app.<command>\` | its arguments by name | Any other Lynkeus command: \`app.mock\`, \`app.network\`, \`app.appstate\`, \`app.deeplink\`… |
 
-A target is \`#testId\`, a text (a field's placeholder too), an index (\`app.press: 7\`) or \`x,y\`. Where a step takes \`target\` it also takes \`testId\`. A bare word that starts with a capital is a route: \`app.wait: Next\` waits for a route called \`Next\`, and when the app has no such route but \`Next\` is on screen, the failure says so. A text inside quotes of its own (\`'"Next"'\`) is always a text.
+A target is \`#testId\`, a text (a field's placeholder too), an index (\`app.press: 7\`) or \`x,y\`. Where a step takes \`target\` it also takes \`testId\`. A bare word that starts with a capital is a route: \`app.wait: Next\` waits for a route called \`Next\`, while \`{ text: Next }\` is always the text, and when the app has no such route but \`Next\` is on screen, the failure says so. A text inside quotes of its own (\`'"Next"'\`) is always a text.
 
 ## Sections
 
@@ -99,7 +99,8 @@ what must be true, so a reader can match one to the other.
 the server (a route that starts with \`^\` is a regular expression, \`GET ^/path$\`); with \`lost: true\` the request reaches the server and its answer is
 lost, as a dropped connection would. \`patch: { "can_serve": "no" }\` lets the
 request reach the server and merges that object into the JSON body of its
-answer. \`times\` (1 or more) limits how many requests
+answer; \`remove: [user, data.items.0]\` deletes those paths from it (a
+null in a patch sets null). Mocks answer HTTP only, never a WebSocket. \`times\` (1 or more) limits how many requests
 it answers; leave it out for no limit. A request a mock answered is marked
 \`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result

@@ -594,11 +594,12 @@ test('a step becomes the argv of the command it names', () => {
   assert.deepEqual(argvFor(find('type')!, { text: 'ana', target: '#search', submit: true }), ['type', 'ana', '#search', '--submit']);
   assert.throws(() => argvFor(find('press')!, { target: 'Favorite', within: { text: 'Issue 902' } }), /within takes a target string .*within: "Issue 902"/);
   assert.deepEqual(argvFor(find('wait')!, { target: '#row-25', scroll: true, timeoutMs: 9000 }), ['wait', '#row-25', '--scroll', '--timeout', '9000']);
-  // A `text:` is text: not milliseconds, an index or a point. A route-like word stays a route for React Native, as on main.
+  // A `text:` is text: not milliseconds, an index, a point or a route ("Idioma", a capitalized word, is a route bare).
   assert.deepEqual(argvFor(find('wait')!, { text: '33' }), ['wait', '"33"']);
   assert.deepEqual(argvFor(find('wait')!, { text: '120,40' }), ['wait', '"120,40"']);
   assert.deepEqual(argvFor(find('wait')!, { text: 'Count: 0' }), ['wait', 'Count: 0']);
-  assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', 'Home']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Home' }), ['wait', '"Home"']);
+  assert.deepEqual(argvFor(find('wait')!, { text: 'Idioma', timeoutMs: 8000 }), ['wait', '"Idioma"', '--timeout', '8000']);
   assert.deepEqual(argvFor(find('press')!, { target: '#like', within: 'hi from Ana' }), ['press', '#like', '--in', 'hi from Ana']);
   assert.deepEqual(argvFor(find('mock')!, { request: 'POST /pay', lost: true, times: 1 }), ['mock', 'POST /pay', '--lost', '--times', '1']);
   // A body written as a YAML list is data, not a list of targets.
@@ -3615,4 +3616,110 @@ test('a text of anyOf that matched only part of a label passes with a warning, a
   assert.deepEqual(report.warnings, [
     'app.wait anyOf "Google" matched only part of "Link Google" (button): if that is not the one, write its whole label or its testID',
   ]);
+});
+
+test('app.see on a testID several elements carry reads the first one in view, not one find answered from outside it', async () => {
+  const like = (i: number, text: string, y: number) => ({
+    i,
+    kind: 'button',
+    testId: 'like',
+    text,
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y, w: 200, h: 20 },
+  });
+  // The first in the tree is scrolled above the window; the one a person sees says 1¢.
+  const elements = [like(0, '', -400), like(1, '1¢', 300)];
+  const device = {
+    server: {
+      connected: true,
+      hello: { native: true },
+      call: async (method: string, params: { testId?: string; nth?: number }) =>
+        method === 'find' ? (elements.filter((e) => e.testId === params.testId)[params.nth ?? 0] ?? null) : null,
+    },
+    screen: async () => ({ route: 'Feed', path: ['Feed'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements }),
+    trace: async () => ({ last: 0, events: [] }),
+    requests: async () => ({ inFlight: 0, requests: [] }),
+    waitFor: async () => ({ waitedMs: 0 }),
+    idle: async () => ({ settled: true }),
+    command: async () => ({}),
+  } as unknown as Device;
+  const base: Base = { root, config: {}, attached: true, err: () => undefined, graph: () => ({}) as never, device: async () => device };
+  const report = await runCase(parseCase('---\nid: likes\n---\nsteps:\n  - app.see: { testId: like, text: "1¢", scroll: false }\n', 'likes.md'), {
+    base,
+    config,
+    fixtures,
+  });
+  assert.equal(report.result, 'passed', report.steps[0]!.error);
+  assert.deepEqual(report.warnings, [
+    'app.see #like: 2 elements carry this testID and the check read the first in view (nth: 1); `nth` picks another (nth: 1 is the second)',
+  ]);
+});
+
+test('a press that did nothing before a route wait that times out is pressed once more, with a warning', async () => {
+  const c = parseCase('---\nid: lost\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Intro\n', 'lost.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  device.trace = (async () => ({ last: 0, events: [] })) as never;
+  device.waitFor = (async (p: { route?: string }) => {
+    if (p.route && calls.filter((x) => x.method === 'press').length < 2) throw new Error('Timed out waiting for Card.Intro  (on Home.Main)');
+    return { waitedMs: 0 };
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 2);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(step 1\) was lost: .*pressed once more and then reached Card\.Intro/);
+  // A press that went somewhere is not pressed again.
+  const other = fakeApp();
+  const went = await other.base.device();
+  went.trace = (async () => ({ last: 3, events: [{ seq: 3, t: 0, kind: 'route', route: 'Other' }] })) as never;
+  went.waitFor = (async (p: { route?: string }) => {
+    if (p.route) throw new Error('Timed out waiting for Card.Intro  (on Other)');
+    return { waitedMs: 0 };
+  }) as never;
+  const moved = await runCase(c, { base: other.base, config, fixtures });
+  assert.equal(moved.result, 'failed');
+  assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
+});
+
+test('a request check that it was not made passes, and says when the app made it earlier, before the action it counts from', async () => {
+  const c = parseCase('---\nid: cached\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { request: "GET /api/membership", absent: true }\n', 'cached.md');
+  const { base, requests } = fakeApp();
+  // Asked for when the screen opened, before the press.
+  requests.push({ id: 1, method: 'GET', url: 'http://x/api/membership', status: 200, startedAt: 0 });
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join('\n'));
+  assert.match((report.warnings ?? []).join('\n'), /absent passed, but the app made GET \/api\/membership earlier in the case.*app\.requests: mark/);
+  const clean = fakeApp();
+  const none = await runCase(c, { base: clean.base, config, fixtures });
+  assert.equal(none.result, 'passed');
+  assert.equal(none.warnings, undefined);
+});
+
+test('a press with contains passes over a search field that holds the words and presses the result row that says them', async () => {
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const field = {
+    i: 3,
+    kind: 'input',
+    testId: 'search-input',
+    value: 'ada_reader',
+    focused: true,
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y: 60, w: 300, h: 40 },
+  };
+  const row = { i: 4, kind: 'button', testId: 'user-row-1', text: 'ada_readerFollow', enabled: true, depth: 0, frame: { x: 0, y: 120, w: 300, h: 40 } };
+  const screenOf = device.screen;
+  device.screen = async () => {
+    const s = await screenOf();
+    return { ...s, elements: [...s.elements, field, row] } as Screen;
+  };
+  const c = parseCase('---\nid: follow\n---\nsteps:\n  - app.press: { target: ada_reader, contains: true, timeoutMs: 300 }\n', 'follow.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    calls.filter((x) => x.method === 'press').map((x) => (x.params as { text?: string }).text),
+    ['ada_readerFollow'],
+  );
 });

@@ -57,8 +57,11 @@ export const routesNamed = (c: Case, macros: Record<string, unknown[]> = {}, kno
 /** A step of a passing run as `case run` labels it, and the screen the app was on when it ended. */
 export type WalkedStep = { step: string; route?: string };
 
-/** What `case run` kept of a passing case: its screens, and the screen after each step (runs since 0.7.7). */
-export type Seen = { routes: string[]; steps?: WalkedStep[] };
+/**
+ * What `case run` kept of a case's last run: its screens, and the screen after each step (runs since 0.7.7). A run that
+ * failed says at which step (counted over setup and steps): what the steps from there on name was never reached.
+ */
+export type Seen = { routes: string[]; steps?: WalkedStep[]; failedAt?: number };
 
 /** What `case run` kept in `dir`, by case id. */
 export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
@@ -66,14 +69,18 @@ export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
   const seen: Record<string, Seen> = {};
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     try {
-      const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { id?: string; routes?: unknown; steps?: unknown };
+      const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { id?: string; routes?: unknown; steps?: unknown; failedAt?: unknown };
       if (typeof s.id !== 'string' || !Array.isArray(s.routes)) continue;
       const steps = Array.isArray(s.steps)
         ? s.steps.flatMap((w: { step?: unknown; route?: unknown }) =>
             typeof w?.step === 'string' ? [{ step: w.step, ...(typeof w.route === 'string' ? { route: w.route } : {}) }] : [],
           )
         : undefined;
-      seen[s.id] = { routes: s.routes.filter((r): r is string => typeof r === 'string'), ...(steps ? { steps } : {}) };
+      seen[s.id] = {
+        routes: s.routes.filter((r): r is string => typeof r === 'string'),
+        ...(steps ? { steps } : {}),
+        ...(typeof s.failedAt === 'number' && s.failedAt >= 0 ? { failedAt: s.failedAt } : {}),
+      };
     } catch {}
   }
   return seen;
@@ -129,7 +136,8 @@ export const walkedAndJumped = (
 ): { walked: Set<string>; jumped: Set<string> } => {
   const walked = new Set<string>();
   const jumped = new Set<string>();
-  const top = [...c.setup, ...c.steps];
+  // A case whose last run failed reached nothing its steps name from the failing one on (a wait that timed out).
+  const top = [...c.setup, ...c.steps].slice(0, seen?.failedAt ?? Number.POSITIVE_INFINITY);
   const all = expandMacros(top, macros);
   let state = false;
   const ran = seen ? new Set(seen.routes) : undefined;
@@ -139,9 +147,9 @@ export const walkedAndJumped = (
     if (route && (!step.branch || ran?.has(route))) (state ? jumped : walked).add(route);
   }
   if (seen) {
-    if (seen.steps && seen.steps.length === top.length) {
+    if (seen.steps && seen.steps.length === c.setup.length + c.steps.length) {
       let after = false;
-      seen.steps.forEach((w, i) => {
+      seen.steps.slice(0, top.length).forEach((w, i) => {
         after = jumpedAfter(expandMacros([top[i]!], macros), after);
         if (w.route) (after ? jumped : walked).add(w.route);
       });
@@ -160,6 +168,11 @@ export type Coverage = {
   walked: string[];
   /** Covered screens every case that touches them reaches only as the target of `app.nav`. */
   jumped: string[];
+  /**
+   * Screens only cases whose last run failed name, at or after the step they failed at: never reached, so counted as
+   * neither walked nor jumped (they stay in `uncovered`), by the cases that name them.
+   */
+  failing: Record<string, string[]>;
   uncovered: string[];
   /** Routes a case names that the graph does not know: renamed, or a typo. */
   unknown: string[];
@@ -189,9 +202,18 @@ export const coverageOf = (
   const routes = new Set([...graphRoutes, ...walked]);
   const named = new Set<string>();
   const walkedTo = new Set<string>();
+  const pastFailure = new Map<string, Set<string>>();
   for (const c of cases) {
     files[c.id] = c.file;
     const run = o.runs?.[c.id] ?? (seen[c.id] ? { routes: seen[c.id]! } : undefined);
+    if (run?.failedAt !== undefined) {
+      const top = [...c.setup, ...c.steps].slice(0, run.failedAt);
+      const reached = new Set([
+        ...routesNamed({ ...c, setup: top.slice(0, c.setup.length), steps: top.slice(c.setup.length) }, o.macros, routes),
+        ...run.routes,
+      ]);
+      pastFailure.set(c.id, new Set(routesNamed(c, o.macros, routes).filter((r) => !reached.has(r))));
+    }
     for (const r of walkedAndJumped(c, o.macros, routes, run).walked) walkedTo.add(r);
     for (const r of routesNamed(c, o.macros, routes, new Set(run?.routes ?? []))) add(r, c.id);
     for (const r of routesNamed(c, o.macros, routes)) named.add(r);
@@ -200,13 +222,21 @@ export const coverageOf = (
   // Unknown is what a step names that neither the source nor a run has: a route a passing run went through exists,
   // whatever the source says (Expo Router's `__root`, which no case names, must not be listed for every case).
   const known = new Set([...graphRoutes, ...walked]);
-  const covered = screens.filter((r) => byRoute[r]?.length);
+  // Named only by failing cases past the step they failed at: impact still runs them (byRoute), coverage does not count it.
+  const failing = Object.fromEntries(
+    screens.flatMap((r) => {
+      const ids = byRoute[r] ?? [];
+      return ids.length && !walkedTo.has(r) && ids.every((id) => pastFailure.get(id)?.has(r)) ? [[r, ids]] : [];
+    }),
+  );
+  const covered = screens.filter((r) => byRoute[r]?.length && !failing[r]);
   return {
     routes: screens.length,
     covered,
     walked: covered.filter((r) => walkedTo.has(r)),
     jumped: covered.filter((r) => !walkedTo.has(r)),
-    uncovered: screens.filter((r) => !byRoute[r]?.length),
+    failing,
+    uncovered: screens.filter((r) => !byRoute[r]?.length || failing[r]),
     unknown: [...named].filter((r) => !known.has(r)).sort(),
     navigators,
     byRoute,

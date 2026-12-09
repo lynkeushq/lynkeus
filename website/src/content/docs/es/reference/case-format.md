@@ -125,7 +125,7 @@ En YAML, `#` empieza un comentario, así que un objetivo por `testID` va siempre
 
 Las comillas de YAML no llegan a lynkeus: `"Continuar"` y `Continuar` son el mismo valor. Un texto con **comillas propias**, dentro de las del YAML, es otra cosa: `'"Continuar"'` es siempre el texto que está adentro, y nunca una ruta, un índice ni un `testID`. Hacen falta en dos situaciones:
 
-- En `app.wait` y `app.see`, una palabra con mayúscula inicial, como `Next`, se lee como una ruta. `'"Next"'` es el texto. Si la espera falla, la app no tiene ninguna ruta con ese nombre que lynkeus conozca y la palabra (o una muy parecida) está en pantalla, el error lo dice y propone las comillas. `lynkeus why Next` avisa lo mismo.
+- En `app.wait` y `app.see`, una palabra suelta con mayúscula inicial, como `Next`, se lee como una ruta. `'"Next"'` es el texto, y también lo es lo que va en la clave `text`: `app.wait: { text: Next }` espera ese texto, nunca una ruta. Si la espera falla, la app no tiene ninguna ruta con ese nombre que lynkeus conozca y la palabra (o una muy parecida) está en pantalla, el error lo dice y propone las comillas. `lynkeus why Next` avisa lo mismo.
 - Un texto hecho solo de dígitos, como `12`, se lee como un índice. `'"12"'` es el texto.
 
 Todo verbo que recibe `target` recibe también `testId` en su lugar, con el identificador sin `#`: `{ testId: pay-button }` equivale a `{ target: "#pay-button" }`.
@@ -182,6 +182,8 @@ Sin `target`, `testId` ni `text`, el paso falla con `app.press needs a target`.
 
 Si la pantalla tiene peticiones en curso, el toque espera hasta 1,5 s a que terminen. Cuando llega la respuesta la pantalla se vuelve a dibujar, y un toque que cae justo en ese momento puede dar en un control que se está reemplazando y no hacer nada. Si una pantalla sigue cargando pasado ese tiempo (porque consulta el servidor todo el rato, por ejemplo), en ese caso ya no se la vuelve a esperar. Y si el toque igual cayó mientras cargaba y después no pasó nada (ni pantalla nueva, ni petición nueva, ni un texto distinto), las advertencias del caso lo dicen, y si falla el paso siguiente, el error empieza por ese toque. Fuera de ese caso, si la app no reacciona en absoluto a un toque (en el segundo siguiente no vuelve a dibujar nada ni manda ninguna petición), también queda una advertencia, del estilo `app.press #withdraw changed nothing: …`. Suele pasar cuando el toque llega en medio de una transición o cuando el control todavía no hace nada. El paso no falla, porque hay toques cuyo efecto es solo nativo (una vibración, el menú de compartir) y tampoco dibujan nada; pero si falla el paso siguiente, el error empieza por ese toque.
 
+Aun así, un toque puede perderse en una pantalla que no deja de redibujarse (un saldo que se actualiza solo, una recarga al volver a la pantalla). Si el `app.wait` de una ruta que sigue a un toque se agota, y desde ese toque la app no fue a ninguna pantalla ni mandó otra petición que un `GET`, Lynkeus aprieta el mismo objetivo una vez más y vuelve a esperar. Si así llega a la ruta, el caso pasa con una advertencia que nombra el toque perdido. Si no, el error dice que el toque no cambió nada. Lo mejor es esperar a que esa pantalla se calme antes de tocar (`app.idle`, o `app.wait` por su último elemento).
+
 ### `app.type`
 
 Escribe en un campo.
@@ -205,6 +207,8 @@ Sin `paste`, las teclas se envían de a una, con una pequeña pausa entre ellas,
 `timeoutMs` existe para el campo que se monta un momento después que su pantalla, como el de un código de verificación. El paso espera a que el campo esté y recién entonces lo toca y escribe.
 
 El objetivo tiene que ser un campo de texto o contener uno. Un teclado numérico que la app dibuja con botones, como el de un PIN o un monto, no es un campo: `app.type` falla, dice qué encontró y no escribe nada. En ese caso se aprieta cada tecla (`app.press: "1"`, después `"2"`, …).
+
+Si no hay `target`, lo escrito va al campo que tiene el foco. Cuando ninguno lo tiene (por ejemplo, porque un intento fallido se lo quitó) y nada cambia en la pantalla, el paso falla con `nothing was typed: no field had the focus`. Antes pasaba y el campo quedaba igual. Lo mismo vale para un campo que la app dibuja debajo de otra vista (aparece como `~inert`): el paso no lo toca, así que primero hay que apretar lo que está encima.
 
 Cuando el teclado del sistema queda abierto, tapa lo que está debajo del campo, y un paso que busca ahí falla con `the software keyboard is up … and is over it`. Se cierra con `app.call: { command: dismissKeyboard }` o tocando algo fuera del campo, antes del paso que mira esa zona.
 
@@ -324,7 +328,7 @@ Dos comportamientos que conviene conocer:
 - Distinto es el caso de un elemento que tiene encima un control que la app sí lista, por ejemplo un pressable transparente sobre una tarjeta. Se sigue viendo, así que el paso pasa. Eso sí, las advertencias del caso dicen qué lo tapa (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), porque un toque ahí caería en ese control.
 - Una clave que el paso no lee es un error, tanto al correr como en `--dry-run`. Antes, `app.see: { testId: continue-button, disabled: true }` pasaba con el botón activo o inactivo; ahora falla con `app.see has no disabled`. Lo mismo `props` (o `sdk`) sin `event`: `app.see: { testId: continue-button, props: { disabled: true } }` antes no comprobaba nada. El estado de un control se mira con `enabled`, por ejemplo `app.see: { testId: continue-button, enabled: false }`, y `app.wait: { target: "#continue-button", enabled: true }` espera a que el control esté, esté activo y reciba toques. `app.event` hace lo mismo con lo que no sea `name`, `props`, `sdk`, `absent` o `timeoutMs`.
 - Para buscar, el paso desliza por una franja de la ventana donde ni el comienzo ni el final del gesto caen sobre un control o una lista que se mueve de costado, así el arrastre no se toma como un toque sobre una tarjeta. Si aun así la búsqueda saca a la app de la pantalla (otra ruta, o se cerró la hoja en la que buscaba), el paso falla ahí mismo y dice adónde fue. El mensaje empieza por `scroll: false`, para que siga a la vista aunque el resumen corte la línea: ``scrolling to look for it left Services.Apps (`scroll: false` keeps the step on it: the step then reads only what is in view, or scroll inside it with app.swipe first); now on TV.Main, so the search stopped there``. `app.press` se detiene igual.
-- Si varios elementos comparten un `testID` (las filas de una lista, por ejemplo), un paso que lee uno de ellos con `text`, `enabled` o `value` lee el primero. El caso lo advierte, y si el paso falla el error también lo dice: `(2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Para leer otro, agrega `nth`.
+- Si varios elementos comparten un `testID` (las filas de una lista, por ejemplo), un paso que lee uno de ellos con `text`, `enabled` o `value` lee el primero que se ve en pantalla. Se saltea el que quedó fuera de la ventana o tapado por otra vista. El caso lo advierte, y si el paso falla el error también lo dice: `(2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Para leer otro, agrega `nth`.
 - La búsqueda con desplazamiento se rinde tras dos deslizamientos seguidos que no mueven nada. Así, una pantalla que no se desplaza, o en la que solo cambia un contador o un carrusel que avanza solo, no recibe decenas de deslizamientos antes de que el paso falle.
 
 ### `app.dump`
@@ -502,6 +506,8 @@ Algunas opciones tienen un nombre alternativo, más claro dentro de un caso:
 
 `app.mock` responde una petición antes de que llegue a la red. La ruta se escribe `MÉTODO /ruta`; sin método coincide con cualquiera, y se compara por contenido (con `^` al principio, como expresión regular).
 
+`app.mock` responde peticiones HTTP, las que la app manda con `fetch` o `XMLHttpRequest`. Un WebSocket no es una de ellas, así que una regla para el endpoint de un socket (el `/cable` de Action Cable, la URL de Socket.IO o de una suscripción GraphQL) nunca coincide. En un dispositivo y en FastSim el socket llega a su servidor; el host headless deja todos los sockets en silencio, abiertos y sin mensajes. Si una regla no coincide nunca y la app depende de un cliente de WebSocket, la advertencia lo dice. Para probar lo que un socket mandaría, mockea las peticiones HTTP de la pantalla o deja ese estado en el backend.
+
 Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con el JSON que respondió antes de que la app lo lea. Sirve para cambiar un campo de una respuesta real sin escribirla entera:
 
 ```yaml
@@ -509,6 +515,15 @@ Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con 
 ```
 
 Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo. Ese aviso, y el de un patch que nunca coincidió, aparecen debajo de la línea del caso en `case run --on`; el segundo también figura entre los motivos de una falla.
+
+Un `null` en el patch deja el campo en `null`, no lo saca. Para quitar campos de la respuesta, nómbralos en `remove` como rutas con puntos; un elemento de una lista se nombra por su índice. Funciona con o sin `patch` y se aplica después de combinar:
+
+```yaml
+- app.mock: { route: "GET /api/session", remove: [user] }
+- app.mock: { route: "GET /api/cart", patch: { coupon: "SPRING" }, remove: [items.0, totals.discount] }
+```
+
+Si la respuesta no tiene esa ruta, queda como estaba. Cuando la respuesta entera es una lista, se usa `remove` solo (`remove: ["0"]` quita su primer elemento): un `patch` no se puede combinar con una lista. `remove` necesita un agente que lo conozca; con uno anterior el paso falla y dice que es anterior a `mock --remove`.
 
 `route` coincide con una petición cuya ruta y consulta lo contienen. Si empieza con `^`, es una expresión regular sobre ellas: `GET ^/api/user$` es solo esa ruta. Una ruta que termina en `$` pero no empieza con `^` se rechaza al leer el caso, porque no coincidiría con nada, y el error propone las dos rutas que pudiste haber querido escribir.
 
@@ -840,6 +855,8 @@ En el ejemplo, `unless: "keypad"` evita un ciclo: un caso que prueba el teclado 
 Cuando un paso busca una petición, con `app.see` o `app.wait` y el parámetro `request`, no mira todo lo que la app pidió alguna vez. Cuenta solo las peticiones que empezaron después de que comenzara el último paso de acción: un `app.press`, un `app.type`, un `app.nav`.
 
 La razón es que una pantalla anterior pudo haber hecho la misma petición. Sin este límite, esa petición vieja pasaría por la que provocó tu acción.
+
+Con `absent: true` el límite es el mismo. `app.see: { request: "GET /api/membership", absent: true }` después de un toque comprueba que ese toque no provocó la petición, no que la pantalla nunca la hizo. Si la pantalla la pidió al abrirse, antes del toque, queda fuera de lo que se cuenta y la comprobación pasa, con una advertencia que nombra esa petición anterior. Para comprobar toda la visita a la pantalla, pon `app.requests: mark` antes del paso que la abre.
 
 Los pasos que solo observan (`app.see`, `app.wait`, `app.event`) no mueven ese punto de partida. Por eso puedes encadenar varias comprobaciones después de una acción:
 

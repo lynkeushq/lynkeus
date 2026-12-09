@@ -56,7 +56,15 @@ const list = (requests: RequestRecord[]) => {
  * The warning for a rule nothing matched. `requests` are what the app sent since the case's first mock; `setAt` is when
  * this rule was set (undefined: not known, every request counts as after it).
  */
-export const describeMockMiss = (label: string, rule: MockRule, requests: RequestRecord[], setAt?: RuleSetAt): string => {
+export const describeMockMiss = (label: string, rule: MockRule, requests: RequestRecord[], setAt?: RuleSetAt, sockets: string[] = []): string => {
+  const miss = describe(label, rule, requests, setAt);
+  // Nothing over HTTP fits the rule, and the app keeps a WebSocket open: the route may well be that socket's.
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(rule.path ?? '');
+  if (!sockets.length || scheme || (rule.times !== undefined && rule.times < 1) || requests.some((r) => pathFits(rule, r.url))) return miss;
+  return `${miss}. If it is a WebSocket endpoint (this app depends on ${sockets.join(', ')}, which talks over one), app.mock cannot answer it: rules answer HTTP requests (fetch and XMLHttpRequest) only, and a socket opened on a device or FastSim reaches its server while the headless host keeps every socket silent. Mock the HTTP requests the screen makes instead, or give the server the state you need`;
+};
+
+const describe = (label: string, rule: MockRule, requests: RequestRecord[], setAt?: RuleSetAt): string => {
   const network = requests.filter((r) => !r.mocked);
   const from = setAt?.from;
   const after = from === undefined ? network : network.filter((r) => r.id > from);
