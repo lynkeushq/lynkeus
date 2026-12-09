@@ -162,7 +162,7 @@ What `lynkeus case run` launches hosts with when its flags do not say. See [Laun
 | `launch.seed` | string or number | none | Makes random values repeat. Same as `--seed`. |
 | `launch.locale` | string | none | A language tag such as `fr-FR`. Same as `--locale`. |
 | `launch.timeZone` | string | none | An IANA time zone such as `Europe/Madrid`. Same as `--time-zone`. |
-| `launch.epoch` | string | none | The instant the app's clock starts at, ISO 8601. Same as `--epoch`. |
+| `launch.epoch` | string | none | The instant the app's clock starts at, ISO 8601. Same as `--epoch`. It holds for every case of the run, and the backend keeps its own time: a case that needs another time of day (a service closed at night) runs in a run of its own, `lynkeus case run <file> --epoch <instant>`, or mocks the answer that says the service is closed. |
 
 ## Language
 

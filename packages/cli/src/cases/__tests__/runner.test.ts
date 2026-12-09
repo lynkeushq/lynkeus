@@ -3862,3 +3862,11 @@ test('a press that opened a system sheet on a host says so, and the failure afte
     );
   }
 });
+
+test('an anyOf target with a testId and a text says the list takes one of the two, and how to check both', async () => {
+  const c = parseCase('---\nid: any\n---\nsteps:\n  - app.wait: { anyOf: [{ testId: banner, text: "Pending" }, "#refresh"] }\n', 'any.md');
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]!.error ?? '', /A list takes a testID or a text, not both: write "#banner" .*app\.see \{ testId, text \} after/);
+});

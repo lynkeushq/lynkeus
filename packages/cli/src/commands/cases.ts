@@ -1767,6 +1767,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         })
       : []),
   ];
+  const nativeShort = shortNotice(nativeNotice);
+  const hostHints = hostHintsNote(reports);
+  // Kept by the calls it names, not by the cases that made them.
+  const hostHead = hostHints[0]?.split('\n')[0];
   // Said once a run, when its cases mock or check requests an app's native HTTP client would send unseen.
   const nativeHttp = cases.some((c) => /"verb":"app\.(mock|requests)"|"request":/.test(JSON.stringify([...c.setup, ...c.steps])))
     ? nativeHttpNote(nativeHttpClients(ctx.root))
@@ -1821,8 +1825,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     // In full once a session: verbose is asked for the whole screen, run after run, and the list does not change.
     ...(verbose && nativeNotice.length && !saidInSession(nativeNotice.join('\n'), nativeNotice[0])
       ? nativeNotice
-      : shortNotice(nativeNotice).map((l) => (verbose ? l.replace(/; verbose says .*$/, '; said in full earlier in this session') : l))),
-    ...hostHintsNote(reports),
+      : nativeShort.map((l) =>
+          verbose
+            ? l.replace(/; verbose says .*$/, '; said in full earlier in this session')
+            : // The same list as an earlier run's: its count, not its names again.
+              saidBefore(ctx.root, l)
+              ? `${l.replace(/: .*$/, '')}, as in earlier runs; verbose lists them`
+              : l,
+        )),
+    // The host's hint (a native call it answered nothing for) in full once; a later run that hears it again says its head.
+    ...(hostHead && !verbose && saidBefore(ctx.root, hostHead)
+      ? [`${hostHead.replace(/: give .*$/, '')}, as in earlier runs; verbose says how to answer it`]
+      : hostHints),
     ...nativeRequestsNote(reports),
     ...[...viewHints].map((hint) => `⚠ ${hint}`),
     ...infrastructureNote(reports),
@@ -1846,7 +1860,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         ]
       : []),
   ];
-  if (!dry) noteSaid(ctx.root, [...(nativeHttp ? [nativeHttp] : []), ...changeLines.map((c) => changeKey(c.line))]);
+  if (!dry)
+    noteSaid(ctx.root, [...(nativeHttp ? [nativeHttp] : []), ...changeLines.map((c) => changeKey(c.line)), ...nativeShort, ...(hostHead ? [hostHead] : [])]);
   // The report's address goes on the count line; under it, only what more there is to say of the upload.
   const uploadedUnder = uploaded?.url ? [...(uploaded.refused ? [uploaded.refused] : []), ...uploaded.lines.slice(1)] : (uploaded?.lines ?? []);
   // A dry run ran nothing: each case is said parsed, and its steps opened only where one cannot run (or verbose asks):

@@ -589,7 +589,14 @@ const targetArg = (item: unknown): string => {
   const nth = typeof t.nth === 'number' ? `[${t.nth}]` : '';
   if (typeof t.testId === 'string' && t.text === undefined) return `#${t.testId}${nth}`;
   if (typeof t.text === 'string' && t.testId === undefined) return `"${t.text}"${nth}`;
-  throw new Error(`a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}`);
+  // A testId with text is app.see's: a list (anyOf) looks each target up alone, by one of the two.
+  throw new Error(
+    `a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}${
+      typeof t.testId === 'string' && t.text !== undefined
+        ? `. A list takes a testID or a text, not both: write "#${t.testId}" if that testID is only on that element, or { text: ${JSON.stringify(t.text)} }; to check the text of that testID, wait for it in the list and app.see { testId, text } after`
+        : ''
+    }`,
+  );
 };
 
 /** `within` (the CLI's `--in`) names one element as a target string; an object there was sent on as its own JSON. */
