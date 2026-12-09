@@ -2385,7 +2385,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let pressMoved: { at: number; note: string } | undefined;
   // The last press on a host, when it went out by the app's clock, and the system sheet it opened at once if it did:
   // a host draws none, so the steps after it see what a device would hide.
-  let pressSheet: { n: number; at: number; said: string; kind?: string } | undefined;
+  let pressSheet: { n: number; at: number; said: string; kind?: string; native?: boolean } | undefined;
   // The app's commit count when the last press tapped, as the agent says (0.7.7 and later).
   let pressedCommit: number | undefined;
   // Screens whose requests did not land within BUSY_PRESS_MS once (one that polls): not waited for again in this case.
@@ -4476,10 +4476,23 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const now = (await device().catch(() => undefined))?.screen().catch(() => undefined);
         const opened = (await now)?.sheet;
         if (opened && opened.at >= pressSheet.at) pressSheet.kind = opened.kind;
+        // A share library's native call (react-native-share's RNShare.open) is no JS call the agent sees; the host
+        // lists it among the native values the app called, with no time: said as likely, not as certain.
+        else if (await offers('nativeValues')) {
+          const reads = readsOf(await (await device().catch(() => undefined))?.command('nativeValues').catch(() => undefined));
+          const share = reads.find((r) => r.called && r.readAs === 'function' && r.property && /share/i.test(r.module));
+          if (share) {
+            pressSheet.kind = `${share.module}.${share.property}()`;
+            pressSheet.native = true;
+          }
+        }
       }
       if (pressSheet?.kind && steps.length + 1 - pressSheet.n <= 2) {
         const [first = '', ...more] = (broke.error ?? message).split('\n');
-        broke.error = [`${first} (${sheetNote(`the press at step ${pressSheet.n}, ${pressSheet.said},`, pressSheet.kind)})`, ...more].join('\n');
+        const note = pressSheet.native
+          ? `the app called ${pressSheet.kind} during this case, most likely at the press at step ${pressSheet.n}, ${pressSheet.said}: ${sheetNote('it', 'a system share sheet on a device').replace(/^it opened /, '')}`
+          : sheetNote(`the press at step ${pressSheet.n}, ${pressSheet.said},`, pressSheet.kind);
+        broke.error = [`${first} (${note})`, ...more].join('\n');
       }
       steps.push(broke);
       log(`  ❌ ${text}  — ${(broke.error ?? message).split('\n')[0]}  (${Date.now() - t0}ms${phaseNote(broke)})`);

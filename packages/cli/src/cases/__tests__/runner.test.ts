@@ -3870,3 +3870,21 @@ test('an anyOf target with a testId and a text says the list takes one of the tw
   assert.equal(report.result, 'failed');
   assert.match(report.steps[0]!.error ?? '', /A list takes a testID or a text, not both: write "#banner" .*app\.see \{ testId, text \} after/);
 });
+
+test("a failure after a press names a share library's native call the host saw the app make", async () => {
+  const c = parseCase('---\nid: share\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { text: "Shared", timeoutMs: 50 }\n', 'share.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device.server as { hello?: unknown }).hello = { commands: ['nativeValues'] };
+  device.press = async () => ({ x: 0, y: 0, mode: 'native', at: 1000 }) as never;
+  device.waitFor = async () => {
+    throw new Error('Timed out after 50ms waiting for {"text":"Shared"}');
+  };
+  device.command = (async (name: string) =>
+    name === 'nativeValues' ? [{ module: 'RNShare', property: 'open', readAs: 'function', called: true, host: 'fastsim', platform: 'ios' }] : {}) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.match(
+    report.steps.find((s) => s.status === 'failed')?.error ?? '',
+    /the app called RNShare\.open\(\) during this case, most likely at the press at step 1, app\.press #refresh: a system share sheet on a device, which this host does not draw/,
+  );
+});
