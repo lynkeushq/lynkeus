@@ -267,7 +267,7 @@ Waits for something. The value decides for what.
 | Value | Waits for |
 |---|---|
 | A route name | The app to be on that route. A word that starts with a capital letter, with more such words after dots, is read as a route. |
-| A target | The element to be on screen. A control (a button, a field, a switch) must also take touches, as `app.press` needs: one under a view that takes no touches, such as a pager page still sliding in, is waited out. |
+| A target | The element to be on screen. A control (a button, a field, a switch) must also take touches, as `app.press` needs: one under a view that takes no touches, such as a pager page still sliding in, is waited out. `scroll` does not change that: a control the app keeps inert until something else happens (a button that takes touches only once a vertical pager reaches its last page) needs that done first, such as an `app.swipe` on the pager per page, and the timeout says so. |
 | A number | That many milliseconds. |
 | An object | See the parameters below. |
 

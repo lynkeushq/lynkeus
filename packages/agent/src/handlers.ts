@@ -745,7 +745,11 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
             : '';
         const inert =
           !params.gone && found?.hidden === 'inert' && actsOn(found)
-            ? ': it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press or a swipe on it would be refused'
+            ? `: it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press or a swipe on it would be refused${
+                params.scroll && !besideWindow(found)
+                  ? '. scroll brings a target into the window and turns a sideways pager to a target on another of its pages; it does not turn on a control the app keeps inert until something else happens (a pager reaching its last page, a form filled in): do that first (app.swipe on the pager once per page), then wait'
+                  : ''
+              }`
             : '';
         throw new Error(
           `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}${inert}`,

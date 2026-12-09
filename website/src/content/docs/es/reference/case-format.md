@@ -252,7 +252,7 @@ Espera. Según el valor, espera un tiempo fijo, una ruta, un elemento o una peti
 - app.wait: { request: "POST /v1/orders", status: 201 }
 ```
 
-Si el objetivo es un control (un botón, un campo, un interruptor), además de estar en pantalla tiene que recibir toques, igual que para `app.press`. Si está debajo de una vista que no los recibe, como la página de un paginador que todavía no terminó de entrar, el paso sigue esperando.
+Si el objetivo es un control (un botón, un campo, un interruptor), además de estar en pantalla tiene que recibir toques, igual que para `app.press`. Si está debajo de una vista que no los recibe, como la página de un paginador que todavía no terminó de entrar, el paso sigue esperando. `scroll` no lo resuelve: hay apps que dejan un botón sin recibir toques hasta que el paginador llega a la última página, y en ese caso hay que llevarlo hasta ahí antes, con un `app.swipe` por página. Si la espera se agota, el error lo explica.
 
 Con una ruta o un objetivo:
 
