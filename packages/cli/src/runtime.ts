@@ -284,9 +284,7 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
     at: Date.parse(c.startedAt ?? '') || 0,
     case: c.id,
     failed: broke ? `${broke.step}: ${(broke.error ?? '').split('\n')[0]}` : 'a step (the run kept no failed step)',
-    ...(target
-      ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${where}` }
-      : { lane: where }),
+    ...(target ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${where}` } : { lane: where }),
     ...(broke?.error ? { error: broke.error } : {}),
     ...(c.evidence?.screen ? { screen: c.evidence.screen } : {}),
     ...(why ? { why } : {}),
@@ -376,7 +374,7 @@ const printedSince = async (device: Awaited<ReturnType<Base['device']>>, started
  * The screen, requests and trace after a failure, read as rules; empty when there is nothing to read. Only what
  * happened from `startedAt` on (from trace sequence `since` on, where given) counts.
  */
-export const whyFor = async (base: Base, expected?: Expected, startedAt?: number, since?: number): Promise<string> => {
+export const whyFor = async (base: Base, expected?: Expected, startedAt?: number, since?: number, inCase?: boolean): Promise<string> => {
   try {
     const device = await base.device();
     // Each read would wait out its whole timeout.
@@ -410,6 +408,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
+        ...(inCase ? { inCase } : {}),
         ...(textInSource === undefined ? {} : { textInSource }),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
         ...(sdkEvents.length ? { sdkEvents: sdkEvents.slice(-40) } : {}),

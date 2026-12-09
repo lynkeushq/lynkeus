@@ -746,7 +746,7 @@ export const driveCommands = [
         }
         // About the last case or command run on this app, not whatever failed before it.
         const scope = whyScope(device.server.port, on ?? platformOf(device));
-        const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since);
+        const read = await whyFor(base, Object.keys(expected).length ? expected : undefined, scope?.at, scope?.since, !!scope?.case);
         const failed = scope?.failed ? `the last ${scope.case ? `case (${scope.case})` : 'command'} failed at ${scope.failed}` : undefined;
         const word = ctx.args[0] ? await bareWordOnScreen(base, device, ctx.args[0]) : undefined;
         const text =

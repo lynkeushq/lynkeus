@@ -41,6 +41,11 @@ export type Evidence = {
    * app's own copy now (it was renamed, or it comes from the backend). Undefined when it could not be told.
    */
   textInSource?: boolean;
+  /**
+   * The failure is a case's step (a case run, or `why` about the last case): a command that failed on an earlier screen
+   * is one of its optional steps on the way, no reason for this one, whatever the step looked for.
+   */
+  inCase?: boolean;
   /** The route's screen as Lynkeus last kept it (before this failure), where a text that is gone used to stand. */
   lastSeen?: { elements: Element[]; frames: Record<string, { x: number; y: number; w: number; h: number }> };
 };
@@ -785,8 +790,9 @@ export const explain = (e: Evidence): Finding[] => {
         .join(', ')} while this ran`,
     });
 
-  // For a failed lookup, a command that failed earlier says something only about this screen (one an optional step
-  // tried on the way is no reason), and only when it is not the failure itself restated (the wait that timed out for the same target).
+  // For a failed lookup or a case's step, a command that failed earlier says something only about this screen (one an
+  // optional step tried on the way is no reason), and only when it is not the failure itself restated (the wait that
+  // timed out for the same target). A bare `why` after a command names the last one that failed, wherever it was.
   const sinceScreen = screenSince(e.trace);
   const failedFor = [e.target?.route, e.target?.text, e.target?.testId].filter((s): s is string => !!s);
   const lastCommand = e.trace
@@ -797,7 +803,7 @@ export const explain = (e: Evidence): Finding[] => {
         t.kind === 'command' &&
         t.error &&
         !OWN_PROBES.has(t.method) &&
-        (sinceScreen === undefined || failedFor.length === 0 || t.t >= sinceScreen) &&
+        (sinceScreen === undefined || (failedFor.length === 0 && !e.inCase) || t.t >= sinceScreen) &&
         !failedFor.some((s) => t.error!.includes(s)),
     );
   if (lastCommand && lastCommand.kind === 'command' && out.length === 0)
