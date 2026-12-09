@@ -3826,3 +3826,27 @@ test('a press with contains passes over a search field that holds the words and 
     ['ada_readerFollow'],
   );
 });
+
+test('a press that opened a system sheet on a host says so, and the failure after it names the sheet', async () => {
+  for (const late of [false, true]) {
+    const c = parseCase('---\nid: share\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { text: "Shared", timeoutMs: 50 }\n', 'share.md');
+    const { base } = fakeApp();
+    const device = await base.device();
+    const screen = device.screen.bind(device);
+    device.press = async () => ({ x: 0, y: 0, mode: 'native', at: 1000, ...(late ? {} : { sheet: 'the system share sheet' }) }) as never;
+    // A handler that awaits first opens the sheet after the press returned: only the screen knows it then.
+    device.screen = async () => ({ ...(await screen()), ...(late ? { sheet: { kind: 'the system share sheet', at: 1200 } } : {}) });
+    device.waitFor = async () => {
+      throw new Error('Timed out after 50ms waiting for {"text":"Shared"}');
+    };
+    const report = await runCase(c, { base, config, fixtures });
+    assert.equal(report.result, 'failed');
+    const failed = report.steps.find((s) => s.status === 'failed');
+    assert.match(failed?.error ?? '', /the press at step 1, app\.press #refresh, opened the system share sheet, which this host does not draw or answer/);
+    assert.equal(
+      (report.warnings ?? []).some((w) => /opened the system share sheet/.test(w)),
+      !late,
+      'said at the press when the press knew',
+    );
+  }
+});

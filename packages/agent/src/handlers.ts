@@ -4,7 +4,7 @@ import { openNotification } from './notifications';
 
 import { type Backend, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
-import { openedSince } from './opened';
+import { lastSheet, openedSince, sheetSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
 import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
@@ -188,6 +188,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const { elements, presenting, system } = backend.snapshot();
     const route = navigation.currentRoute();
     const logbox = logboxShown();
+    const sheet = lastSheet();
     return {
       route: route?.name,
       params: route?.params,
@@ -199,6 +200,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       presenting,
       ...(system ? { system } : {}),
       ...(logbox ? { logbox } : {}),
+      ...(sheet ? { sheet } : {}),
       costMs: Date.now() - started,
     };
   };
@@ -402,8 +404,17 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     if (point.element) await backend.press(point.element, holdMs);
     else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
+    const sheet = sheetSince(pressedAt);
     const moved = movedUnder(target, point);
-    return { ...point, mode: 'native' as const, commit, ...(opened ? { opened } : {}), ...(moved ? { moved } : {}) };
+    return {
+      ...point,
+      mode: 'native' as const,
+      commit,
+      at: pressedAt,
+      ...(opened ? { opened } : {}),
+      ...(sheet ? { sheet } : {}),
+      ...(moved ? { moved } : {}),
+    };
   };
 
   // No touch, no gesture recognizer, no settle wait; but a disabled or covered
