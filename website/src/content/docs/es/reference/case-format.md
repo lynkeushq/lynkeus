@@ -525,7 +525,7 @@ Un `null` en el patch deja el campo en `null`, no lo saca. Para quitar campos de
 
 Si la respuesta no tiene esa ruta, queda como estaba. Cuando la respuesta entera es una lista, se usa `remove` solo (`remove: ["0"]` quita su primer elemento): un `patch` no se puede combinar con una lista. `remove` necesita un agente que lo conozca; con uno anterior el paso falla y dice que es anterior a `mock --remove`.
 
-`route` coincide con una petición cuya ruta y consulta lo contienen. Si empieza con `^`, es una expresión regular sobre ellas: `GET ^/api/user$` es solo esa ruta. Una ruta que termina en `$` pero no empieza con `^` se rechaza al leer el caso, porque no coincidiría con nada, y el error propone las dos rutas que pudiste haber querido escribir.
+`route` coincide con una petición cuya ruta y consulta lo contienen. Si empieza con `^`, es una expresión regular sobre ellas: `GET ^/api/user$` es solo esa ruta. Los comodines de `app.wait` valen aquí también: con `POST /api/steps/*/complete`, el `*` acepta cualquier id en ese tramo, y `**` acepta varios tramos seguidos. Una ruta que termina en `$` pero no empieza con `^` se rechaza al leer el caso, porque no coincidiría con nada, y el error propone las dos rutas que pudiste haber querido escribir.
 
 `times` limita cuántas peticiones contesta la regla y tiene que ser un entero desde 1. Para que conteste todas las que coincidan, no lo pongas. `times: 0` se rechaza, al ejecutar y con `--dry-run`, porque esa regla no contestaría ninguna. Si una regla nunca coincidió, al final de la ejecución aparece con el motivo más probable: su `times`, un cliente HTTP nativo que las reglas no contestan, o un reinicio o relanzamiento entre el mock y la petición.
 

@@ -1708,6 +1708,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let mockedFrom: number | undefined;
   // The same for each rule: a request the app sent before a rule was set is no miss of the rule's path.
   const ruleSetAt = new Map<string, RuleSetAt>();
+  // A route with `*` reaches the host as a regular expression: said back as the case wrote it.
+  const writtenAs = new Map<string, string>();
   const lastRequest = async (d: Device): Promise<number> => Math.max(0, ...(await d.requests()).requests.map((r) => r.id));
   const markRequests = async (d: Device, byHand = false): Promise<void> => {
     if (markedByHand && !byHand) return;
@@ -3120,7 +3122,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
           if (argv.includes('--clear')) ruleSetAt.clear();
           const key = ruleKeyOf(argv);
-          if (key && !argv.includes('--list') && !argv.includes('--release')) ruleSetAt.set(key, { from: setFrom });
+          if (key && !argv.includes('--list') && !argv.includes('--release')) {
+            ruleSetAt.set(key, { from: setFrom });
+            writtenAs.set(key, argv[argv.indexOf('mock') + 1]!);
+          }
         }
         if (name === 'appstate') {
           away = (params?.state ?? value) === 'background' && onWallClock(d);
@@ -4044,7 +4049,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
     const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])].filter((r) => r.hits).map(ruleKey));
     const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
-    const named = (kind: string, r: { method?: string; path?: string }) => `mock ${kind} ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`;
+    const named = (kind: string, r: { method?: string; path?: string }) =>
+      `mock ${kind} ${writtenAs.get(ruleKey(r)) ?? `${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`}`;
     const idle = [
       ...(listed?.rules ?? []).filter(unmatched).map((r) => ({ label: named('rule', r), rule: r })),
       ...(listed?.holds ?? []).filter(unmatched).map((r) => ({ label: named('hold', r), rule: r })),

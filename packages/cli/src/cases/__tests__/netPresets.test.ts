@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { osCommands, pickedUri } from '../../commands/os.js';
 import { find, parseFor, register } from '../../registry.js';
 import { parseCase } from '../format.js';
-import { mockRuleOf, netMocksEnv, rulesOf } from '../netPresets.js';
+import { hostPathOf, mockRuleOf, netMocksEnv, rulesOf } from '../netPresets.js';
 import { argvFor, firstMocks } from '../runner.js';
 
 register(osCommands);
@@ -71,4 +71,21 @@ test('the image picker hands FastSim a file on this machine as its file URI, hea
   assert.equal(pickedUri('./missing.jpg', fastsim, dir), './missing.jpg');
   assert.equal(pickedUri(undefined, fastsim, dir), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a mock route with * or ** is sent as the regular expression it means, matched as every host matches a ^ path', () => {
+  // As the agent, headless and FastSim match: a path that starts with ^ is a regular expression on the path and query.
+  const hits = (route: string, path: string) => new RegExp(hostPathOf(route)).test(path);
+  assert.equal(hits('/v3/steps/*/complete', '/api/v3/steps/stp_8/complete'), true);
+  assert.equal(hits('/v3/steps/*/complete', '/api/v3/steps/stp_8/more/complete'), false);
+  assert.equal(hits('/v3/**/receipt', '/api/v3/orders/9/receipt?full=1'), true);
+  assert.equal(hits('/v3/orders/*/', '/v3/orders/9'), true);
+  assert.equal(hits('/v3/orders/*?page=*', '/v3/orders/9?page=2'), true);
+  assert.equal(hits('/v3/orders/*?page=*', '/v3/orders/9?size=2'), false);
+  assert.equal(hits('/v3/orders.json*', '/v3/ordersXjson'), false);
+  // Anything else is sent as written.
+  assert.equal(hostPathOf('/v3/orders'), '/v3/orders');
+  assert.equal(hostPathOf('^/v3/orders/.*$'), '^/v3/orders/.*$');
+  const parsed = parseFor(find('mock')!, ['POST /v3/steps/*/complete', '--status', '500']);
+  assert.equal(mockRuleOf(parsed.args, parsed.flags)?.path, '^.*/v3/steps/[^/?#]*/complete');
 });

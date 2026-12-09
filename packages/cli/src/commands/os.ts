@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { fullUrlRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
-import { mockRuleOf } from '../cases/netPresets.js';
+import { mockRuleOf, routeParts } from '../cases/netPresets.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { startAppAgain } from '../device/driver.js';
@@ -285,7 +285,12 @@ export const osCommands = [
       "With a route and no other flag, the matching requests are answered by a rule (`--status`, `--body`, `--delay`, `--times`, `--lost`). `--patch <json>` lets the request reach the server instead and deep-merges the JSON object into the JSON body of its real answer before the app reads it (objects merge key by key; anything else, a list or null included, replaces what was there), and `--remove <paths>` deletes keys from it (dotted paths, with or without --patch); status and headers stay the server's, an answer that is no JSON object reaches the app unchanged, and `--list` shows each patch's hits, how many answers it changed and why the last one was left alone. `--hold` is a gate instead: matching requests wait, as far as the app can tell still in flight, so a loading state stays on screen as long as you want; `--release [route]` lets the held ones go on, to a rule or to the network, oldest first, and the gate stays for the next requests (`--times n` holds only the first n). `--clear` drops every rule, patch and gate and lets whatever is held go; so does an app reset on a host, unless the hold is `--sticky`. `--list` also shows what is held and for how long. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight`. Works wherever `--status` does (headless, a device with the agent, Lynkeus FastSim); a host that has no netmock answers `Unknown method`.",
     mcpDetails:
       "Answer a request from a rule instead of the server (status, body, delay, times, lost), change the server's real JSON answer with `patch` (a JSON object deep-merged into it; status and headers stay the server's), or hold requests with `hold` and let them go with `release`: for a loading state that must stay on screen while you look at it. Held requests wait before any rule or the network sees them; `release` (optionally with a route) sends them on, `clear` drops everything, patches included, and lets them go. `list` shows what is held and each patch's hits.",
-    positionals: [{ name: 'route', help: "'GET /path' (a bare path matches any method; a path and query, never a full URL, which is refused)" }],
+    positionals: [
+      {
+        name: 'route',
+        help: "'GET /path' (a bare path matches any method; a path and query, never a full URL, which is refused; `*` is one path segment or part of one, `**` any number, a leading `^` a regular expression)",
+      },
+    ],
     mcp: 'core',
     flags: {
       status: { type: 'number', help: 'HTTP status to answer', default: 200, value: 'code' },
@@ -343,8 +348,8 @@ export const osCommands = [
       }
       const gate = (): { method: string; path: string } | undefined => {
         if (!ctx.args[0]) return undefined;
-        const [method, path] = ctx.args[0].includes(' ') ? ctx.args[0].split(/\s+/, 2) : ['*', ctx.args[0]];
-        return { method: method!, path: path! };
+        const [method, path] = routeParts(ctx.args[0]);
+        return { method, path };
       };
       if (ctx.flags.release) return { json: await device.command('netmock', { action: 'release', ...gate() }) };
       if (ctx.flags.hold) {
@@ -359,7 +364,7 @@ export const osCommands = [
         return { text: JSON.stringify(rules, null, 2), json: rules };
       }
       if (!ctx.args[0]) throw new Error("mock needs 'METHOD /path' (or --clear, --list)");
-      const [method, route] = ctx.args[0].includes(' ') ? ctx.args[0].split(/\s+/, 2) : ['*', ctx.args[0]];
+      const [method, route] = routeParts(ctx.args[0]);
       if (patch) {
         // Patched in the app's own agent on every host: a host's netmock answers before the network and never sees the server's answer.
         const added = await device

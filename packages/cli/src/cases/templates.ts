@@ -96,7 +96,9 @@ what must be true, so a reader can match one to the other.
 ## Mocked answers
 
 \`app.mock: { route: "GET /path", status, body }\` answers a request in place of
-the server (a route that starts with \`^\` is a regular expression, \`GET ^/path$\`); with \`lost: true\` the request reaches the server and its answer is
+the server (\`*\` stands for one path segment or part of one and \`**\` for any
+number, as in \`app.wait\`; a route that starts with \`^\` is a regular expression,
+\`GET ^/path$\`); with \`lost: true\` the request reaches the server and its answer is
 lost, as a dropped connection would. \`patch: { "can_serve": "no" }\` lets the
 request reach the server and merges that object into the JSON body of its
 answer; \`remove: [user, data.items.0]\` deletes those paths from it (a

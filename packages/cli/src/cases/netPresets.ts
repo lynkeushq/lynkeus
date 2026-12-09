@@ -20,16 +20,44 @@ export type NetRule = {
   lost?: true;
 };
 
+const escaped = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+const globbed = (text: string, one: string) =>
+  text
+    .split(/(\*\*|\*)/)
+    .map((part) => (part === '**' ? '.*' : part === '*' ? one : escaped(part)))
+    .join('');
+
+/**
+ * A mock route's path as every host matches it. Hosts match a part of a request's path and query, or a regular
+ * expression when it starts with `^`; `*` (one path segment or part of one) and `**` (any number of them), as
+ * `app.wait` reads a request, are sent as the regular expression they mean, so a rule works on any host and agent,
+ * older ones included. A path without them is sent as written.
+ */
+export const hostPathOf = (path: string): string => {
+  if (path.startsWith('^') || !path.includes('*')) return path;
+  const cut = path.indexOf('?');
+  // A slash at the end is no part of what a rule names, as for a path without `*`.
+  const route = (cut < 0 ? path : path.slice(0, cut)).replace(/\/+$/, '');
+  const query = cut < 0 ? '' : `/?\\?${globbed(path.slice(cut + 1), '[^&#]*')}`;
+  return `^.*${globbed(route, '[^/?#]*')}${query}`;
+};
+
+/** `METHOD /path` (or a bare path, any method) split as a host takes it, the path made one it matches. */
+export const routeParts = (route: string): [string, string] => {
+  const [method, path] = route.includes(' ') ? route.split(/\s+/, 2) : ['*', route];
+  return [method!, hostPathOf(path!)];
+};
+
 /** The rule or gate a `mock` command line sets; undefined for one that sets neither (a patch, release, clear, list). */
 export const mockRuleOf = (args: string[], flags: FlagValues): NetRule | undefined => {
   if (!args[0] || flags.clear || flags.list || flags.release || flags.patch !== undefined || flags.remove !== undefined) return undefined;
-  const [method, path] = args[0].includes(' ') ? args[0].split(/\s+/, 2) : ['*', args[0]];
+  const [method, path] = routeParts(args[0]);
   const sticky = flags.sticky ? ({ sticky: true } as const) : {};
-  if (flags.hold) return { action: 'hold', method: method!, path: path!, times: flags.times as number | undefined, ...sticky };
+  if (flags.hold) return { action: 'hold', method, path, times: flags.times as number | undefined, ...sticky };
   return {
     action: 'add',
-    method: method!,
-    path: path!,
+    method,
+    path,
     status: flags.status as number | undefined,
     body: flags.body as string | undefined,
     delayMs: flags.delay as number | undefined,
