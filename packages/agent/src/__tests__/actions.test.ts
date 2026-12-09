@@ -188,6 +188,14 @@ describe('waiting for an enabled control', () => {
     );
   });
 
+  it('with scroll, says a scroll does not turn on a control the app keeps inert (a pager that must reach its last page)', async () => {
+    const { backend } = fakeBackend([element({ testId: 'create-button', hidden: 'inert' })]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'create-button' }, scroll: true, timeoutMs: 100 })).rejects.toThrow(
+      /would be refused\. scroll .* does not turn on a control the app keeps inert .*app\.swipe on the pager once per page/,
+    );
+  });
+
   for (const scroll of [false, true]) {
     it(`an inert view a gesture handler draws (a slider) is not there yet${scroll ? ', with scroll too' : ''}: the swipe after the wait would refuse it`, async () => {
       const slider = element({ kind: 'view', testId: 'slide-to-confirm' });

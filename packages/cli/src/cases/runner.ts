@@ -242,6 +242,10 @@ export type CaseReport = {
   warnings?: string[];
   /** What each `app.dump` step printed: the screen there, and the requests since the dump before it (or the case's start). */
   dumps?: Dump[];
+  /** Each `on` condition that did not hold here, with how many steps or blocks it skipped. */
+  onSkipped?: Record<string, number>;
+  /** Each `on` condition that held here. */
+  onHeld?: string[];
 };
 
 export type Dump = { step: number; of: number; screen: string; requests?: string[] };
@@ -481,10 +485,19 @@ const SLOW_STEP_MS = 500;
 // usually a target that is never listed or never clear (a point on an overlay, a control the keyboard covers).
 export const SLOW_TARGET_MS = 3000;
 
-/** The warning for a step whose target took long to find, or undefined. */
-export const slowTargetNote = (step: Pick<StepReport, 'step' | 'phases'>): string | undefined => {
+/** What a press that opened a system sheet on a host means for the steps after it. */
+export const sheetNote = (press: string, kind: string): string =>
+  `${press} opened ${kind}, which this host does not draw or answer: on a device it is in front of the app until it is dismissed, and what the app does after it (a dialog once it is shared or closed) never comes here. Check that part on a device, or keep it out of the case on a host (on: device)`;
+
+/**
+ * The warning for a step whose target took long to find, or undefined. `because` is the condition it was still waiting
+ * on when its wait ran out (`it stayed inert`), when the step knows it.
+ */
+export const slowTargetNote = (step: Pick<StepReport, 'step' | 'phases'>, because?: string): string | undefined => {
   const ms = step.phases?.target ?? 0;
   if (ms <= SLOW_TARGET_MS) return undefined;
+  if (because)
+    return `${step.step}: ${(ms / 1000).toFixed(1)} s finding its target, which ${because} until its wait ran out, and then the step went on; a shorter timeoutMs makes it fast`;
   return `${step.step}: ${(ms / 1000).toFixed(1)} s finding its target (listed, in the window, clear and still); a testID or a shorter timeoutMs makes it fast, a target that never clears is said by \`guide evidence slow-step\``;
 };
 
@@ -576,7 +589,14 @@ const targetArg = (item: unknown): string => {
   const nth = typeof t.nth === 'number' ? `[${t.nth}]` : '';
   if (typeof t.testId === 'string' && t.text === undefined) return `#${t.testId}${nth}`;
   if (typeof t.text === 'string' && t.testId === undefined) return `"${t.text}"${nth}`;
-  throw new Error(`a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}`);
+  // A testId with text is app.see's: a list (anyOf) looks each target up alone, by one of the two.
+  throw new Error(
+    `a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}${
+      typeof t.testId === 'string' && t.text !== undefined
+        ? `. A list takes a testID or a text, not both: write "#${t.testId}" if that testID is only on that element, or { text: ${JSON.stringify(t.text)} }; to check the text of that testID, wait for it in the list and app.see { testId, text } after`
+        : ''
+    }`,
+  );
 };
 
 /** `within` (the CLI's `--in`) names one element as a target string; an object there was sent on as its own JSON. */
@@ -1623,8 +1643,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
   let noEffect: { n: number; step: string } | undefined;
+  // What a step's target was still short of when the step's own wait for it ran out (`stayed inert`), for its slow note.
+  let slowBecause: string | undefined;
   // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
-  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; retried?: boolean } | undefined;
+  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; commit?: number; retried?: boolean } | undefined;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
@@ -1708,6 +1730,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let mockedFrom: number | undefined;
   // The same for each rule: a request the app sent before a rule was set is no miss of the rule's path.
   const ruleSetAt = new Map<string, RuleSetAt>();
+  // A route with `*` reaches the host as a regular expression: said back as the case wrote it.
+  const writtenAs = new Map<string, string>();
   const lastRequest = async (d: Device): Promise<number> => Math.max(0, ...(await d.requests()).requests.map((r) => r.id));
   const markRequests = async (d: Device, byHand = false): Promise<void> => {
     if (markedByHand && !byHand) return;
@@ -1827,7 +1851,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;
     const sent = withRefs(given);
-    const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied);
+    const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied, warn);
     if (as) scope[as] = answer;
     for (const field of Object.values(config.refs ?? {})) if (answer[field] !== undefined) latest[field] = answer[field];
   };
@@ -1995,15 +2019,26 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const shared = carriers.length;
       const reads = text !== undefined || typeof params.enabled === 'boolean' || wanted !== undefined;
       const holds = params.contains === true ? says : saysAll;
+      const textIn = (e: Element) => text !== undefined && (holds(e, text) || elements.some((c) => c.parent === e.i && holds(c, text)));
+      // With a text, the carrier that says it is the one meant (a list's rows share a testID): read that one.
+      const saying = shared > 1 && params.absent !== true && text !== undefined ? carriers.find((e) => !unseen(e) && textIn(e)) : undefined;
       const found =
-        shared > 1 && params.absent !== true ? (carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
+        shared > 1 && params.absent !== true ? (saying ?? carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
       const place = Math.max(
         0,
         carriers.findIndex((e) => e.i === found.i),
       );
       const which = place > 0 ? `the first in view (nth: ${place})` : 'the first';
-      const sharedNote = shared > 1 ? ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)` : '';
-      if (id !== undefined && shared > 1 && reads && params.absent !== true && !saidShared.has(id)) {
+      const sharedNote =
+        shared > 1
+          ? text !== undefined && params.absent !== true
+            ? ` (${shared} elements carry testID ${id} and none in view says it; they say ${carriers
+                .slice(0, 3)
+                .map((e) => JSON.stringify(textOf(e)))
+                .join(', ')}${shared > 3 ? ' …' : ''})`
+            : ` (${shared} elements carry testID ${id} and this read ${which}: \`nth: 1\` reads the second, counted from 0)`
+          : '';
+      if (id !== undefined && shared > 1 && reads && params.absent !== true && !saying && !saidShared.has(id)) {
         saidShared.add(id);
         warn(`app.see #${id}: ${shared} elements carry this testID and the check read ${which}; \`nth\` picks another (nth: 1 is the second)`);
       }
@@ -2320,8 +2355,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const unforwarded = unforwardedNote(await device(), events);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
         const missed = other ? '' : await missedRequest(String(params.request), status);
-        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${missed}${unforwarded}`);
-        const answered = other ? `; it answered ${other.status}${other.error ? ` (${other.error})` : ''}` : missed;
+        // What the matching requests did answer, in the order they came: the reason a wait for another status ran out.
+        const answers = [
+          ...new Set(
+            events
+              // Status 0 is a request that got no answer; a localhost the app cannot reach says why itself.
+              .filter((e) => requestMatches(e, String(params.request)) && e.status !== undefined && !(e.status === 0 && unforwarded))
+              .map((e) => `${e.status === 0 ? 'no answer' : e.status}${e.error ? ` (${e.error})` : ''}`),
+          ),
+        ];
+        const answered = !other
+          ? missed
+          : !answers.length
+            ? ''
+            : answers.length > 1
+              ? `; the matching requests answered ${answers.join(', ')}`
+              : answers[0]!.startsWith('no answer')
+                ? `; it got ${answers[0]}`
+                : `; it answered ${answers[0]}`;
+        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded}`);
         throw new Error(
           `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || (other ? ' — a request wait wants a 2xx unless it names another: pass status to wait for that one' : '')}`,
         );
@@ -2331,6 +2383,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
 
   let pressMoved: { at: number; note: string } | undefined;
+  // The last press on a host, when it went out by the app's clock, and the system sheet it opened at once if it did:
+  // a host draws none, so the steps after it see what a device would hide.
+  let pressSheet: { n: number; at: number; said: string; kind?: string; native?: boolean } | undefined;
   // The app's commit count when the last press tapped, as the agent says (0.7.7 and later).
   let pressedCommit: number | undefined;
   // Screens whose requests did not land within BUSY_PRESS_MS once (one that polls): not waited for again in this case.
@@ -2498,8 +2553,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         outcome = await pressNow();
         why = undefined;
       }
-      const { part, moved, commit } = (outcome.json ?? {}) as { part?: unknown; moved?: Parameters<typeof movedNote>[0]; commit?: unknown };
+      const { part, moved, commit, sheet, at } = (outcome.json ?? {}) as {
+        part?: unknown;
+        moved?: Parameters<typeof movedNote>[0];
+        commit?: unknown;
+        sheet?: unknown;
+        at?: unknown;
+      };
       if (typeof commit === 'number') pressedCommit = commit;
+      pressSheet = typeof at === 'number' && !onWallClock(d) ? { n: steps.length + 1, at, said: label({ verb: 'app.press', value }) } : undefined;
+      if (pressSheet && typeof sheet === 'string') {
+        pressSheet.kind = sheet;
+        warn(sheetNote(pressSheet.said, sheet));
+      }
       if (typeof part === 'string') warn(`app.press ${part}: if that is not the one, write its whole label or its testID`);
       // Said with the step after it if that one fails: the press is what went wrong, the next step only notices.
       pressMoved = moved ? { at: steps.length, note: movedNote(moved) } : undefined;
@@ -2720,15 +2786,20 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * or whose words match its `unless` is about it and leaves it alone, at every look: whether it fires never depends on
    * when it came up.
    */
-  // What a step names that a person sees (its targets, texts, ids), without the routes it waits for or goes to: a route's
-  // name is the app's own (`Profile.ChangePin`), and an interruption on top of it is still in the way.
+  // What a step names that a person sees (its targets, texts, ids), without the routes it waits for or goes to and the
+  // requests it waits for: a route's name is the app's own (`Profile.ChangePin`), a request's path the backend's
+  // (`/pin_verifications`), and an interruption on top of either is still in the way.
   const shownWords = (value: unknown, key?: string): string[] => {
     if (typeof value === 'string')
-      return key === 'route' || value.startsWith('route:') || /^[A-Z]\w*(\.[A-Z]\w*)+$/.test(value) || (/^[A-Z]\w*$/.test(value) && isKnownRoute(value))
+      return key === 'route' ||
+        key === 'request' ||
+        value.startsWith('route:') ||
+        /^[A-Z]\w*(\.[A-Z]\w*)+$/.test(value) ||
+        (/^[A-Z]\w*$/.test(value) && isKnownRoute(value))
         ? []
         : [value];
     if (Array.isArray(value)) return value.flatMap((v) => shownWords(v, key));
-    if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => shownWords(v, k === 'route' ? k : key));
+    if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => shownWords(v, k === 'route' || k === 'request' ? k : key));
     return value === null || value === undefined ? [] : [String(value)];
   };
   const interrupted = async (value: StepValue): Promise<void> => {
@@ -2795,15 +2866,61 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
 
-  /** The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that changes data. */
-  const lostPress = async (d: Device): Promise<NonNullable<typeof lastPress> | undefined> => {
+  /**
+   * The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that
+   * changes data. `still`: its own target must also be on screen still, uncovered and taking touches, for a step that
+   * looked for something a press may open without a new screen (a sheet, a row): one that opened anything over it
+   * was not lost. `request`: nothing the app sent since matched it.
+   */
+  const lostPress = async (d: Device, also: { still?: boolean; request?: string } = {}): Promise<NonNullable<typeof lastPress> | undefined> => {
     const last = lastPress;
-    if (!last || last.retried || last.from === undefined) return undefined;
+    if (!last || last.retried || last.from === undefined || away) return undefined;
     const trace = await d.trace(last.from).catch(() => undefined);
     if (!trace || trace.events.some((e) => e.kind === 'route')) return undefined;
     const sent = await d.requests(last.requestFrom).catch(() => undefined);
     if (!sent || sent.requests.some((r) => r.method.toUpperCase() !== 'GET' && r.method.toUpperCase() !== 'HEAD')) return undefined;
+    // Before a request wait, a press that sent anything at all did something: only one that sent nothing is lost.
+    if (also.request && sent.requests.length) return undefined;
+    if (also.still) {
+      // Without a new screen, only a press after which nothing rendered at all is known to be lost: one that changed a
+      // count or a highlight did its work, and a second press would do it twice.
+      const now = last.commit === undefined ? undefined : await d.screen().catch(() => undefined);
+      if (!now || now.commit !== last.commit) return undefined;
+      const target = targetIn(targetParams(last.value));
+      const there = target && !('x' in target) ? ((await d.server.call('find', target).catch(() => null)) as Element | null) : null;
+      if (!there || there.hidden || there.covered) return undefined;
+    }
     return last;
+  };
+  /**
+   * After a step that needed the last press's effect failed and that press did nothing: pressed once more, as a person
+   * would, and the step tried again (`again`), with a warning naming the lost press. `then` says what the step saw once
+   * it passed (`reached Card.Intro`), `wants` what the press should lead to.
+   */
+  const pressAgain = async (
+    d: Device,
+    error: unknown,
+    lost: NonNullable<typeof lastPress> | undefined,
+    words: { after: string; wants: string },
+    again: () => Promise<unknown>,
+  ): Promise<void> => {
+    if (!lost) throw error;
+    const said = label({ verb: 'app.press', value: lost.value });
+    lost.retried = true;
+    try {
+      await interrupted(lost.value);
+      await press(lost.value);
+      await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
+      await again();
+    } catch {
+      throw new Error(
+        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${words.wants}`,
+      );
+    }
+    why = undefined;
+    warn(
+      `${said} (step ${lost.n}) was lost: the app stayed on its screen and sent nothing that changes data, so it was pressed once more and then ${words.after}. A press on a screen still loading or re-rendering is dropped: wait for it first (app.idle, or app.wait for its last element)`,
+    );
   };
   const app = async (name: string, written: StepValue): Promise<'skipped' | undefined> => {
     const value = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? hoistTarget(name, written) : written;
@@ -2843,8 +2960,24 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       case 'press': {
         await interrupted(value);
         const from = actedFrom;
-        const outcome = await press(value);
-        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress };
+        const outcome = await press(value).catch(async (error: unknown) => {
+          // A target the press before should have brought (a sheet's button) that never came, after a press that did
+          // nothing at all: that press was lost, and is pressed once more before this one is tried again.
+          if (!/^No element matches|never in the tree/.test((error as Error).message ?? '')) throw error;
+          let pressed: 'skipped' | undefined;
+          const lost = await lostPress(d, { still: true });
+          await pressAgain(
+            d,
+            error,
+            lost,
+            { after: `${label({ verb: 'app.press', value })} found its target`, wants: label({ verb: 'app.press', value }).replace(/^app\.press /, '') },
+            async () => {
+              pressed = await press(value);
+            },
+          );
+          return pressed;
+        });
+        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress, commit: pressedCommit };
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
         if (outcome !== 'skipped' && pressedBusy && !away) {
@@ -2879,7 +3012,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const field = name === 'type' && params ? targetIn(params) : undefined;
         if (field)
           await timed('target', async () => {
-            await d.waitFor({ target: field, timeoutMs: typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000 }).catch(() => undefined);
+            // A field takes keys once it is listed: one drawn under views of its own (a code input behind its digit
+            // boxes) reads as inert, and a tap first is the type command's. Only a field not listed yet is waited for.
+            const until = Date.now() + (typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000);
+            let seen: Element | null = null;
+            for (;;) {
+              seen = (await d.server.call('find', field).catch(() => null)) as Element | null;
+              if (seen && (seen.kind === 'input' || seen.focused || (seen.hidden !== 'inert' && !seen.hidden))) break;
+              if (Date.now() >= until) {
+                slowBecause = seen
+                  ? `stayed ${seen.hidden === 'inert' ? 'inert (a view over it takes no touches)' : `hidden (${seen.hidden})`}`
+                  : 'was never listed';
+                break;
+              }
+              await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => sleep(100));
+            }
             // A device's field may still be sliding in with its screen; a host's is where it will be once it is listed.
             if (helloOf(d)?.native) await d.idle({ quietMs: 100, timeoutMs: 800 }).catch(() => undefined);
           });
@@ -3000,32 +3147,27 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
         }
         // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
-        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
-        else {
+        else if (params?.request) {
+          const request = String(params.request);
+          await timed('wait', () => waitForRequest(params, () => interrupted(value))).catch(async (error: unknown) => {
+            // The press before it sent nothing, the request included: it was lost, as before a route wait.
+            const lost = await lostPress(d, { request });
+            await pressAgain(d, error, lost, { after: `sent ${request}`, wants: request }, () =>
+              timed('wait', () => waitForRequest(params, () => interrupted(value))),
+            );
+          });
+        } else {
           const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           try {
             await waitFor(what);
           } catch (error) {
             // A press that landed while the screen was still settling (a busy screen re-rendering) is lost: the app
-            // stays where it was, opens nothing and sends nothing that changes data. Pressed once more, as a person would.
-            const lost = isRoute(what) && params?.gone !== true && !away ? await lostPress(d) : undefined;
-            if (!lost) throw error;
-            const said = label({ verb: 'app.press', value: lost.value });
-            lost.retried = true;
-            try {
-              await interrupted(lost.value);
-              await press(lost.value);
-              await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
-              await waitFor(what);
-            } catch {
-              throw new Error(
-                `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${what}`,
-              );
-            }
-            why = undefined;
-            warn(
-              `${said} (step ${lost.n}) was lost: the app stayed on its screen and sent nothing that changes data, so it was pressed once more and then reached ${what}. A press on a screen still loading or re-rendering is dropped: wait for it first (app.idle, or app.wait for its last element)`,
-            );
+            // stays where it was, opens nothing and sends nothing that changes data. Pressed once more, as a person
+            // would. A target waited for (not a route) may come without a new screen, so the press's own target must
+            // still be there, uncovered, for the press to count as lost.
+            const route = isRoute(what);
+            const lost = params?.gone !== true ? await lostPress(d, { still: !route }) : undefined;
+            await pressAgain(d, error, lost, { after: route ? `reached ${what}` : `showed ${what}`, wants: what }, () => waitFor(what));
           }
         }
         // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
@@ -3120,7 +3262,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
           if (argv.includes('--clear')) ruleSetAt.clear();
           const key = ruleKeyOf(argv);
-          if (key && !argv.includes('--list') && !argv.includes('--release')) ruleSetAt.set(key, { from: setFrom });
+          if (key && !argv.includes('--list') && !argv.includes('--release')) {
+            ruleSetAt.set(key, { from: setFrom });
+            writtenAs.set(key, argv[argv.indexOf('mock') + 1]!);
+          }
         }
         if (name === 'appstate') {
           away = (params?.state ?? value) === 'background' && onWallClock(d);
@@ -3322,7 +3467,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const all = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
         if ('when' in entry && !all(entry.when).every((c) => holds(c, param, ran))) continue;
         if ('unless' in entry && all(entry.unless).some((c) => holds(c, param, ran))) continue;
-        if ('on' in entry && !(await runsHere(String(entry.on)))) continue;
+        if ('on' in entry && !(await ranHere(String(entry.on)))) continue;
         for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) {
           // A block inside a block: its own conditions, then its steps.
           if (inner && typeof inner === 'object' && !Array.isArray(inner) && 'do' in inner) await performAll([inner], param, macroName);
@@ -3372,11 +3517,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return hello?.platform === on;
   };
 
+  // Each `on` condition as it came out: one skipped on every target of a run is said once for the run.
+  const onSkipped: Record<string, number> = {};
+  const onHeld = new Set<string>();
+  const ranHere = async (on: string): Promise<boolean> => {
+    const here = await runsHere(on);
+    if (here) onHeld.add(on);
+    else onSkipped[on] = (onSkipped[on] ?? 0) + 1;
+    return here;
+  };
+
   // Each step's value as it ran, its `{{alias.path}}` filled: what a failure says it looked for is that, not the template
   // (filled again, a `{{random.*}}` would draw another value).
   const filledValues = new WeakMap<Step, StepValue>();
   const perform = async (step: Step): Promise<'skipped' | undefined> => {
-    if (step.on && !(await runsHere(step.on))) return 'skipped';
+    if (step.on && !(await ranHere(step.on))) return 'skipped';
     ran.add(step.verb);
     if (!['assert', 'app.see', 'app.wait'].includes(step.verb)) inspected.clear();
     const value = interpolate(step.value, scope);
@@ -4044,7 +4199,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
     const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])].filter((r) => r.hits).map(ruleKey));
     const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
-    const named = (kind: string, r: { method?: string; path?: string }) => `mock ${kind} ${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`;
+    const named = (kind: string, r: { method?: string; path?: string }) =>
+      `mock ${kind} ${writtenAs.get(ruleKey(r)) ?? `${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`}`;
     const idle = [
       ...(listed?.rules ?? []).filter(unmatched).map((r) => ({ label: named('rule', r), rule: r })),
       ...(listed?.holds ?? []).filter(unmatched).map((r) => ({ label: named('hold', r), rule: r })),
@@ -4183,6 +4339,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     const t0 = Date.now();
     phases = {};
+    slowBecause = undefined;
     const place = {
       index,
       steps: todo.length,
@@ -4260,7 +4417,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const ms = Date.now() - t0;
       const done: StepReport = { step: text, status: outcome === 'skipped' ? 'skipped' : 'passed', ms, ...phased(phases, ms) };
       steps.push(done);
-      const slow = slowTargetNote(done);
+      const slow = slowTargetNote(done, slowBecause);
       if (slow) warn(slow);
       log(`  ${outcome === 'skipped' ? '⏭️' : '✅'} ${text}  (${Date.now() - t0}ms${phaseNote(done)})`);
       ended(done.status);
@@ -4313,6 +4470,32 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (pressMoved && steps.length - pressMoved.at <= 1) {
         const [first = '', ...more] = (broke.error ?? message).split('\n');
         broke.error = [`${first} (${pressMoved.note})`, ...more].join('\n');
+      }
+      // A sheet the press before opened late (after an await in its handler) shows only in the screen now.
+      if (pressSheet && !pressSheet.kind && steps.length + 1 - pressSheet.n <= 2) {
+        const now = (await device().catch(() => undefined))?.screen().catch(() => undefined);
+        const opened = (await now)?.sheet;
+        if (opened && opened.at >= pressSheet.at) pressSheet.kind = opened.kind;
+        // A share library's native call (react-native-share's RNShare.open) is no JS call the agent sees; the host
+        // lists it among the native values the app called, with no time: said as likely, not as certain.
+        else if (await offers('nativeValues')) {
+          const reads = readsOf(await (await device().catch(() => undefined))?.command('nativeValues').catch(() => undefined));
+          // The call that opens the sheet, not a helper beside it (isBase64File).
+          const share = reads.find(
+            (r) => r.called && r.readAs === 'function' && /share/i.test(r.module) && /^(open|share\w*|show\w*)$/i.test(r.property ?? ''),
+          );
+          if (share) {
+            pressSheet.kind = `${share.module}.${share.property}()`;
+            pressSheet.native = true;
+          }
+        }
+      }
+      if (pressSheet?.kind && steps.length + 1 - pressSheet.n <= 2) {
+        const [first = '', ...more] = (broke.error ?? message).split('\n');
+        const note = pressSheet.native
+          ? `the app called ${pressSheet.kind} during this case, most likely at the press at step ${pressSheet.n}, ${pressSheet.said}: ${sheetNote('it', 'a system share sheet on a device').replace(/^it opened /, '')}`
+          : sheetNote(`the press at step ${pressSheet.n}, ${pressSheet.said},`, pressSheet.kind);
+        broke.error = [`${first} (${note})`, ...more].join('\n');
       }
       steps.push(broke);
       log(`  ❌ ${text}  — ${(broke.error ?? message).split('\n')[0]}  (${Date.now() - t0}ms${phaseNote(broke)})`);
@@ -4392,6 +4575,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     ms: Date.now() - started,
     steps,
     ...(warnings.length ? { warnings } : {}),
+    ...(Object.keys(onSkipped).length ? { onSkipped } : {}),
+    ...(onHeld.size ? { onHeld: [...onHeld] } : {}),
     ...(dumps.length ? { dumps } : {}),
   };
   if (options.events) report.events = recorded;

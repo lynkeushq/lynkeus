@@ -4,7 +4,7 @@ import { openNotification } from './notifications';
 
 import { type Backend, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
-import { openedSince } from './opened';
+import { lastSheet, openedSince, sheetSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
 import { devLoadingShowing, dismissStuckBanner } from './devLoading';
 import { jsAge } from './jsAge';
@@ -188,6 +188,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     const { elements, presenting, system } = backend.snapshot();
     const route = navigation.currentRoute();
     const logbox = logboxShown();
+    const sheet = lastSheet();
     return {
       route: route?.name,
       params: route?.params,
@@ -199,6 +200,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       presenting,
       ...(system ? { system } : {}),
       ...(logbox ? { logbox } : {}),
+      ...(sheet ? { sheet } : {}),
       costMs: Date.now() - started,
     };
   };
@@ -402,8 +404,17 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     if (point.element) await backend.press(point.element, holdMs);
     else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
+    const sheet = sheetSince(pressedAt);
     const moved = movedUnder(target, point);
-    return { ...point, mode: 'native' as const, commit, ...(opened ? { opened } : {}), ...(moved ? { moved } : {}) };
+    return {
+      ...point,
+      mode: 'native' as const,
+      commit,
+      at: pressedAt,
+      ...(opened ? { opened } : {}),
+      ...(sheet ? { sheet } : {}),
+      ...(moved ? { moved } : {}),
+    };
   };
 
   // No touch, no gesture recognizer, no settle wait; but a disabled or covered
@@ -741,11 +752,15 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
             : undefined;
         const elsewhere =
           params.scroll && pager && across && side !== undefined && (side < 0 || side > backend.window().w)
-            ? `: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time)${pages ? `, and turning the pager ${pages} page${pages === 1 ? '' : 's'} towards it did not bring it` : ', which a scroll does not change'}; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "${across.from},${across.y}", to: "${across.to},${across.y}" }) once per page`
+            ? `: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time)${pages ? `, and turning the pager ${pages} page${pages === 1 ? '' : 's'} towards it did not bring it; open that page first` : paging ? ', and the pager did not turn under a drag; open that page first' : ': the wait scrolls this page through before it turns the pager, and ran out first; give it a longer timeoutMs, or open that page first'}: press its tab, or drag across the pager itself (app.swipe: { from: "${across.from},${across.y}", to: "${across.to},${across.y}" }) once per page`
             : '';
         const inert =
           !params.gone && found?.hidden === 'inert' && actsOn(found)
-            ? ': it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press or a swipe on it would be refused'
+            ? `: it is in the tree but inert (a view over it takes no touches, such as a pager page that has not landed), so a press or a swipe on it would be refused${
+                params.scroll && !besideWindow(found)
+                  ? '. scroll brings a target into the window and turns a sideways pager to a target on another of its pages; it does not turn on a control the app keeps inert until something else happens (a pager reaching its last page, a form filled in): do that first (app.swipe on the pager once per page), then wait'
+                  : ''
+              }`
             : '';
         throw new Error(
           `Timed out waiting for ${params.route ?? ''} ${params.target ? describeTarget(params.target) : ''}${params.anyOf ? `any of ${params.anyOf.map(describeTarget).join(', ')}` : ''}${params.gone ? ' to disappear' : ''} (on ${onRoute(route)})${elsewhere}${inert}`,

@@ -5,18 +5,22 @@
  * slash at the end of either aside. The host is never part of it.
  */
 import type { RequestRecord } from 'lynkeus-protocol';
+import { routeParts } from './netPresets.js';
 
 export type MockRule = { method?: string; path?: string; times?: number };
 
 /** When a rule was set: the app's last request id then, and whether it was set again after the app started anew. */
 export type RuleSetAt = { from: number | undefined; again?: boolean };
 
-/** The rule a `mock` command line sets, named as a host lists it (`GET /path`, `* /path` without a method); undefined for `--clear` and the like. */
+/**
+ * The rule a `mock` command line sets, named as a host lists it (`GET /path`, `* /path` without a method, a path with
+ * `*` as the regular expression it was sent as); undefined for `--clear` and the like.
+ */
 export const ruleKeyOf = (argv: string[]): string | undefined => {
   const route = argv[argv.indexOf('mock') + 1];
   if (!route || route.startsWith('--')) return undefined;
-  const [method, path] = route.includes(' ') ? route.split(/\s+/, 2) : ['*', route];
-  return `${method!.toUpperCase()} ${path}`;
+  const [method, path] = routeParts(route);
+  return `${method.toUpperCase()} ${path}`;
 };
 
 const looseSlash = (path: string) => path.replace(/\/(?=[?#]|$)/g, '');

@@ -82,6 +82,20 @@ test('a reference alone keeps its type; inside text it is text; a missing one sa
   assert.throws(() => interpolate('{{u.phone}}', scope), /\{\{u\.phone\}\} is empty/);
 });
 
+test('false and 0 are values; an empty reference names the part of its path that is null or missing', () => {
+  const scope = { l: { country: { before: null, after: { enabled: false, count: 0 } } } };
+  assert.deepEqual(interpolate({ on: '{{l.country.after.enabled}}', n: '{{l.country.after.count}}', s: 'x {{l.country.after.enabled}}' }, scope), {
+    on: false,
+    n: 0,
+    s: 'x false',
+  });
+  assert.throws(
+    () => interpolate('{{l.country.before.enabled}}', scope),
+    /^Error: \{\{l\.country\.before\.enabled\}\} is empty: l\.country\.before is null in what the step answered$/,
+  );
+  assert.throws(() => interpolate('day {{l.country.after.day_one}}', scope), /is empty: l\.country\.after has no day_one$/);
+});
+
 test('a named random value is one value for the whole case; an unnamed one is drawn at each use', () => {
   const scope = {};
   const typed = interpolate('{{random.letters.title}}', scope);

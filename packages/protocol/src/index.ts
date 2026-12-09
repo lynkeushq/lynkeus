@@ -91,6 +91,11 @@ export type Screen = {
    * first, and how many it holds: the message is often a real bug in the app.
    */
   logbox?: LogBoxShown;
+  /**
+   * The last system sheet the app opened (the share sheet, an iOS action sheet) and when, by the app's clock: the OS
+   * draws it over the app on a device; a host draws none, and the app's screen stays in front there.
+   */
+  sheet?: { kind: string; at: number };
   /** Milliseconds spent building this snapshot inside the app. */
   costMs: number;
 };
@@ -201,7 +206,19 @@ export type CoreMethods = {
      * still loading): the press may have landed on what was there before. `commit`: the app's commit count just before
      * the tap, so a render after it is the press's own and one before it (an earlier step's, arriving late) is not.
      */
-    result: { x: number; y: number; element?: Element; mode: 'native' | 'js'; opened?: string; moved?: { from: Frame; to: Frame }; commit?: number };
+    result: {
+      x: number;
+      y: number;
+      element?: Element;
+      mode: 'native' | 'js';
+      opened?: string;
+      /** A system sheet the press opened (`the system share sheet`), which only a device draws. */
+      sheet?: string;
+      /** When the touch went out, by the app's clock: a sheet the app opened after it (`Screen.sheet`) came from it or later. */
+      at?: number;
+      moved?: { from: Frame; to: Frame };
+      commit?: number;
+    };
   };
   type: {
     params: { text: string; target?: Target; clear?: boolean; paste?: boolean; submit?: boolean };

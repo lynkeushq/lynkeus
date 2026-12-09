@@ -197,7 +197,7 @@ A step that names nothing to press fails with `app.press needs a target`.
 
 While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first. Any other press the app did not answer at all, with no render and no request in the second after it, is a warning too (`app.press #withdraw changed nothing: …`): the app may have ignored a touch that came mid-transition, or the control does nothing yet. The step still passes, since a press whose effect is native only (a haptic, a share sheet) renders nothing either, but a failure in the next step names that press first.
 
-A press can still be lost on a screen that keeps re-rendering (a balance that ticks, a refetch when a screen comes back). When the `app.wait` for a route right after a press times out, and since that press the app went to no screen and sent no request other than a `GET`, Lynkeus presses the same target once more and waits again. If that reaches the route, the case passes with a warning naming the lost press; if not, the error says the press changed nothing. Wait for such a screen to settle before pressing (`app.idle`, or `app.wait` for its last element).
+A press can still be lost on a screen that keeps re-rendering (a balance that ticks, a refetch when a screen comes back). When the `app.wait` for a route right after a press times out, and since that press the app went to no screen and sent no request other than a `GET`, Lynkeus presses the same target once more and waits again. If that reaches the route, the case passes with a warning naming the lost press; if not, the error says the press changed nothing. The same goes for the next step when it is a request wait the press never sent (`app.wait: { request }`), a wait for a target, or another press whose target never came (a sheet's button): those two also need the first press's own target still on screen, uncovered, as a press that opened something over it was not lost. Wait for such a screen to settle before pressing (`app.idle`, or `app.wait` for its last element).
 
 ### `app.type`
 
@@ -267,7 +267,7 @@ Waits for something. The value decides for what.
 | Value | Waits for |
 |---|---|
 | A route name | The app to be on that route. A word that starts with a capital letter, with more such words after dots, is read as a route. |
-| A target | The element to be on screen. A control (a button, a field, a switch) must also take touches, as `app.press` needs: one under a view that takes no touches, such as a pager page still sliding in, is waited out. |
+| A target | The element to be on screen. A control (a button, a field, a switch) must also take touches, as `app.press` needs: one under a view that takes no touches, such as a pager page still sliding in, is waited out. `scroll` does not change that: a control the app keeps inert until something else happens (a button that takes touches only once a vertical pager reaches its last page) needs that done first, such as an `app.swipe` on the pager per page, and the timeout says so. |
 | A number | That many milliseconds. |
 | An object | See the parameters below. |
 
@@ -353,7 +353,7 @@ A key the step does not read is an error, in a run and in a dry run: `app.see: {
 
 A scroll search swipes in a column of the window where neither end lands on a control or a list that scrolls sideways, so a drag is not taken as a tap on a tile. If a search still leaves the screen (another route, or the sheet it searched closed), the step fails there, naming where the app went, with `scroll: false` first so that a short summary keeps it: ``scrolling to look for it left Services.Apps (`scroll: false` keeps the step on it: the step then reads only what is in view, or scroll inside it with app.swipe first); now on TV.Main, so the search stopped there``. `app.press` stops the same way. A scroll search stops after two swipes in a row that move nothing on screen. A screen that does not scroll, or whose only change is a ticking text or a carousel turning by itself, is not swiped dozens of times before the step fails.
 
-Several elements may carry one `testID`, such as the rows of a list. A check that reads one of them (`text`, `enabled` or `value` with `testId`) reads the first one a person sees: one scrolled out of the window or covered by another view is passed over. The case then warns that several carry it, and a failure says so too: `"#row" says "Alpha", not "Beta" (2 elements carry testID row and this read the first: nth: 1 reads the second, counted from 0)`. Give `nth` to read another.
+Several elements may carry one `testID`, such as the rows of a list. A check with `text` reads the one a person sees that says it, so `{ testId: row, text: "Beta" }` passes on the second row without `nth`; when none does, the failure lists what they say: `"#row" says "Alpha", not "Gamma" (2 elements carry testID row and none in view says it; they say "Alpha", "Beta")`. A check with nothing to tell them apart by (`enabled` or `value` alone) reads the first one a person sees: one scrolled out of the window or covered by another view is passed over, and the case warns that several carry it. Give `nth` to read another.
 
 ### `app.dump`
 
@@ -561,7 +561,7 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so. To test what a socket would push, mock the HTTP requests the screen makes, or put the state in the backend.
 
-A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
+A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). Wildcards work as in [`app.wait`](#appwait): `*` stands for one path segment or part of one and `**` for any number of segments, so `POST /api/steps/*/complete` matches whatever id sits in the middle. A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
 
 `times` is how many requests the rule answers, a whole number from 1. Leave it out for a rule that answers every matching request. `times: 0` is refused, in a run and in `--dry-run`, because such a rule would answer nothing. A rule that never matched is named after the run with the likely reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request.
 
@@ -766,7 +766,7 @@ steps:
 
 An entry with `do` and no `on` is refused, and so is a condition Lynkeus does not know. `--dry-run` checks both, in the case and inside the macros it calls, before anything runs.
 
-Before 0.7.7, `ios` and `android` held wherever the app reported that platform, the headless host and FastSim included. Write `platform:ios` for that meaning.
+Before 0.7.7, `ios` and `android` held wherever the app reported that platform, the headless host and FastSim included. Write `platform:ios` for that meaning. When `ios`, `android` or `device` holds on no target of a run that had FastSim or the headless host, the run ends with a line naming the condition, how many steps it skipped and in which cases, so a block that never ran does not pass unnoticed.
 
 Before 0.7.7, `headless` also held on FastSim. FastSim draws natively, with real layout, so a step written for the Node host (a text control that stands in for a native one) does not belong there; write `host` for a step both hosts need.
 
@@ -921,7 +921,7 @@ An **interruption** is something the app may put in the way of any step: a lock 
 |---|---|---|
 | `see` | target | When this element is on screen, the interruption is in the way. A target string (`"#unlock-keypad"`, `"Not now"`), or `{ "testId": … }` or `{ "text": …, "contains"?: true }` (with `contains`, any element whose text holds it). A list in another shape is refused before the run, with the shape it takes. |
 | `do` | list of steps | The steps that get past it. Macros are allowed. |
-| `unless` | string | Optional. A regular expression, matched without regard to case against the step's own value. A step that matches is about the interruption itself, and is left alone. |
+| `unless` | string | Optional. A regular expression, matched without regard to case against the words the step shows: its targets, texts, testIDs and typed text, never the routes or the requests it names. It matches anywhere in them, so `pin` also catches `#spinner` and `pin_code`; `\bpin\b` is the word alone (a `-` ends a word, a `_` does not). A step that matches is about the interruption itself, and is left alone. |
 
 The runner checks for interruptions before a press, a type, a swipe or a see, at every look an `app.wait` takes (about once a second), and once more right after any `app.wait` ends, whether it waited for a route, a request or a time. A wait is where a sheet a screen opens on arrival shows up most. It never checks while an interruption's own `do` steps run. If the steps in `do` fail but the interruption is gone anyway, the case goes on.
 
