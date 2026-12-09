@@ -198,7 +198,7 @@ Con qué arranca `lynkeus case run` los hosts cuando las opciones no lo dicen. V
 | `launch.seed` | texto o número | ninguno | Vuelve repetibles los valores al azar. Igual que `--seed`. |
 | `launch.locale` | texto | ninguno | Una etiqueta de idioma, por ejemplo `es-ES`. Igual que `--locale`. |
 | `launch.timeZone` | texto | ninguno | Una zona horaria IANA, por ejemplo `Europe/Madrid`. Igual que `--time-zone`. |
-| `launch.epoch` | texto | ninguno | El instante en que empieza el reloj de la app, en ISO 8601. Igual que `--epoch`. Vale para todos los casos de la corrida, y el backend sigue con su propia hora. Si un caso necesita otra hora del día (un servicio que cierra de noche), córrelo aparte con `lynkeus case run <archivo> --epoch <instante>`, o simula con un mock la respuesta que dice que el servicio está cerrado. |
+| `launch.epoch` | texto | ninguno | El instante en que empieza el reloj de la app, en ISO 8601. Igual que `--epoch`. Vale para todos los casos de la corrida, y el backend sigue con su propia hora. Si un caso necesita otra hora del día (un servicio que cierra de noche), puede fijar su propio reloj en su encabezado con [`launch: { time: "12:00" }`](/es/reference/case-format/#el-reloj-de-un-caso), sin tocar el de los demás casos. |
 
 ## Idioma
 

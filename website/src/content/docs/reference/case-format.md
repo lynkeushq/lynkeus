@@ -50,9 +50,37 @@ The file must start with `---` on its first line. A file without frontmatter is 
 | `ticket` | string | none | The ticket the case covers. Shown in a report. Since 0.5.0. |
 | `matrix` | object of lists | none | Inputs to run the case over. See [Matrix](#matrix). |
 | `exclusive` | boolean | `false` | `true` runs the case with no other case at the same time under `case run --jobs`: it waits for the cases in flight to end, and no other starts until it has ended. For a case that changes state every case shares, such as a global feature flag. Its setup is never made ahead. |
+| `launch` | object | the run's | The case's own clock, for a case that depends on the time of day. `{ time: "12:00" }` starts the app's clock at that time on the date the case starts, in UTC unless the time ends in an offset (`"09:30-03:00"`); `{ epoch: "2026-03-01T09:00:00Z" }` starts it at that instant, date included. Every other case keeps the run's clock (`launch.epoch`, `--epoch`). See [A case's own clock](#a-cases-own-clock). |
 | `targets` | list of strings | `cases.targets` | Where this case must pass, replacing the project's list for this case: `[ios, android]` for a case that needs a feature only a device has. Same names as `cases.targets`. `case run --on targets` and `lynkeus ci` read it, and so does a run on one host (`--host`, or a `--host-command` that starts headless or FastSim hosts, with or without `--jobs`): a case that leaves that host out is skipped and said. |
 
 Other keys are allowed and ignored by the runner.
+
+### A case's own clock
+
+A run's `epoch` holds for all its cases, and the backend keeps its own time. A case whose screen depends on the time of day, such as a payout option the app offers only outside a provider's nightly maintenance window, sets its own clock instead:
+
+```yaml
+---
+id: withdraw-to-bank
+launch: { time: "12:00" }
+---
+```
+
+- `time` is `"HH:MM"` or `"HH:MM:SS"`, in UTC unless it ends in an offset (`"12:00Z"`, `"09:30-03:00"`). The date is the one the case starts on, in that offset, so the app's clock stays within a day of the backend's. Quote it: some YAML readers take an unquoted `12:00` as a number of minutes, and the run says so.
+- `epoch` is an instant, as `--epoch` takes it. It moves the date too, which a backend that checks dates (a token's expiry, a quote's validity) may refuse.
+- Only the clock belongs to the case. The seed, locale and time zone hold for the whole run; a `launch` with any other key is refused before the run starts, as is a time or instant that cannot be read.
+
+Where it applies:
+
+| Target | The case's clock |
+|---|---|
+| Lynkeus FastSim | The case's host starts with it, and so does each `app.relaunch`. |
+| Headless, a host per case (`--host-command`, `--fresh-hosts`) | The same. |
+| Headless, a host shared by cases (`--host`, `--keep-hosts`) | The host's launch clock moves before the reset that mounts the app for the case, and moves back for the next case without one. A headless host older than this option leaves the clock as it was, and the case says so. |
+| A project's own `--host-command` | `LYNKEUS_EPOCH` and `{epoch}` carry it, as they carry `--epoch`; the command decides what to do with it. |
+| Simulator, emulator or phone | Not applied: the device keeps its own clock, which Lynkeus does not move. The case runs on the device's time and passes or fails on it, with a warning under its line (`brief` too) that the clock was not applied. Where the time matters on a device, mock the answer that depends on it. |
+
+A run's log says, for each case with its own clock, the instant its app started at.
 
 ## Body
 
@@ -279,7 +307,7 @@ Waits for something. The value decides for what.
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `gone` | boolean | `false` | Wait until it leaves the screen. For a route, until it is no longer the screen in front (nor a navigator that screen sits in): a screen left below another in a stack has gone. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
-| `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or an object: `{ testId }`, or `{ text, nth? }` with `nth` counted from 0. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. A dotted name such as `Welcome.Main` is always a route, and the screen on show counts as a known route even before a crawl writes the route map. A text matches part of a label, as in `app.press`: when the one that held matched only part (`"Google"` on a "Link Google" button), the case passes with a warning that names the label. Write the whole label or a testID to be sure. `gone` cannot be combined with it. |
+| `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or a target as a single `app.wait` or `app.see` takes it: `{ testId }`, `{ text }`, `{ testId, text }` (that testID, saying that text: a list's row by what it says), with `nth` counted from 0, `contains: true` for part of a text or testID, `within`, and `enabled` or `value` to check its state. The step's own `enabled` holds for every item that does not say its own. A list of plain `{ testId }` and `{ text }` items is the agent's own wait; one with any other item is checked item by item, in order, as `app.see` checks one target and without scrolling, until one holds or `timeoutMs` runs out, and the timeout says what each item lacked. `scroll` cannot be combined with such a list. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. A dotted name such as `Welcome.Main` is always a route, and the screen on show counts as a known route even before a crawl writes the route map. A text matches part of a label, as in `app.press`: when the one that held matched only part (`"Google"` on a "Link Google" button), the case passes with a warning that names the label. Write the whole label or a testID to be sure. `gone` cannot be combined with it. |
 | `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. The swipe goes straight up or down the page and starts off any carousel. A target on another page of a horizontal pager (tabs swiped sideways, a carousel of slides) is looked for down this page first, since the same control may be further down it; then the pager is dragged a page at a time towards the target, up to 10 pages. When that does not bring it, the step fails with a note to open that page first. |
 | `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. A `?` part names parameters the request's query must hold, in any order and among others: `GET /api/rates?to=USD` meets `/api/rates?from=ARS&to=USD`, `to=*` takes any value, and a `*` inside one stands for any text (`window=7d*`). A `**` in the query asks for nothing more than the parameters named. |
 | `status` | number | any 2xx | With `request`: the status the answer must have. |
@@ -365,7 +393,7 @@ Prints the screen as it is at that step, and the case goes on. Use it while you 
 - app.dump: { points: true }   # each element's center as @x,y, for a drag with from and to
 ```
 
-The case's answer prints each dump under the case, whether it passed or failed: the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
+The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
 
 A check for a text no screen has (`app.see: "__dump__"`) gave the same listing before, at the cost of a failed run and a scroll search each time.
 
