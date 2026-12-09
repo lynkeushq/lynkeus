@@ -451,7 +451,7 @@ Starts the app again. It takes no value. What the app stored (MMKV, AsyncStorage
 | A headless host the run keeps for its cases (`--host`, `--on headless`, `--keep-hosts`) | The app is mounted again in the same process, keeping its stored data: the rest of the host's mocked native state is wiped, the app's own `reset` command is not run, and what the app keeps at module scope stays. It takes about 100 ms instead of the 2 to 3 s of a new host. A host that cannot reset is started again. |
 | Any other host (headless) | The app is mounted again from scratch (the agent's `reset`), keeping its stored data, with the rest of the host's mocked native state wiped. A host that cannot do that answers `unsupported`. |
 
-The case's mocks stay. Where the relaunch starts a new process (a Simulator or emulator, a host started again), the runner sets them again as soon as the app attaches, so a request the app sends as it starts can get there before them; a rule with `times` starts its count again. The config's `nativeMocks` are sent again too.
+The case's mocks stay. Where the relaunch starts a new process (a Simulator or emulator, a host started again), the runner sets them again as soon as the app attaches; a rule with `times` starts its count again. A host the run starts again (FastSim, headless) gets them as it starts, so they answer the app's first request too; on a Simulator or emulator a request the app sends as it starts can get there before them. The config's `nativeMocks` are sent again too.
 
 Before the first step, a case on a simulator or emulator also relaunches the app by itself when a view the app did not draw covers it: iOS's Save Password prompt left after the case before signed in, a permission prompt, an alert left open. The case's result carries a warning that says so, and says when the view came back after the relaunch, which means the launch itself shows it.
 
@@ -565,7 +565,9 @@ A `route` matches a request whose path and query contain it, or, when it starts 
 
 `times` is how many requests the rule answers, a whole number from 1. Leave it out for a rule that answers every matching request. `times: 0` is refused, in a run and in `--dry-run`, because such a rule would answer nothing. A rule that never matched is named after the run with the likely reason: its `times`, a native HTTP client the rules do not answer, or a reset or relaunch between the mock and the request.
 
-A rule a case sets lasts until the case ends, on every target: an app reset inside the case, such as a sign-in macro that calls the app's `reset`, keeps it. Each case starts and ends with no rules. (A rule set by hand with `lynkeus mock` is still dropped by an app reset on a host unless it is `--sticky`.)
+A rule a case sets lasts until the case ends, on every target: an app reset inside the case, such as a sign-in macro that calls the app's `reset`, keeps it. Each case starts and ends with no rules.
+
+The `app.mock` steps a case starts with, before any other step that reaches the app, answer from the app's very first request on a host the run starts for the case (Lynkeus FastSim, or a headless host per case): the run gives them to the host as it starts, before the app loads, so a request the app sends while it loads is answered too. On a Simulator, an emulator or a host the run keeps for several cases, they are set once the app attaches, after what it asked for at launch. A mock under `on:`, with a `{{…}}` value, or after another step is set when its step runs. (A rule set by hand with `lynkeus mock` is still dropped by an app reset on a host unless it is `--sticky`.)
 
 ```yaml
 - app.mock: { route: "GET /api/orders", status: 500 }

@@ -4,6 +4,7 @@
  * and adb do it); each command's summary says which it supports.
  */
 import { fullUrlRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
+import { mockRuleOf } from '../cases/netPresets.js';
 import { type Ctx, define } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { startAppAgain } from '../device/driver.js';
@@ -324,7 +325,7 @@ export const osCommands = [
       if (ctx.flags.release) return { json: await device.command('netmock', { action: 'release', ...gate() }) };
       if (ctx.flags.hold) {
         if (!ctx.args[0]) throw new Error("mock --hold needs 'METHOD /path' (what to hold)");
-        return { json: await device.command('netmock', { action: 'hold', ...gate(), times: ctx.flags.times, sticky: ctx.flags.sticky || undefined }) };
+        return { json: await device.command('netmock', mockRuleOf(ctx.args, ctx.flags)) };
       }
       if (ctx.flags.list) {
         const rules = {
@@ -352,19 +353,8 @@ export const osCommands = [
         }
         return { json: added };
       }
-      return {
-        json: await device.command('netmock', {
-          action: 'add',
-          method,
-          path: route,
-          status: ctx.flags.status,
-          body: ctx.flags.body,
-          delayMs: ctx.flags.delay,
-          times: ctx.flags.times,
-          sticky: ctx.flags.sticky || undefined,
-          lost: ctx.flags.lost || undefined,
-        }),
-      };
+      // The same rule a host started for a case was given (cases/netPresets.ts), so the host takes this for that one.
+      return { json: await device.command('netmock', mockRuleOf(ctx.args, ctx.flags)) };
     },
   }),
   define({
