@@ -333,6 +333,8 @@ Para una suite que lanza `case run` una vez por caso existe `npx lynkeus case pr
 
 **`create_user: the fixtures command ended: …`.** El proceso terminó. Lo que sigue a los dos puntos son las últimas líneas de su salida de error.
 
+No es lo mismo una cosa que la otra. Si se agota el tiempo, el servidor sigue trabajando, lento o trabado; si el proceso terminó, el servidor ya no está. Un servidor que responde `"ok": false` sí respondió, así que no es ninguno de los dos casos. Si esa respuesta no trae motivo (no hay `error`, o termina en dos puntos, como el `no output from create_user: ` de un servidor cuyo comando murió antes de escribir, algo que pasa con la máquina cargada), Lynkeus vuelve a preguntar una vez y lo advierte, diciendo si la segunda vez hubo respuesta.
+
 **`alias 'u' has no user_id`.** `refs` busca ese campo en la respuesta guardada y el fixture no lo devolvió.
 
 **Los casos se pisan entre sí.** Haz que cada caso cree sus propios datos, con `{{random.letters}}` o `{{random.digits}}` en lo que deba ser único, en lugar de compartir un usuario fijo.

@@ -30,3 +30,21 @@ test('a request names the case it belongs to, so a server can start each case af
   assert.equal((alone.got as Record<string, unknown>).case, undefined);
   fixtures.close();
 });
+
+test('a fixture that failed without a reason is asked once more, and the caller hears it; one with a reason is not', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-fixtures-'));
+  const server = path.join(dir, 'server.mjs');
+  // The first create_user dies before it prints, as a command killed under load; the next one answers.
+  fs.writeFileSync(
+    server,
+    "import readline from 'node:readline';\nlet n = 0;\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); n += 1; console.log(JSON.stringify(r.command === 'create_user' ? (n === 1 ? { ok: false, error: 'no output from create_user: ' } : { ok: true, id: n }) : { ok: false, error: 'no such user' })); }\n",
+  );
+  const fixtures = new Fixtures({ command: `node ${server}` }, dir);
+  const heard: string[] = [];
+  const answer = await fixtures.call('create_user', {}, 'c', [], (note) => heard.push(note));
+  assert.equal(answer.id, 2);
+  assert.match(heard[0] ?? '', /^create_user failed without a reason the first time \(create_user: no output from create_user:\): the fixtures server answered, so it was neither slow nor gone.*asked once more, and answered$/);
+  await assert.rejects(fixtures.call('inspect', {}, 'c', [], (note) => heard.push(note)), /^Error: inspect: no such user$/);
+  assert.equal(heard.length, 1);
+  fixtures.close();
+});

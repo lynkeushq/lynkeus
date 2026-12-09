@@ -1839,7 +1839,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;
     const sent = withRefs(given);
-    const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied);
+    const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied, warn);
     if (as) scope[as] = answer;
     for (const field of Object.values(config.refs ?? {})) if (answer[field] !== undefined) latest[field] = answer[field];
   };

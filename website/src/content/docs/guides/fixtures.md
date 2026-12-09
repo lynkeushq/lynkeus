@@ -343,6 +343,8 @@ A runner that starts `case run` once per case can use `case prepare` instead: st
 
 **`create_user: the fixtures command ended: …`.** The command exited. The text after the colon is the end of its stderr.
 
+The two say different things: a timeout is a server still working (slow, or stuck), an end is a server gone. A server that answers `"ok": false` answered, so it is neither. When that answer gives no reason (no `error`, or one that ends at a colon, as a daemon's `no output from create_user: ` when its command died before it printed, which happens on a machine under load), Lynkeus asks once more and warns, saying whether the second answer came back.
+
 **`no alias 'u'`.** A step uses `user: u` or `{{u.…}}` before any step kept an answer with `as: u`.
 
 **`alias 'u' has no user_id`.** `refs` maps `user` to `user_id`, and the fixture that created `u` did not return that field.

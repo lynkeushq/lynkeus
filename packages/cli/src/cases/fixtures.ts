@@ -110,6 +110,9 @@ export const lastDescription = (root: string, command: string): { at: number; de
   }
 };
 
+/** A fixture that failed without saying why. */
+class Blank extends Error {}
+
 export class Fixtures {
   #config: FixturesConfig;
   #root: string;
@@ -161,8 +164,35 @@ export class Fixtures {
     return child;
   }
 
-  /** `implied`: the params Lynkeus added that the step did not name (the latest user, by `cases.refs`). */
-  async call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
+  /**
+   * `implied`: the params Lynkeus added that the step did not name (the latest user, by `cases.refs`). An answer that
+   * failed without saying why (`"ok": false` with no error, or one that ends before its reason, as `no output from
+   * create_user: `) is the server's, not a lost connection: under load a command can die before it prints. Asked once
+   * more, and `retried` hears how that went.
+   */
+  async call(
+    command: string,
+    params: Record<string, unknown>,
+    caseId?: string,
+    implied: string[] = [],
+    retried?: (note: string) => void,
+  ): Promise<Answer> {
+    try {
+      return await this.#call(command, params, caseId, implied);
+    } catch (error) {
+      if (!(error instanceof Blank) || !retried) throw error;
+      const again = await this.#call(command, params, caseId, implied).catch((second: unknown) => second as Error);
+      const said = `${command} failed without a reason the first time (${error.message}): the fixtures server answered, so it was neither slow nor gone, and its command most likely died before it printed (a machine under load); it was asked once more`;
+      if (again instanceof Error) {
+        retried(`${said}, and failed again`);
+        throw again;
+      }
+      retried(`${said}, and answered`);
+      return again;
+    }
+  }
+
+  async #call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
     if (this.#broken) throw new Error(`${command}: ${this.#broken}`);
     const child = this.#start();
     child.stdin.write(
@@ -187,7 +217,11 @@ export class Fixtures {
       throw new Error(`${command}: ${ended}`);
     }
     const answer = JSON.parse(line) as Answer;
-    if (answer.ok === false) throw new Error(`${command}: ${String(answer.error ?? answer.message ?? 'ok=false')}`);
+    if (answer.ok === false) {
+      const why = String(answer.error ?? answer.message ?? '').trim();
+      if (!why || why.endsWith(':')) throw new Blank(`${command}: ${why || 'ok=false, with no error'}`);
+      throw new Error(`${command}: ${why}`);
+    }
     return answer;
   }
 
