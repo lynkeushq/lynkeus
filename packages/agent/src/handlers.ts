@@ -741,7 +741,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
             : undefined;
         const elsewhere =
           params.scroll && pager && across && side !== undefined && (side < 0 || side > backend.window().w)
-            ? `: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time)${pages ? `, and turning the pager ${pages} page${pages === 1 ? '' : 's'} towards it did not bring it` : ', which a scroll does not change'}; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "${across.from},${across.y}", to: "${across.to},${across.y}" }) once per page`
+            ? `: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time)${pages ? `, and turning the pager ${pages} page${pages === 1 ? '' : 's'} towards it did not bring it; open that page first` : paging ? ', and the pager did not turn under a drag; open that page first' : ': the wait scrolls this page through before it turns the pager, and ran out first; give it a longer timeoutMs, or open that page first'}: press its tab, or drag across the pager itself (app.swipe: { from: "${across.from},${across.y}", to: "${across.to},${across.y}" }) once per page`
             : '';
         const inert =
           !params.gone && found?.hidden === 'inert' && actsOn(found)

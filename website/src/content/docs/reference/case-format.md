@@ -921,7 +921,7 @@ An **interruption** is something the app may put in the way of any step: a lock 
 |---|---|---|
 | `see` | target | When this element is on screen, the interruption is in the way. A target string (`"#unlock-keypad"`, `"Not now"`), or `{ "testId": … }` or `{ "text": …, "contains"?: true }` (with `contains`, any element whose text holds it). A list in another shape is refused before the run, with the shape it takes. |
 | `do` | list of steps | The steps that get past it. Macros are allowed. |
-| `unless` | string | Optional. A regular expression, matched without regard to case against the step's own value. A step that matches is about the interruption itself, and is left alone. |
+| `unless` | string | Optional. A regular expression, matched without regard to case against the words the step shows: its targets, texts, testIDs and typed text, never the routes or the requests it names. It matches anywhere in them, so `pin` also catches `#spinner` and `pin_code`; `\bpin\b` is the word alone (a `-` ends a word, a `_` does not). A step that matches is about the interruption itself, and is left alone. |
 
 The runner checks for interruptions before a press, a type, a swipe or a see, at every look an `app.wait` takes (about once a second), and once more right after any `app.wait` ends, whether it waited for a route, a request or a time. A wait is where a sheet a screen opens on arrival shows up most. It never checks while an interruption's own `do` steps run. If the steps in `do` fail but the interruption is gone anyway, the case goes on.
 

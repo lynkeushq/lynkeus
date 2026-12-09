@@ -2751,15 +2751,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * or whose words match its `unless` is about it and leaves it alone, at every look: whether it fires never depends on
    * when it came up.
    */
-  // What a step names that a person sees (its targets, texts, ids), without the routes it waits for or goes to: a route's
-  // name is the app's own (`Profile.ChangePin`), and an interruption on top of it is still in the way.
+  // What a step names that a person sees (its targets, texts, ids), without the routes it waits for or goes to and the
+  // requests it waits for: a route's name is the app's own (`Profile.ChangePin`), a request's path the backend's
+  // (`/pin_verifications`), and an interruption on top of either is still in the way.
   const shownWords = (value: unknown, key?: string): string[] => {
     if (typeof value === 'string')
-      return key === 'route' || value.startsWith('route:') || /^[A-Z]\w*(\.[A-Z]\w*)+$/.test(value) || (/^[A-Z]\w*$/.test(value) && isKnownRoute(value))
+      return key === 'route' ||
+        key === 'request' ||
+        value.startsWith('route:') ||
+        /^[A-Z]\w*(\.[A-Z]\w*)+$/.test(value) ||
+        (/^[A-Z]\w*$/.test(value) && isKnownRoute(value))
         ? []
         : [value];
     if (Array.isArray(value)) return value.flatMap((v) => shownWords(v, key));
-    if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => shownWords(v, k === 'route' ? k : key));
+    if (value && typeof value === 'object')
+      return Object.entries(value).flatMap(([k, v]) => shownWords(v, k === 'route' || k === 'request' ? k : key));
     return value === null || value === undefined ? [] : [String(value)];
   };
   const interrupted = async (value: StepValue): Promise<void> => {

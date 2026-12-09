@@ -844,7 +844,7 @@ Una **interrupción** es algo que la app puede poner en medio de cualquier paso:
 |---|---|
 | `see` | El objetivo que delata la interrupción: un texto de objetivo (`"#unlock-keypad"`, `"Not now"`), o `{ "testId": … }` o `{ "text": …, "contains"?: true }` (con `contains`, cualquier elemento cuyo texto lo incluya). Si la lista tiene otra forma, la corrida no empieza y el error dice qué forma espera. |
 | `do` | Los pasos que la resuelven. Pueden ser macros. |
-| `unless` | Opcional. Una expresión regular, sin distinción de mayúsculas. Si el valor del paso en curso coincide, ese paso trata justamente de la interrupción y se deja en paz. |
+| `unless` | Opcional. Una expresión regular, sin distinción de mayúsculas, que se prueba contra las palabras que el paso muestra: sus objetivos, textos, testIDs y lo que escribe. Las rutas y las peticiones que nombra no cuentan. Basta con que aparezca en cualquier parte: `pin` también atrapa `#spinner` y `pin_code`. Para la palabra sola, escribe `\bpin\b` (el `-` corta una palabra, el `_` no). Si el paso coincide, trata justamente de la interrupción y se deja en paz. |
 
 Lynkeus busca las interrupciones antes de cada `app.press`, `app.type`, `app.swipe` y `app.see`, en cada vistazo de un `app.wait` (más o menos una vez por segundo) y otra vez justo cuando termina cualquier `app.wait`, sea de una ruta, de una petición o de un tiempo fijo. Es al terminar una espera cuando más suele aparecer la hoja que una pantalla abre al llegar. Mientras corren los pasos `do` de una interrupción no busca otras. Si encuentra una presente, ejecuta sus pasos y después sigue con el paso original.
 

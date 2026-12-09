@@ -739,12 +739,22 @@ test('a failing step says what the interruptions did during it: one that ran, on
   }
 });
 
-test("an interruption's unless reads what a step shows, not the route it waits for", async () => {
+test("an interruption's unless reads what a step shows, not the route or the request it waits for", async () => {
   const interruptions = [{ see: '#refresh', unless: 'pin', do: [{ 'app.press': '#refresh' }] }];
   {
     // The route is the app's own name: waiting for Profile.ChangePin with a lock in front still clears the lock.
     const { base, calls } = fakeApp();
     const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { what: Profile.ChangePin, timeoutMs: 50 }\n', 't.md');
+    await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    assert.ok(
+      calls.some((call) => call.method === 'press'),
+      'the interruption ran',
+    );
+  }
+  {
+    // A request's path is the backend's: a passcode lock in front of a wait for /pin_verifications is still in the way.
+    const { base, calls } = fakeApp();
+    const c = parseCase('---\nid: t\n---\nsteps:\n  - app.wait: { request: "POST /api/pin_verifications", timeoutMs: 50 }\n', 't.md');
     await runCase(c, { base, config: { ...config, interruptions }, fixtures });
     assert.ok(
       calls.some((call) => call.method === 'press'),

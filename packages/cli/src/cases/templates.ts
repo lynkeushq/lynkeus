@@ -201,7 +201,9 @@ lock screen, a consent sheet — and the steps that get past it:
 \`{ "see": "#unlock-keypad", "do": ["app.unlock"], "unless": "keypad" }\`. It
 is looked for before each press, type, swipe and see, at every look of a wait
 and once after the wait, never inside its own steps. A step that names its
-\`see\` (a wait for it, a press on it) or whose words match \`unless\` is about
+\`see\` (a wait for it, a press on it) or whose words match \`unless\` (a
+regular expression tested anywhere in its targets, texts and testIDs, never the
+routes or requests it names: \`\\bpin\\b\` for the word alone) is about
 it, and leaves it alone at every look, so whether it runs never depends on
 when it came up. Each time one runs the case's output says so, and a step that
 fails says which ran during it or was left alone and why.
