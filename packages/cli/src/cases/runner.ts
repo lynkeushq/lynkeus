@@ -2322,8 +2322,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const unforwarded = unforwardedNote(await device(), events);
         const other = events.find((e) => requestMatches(e, String(params.request)) && e.status !== undefined);
         const missed = other ? '' : await missedRequest(String(params.request), status);
-        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${missed}${unforwarded}`);
-        const answered = other ? `; it answered ${other.status}${other.error ? ` (${other.error})` : ''}` : missed;
+        // What the matching requests did answer, in the order they came: the reason a wait for another status ran out.
+        const answers = [
+          ...new Set(
+            events.filter((e) => requestMatches(e, String(params.request)) && e.status !== undefined).map((e) => `${e.status}${e.error ? ` (${e.error})` : ''}`),
+          ),
+        ];
+        const answered = other ? `; ${answers.length > 1 ? `the matching requests answered ${answers.join(', ')}` : `it answered ${answers[0]}`}` : missed;
+        if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded}`);
         throw new Error(
           `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || (other ? ' — a request wait wants a 2xx unless it names another: pass status to wait for that one' : '')}`,
         );

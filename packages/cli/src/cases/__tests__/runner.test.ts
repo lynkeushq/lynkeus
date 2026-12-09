@@ -2292,6 +2292,21 @@ test('a wait for a request says it wants a 2xx, and what the request answered in
   assert.match(report.steps[0]?.error ?? '', /^no 2xx GET \/api\/orders within 100 ms; it answered 500 — .*pass status/);
 });
 
+test('a wait for a request with a status says what the matching request answered instead', async () => {
+  const c = parseCase('---\nid: request\n---\nsteps:\n  - app.wait: { request: "POST /api/accounts", status: 201, timeoutMs: 100 }\n', 'request.md');
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  const requestsOf = device.requests;
+  let asked = 0;
+  device.requests = async (since) => {
+    if (++asked > 1 && !requests.some((r) => r.url.endsWith('/accounts')))
+      requests.push({ id: requests.length + 1, method: 'POST', url: 'http://x/api/accounts', status: 500, startedAt: 0 });
+    return requestsOf(since);
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.match(report.steps[0]?.error ?? '', /^no 201 POST \/api\/accounts within 100 ms; it answered 500$/);
+});
+
 test('an absent text that only a longer text holds names that text, and says text looks inside every text', async () => {
   const c = parseCase('---\nid: held\n---\nsteps:\n  - app.see: { text: "ELL", absent: true, timeoutMs: 50 }\n', 'held.md');
   const { base } = fakeApp();
