@@ -13,5 +13,6 @@ Not blockers:
 - A screen opened only by a push or a link: `app.notification`, `app.deeplink`, then walk on from it.
 - The screen after a blocker: mock the blocker's answer and continue.
 - A backend error: report it, mock past it.
+- A screen waiting for a realtime push (WebSocket): mocks answer HTTP only; make the backend send it (a fixture that changes the record) or mock the HTTP request the screen makes after it.
 
 Before calling a screen blocked, write what was tried (the fixture search, the mock, the plan) and the exact answer.
