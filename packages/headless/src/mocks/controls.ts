@@ -150,7 +150,10 @@ const installClock = () => {
   const realSetTimeout = globalThis.setTimeout;
   const realClearTimeout = globalThis.clearTimeout;
   const realSetImmediate = globalThis.setImmediate;
-  const launched = launchOffset();
+  const processLaunched = launchOffset();
+  // Where a reset puts Date: the process's launch epoch, or the one the case running on a shared host asked for.
+  let launched = processLaunched;
+  let launchedAt: string | null = process.env.LYNKEUS_EPOCH ?? null;
   let offsetMs = launched;
   // While an advance runs, the instant Date answers, exactly, whatever the real clock reads meanwhile.
   let frozenDateMs: number | null = null;
@@ -316,7 +319,20 @@ const installClock = () => {
     offsetMs = launched;
   });
   qa.register('clock', async (params) => {
-    const p = (params ?? {}) as { now?: string; advanceMs?: number; reset?: boolean; settle?: boolean };
+    const p = (params ?? {}) as { now?: string; advanceMs?: number; reset?: boolean; settle?: boolean; launch?: string | null };
+    // `launch`: the instant the next reset (and every reset after) starts Date at, null for the process's own. A host
+    // shared by cases gets each case's own clock this way, before the reset that mounts the app for it.
+    if (p.launch !== undefined) {
+      if (p.launch === null) {
+        launched = processLaunched;
+        launchedAt = process.env.LYNKEUS_EPOCH ?? null;
+      } else {
+        const at = RealDate.parse(p.launch);
+        if (Number.isNaN(at)) throw new Error(`clock: cannot parse launch "${p.launch}"`);
+        launched = at - RealDate.now();
+        launchedAt = new RealDate(at).toISOString();
+      }
+    }
     if (p.reset) offsetMs = launched;
     if (p.now) {
       const target = RealDate.parse(p.now);
@@ -324,7 +340,13 @@ const installClock = () => {
       offsetMs = target - RealDate.now();
     }
     const moved = typeof p.advanceMs === 'number' ? await advance(p.advanceMs) : 0;
-    const answer = () => ({ now: new ControlledDate().toISOString(), offsetMs, advancedMs: moved, nextDueMs: nextDueIn() });
+    const answer = () => ({
+      now: new ControlledDate().toISOString(),
+      offsetMs,
+      advancedMs: moved,
+      nextDueMs: nextDueIn(),
+      ...(p.launch !== undefined ? { launch: launchedAt } : {}),
+    });
     if (!p.settle) {
       const done = answer();
       log(`clock → ${done.now} (offset ${Math.round(offsetMs / 1000)}s${moved ? `, advanced ${moved} ms` : ''})`);
@@ -477,7 +499,13 @@ const ruleOf = (p: NetParams & { path: string }): NetRule => ({
   sticky: p.sticky,
   lost: p.lost,
 });
-const gateOf = (p: NetParams & { path: string }): Hold => ({ method: (p.method ?? '*').toUpperCase(), path: p.path, times: p.times, hits: 0, sticky: p.sticky });
+const gateOf = (p: NetParams & { path: string }): Hold => ({
+  method: (p.method ?? '*').toUpperCase(),
+  path: p.path,
+  times: p.times,
+  hits: 0,
+  sticky: p.sticky,
+});
 const shapeOf = (r: Partial<NetRule>) => JSON.stringify([r.method, r.path, r.status, r.body, r.headers, r.times, r.delayMs, r.lost]);
 // The preset this rule from the driver is, the driver's own from now on (hits and all); undefined when none is.
 const claim = <T extends Partial<NetRule> & { preset?: boolean }>(list: T[], rule: T): T | undefined => {

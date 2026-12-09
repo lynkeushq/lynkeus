@@ -589,14 +589,55 @@ const targetArg = (item: unknown): string => {
   const nth = typeof t.nth === 'number' ? `[${t.nth}]` : '';
   if (typeof t.testId === 'string' && t.text === undefined) return `#${t.testId}${nth}`;
   if (typeof t.text === 'string' && t.testId === undefined) return `"${t.text}"${nth}`;
-  // A testId with text is app.see's: a list (anyOf) looks each target up alone, by one of the two.
-  throw new Error(
-    `a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}${
-      typeof t.testId === 'string' && t.text !== undefined
-        ? `. A list takes a testID or a text, not both: write "#${t.testId}" if that testID is only on that element, or { text: ${JSON.stringify(t.text)} }; to check the text of that testID, wait for it in the list and app.see { testId, text } after`
-        : ''
-    }`,
+  throw new Error(`a target in a list is a string, { testId } or { text }: ${JSON.stringify(item)}`);
+};
+
+// What an `anyOf` entry may hold: a target as `app.see` and a `contains` wait read one.
+const ANY_OF_KEYS = ['target', 'testId', 'text', 'contains', 'within', 'nth', 'enabled', 'value'];
+
+/**
+ * An `anyOf` the agent's own wait cannot take as it is, since its list holds only a testID or a text each: an entry
+ * with both (`{ testId, text }`), part of one (`contains`), a scope (`within`), or a state (`enabled`, `value`). Such a
+ * list is waited for by the check `app.see` makes of a single target, entry by entry.
+ */
+export const anyOfLooks = (value: StepValue): boolean => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const list = (value as { anyOf?: unknown }).anyOf;
+  return (
+    Array.isArray(list) &&
+    list.some((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const t = item as Record<string, unknown>;
+      return (t.testId !== undefined && t.text !== undefined) || Object.keys(t).some((k) => !['testId', 'text', 'nth'].includes(k));
+    })
   );
+};
+
+/** What is wrong with an `anyOf` {@link anyOfLooks} waits for, as the run would refuse it; undefined when nothing is. */
+export const anyOfProblem = (value: StepValue): string | undefined => {
+  const v = value as Record<string, unknown>;
+  const list = v.anyOf as unknown[];
+  if (v.gone !== undefined) return 'app.wait gone takes one target, not anyOf';
+  if (v.scroll !== undefined) return 'app.wait scroll looks for one target, not anyOf: wait for that one with scroll, or scroll first with app.swipe';
+  const outer = Object.keys(v).filter((k) => !['anyOf', 'timeoutMs', 'timeout', 'enabled'].includes(k));
+  if (outer.length) return `app.wait with anyOf has no ${outer.join(', ')} (it takes anyOf, timeoutMs, enabled; each entry takes ${ANY_OF_KEYS.join(', ')})`;
+  for (const [i, item] of list.entries()) {
+    if (typeof item === 'string') continue;
+    if (!item || typeof item !== 'object' || Array.isArray(item))
+      return `anyOf[${i}] is a target: a string, or an object with testId or text (${JSON.stringify(item)})`;
+    const t = item as Record<string, unknown>;
+    const off = Object.keys(t).filter((k) => !ANY_OF_KEYS.includes(k));
+    if (off.length) return `anyOf[${i}] has no ${off.join(', ')} (an entry takes ${ANY_OF_KEYS.join(', ')})`;
+    if (typeof t.testId !== 'string' && typeof t.text !== 'string' && typeof t.target !== 'string')
+      return `anyOf[${i}] names no target: give it testId, text or target (${JSON.stringify(item)})`;
+    if (t.nth !== undefined && (typeof t.nth !== 'number' || !Number.isInteger(t.nth) || t.nth < 0)) return `anyOf[${i}].nth is a whole number from 0`;
+    try {
+      withinText(t.within);
+    } catch (error) {
+      return `anyOf[${i}]: ${(error as Error).message}`;
+    }
+  }
+  return undefined;
 };
 
 /** `within` (the CLI's `--in`) names one element as a target string; an object there was sent on as its own JSON. */
@@ -1257,6 +1298,7 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (objectTarget) return objectTarget;
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', value);
   if (name === 'wait' && waitsLikeSee(value)) return lookProblem('app.wait', value);
+  if (name === 'wait' && anyOfLooks(value)) return anyOfProblem(value);
   if (name === 'dump') return dumpProblem(value);
   if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
@@ -2326,6 +2368,39 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       ? ''
       : ` — the app sent requests to localhost:${port}, which on Android is the device itself unless forwarded: add ${port} to build.android.reverse in lynkeus.config.json (setup and every attach then run adb reverse tcp:${port} tcp:${port})`;
   };
+  /**
+   * An `anyOf` whose entries the agent's list cannot hold: each entry is checked as `app.see` checks one target, in
+   * order, until one holds or the wait runs out. It looks without scrolling, as the agent's anyOf does.
+   */
+  const waitAnyOfLooks = async (params: Record<string, unknown>): Promise<void> => {
+    const list = params.anyOf as unknown[];
+    const ms = typeof params.timeoutMs === 'number' ? params.timeoutMs : typeof params.timeout === 'number' ? params.timeout : 10_000;
+    const looks = list.map((item): Record<string, unknown> => {
+      const own: Record<string, unknown> =
+        typeof item === 'string'
+          ? isRoute(item) && !readsAsText(item, isKnownRoute)
+            ? { route: routeOf(item) }
+            : { target: readsAsText(item, isKnownRoute) ? `"${item}"` : item }
+          : { ...(item as Record<string, unknown>) };
+      return { ...(typeof params.enabled === 'boolean' && own.enabled === undefined ? { enabled: params.enabled } : {}), ...own, scroll: false };
+    });
+    const until = Date.now() + ms;
+    for (;;) {
+      if (config.interruptions?.length) await interrupted(params as StepValue);
+      const missing: string[] = [];
+      for (const look of looks) {
+        const why = await seen(look);
+        if (why === undefined) return;
+        missing.push(why);
+      }
+      if (Date.now() >= until)
+        throw new Error(
+          `Timed out waiting for any of ${list.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', ')} within ${ms} ms: ${missing.join('; ')}`,
+        );
+      await sleep(150);
+    }
+  };
+
   /** `between` runs before each look: what the app raises meanwhile (a passcode prompt) is cleared while it waits. */
   const waitForRequest = async (params: Record<string, unknown>, between?: () => Promise<void>): Promise<void> => {
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
@@ -3145,6 +3220,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
               timeoutMs: ms,
             } as StepValue),
           );
+        }
+        // Entries the agent's list cannot hold (`{ testId, text }`, `contains`): each read as app.see reads one target.
+        else if (params && anyOfLooks(value)) {
+          const problem = anyOfProblem(value);
+          if (problem) throw new Error(problem);
+          await timed('wait', () => waitAnyOfLooks(params));
         }
         // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
         else if (params?.request) {

@@ -126,6 +126,26 @@ export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    '): strin
     ...(d.requests?.length ? [`${by}  requests:`, ...d.requests.map((r) => `${by}    ${r}`)] : []),
   ]);
 
+/**
+ * `brief`: each `app.dump` of a case as one line, its listing written to `dir` (one file per case and target) for
+ * whoever wants to read it. A dump is for a person or an agent looking at one case, not for a suite's summary.
+ */
+export const briefDumpLine = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: string, dir: string | undefined, by = '    '): string[] => {
+  const dumps = report.dumps ?? [];
+  if (!dumps.length) return [];
+  const steps = dumps.map((d) => d.step).join(', ');
+  const head = `${by}📋 ${dumps.length === 1 ? 'app.dump' : `${dumps.length} app.dump`} at step${dumps.length === 1 ? '' : 's'} ${steps}/${dumps[0]!.of}`;
+  if (!dir) return [`${head}: left out by brief (a run without it prints the screen)`];
+  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
+  } catch {
+    return [`${head}: left out by brief (a run without it prints the screen)`];
+  }
+  return [`${head}: left out by brief, the screen is in ${file}`];
+};
+
 let saidDumpHint = false;
 
 /**
@@ -172,6 +192,8 @@ export type OnTargetsOptions = {
    * notes cut to their first line. For a suite on several targets, where all-green is thirty lines that say nothing.
    */
   brief?: boolean;
+  /** With `brief`, where each case's `app.dump` listings are written instead of printed. */
+  dumpsDir?: string;
   /** Where the events of every target go, for case status; none when left out. */
   progressFile?: string;
   /** The events on stdout too (--progress json), the summary then on stderr. */
@@ -203,6 +225,7 @@ const TELLING = [
   /^app\.wait anyOf .* matched only part of /,
   /^app\.swipe .* changed nothing: /,
   /^app\.see #\S+: \d+ elements carry this testID/,
+  /^launch\.(time|epoch) .* not applied: /,
 ];
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
@@ -441,7 +464,8 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
       const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)) || UNDONE.test(w));
       const undone = telling.some((w) => UNDONE.test(w));
-      if (o.brief && report.result === 'passed' && !report.retried && !undone && !report.dumps?.length) {
+      if (o.brief && report.result === 'passed' && !report.retried && !undone) {
+        lines.push(...(report.dumps?.length ? [caseLine(report, lane.label.padEnd(width)), ...briefDumpLine(report, lane.label, o.dumpsDir)] : []));
         if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
         continue;
       }
@@ -490,7 +514,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
       }
-      lines.push(...dumpLines(report));
+      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report)));
     }
   if (warned.length)
     lines.push(

@@ -46,7 +46,35 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 | `ticket` | texto | ninguno | El ticket que cubre. Aparece en el reporte. Desde 0.5.0. |
 | `matrix` | objeto | ninguno | Ejecuta el caso una vez por cada combinación de valores. Ver [Matrices](#matrices). |
 | `exclusive` | booleano | `false` | Con `true`, `case run --jobs` lo ejecuta sin ningún otro caso al mismo tiempo: espera a que terminen los que están en curso y no empieza ninguno hasta que termina. Para un caso que cambia algo que comparten todos, como un flag global. Su preparación nunca se hace por adelantado. |
+| `launch` | objeto | el de la corrida | Un reloj propio para el caso, cuando lo que muestra la app depende de la hora. Con `{ time: "12:00" }` el reloj de la app arranca a esa hora en la fecha del día en que corre el caso; la hora es UTC salvo que termine con un desfase (`"09:30-03:00"`). Con `{ epoch: "2026-03-01T09:00:00Z" }` arranca en ese instante exacto, fecha incluida. Los demás casos siguen con el reloj de la corrida (`launch.epoch`, `--epoch`). Más detalles en [El reloj de un caso](#el-reloj-de-un-caso). |
 | `targets` | lista de textos | `cases.targets` | Dónde tiene que pasar este caso; reemplaza la lista del proyecto solo para él. Por ejemplo `[ios, android]` para un caso que usa algo que solo tiene un dispositivo. Acepta los mismos nombres que `cases.targets`, y lo leen `case run --on targets` y `lynkeus ci`. También lo respeta una corrida sobre un solo host (`--host`, o un `--host-command` que levanta hosts headless o de FastSim, con `--jobs` o sin él): si el caso no incluye ese host, se salta y lo avisa. |
+
+### El reloj de un caso
+
+El `epoch` de una corrida vale para todos sus casos, y el backend lleva su propia hora. Cuando un caso depende de la hora del día, por ejemplo una opción de retiro que la app esconde mientras un proveedor de pagos hace su mantenimiento nocturno, puede fijar un reloj solo para él:
+
+```yaml
+---
+id: withdraw-to-bank
+launch: { time: "12:00" }
+---
+```
+
+- `time` se escribe `"HH:MM"` o `"HH:MM:SS"`. Es hora UTC, a menos que lleve un desfase al final (`"12:00Z"`, `"09:30-03:00"`). La fecha no cambia: es la del día en que empieza el caso en ese desfase, así que el reloj de la app nunca se aleja más de un día del backend. Escríbela entre comillas, porque algunos lectores de YAML convierten `12:00` sin comillas en un número de minutos; si pasa, la corrida lo avisa.
+- `epoch` es un instante, igual que el de `--epoch`. También mueve la fecha, y un backend que revisa fechas (el vencimiento de un token, la validez de una cotización) puede rechazar lo que mande la app.
+- El caso solo elige su reloj. La semilla, el idioma y la zona horaria son de toda la corrida. Si `launch` trae otra clave, o una hora o un instante que no se entiende, la corrida se detiene antes de empezar y dice qué escribir.
+
+Dónde se aplica:
+
+| Dónde corre | Qué pasa con el reloj del caso |
+|---|---|
+| Lynkeus FastSim | El host del caso arranca con ese reloj, y cada `app.relaunch` vuelve a arrancar ahí. |
+| Headless con un host por caso (`--host-command`, `--fresh-hosts`) | Igual que en FastSim. |
+| Headless con un host compartido (`--host`, `--keep-hosts`) | Antes del reinicio que monta la app para el caso, el host cambia el reloj con el que arranca, y lo devuelve al de la corrida para el siguiente caso que no tenga uno propio. Un host headless anterior a esta opción deja el reloj como estaba, y el caso lo avisa. |
+| Un `--host-command` propio del proyecto | Lo recibe en `LYNKEUS_EPOCH` y en `{epoch}`, como recibe `--epoch`; el comando decide qué hacer con él. |
+| Simulador, emulador o teléfono | No se aplica: el dispositivo tiene su propio reloj y Lynkeus no lo mueve. El caso corre con la hora del dispositivo y su resultado depende de ella; debajo de su línea aparece una advertencia de que el reloj no se aplicó (también con `brief`). Si la hora importa en un dispositivo, simula con un mock la respuesta que depende de ella. |
+
+En el registro de la corrida, cada caso con reloj propio dice en qué instante arrancó su app.
 
 ### Las secciones
 
@@ -109,6 +137,7 @@ Hay cuatro familias de verbos:
   cases/pago.md (pago) step 4 app.wait target: #listo, brillo: true: wait has no brillo
   cases/pago.md (pago) app.see text: {{v.name}} reads alias 'v', which no step creates: add `as: v` to the step that creates it
 ```
+
 
 ## Objetivos
 
@@ -264,7 +293,7 @@ Con una ruta o un objetivo:
 | `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Si el objetivo está en otra página de un paginador (pestañas que se pasan de lado, un carrusel), primero se recorre la página actual y después se arrastra el paginador de a una página hacia el objetivo, hasta 10 veces; si así no aparece, el paso falla y avisa que hay que abrir esa página primero. |
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. Con una ruta, alcanza con que ya no sea la pantalla de adelante ni el navegador que la contiene: si quedó debajo de otra en una pila, ya se fue. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
-| `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objeto: `{ testId }` o `{ text, nth? }`, con `nth` contado desde 0. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. Un nombre con punto, como `Welcome.Main`, siempre es una ruta. La pantalla que se ve en ese momento ya cuenta como ruta conocida, aunque todavía no haya mapa de rutas porque nadie corrió `crawl`. Un texto alcanza con que esté dentro de la etiqueta, igual que en `app.press`. Si el que apareció coincidió solo en parte (`"Google"` contra un botón "Link Google"), el caso pasa con una advertencia que muestra la etiqueta completa. Para no depender de eso, escribe la etiqueta entera o un testID. No se combina con `gone`. |
+| `anyOf` | lista de objetivos | | Basta con que aparezca uno de ellos, y entonces `target` sobra. Cada elemento es un texto (`"#welcome"`, `'"Try again"'`) o un objetivo escrito como lo acepta un `app.wait` o un `app.see` de un solo objetivo: `{ testId }`, `{ text }` o `{ testId, text }` (ese testID diciendo ese texto, útil para elegir una fila de una lista por lo que dice). Puede llevar `nth`, contado desde 0, `contains: true` para buscar parte de un texto o de un testID, `within`, y `enabled` o `value` para revisar su estado. El `enabled` del paso vale para cada elemento que no diga el suyo. Si la lista tiene solo `{ testId }` y `{ text }` simples, espera el propio agente; si tiene cualquier otro elemento, Lynkeus revisa uno por uno, en orden, como `app.see` revisa un objetivo y sin desplazarse, hasta que alguno se cumple o se acaba `timeoutMs`. Si se acaba, el error dice qué le faltó a cada uno. Una lista así no se combina con `scroll`. Una palabra con mayúscula inicial que la app tiene como ruta es esa ruta (`anyOf: [SignIn, Welcome]`); si no la tiene, es un texto. Un nombre con punto, como `Welcome.Main`, siempre es una ruta. La pantalla que se ve en ese momento ya cuenta como ruta conocida, aunque todavía no haya mapa de rutas porque nadie corrió `crawl`. Un texto alcanza con que esté dentro de la etiqueta, igual que en `app.press`. Si el que apareció coincidió solo en parte (`"Google"` contra un botón "Link Google"), el caso pasa con una advertencia que muestra la etiqueta completa. Para no depender de eso, escribe la etiqueta entera o un testID. No se combina con `gone`. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar, medido con el reloj real. En Lynkeus FastSim el reloj de la app se adelanta mientras anima o duerme, y antes una espera de 15 s podía vencer a los pocos cientos de milisegundos; ya no. |
 
 En un simulador o emulador, después de que aparece la ruta el paso espera a que la pantalla termine de entrar. La transición nativa no pasa por React, así que no hay render que la muestre: el paso termina cuando la app lleva medio segundo sin renderizar. Si la pantalla sigue renderizando sin moverse (un saldo que va subiendo, por ejemplo), alcanza con que todos los elementos sigan en el mismo lugar durante ese medio segundo y no haya nada cargando. Nunca espera más de 8 s.
@@ -341,7 +370,7 @@ Muestra la pantalla tal como está en ese paso y el caso sigue. Sirve mientras e
 - app.dump: { points: true }   # agrega el centro de cada elemento como @x,y
 ```
 
-La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado: el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
+La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado (con `--on` y `brief`, en cambio, cada caso deja una sola línea que nombra los pasos con `app.dump` y el archivo donde quedó el listado, dentro de la carpeta de `--out` o en `.lynkeus/dumps/`): el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
 
 Antes, la única forma de ver esa pantalla era un `app.see` de un texto inexistente (`"__dump__"`): una corrida fallida y una búsqueda con desplazamiento cada vez.
 

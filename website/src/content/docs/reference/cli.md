@@ -1286,6 +1286,8 @@ What each host does with them:
 
 A host started with `--host-command` receives `LYNKEUS_SEED`, `LYNKEUS_LOCALE`, `LYNKEUS_TIME_ZONE` (and `TZ`) and `LYNKEUS_EPOCH` in its environment, and the placeholders in the command. [Lynkeus FastSim](/guides/fastsim/) reads them as its defaults. A simulator or emulator that is only attached keeps the Mac's time zone and clock, and the run lists the facts it could not pass on under `launch.unsupported` in `run.json`. It says so on stderr only for the facts its own flags asked for: `launch` in the configuration is what hosts start with, and is not repeated as a warning on every device run. A run without the flags and without `launch` records nothing.
 
+A case can set its own clock with `launch` in its frontmatter (a time of day, or an instant), which replaces the run's epoch for that case alone: see [A case's own clock](/reference/case-format/#a-cases-own-clock).
+
 ```bash
 lynkeus case run --host --out run --seed 1 --locale fr-FR --time-zone Europe/Paris --epoch 2026-03-01T09:00:00Z
 ```

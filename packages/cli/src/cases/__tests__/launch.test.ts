@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { caseLaunch, fillLaunch, ignoredByHost, launchEnv, recordLaunch, resolveLaunch } from '../launch.js';
+import { caseClock, caseLaunch, clockInstant, fillLaunch, ignoredByHost, launchEnv, recordLaunch, resolveLaunch } from '../launch.js';
 
 test('flags win over the config, the config over the environment', () => {
   const launch = resolveLaunch(
@@ -64,4 +64,33 @@ test('a FastSim host that does not apply the locale has it listed as unsupported
   // Headless applies it; a run with no locale lists nothing.
   assert.equal(recordLaunch(launch, true, ignoredByHost(false, [])), launch);
   assert.equal(recordLaunch({ seed: 's' }, true, ['locale'])?.unsupported, undefined);
+});
+
+test("a case's own clock: a time of day on today's date in its offset, or an instant; the run's other facts stay", () => {
+  const now = Date.parse('2026-12-09T04:30:00Z');
+  assert.equal(clockInstant({ time: '12:00' }, now), '2026-12-09T12:00:00.000Z');
+  assert.equal(clockInstant({ time: '12:00:30Z' }, now), '2026-12-09T12:00:30.000Z');
+  assert.equal(clockInstant({ time: '12:00-03:00' }, now), '2026-12-09T15:00:00.000Z');
+  // At 02:00 UTC it is still the 8th at UTC-3: noon there is the 8th's.
+  assert.equal(clockInstant({ time: '12:00-03:00' }, Date.parse('2026-12-09T02:00:00Z')), '2026-12-08T15:00:00.000Z');
+  assert.equal(clockInstant({ time: '09:15+0530' }, now), '2026-12-09T03:45:00.000Z');
+  assert.equal(clockInstant({ epoch: '2026-03-01T09:00:00.000Z' }, now), '2026-03-01T09:00:00.000Z');
+
+  const run = { seed: 's', locale: 'es-AR', epoch: '2026-01-01T00:00:00.000Z' };
+  assert.deepEqual(caseLaunch(run, 'withdraw', 1, { time: '12:00' }, now), { seed: 's:withdraw', locale: 'es-AR', epoch: '2026-12-09T12:00:00.000Z' });
+  assert.deepEqual(caseLaunch(undefined, 'withdraw', 2, { time: '12:00' }, now), { epoch: '2026-12-09T12:00:00.000Z' });
+  assert.deepEqual(caseLaunch(run, 'other', 1, undefined, now), { ...run, seed: 's:other' });
+});
+
+test("a case's launch is read from its frontmatter, and what it cannot be is said with the form to write", () => {
+  assert.equal(caseClock({}), undefined);
+  assert.deepEqual(caseClock({ launch: { time: ' 12:00 ' } }), { time: '12:00' });
+  assert.deepEqual(caseClock({ launch: { epoch: '2026-03-01T09:00:00Z' } }), { epoch: '2026-03-01T09:00:00.000Z' });
+  assert.deepEqual(caseClock({ launch: { epoch: new Date('2026-03-01T09:00:00Z') } }), { epoch: '2026-03-01T09:00:00.000Z' });
+  assert.match(caseClock({ launch: { time: 720 } }, 'w.md') as string, /^w\.md: launch\.time is a number \(720\): quote it, time: "12:00"/);
+  assert.match(caseClock({ launch: { time: '25:00' } }) as string, /not a time of day/);
+  assert.match(caseClock({ launch: { epoch: 'tomorrow' } }) as string, /not an instant/);
+  assert.match(caseClock({ launch: { time: '12:00', epoch: '2026-03-01T09:00:00Z' } }) as string, /epoch or time, not both/);
+  assert.match(caseClock({ launch: { locale: 'de-DE' } }) as string, /launch has no locale: a case sets only its clock .* hold for the whole run/);
+  assert.match(caseClock({ launch: '12:00' }) as string, /launch is an object/);
 });

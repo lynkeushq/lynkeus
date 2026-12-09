@@ -640,3 +640,71 @@ test('a refusal is not said beside a testID the app renamed, which explains the 
   const near = explain({ screen: amount, requests: [req(403, 'http://x/api/membership/enrollment')], inFlight: 0, target: { text: '$500' } });
   assert.ok(rules(near).includes('request-refused'), rules(near).join(', '));
 });
+
+const post = (status: number, path: string, at: number, body?: string): RequestRecord => ({
+  id: at,
+  method: 'POST',
+  url: `http://localhost:3000${path}`,
+  status,
+  startedAt: at,
+  ms: 20,
+  ...(body === undefined ? {} : { response: { body } }),
+});
+const get = (status: number, path: string, at: number): RequestRecord => ({ ...post(status, path, at), method: 'GET' });
+
+test('a refusal whose body says why is quoted in full, not blamed on the shape of an earlier answer', () => {
+  // A request wait failed on a payout card form: the backend passed on a provider's sandbox error as a 422.
+  const s = screen([el({ kind: 'text', text: 'SOMETHING WENT WRONG' }, 0), el({ testId: 'try-again', text: 'Try again' }, 1)], 'Payout.Card');
+  const reason =
+    'Card validation failed at the payout provider: the card number is not accepted in sandbox mode for this destination country; use one of the sandbox test cards';
+  const body = JSON.stringify({ type: 'Banking', code: 'card_rejected', message: reason, request_id: 'req_0001' });
+  const requests = [get(200, '/api/v1/campaigns', 1), post(200, '/api/v1/cards/validate', 2), post(422, '/api/v1/cards', 3, body)];
+  const logs = [{ level: 'error', text: `[Tracking] Error: ResponseError: provider task Error (code=card_rejected) ${body}`, at: 40 }];
+  const found = explain({ screen: s, requests, inFlight: 0, logs, inCase: true });
+  assert.ok(!rules(found).includes('bad-body'), JSON.stringify(found));
+  assert.equal(found[0]?.rule, 'refused-said');
+  assert.equal(
+    found[0]?.message,
+    `POST /api/v1/cards answered 422 and said: ${JSON.stringify(reason)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`,
+  );
+  // Without the body (a run that kept none), the error the app logged after the refusal is quoted from its JSON on.
+  const unkept = explain({ screen: s, requests: requests.map((r) => ({ ...r, response: undefined })), inFlight: 0, logs, inCase: true });
+  assert.equal(unkept[0]?.rule, 'refused-said');
+  assert.match(unkept[0]!.message, /answered 422 and said: ".*the card number is not accepted in sandbox mode.*"/);
+  assert.ok(!rules(unkept).includes('bad-body'));
+});
+
+test('a 400 body is quoted past its first line: the message fields first, else the body up to a cap', () => {
+  const s = screen([el({ testId: 'resume-button', text: 'Resume membership' }, 0)], 'Membership.Cancel');
+  const body = JSON.stringify({ Type: 'RequestError', Message: 'The membership cannot be enrolled again within 24 hours of a cancellation', Data: { id: 7 } });
+  const requests = [post(200, '/api/v1/membership/enrollment', 1), post(400, '/api/v1/membership/enrollment', 2)];
+  const logs = [{ level: 'error', text: `[Tracking] Error: ResponseError: Error 400 returned by the server. ${body}`, at: 30 }];
+  const found = explain({ screen: s, requests, inFlight: 0, logs, inCase: true });
+  assert.equal(found[0]?.rule, 'refused-said');
+  assert.match(found[0]!.message, /answered 400 and said: "The membership cannot be enrolled again within 24 hours of a cancellation"/);
+  assert.ok(!rules(found).includes('bad-body'));
+
+  assert.equal(
+    whyModule.bodySays(JSON.stringify({ errors: { amount: ['is too large'], currency: ['is not supported'] } })),
+    'amount is too large; currency is not supported',
+  );
+  assert.equal(whyModule.bodySays(JSON.stringify({ error: { code: 'x', message: 'Insufficient funds' } })), 'Insufficient funds');
+  assert.equal(whyModule.bodySays('<!DOCTYPE html><html><body>Bad Request</body></html>'), undefined);
+  const long = whyModule.bodySays(JSON.stringify({ id: 1, rows: 'x'.repeat(1000) }))!;
+  assert.equal(long.length, 300);
+  assert.ok(long.endsWith('…'));
+});
+
+test('a refused request a target rule names carries what its body said', () => {
+  const s = screen([el({ kind: 'text', text: 'Could not load' }, 0)], 'Wallet');
+  const body = JSON.stringify({ message: 'account is frozen' });
+  const found = explain({
+    screen: s,
+    requests: [{ ...get(409, '/api/v1/balance', 1), response: { body } }],
+    inFlight: 0,
+    target: { testId: 'balance' },
+  });
+  const failed = found.find((f) => f.rule === 'request-failed');
+  assert.match(failed?.message ?? '', /GET \/api\/v1\/balance 409 \(it said "account is frozen"\) failed/);
+  assert.ok(!rules(found).includes('refused-said'));
+});

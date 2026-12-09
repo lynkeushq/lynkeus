@@ -4,14 +4,11 @@
 |---|---|---|
 | `--seed <text>` | `seed` | `LYNKEUS_SEED` |
 | `--locale <tag>` (es-AR) | `locale` | `LYNKEUS_LOCALE` |
-| `--time-zone <zone>` (Europe/Madrid) | `timeZone` | `LYNKEUS_TIME_ZONE` |
+| `--time-zone <zone>` | `timeZone` | `LYNKEUS_TIME_ZONE` |
 | `--epoch <iso or ms>` | `epoch` | `LYNKEUS_EPOCH` |
 
-```json
-"launch": { "seed": "suite-1", "locale": "en-US", "timeZone": "UTC", "epoch": "2026-01-15T12:00:00Z" }
-```
-
-- They reach the app on a host the run starts (`--host`, `--host-command`, `--on headless|fastsim`). Headless feeds the locale and time zone to expo-localization, react-native-localize and `Intl`, and starts the clock at the epoch.
-- A host started for one case gets the seed made the case's own (`<seed>:<case id>`): `Math.random` differs between cases, as fresh installs would, and repeats between runs.
-- An attached Simulator or emulator keeps its own language, zone, clock and `Math.random`; `run.json` lists what it could not apply under `launch.unsupported` (warned only if flags set it); so does a FastSim that does not apply the locale. Pin its language with `os language <tag>`; Lynkeus's relaunches keep it, but a language the app stored itself (an in-app picker) wins: reset that too.
-- With a seed, `{{random.letters}}` and `{{random.digits}}` in a case repeat run to run.
+- They reach the app on a host the run starts (`--host`, `--host-command`, `--on headless|fastsim`). Headless feeds locale and zone to expo-localization, react-native-localize and `Intl`, and starts the clock at the epoch.
+- A host started for one case gets the seed as `<seed>:<case id>`: `Math.random` differs between cases and repeats between runs.
+- A case's own clock: `launch: { time: "12:00" }` (today, UTC unless it carries an offset) or `{ epoch }` in its frontmatter replaces the run's epoch for it alone, on FastSim and headless. A device keeps its clock; the case warns.
+- An attached Simulator or emulator keeps its own language, zone, clock and `Math.random`; `run.json` lists them under `launch.unsupported` (warned only if flags set them), as for a FastSim that does not apply the locale. Pin its language with `os language <tag>`; a language the app stored itself wins: reset that too.
+- With a seed, `{{random.letters}}` and `{{random.digits}}` repeat run to run.

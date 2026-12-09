@@ -119,6 +119,7 @@ const onTargets = async (
     cases?: string[];
     verbose?: boolean;
     brief?: boolean;
+    dumpsDir?: string;
     signal?: AbortSignal;
     hold?: Promise<void>;
     /** Each target's run waits for its own stop instead of `hold`: a run that is never stopped then never ends. */
@@ -154,6 +155,7 @@ const onTargets = async (
     detail: (r) => `— failed at ${r.id}\n    the screen`,
     verbose: !!o.verbose,
     brief: !!o.brief,
+    ...(o.dumpsDir ? { dumpsDir: o.dumpsDir } : {}),
     progressFile: path.join(root, '.lynkeus', 'last-run.progress.ndjson'),
     ...(o.budget ? { budget: o.budget } : {}),
   });
@@ -961,4 +963,29 @@ test('a device condition that held on no target of a run with a host of its plat
   ]);
   // On a device run the same block is meant to be skipped on the other platform: nothing to say.
   assert.deepEqual(skippedEverywhere([{ label: 'ios', reports: [{ id: 'card', onSkipped: { android: 2 } }] }]), []);
+});
+
+test('brief says each app.dump in one line and where its screen was written; without brief the dump prints in full', async () => {
+  const plans = { simulator: { flags: {}, jobs: 1 } };
+  const dumps = [
+    { step: 5, of: 16, screen: 'Deposit.Intro\n  button #start-button "Start"', requests: ['200 GET http://localhost:3000/api/banner'] },
+    { step: 8, of: 16, screen: 'Deposit.Amount\n  button #continue-button "Continue"' },
+  ];
+  const results = { simulator: { code: 0, reports: [passed('probe-deposit', { dumps })] } };
+  const root = tmp('lynkeus-dumps-');
+  const dir = path.join(root, '.lynkeus', 'dumps');
+  const brief = (await onTargets({ plans, results, brief: true, cases: ['probe-deposit'], dumpsDir: dir }, root)).outcome.text ?? '';
+  assert.doesNotMatch(brief, /#start-button|#continue-button|api\/banner/);
+  const file = path.join(dir, 'probe-deposit.simulator.txt');
+  assert.match(
+    brief,
+    new RegExp(
+      `✅ simulator {2}probe-deposit\n {4}📋 2 app.dump at steps 5, 8/16: left out by brief, the screen is in ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\n`,
+    ),
+  );
+  const kept = fs.readFileSync(file, 'utf8');
+  assert.match(kept, /📋 app\.dump at step 5\/16:\n {2}Deposit\.Intro\n {4}button #start-button "Start"\n {2}requests:\n {4}200 GET/);
+  assert.match(kept, /📋 app\.dump at step 8\/16:/);
+  const full = (await onTargets({ plans, results, cases: ['probe-deposit'], dumpsDir: dir })).outcome.text ?? '';
+  assert.match(full, /📋 app\.dump at step 5\/16:\n {6}Deposit\.Intro/);
 });

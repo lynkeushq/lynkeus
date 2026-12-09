@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
 
-import { agentSilent, heapPast, hostLost, resetSharedHost, selfHeadlessCommand, startsHeadless } from '../commands/cases.js';
+import { agentSilent, heapPast, hostLost, resetSharedHost, selfHeadlessCommand, setLaunchClock, startsHeadless } from '../commands/cases.js';
 
 const server = (connected: boolean, attachesWithin?: number) => ({
   connected,
@@ -93,4 +93,26 @@ test('a shared host is reset before the next case, and a host that cannot reset 
   } as unknown as Parameters<typeof resetSharedHost>[0];
   assert.equal(await resetSharedHost(broken, (l) => lines.push(l)), false);
   assert.match(lines[1] ?? '', /could not be reset for this case: no command reset registered/);
+});
+
+test("a shared headless host takes a case's own launch clock, and one too old to says so by leaving it out of its answer", async () => {
+  const sent: unknown[] = [];
+  const host = (answer: unknown) =>
+    ({
+      device: async () => ({
+        command: async (method: string, params: unknown) => {
+          sent.push({ method, params });
+          return answer;
+        },
+      }),
+    }) as unknown as Parameters<typeof setLaunchClock>[0];
+  assert.equal(await setLaunchClock(host({ now: 'x', launch: '2026-12-09T12:00:00.000Z' }), '2026-12-09T12:00:00.000Z'), true);
+  assert.deepEqual(sent[0], { method: 'clock', params: { launch: '2026-12-09T12:00:00.000Z' } });
+  assert.equal(await setLaunchClock(host({ now: 'x', launch: null }), null), true);
+  // A host from before `launch` moves nothing and answers without it.
+  assert.equal(await setLaunchClock(host({ now: 'x', offsetMs: 0 }), '2026-12-09T12:00:00.000Z'), false);
+  const refusing = { device: async () => ({ command: async () => Promise.reject(new Error('Unknown method clock')) }) } as unknown as Parameters<
+    typeof setLaunchClock
+  >[0];
+  assert.equal(await setLaunchClock(refusing, null), false);
 });

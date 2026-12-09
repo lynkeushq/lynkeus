@@ -3863,12 +3863,41 @@ test('a press that opened a system sheet on a host says so, and the failure afte
   }
 });
 
-test('an anyOf target with a testId and a text says the list takes one of the two, and how to check both', async () => {
-  const c = parseCase('---\nid: any\n---\nsteps:\n  - app.wait: { anyOf: [{ testId: banner, text: "Pending" }, "#refresh"] }\n', 'any.md');
-  const { base } = fakeApp();
-  const report = await runCase(c, { base, config, fixtures });
-  assert.equal(report.result, 'failed');
-  assert.match(report.steps[0]!.error ?? '', /A list takes a testID or a text, not both: write "#banner" .*app\.see \{ testId, text \} after/);
+test('an anyOf entry with a testId and a text, or part of a text, is waited for as app.see checks one target', async () => {
+  const both = parseCase(
+    '---\nid: any\n---\nsteps:\n  - app.wait: { anyOf: [{ testId: refresh, text: "Pending" }, { text: "hel", contains: true }], timeoutMs: 1000 }\n',
+    'any.md',
+  );
+  assert.equal(
+    expandSteps(both, {}).some((l) => l.includes('✗')),
+    false,
+  );
+  const { base, calls } = fakeApp();
+  const report = await runCase(both, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  // Read off the screen, not handed to the agent's list, which holds a testID or a text alone.
+  assert.equal(
+    calls.some((c) => c.method === 'waitFor'),
+    false,
+  );
+
+  const none = parseCase('---\nid: none\n---\nsteps:\n  - app.wait: { anyOf: [{ testId: refresh, text: "Pending" }, "#retry"], timeoutMs: 300 }\n', 'none.md');
+  const failed = await runCase(none, { base: fakeApp().base, config, fixtures });
+  assert.equal(failed.result, 'failed');
+  assert.match(
+    failed.steps[0]!.error ?? '',
+    /^Timed out waiting for any of \{"testId":"refresh","text":"Pending"\}, #retry within 300 ms: \{"testId":"refresh"\} says "", not "Pending"; not on screen: \{"testId":"retry"\}/,
+  );
+});
+
+test('an anyOf with entries the agent cannot hold refuses what it cannot read, before the run', () => {
+  const steps = (value: string) => expandSteps(parseCase(`---\nid: x\n---\nsteps:\n  - app.wait: ${value}\n`, 'x.md'), {}).join('\n');
+  assert.match(steps('{ anyOf: [{ testId: a, text: "A" }], gone: true }'), /gone takes one target, not anyOf/);
+  assert.match(steps('{ anyOf: [{ testId: a, text: "A" }], scroll: true }'), /scroll looks for one target, not anyOf/);
+  assert.match(steps('{ anyOf: [{ testId: a, text: "A", color: red }] }'), /anyOf\[0\] has no color/);
+  assert.match(steps('{ anyOf: [{ contains: true }] }'), /anyOf\[0\] names no target/);
+  assert.match(steps('{ anyOf: [{ testId: a, text: "A", nth: -1 }] }'), /anyOf\[0\]\.nth is a whole number from 0/);
+  assert.doesNotMatch(steps('{ anyOf: [{ testId: a, text: "A", nth: 1 }, { text: "B", within: "#list" }], enabled: true }'), /✗/);
 });
 
 test("a failure after a press names a share library's native call the host saw the app make", async () => {

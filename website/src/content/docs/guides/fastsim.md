@@ -38,7 +38,7 @@ FastSim runs a bundle of the app, one per platform. The first run makes it in `.
 
 Start Lynkeus (or the MCP server) in a shell that has the environment your development build uses, such as `EXPO_PUBLIC_` variables, the backend's address and the project's Lynkeus token. They are written into the bundle. A bundle you make by hand needs the variables from `build.env` in `lynkeus.config.json` too; Lynkeus adds them to the bundles it makes.
 
-Lynkeus starts one FastSim host per case, waits for the app to attach and stops the host when the case ends. `--jobs <n>` runs `n` cases side by side. The run's [launch facts](/reference/cli/#launch-facts) (`--seed`, `--locale`, `--time-zone`, `--epoch`) apply on FastSim too. No case inherits anything from the one before it: not its storage, its navigation or its module state. A host's log goes to `<bundle folder>/hosts/<port>.err`.
+Lynkeus starts one FastSim host per case, waits for the app to attach and stops the host when the case ends. `--jobs <n>` runs `n` cases side by side. The run's [launch facts](/reference/cli/#launch-facts) (`--seed`, `--locale`, `--time-zone`, `--epoch`) apply on FastSim too, and a case with [a clock of its own](/reference/case-format/#a-cases-own-clock) (`launch: { time: "12:00" }`) gets a host started at that time. No case inherits anything from the one before it: not its storage, its navigation or its module state. A host's log goes to `<bundle folder>/hosts/<port>.err`.
 
 A run never tests old code: when a file the bundle is made from changed after it was made, `case run` bundles it again first and says so. A change to a file no bundle reads, such as `jest.config.js` or a case, does not.
 

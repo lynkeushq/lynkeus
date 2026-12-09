@@ -1282,6 +1282,8 @@ Qué hace cada host con ellos:
 
 Un host que arranca `--host-command` recibe `LYNKEUS_SEED`, `LYNKEUS_LOCALE`, `LYNKEUS_TIME_ZONE` (y `TZ`) y `LYNKEUS_EPOCH` en su entorno, además de los marcadores del comando. [Lynkeus FastSim](/es/guides/fastsim/) los usa como valores por defecto. Un simulador o emulador que solo está conectado conserva la zona horaria y el reloj del Mac; la ejecución anota en `launch.unsupported` de `run.json` los datos que no pudo pasar. Por stderr solo avisa de los que pidió con sus propias opciones: `launch` en la configuración es para los hosts, y no se repite como advertencia en cada corrida en un dispositivo. Sin opciones y sin `launch`, `run.json` no lleva nada de esto.
 
+Además, un caso puede poner su propio reloj con `launch` en su encabezado, sea una hora del día o un instante. Ese reloj reemplaza el `epoch` de la corrida solo para ese caso: lo explica [El reloj de un caso](/es/reference/case-format/#el-reloj-de-un-caso).
+
 ```bash
 lynkeus case run --host --out run --seed 1 --locale es-ES --time-zone Europe/Madrid --epoch 2026-03-01T09:00:00Z
 ```

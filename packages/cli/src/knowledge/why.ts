@@ -401,6 +401,63 @@ export const isLocal = (url: string): boolean => {
   }
 };
 
+// What an error body is quoted up to: an API's own message is a sentence or two, and the rest of a long body is data.
+const SAID_CHARS = 300;
+// The fields an error body says what went wrong in, whatever their case (`Message`, `error_description`).
+const MESSAGE_KEYS = ['message', 'error_description', 'detail', 'details', 'error', 'errors', 'title', 'reason', 'description', 'msg'];
+
+const cut = (text: string, max = SAID_CHARS): string => {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
+
+/** The messages a parsed error body carries in its usual fields, nested ones (`error.message`, `errors[].detail`) included. */
+const messagesIn = (value: unknown, depth = 0): string[] => {
+  if (depth > 3 || value === null || value === undefined) return [];
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
+  if (typeof value === 'number' || typeof value === 'boolean') return [];
+  if (Array.isArray(value)) return value.flatMap((v) => messagesIn(v, depth + 1));
+  const entries = Object.entries(value as Record<string, unknown>);
+  const named = MESSAGE_KEYS.flatMap((key) => entries.filter(([k]) => k.toLowerCase() === key).flatMap(([, v]) => messagesIn(v, depth + 1)));
+  if (named.length) return named;
+  // `{ "errors": { "amount": ["is too large"] } }`: each field with what it says of it.
+  return depth > 0 ? entries.flatMap(([k, v]) => messagesIn(v, depth + 1).map((m) => `${k} ${m}`)) : [];
+};
+
+/**
+ * What an error body says went wrong, quoted: its message fields first (`message`, `error`, `errors`, `detail`…), else
+ * the body itself up to a cap. Undefined for an empty body or an HTML page, which says nothing a step can use.
+ */
+export const bodySays = (body: string | undefined): string | undefined => {
+  const text = body?.trim();
+  if (!text || /^<(!doctype|html|\?xml)/i.test(text)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const said = [...new Set(messagesIn(parsed))];
+    if (said.length) return cut(said.slice(0, 4).join('; '));
+  } catch {
+    // Not JSON: plain text is quoted as it is.
+  }
+  return cut(text);
+};
+
+/** The error body a line the app logged quotes (`Error 400 returned by the server. {"message":…}`), read as {@link bodySays} reads one. */
+const loggedBodySays = (line: string): string | undefined => {
+  // A tag such as `[Tracking]` opens many lines: the body is the first bracket the rest of the line parses from.
+  const opens = [...line.matchAll(/[[{]/g)].map((m) => m.index);
+  for (const open of opens) {
+    try {
+      JSON.parse(line.slice(open));
+      return bodySays(line.slice(open));
+    } catch {
+      // Not the body yet.
+    }
+  }
+  // A body cut short, or a line that goes on after it: quoted from its first brace.
+  const brace = line.indexOf('{');
+  return brace < 0 ? undefined : cut(line.slice(brace));
+};
+
 const describeRequest = (r: RequestRecord) =>
   `${r.method} ${pathOf(r.url)} ${r.status ? r.status : (r.error ?? 'failed')}${r.mocked ? ' (mocked)' : ''}${r.via ? ` (via ${r.via})` : ''}`;
 
@@ -472,6 +529,28 @@ export const explain = (e: Evidence): Finding[] => {
   const served = done.filter((r) => !r.mocked);
   const status = (n: number) => served.filter((r) => r.status === n);
   const appErrors = reportedErrors(e);
+  // What a refused or failed request's own body says, else what the app logged of it once it was answered: the backend
+  // (or a service it passes the request to) says why, and that beats any guess made from the screen.
+  const saidOf = (r: RequestRecord): string | undefined => {
+    const own = r.mocked ? undefined : bodySays(r.response?.body);
+    if (own) return own;
+    const answeredAt = r.startedAt + (r.ms ?? 0);
+    const logged = (e.logs ?? []).find(
+      (l) => l.level === 'error' && !ACT_WARNING.test(l.text) && (l.at === undefined || l.at >= answeredAt - 50) && /[[{]/.test(l.text),
+    );
+    return logged ? loggedBodySays(logged.text.split('\n')[0]!) : undefined;
+  };
+  // The last request the server refused (4xx) since the screen began: a refusal that says why is the reason, and an
+  // error the app logs after it is about that refusal, not about the shape of an earlier answer.
+  const screenBegan = screenSince(e.trace);
+  const refusal = done.findLast(
+    (r) => !r.mocked && (r.status ?? 0) >= 400 && (r.status ?? 0) < 500 && r.status !== 401 && (screenBegan === undefined || r.startedAt >= screenBegan),
+  );
+  const refusalSaid = refusal ? saidOf(refusal) : undefined;
+  const describeSaying = (r: RequestRecord) => {
+    const said = (r.status ?? 0) >= 400 ? saidOf(r) : undefined;
+    return `${describeRequest(r)}${said ? ` (it said ${JSON.stringify(said)})` : ''}`;
+  };
 
   if (!e.screen.route && els.length === 0) {
     const crash = e.trace
@@ -508,7 +587,7 @@ export const explain = (e: Evidence): Finding[] => {
   if (five)
     out.push({
       rule: 'backend-error',
-      message: `the backend answered ${five.status} on ${five.method} ${pathOf(five.url)}: a server error, not the app. Reproduce it with curl before touching the case.`,
+      message: `the backend answered ${five.status} on ${five.method} ${pathOf(five.url)}${saidOf(five) ? ` and said: ${JSON.stringify(saidOf(five))}` : ''}: a server error, not the app. Reproduce it with curl before touching the case.`,
     });
 
   if (status(429).length)
@@ -685,14 +764,14 @@ export const explain = (e: Evidence): Finding[] => {
         if (!stale || blamed)
           out.push({
             rule: 'request-refused',
-            message: `${failed.slice(-3).map(describeRequest).join(', ')} answered with a refusal${blamed ? ' too' : ''}: it explains ${target} only if this screen sends that request${blamed ? "; the app's own error above is the likelier cause" : ''}`,
+            message: `${failed.slice(-3).map(describeSaying).join(', ')} answered with a refusal${blamed ? ' too' : ''}: it explains ${target} only if this screen sends that request${blamed ? "; the app's own error above is the likelier cause" : ''}`,
           });
       } else if (failed.length)
         out.push({
           rule: 'request-failed',
           message: `${target} is not on screen and ${failed
             .slice(-3)
-            .map(describeRequest)
+            .map(describeSaying)
             .join(
               ', ',
             )} failed: the screen is likely showing its empty or error state instead.${failed.some((r) => r.mocked) ? ' A mocked answer is the case’s own (app.mock): check the case wants it here.' : ''}`,
@@ -761,10 +840,25 @@ export const explain = (e: Evidence): Finding[] => {
     .filter((l) => (l.level === 'error' || l.level === 'warn') && !ACT_WARNING.test(l.text) && !(answered.length && l.at !== undefined && l.at < since - 50))
     .map((l) => clip(l.text.split('\n')[0]!));
   const aboutBody = complaints.filter((t) => !NOT_ABOUT_DATA.test(t) && BODY_TROUBLE.test(t));
+  // A refusal the target rules above already quoted is not said twice.
+  const refusalNamed = refusal && out.some((f) => f.message.includes(`${refusal.method} ${pathOf(refusal.url)} ${refusal.status}`));
+  const refusedLast = !!refusal && answered.every((r) => r.startedAt <= refusal.startedAt);
+  if (refusal && refusedLast && !refusalNamed && (refusalSaid || aboutBody.length))
+    out.push({
+      rule: 'refused-said',
+      message: refusalSaid
+        ? `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status} and said: ${JSON.stringify(refusalSaid)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`
+        : `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status}, and then the app logged ${aboutBody
+            .slice(-1)
+            .map((t) => JSON.stringify(t))
+            .join('')}: the error is about that refusal. Its body likely says why: a run with out keeps the bodies, and why quotes them`,
+    });
   if (
     missing &&
     aboutBody.length &&
     answered.length &&
+    // An error logged after a refusal is that refusal's, not a 2xx body's.
+    !refusedLast &&
     // Others of the sought item's kind on screen: the body was read, whatever the app logged.
     !out.some((f) => ['request-failed', 'backend-error', 'host-offline', 'same-kind', 'near-match', 'app-error'].includes(f.rule))
   ) {
