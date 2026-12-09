@@ -89,6 +89,11 @@ describe('netpatch', () => {
     expect(JSON.parse(patchText(rule, REAL)!)).toEqual({ user: { name: 'Ada', tags: ['b'] }, plan: 'pro' });
     const only: PatchRule = { method: '*', path: '/api/user', patch: {}, remove: ['user'], hits: 1, patched: 0 };
     expect(JSON.parse(patchText(only, REAL)!)).toEqual({ plan: 'free' });
+    const list: PatchRule = { method: '*', path: '/api/cards', patch: {}, remove: ['0', '0.last4'], hits: 1, patched: 0 };
+    expect(JSON.parse(patchText(list, '[{"id":1},{"id":2,"last4":"1234"}]')!)).toEqual([{ id: 2 }]);
+    const merge: PatchRule = { method: '*', path: '/api/cards', patch: { a: 1 }, remove: ['0'], hits: 1, patched: 0 };
+    expect(patchText(merge, '[{"id":1}]')).toBeNull();
+    expect(merge.unchanged).toMatch(/list/);
     const body = { a: { b: 1 } };
     removePath(body, 'a.b.c');
     expect(body).toEqual({ a: { b: 1 } });

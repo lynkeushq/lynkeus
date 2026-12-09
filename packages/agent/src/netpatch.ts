@@ -78,12 +78,16 @@ export const patchText = (rule: PatchRule, text: unknown): string | null => {
     rule.unchanged = text.trim() === '' ? 'the answer had no body' : 'the answer was not JSON';
     return null;
   }
-  if (!isObject(body)) {
-    rule.unchanged = 'the answer was JSON but not an object';
+  // A list answer has no keys to merge into, but `remove` alone can still take its items out (`0`, `0.price`).
+  const listRemoval = Array.isArray(body) && (rule.remove?.length ?? 0) > 0 && Object.keys(rule.patch).length === 0;
+  if (!isObject(body) && !listRemoval) {
+    rule.unchanged = Array.isArray(body)
+      ? 'the answer was a JSON list, which a patch cannot merge into (remove alone takes its items out)'
+      : 'the answer was JSON but not an object';
     return null;
   }
   rule.patched += 1;
-  const merged = mergePatch(body, rule.patch);
+  const merged = listRemoval ? body : mergePatch(body, rule.patch);
   for (const path of rule.remove ?? []) removePath(merged, path);
   return JSON.stringify(merged);
 };

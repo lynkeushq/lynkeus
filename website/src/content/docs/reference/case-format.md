@@ -590,7 +590,7 @@ A `null` in a patch sets the field to `null`; it does not take the field away. T
 - app.mock: { route: "GET /api/cart", patch: { coupon: "SPRING" }, remove: [items.0, totals.discount] }
 ```
 
-A path the answer does not have is left alone. `remove` needs an agent that knows it: an older one fails the step, saying it predates `mock --remove`.
+A path the answer does not have is left alone. An answer that is a list at its top takes `remove` alone (`remove: ["0"]` drops its first item); a `patch` cannot merge into a list. `remove` needs an agent that knows it: an older one fails the step, saying it predates `mock --remove`.
 
 To keep a loading state on screen, hold the request, check the screen, then release it:
 

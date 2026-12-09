@@ -523,7 +523,7 @@ Un `null` en el patch deja el campo en `null`, no lo saca. Para quitar campos de
 - app.mock: { route: "GET /api/cart", patch: { coupon: "SPRING" }, remove: [items.0, totals.discount] }
 ```
 
-Si la respuesta no tiene esa ruta, queda como estaba. `remove` necesita un agente que lo conozca; con uno anterior el paso falla y dice que es anterior a `mock --remove`.
+Si la respuesta no tiene esa ruta, queda como estaba. Cuando la respuesta entera es una lista, se usa `remove` solo (`remove: ["0"]` quita su primer elemento): un `patch` no se puede combinar con una lista. `remove` necesita un agente que lo conozca; con uno anterior el paso falla y dice que es anterior a `mock --remove`.
 
 `route` coincide con una petición cuya ruta y consulta lo contienen. Si empieza con `^`, es una expresión regular sobre ellas: `GET ^/api/user$` es solo esa ruta. Una ruta que termina en `$` pero no empieza con `^` se rechaza al leer el caso, porque no coincidiría con nada, y el error propone las dos rutas que pudiste haber querido escribir.
 
