@@ -3881,7 +3881,12 @@ test("a failure after a press names a share library's native call the host saw t
     throw new Error('Timed out after 50ms waiting for {"text":"Shared"}');
   };
   device.command = (async (name: string) =>
-    name === 'nativeValues' ? [{ module: 'RNShare', property: 'open', readAs: 'function', called: true, host: 'fastsim', platform: 'ios' }] : {}) as never;
+    name === 'nativeValues'
+      ? [
+          { module: 'RNShare', property: 'isBase64File', readAs: 'function', called: true, host: 'fastsim', platform: 'ios' },
+          { module: 'RNShare', property: 'open', readAs: 'function', called: true, host: 'fastsim', platform: 'ios' },
+        ]
+      : {}) as never;
   const report = await runCase(c, { base, config, fixtures });
   assert.match(
     report.steps.find((s) => s.status === 'failed')?.error ?? '',

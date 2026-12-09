@@ -4480,7 +4480,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // lists it among the native values the app called, with no time: said as likely, not as certain.
         else if (await offers('nativeValues')) {
           const reads = readsOf(await (await device().catch(() => undefined))?.command('nativeValues').catch(() => undefined));
-          const share = reads.find((r) => r.called && r.readAs === 'function' && r.property && /share/i.test(r.module));
+          // The call that opens the sheet, not a helper beside it (isBase64File).
+          const share = reads.find(
+            (r) => r.called && r.readAs === 'function' && /share/i.test(r.module) && /^(open|share\w*|show\w*)$/i.test(r.property ?? ''),
+          );
           if (share) {
             pressSheet.kind = `${share.module}.${share.property}()`;
             pressSheet.native = true;
