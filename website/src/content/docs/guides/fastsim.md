@@ -73,6 +73,7 @@ The FastSim software keyboard stays open after typing, as on a phone, and covers
 - Native views such as maps, web views and camera previews take their place and size but show nothing.
 - A restart the app asks for through React Native's `DevSettings.reload()`, `react-native-restart` or `expo-updates`' `reloadAsync()` restarts its JavaScript in the same host, keeping storage. One through the app's own native module goes nowhere until you map it: `"AppRestart.restart": { "restart": true }` in [`cases.nativeMocks`](/reference/configuration/#an-apps-own-restart-module).
 - The `app.mock` steps a case starts with answer from the app's first request on, also one it sends while it loads, before its agent attaches: Lynkeus hands them to the host as it starts. A mock that comes after another step starts when its step runs.
+- react-native-image-picker answers each pick with what the case queued with `app.gallery` (a file, or `cancel: true`); with nothing queued the person cancelled. No picker is drawn.
 - FastSim reaches only this machine. A call to a third-party service (an auth SDK, analytics, a remote image) gets no answer; a failed case names those hosts in one line and does not count them among its requests.
 
 Test each platform on its own: an iOS run tells you nothing about Android.

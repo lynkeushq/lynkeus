@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
-import { osCommands } from '../../commands/os.js';
+import { osCommands, pickedUri } from '../../commands/os.js';
 import { find, parseFor, register } from '../../registry.js';
 import { parseCase } from '../format.js';
 import { mockRuleOf, netMocksEnv, rulesOf } from '../netPresets.js';
@@ -56,3 +60,15 @@ test('only steps that read the same at launch: none under a condition, with a {{
   );
 });
 
+test('the image picker hands FastSim a file on this machine as its file URI, headless the path as given', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-gallery-'));
+  fs.mkdirSync(path.join(dir, 'fixtures'));
+  fs.writeFileSync(path.join(dir, 'fixtures', 'id.jpg'), 'x');
+  const fastsim = { native: true, commands: ['clock', 'gallery'] };
+  assert.equal(pickedUri('./fixtures/id.jpg', fastsim, dir), pathToFileURL(path.join(dir, 'fixtures', 'id.jpg')).href);
+  assert.equal(pickedUri('./fixtures/id.jpg', { native: false, commands: ['clock'] }, dir), './fixtures/id.jpg');
+  assert.equal(pickedUri('https://example.com/a.png', fastsim, dir), 'https://example.com/a.png');
+  assert.equal(pickedUri('./missing.jpg', fastsim, dir), './missing.jpg');
+  assert.equal(pickedUri(undefined, fastsim, dir), undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

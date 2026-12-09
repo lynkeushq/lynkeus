@@ -692,7 +692,7 @@ lynkeus os scan <value> [--type <qr|ean13|…>]
 lynkeus os gallery [uri] [--cancel] [--name <name>] [--mime <type>]
 ```
 
-**Headless.** Sets what the next image picker answers. Alias: `gallery`.
+**Headless and Lynkeus FastSim.** Sets what the next image picker answers (react-native-image-picker's `launchImageLibrary` and `launchCamera`). Each call queues one answer for one pick; a pick with nothing queued is a cancel. On FastSim a path on this machine goes to the app as its `file://` URI. Alias: `gallery`.
 
 | Argument | Meaning |
 |---|---|

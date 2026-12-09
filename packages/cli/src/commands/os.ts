@@ -3,6 +3,10 @@
  * hosted in Node (lynkeus stands in for the OS) or runs on a simulator (simctl
  * and adb do it); each command's summary says which it supports.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
 import { fullUrlRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
 import { mockRuleOf } from '../cases/netPresets.js';
 import { type Ctx, define } from '../registry.js';
@@ -62,6 +66,20 @@ export const patchProblem = (given: string, flags: Ctx['flags']): { json: Record
 const agent =
   (name: string, params: (ctx: Ctx) => unknown = () => undefined) =>
   async (ctx: Ctx) => ({ json: await (await ctx.device()).command(name, params(ctx)) });
+
+/**
+ * The URI the image picker hands the app. A host that draws (FastSim: native, with its own clock) loads it, so a file on
+ * this machine named by its path goes as a `file://` URI; headless hands the app the path as given.
+ */
+export const pickedUri = (
+  given: string | undefined,
+  hello: { native?: boolean; commands?: string[] } | null | undefined,
+  root: string,
+): string | undefined => {
+  if (!given || /^[a-z][a-z0-9+.-]*:/i.test(given) || !hello?.native || !hello.commands?.includes('clock')) return given;
+  const file = [path.resolve(given), path.resolve(root, given)].find((f) => fs.existsSync(f));
+  return file ? pathToFileURL(file).href : given;
+};
 
 // `en` names any English; `en-US` only that one.
 const sameLocale = (runs: string | undefined, wanted: string): boolean => {
@@ -241,7 +259,9 @@ export const osCommands = [
   define({
     name: 'os gallery',
     group: 'os',
-    summary: 'Headless: what the next image picker answers',
+    summary: 'Headless and Lynkeus FastSim: what the next image picker answers',
+    details:
+      'Each call queues one answer for one pick of react-native-image-picker (`launchImageLibrary`, `launchCamera`): the file, or `--cancel`; a pick with nothing queued is a cancel. On Lynkeus FastSim, which loads the file the app is handed, a path on this machine (`./fixtures/id.jpg`) goes as its `file://` URI.',
     positionals: [{ name: 'uri', help: 'file the picker returns' }],
     flags: {
       cancel: { type: 'boolean', help: 'the user cancelled' },
@@ -250,7 +270,11 @@ export const osCommands = [
     },
     aliases: ['gallery'],
     needs: 'app',
-    run: agent('gallery', ({ args, flags }) => (flags.cancel ? { cancel: true } : { uri: args[0], fileName: flags.name, type: flags.mime })),
+    run: async (ctx) => {
+      const device = await ctx.device();
+      if (ctx.flags.cancel) return { json: await device.command('gallery', { cancel: true }) };
+      return { json: await device.command('gallery', { uri: pickedUri(ctx.args[0], device.server.hello, ctx.root), fileName: ctx.flags.name, type: ctx.flags.mime }) };
+    },
   }),
   define({
     name: 'mock',
