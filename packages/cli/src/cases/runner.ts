@@ -1639,7 +1639,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // What a step's target was still short of when the step's own wait for it ran out (`stayed inert`), for its slow note.
   let slowBecause: string | undefined;
   // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
-  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; retried?: boolean } | undefined;
+  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; commit?: number; retried?: boolean } | undefined;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
@@ -2875,6 +2875,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // Before a request wait, a press that sent anything at all did something: only one that sent nothing is lost.
     if (also.request && sent.requests.length) return undefined;
     if (also.still) {
+      // Without a new screen, only a press after which nothing rendered at all is known to be lost: one that changed a
+      // count or a highlight did its work, and a second press would do it twice.
+      const now = last.commit === undefined ? undefined : await d.screen().catch(() => undefined);
+      if (!now || now.commit !== last.commit) return undefined;
       const target = targetIn(targetParams(last.value));
       const there = target && !('x' in target) ? ((await d.server.call('find', target).catch(() => null)) as Element | null) : null;
       if (!there || there.hidden || there.covered) return undefined;
@@ -2966,7 +2970,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
           return pressed;
         });
-        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress };
+        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress, commit: pressedCommit };
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
         if (outcome !== 'skipped' && pressedBusy && !away) {

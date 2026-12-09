@@ -3778,11 +3778,23 @@ test('a press whose target never came after a press that did nothing presses tha
   device.press = (async (params: { testId?: string }) => {
     if (params.testId === 'sheet-button' && calls.filter((x) => x.method === 'press' && (x.params as { testId?: string }).testId === 'refresh').length < 2)
       throw new Error('No element matches {"testId":"sheet-button"}');
-    return pressOf(params as never);
+    // Nothing rendered after the press: the app's commit count is what it was when the touch went out.
+    return { ...(await pressOf(params as never)), commit: 1 };
   }) as never;
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps.map((s) => s.error)));
   assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(step 1\) was lost: .*then app\.press #sheet-button found its target/);
+  // A press after which the app rendered (a count went up) did its work: it is not pressed twice.
+  const other = fakeApp();
+  const rendered = await other.base.device();
+  rendered.press = (async (params: { testId?: string }) => {
+    other.calls.push({ method: 'press', params });
+    if (params.testId === 'sheet-button') throw new Error('No element matches {"testId":"sheet-button"}');
+    return { x: 0, y: 0, mode: 'native', commit: 0 };
+  }) as never;
+  const failed = await runCase(c, { base: other.base, config, fixtures });
+  assert.equal(failed.result, 'failed');
+  assert.equal(other.calls.filter((x) => x.method === 'press' && (x.params as { testId?: string }).testId === 'refresh').length, 1);
 });
 
 test('a request check that it was not made passes, and says when the app made it earlier, before the action it counts from', async () => {
