@@ -3744,12 +3744,12 @@ test('a press that sent nothing before a request wait that runs out is pressed o
   const c = parseCase('---\nid: lang\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "PATCH /api/lang", timeoutMs: 100 }\n', 'lang.md');
   const { base, calls, requests } = fakeApp();
   const device = await base.device();
-  const pressOf = device.press;
+  // The first press is dropped: it sends nothing at all.
   device.press = (async (params: never) => {
-    const done = await pressOf(params);
+    calls.push({ method: 'press', params });
     if (calls.filter((x) => x.method === 'press').length >= 2)
       requests.push({ id: requests.length + 1, method: 'PATCH', url: 'http://x/api/lang', status: 200, startedAt: Date.now() });
-    return done;
+    return { x: 0, y: 0, mode: 'native' };
   }) as never;
   const report = await runCase(c, { base, config, fixtures });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps.map((s) => s.error)));

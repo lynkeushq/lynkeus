@@ -2352,11 +2352,20 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const answers = [
           ...new Set(
             events
-              .filter((e) => requestMatches(e, String(params.request)) && e.status !== undefined)
-              .map((e) => `${e.status}${e.error ? ` (${e.error})` : ''}`),
+              // Status 0 is a request that got no answer; a localhost the app cannot reach says why itself.
+              .filter((e) => requestMatches(e, String(params.request)) && e.status !== undefined && !(e.status === 0 && unforwarded))
+              .map((e) => `${e.status === 0 ? 'no answer' : e.status}${e.error ? ` (${e.error})` : ''}`),
           ),
         ];
-        const answered = other ? `; ${answers.length > 1 ? `the matching requests answered ${answers.join(', ')}` : `it answered ${answers[0]}`}` : missed;
+        const answered = !other
+          ? missed
+          : !answers.length
+            ? ''
+            : answers.length > 1
+              ? `; the matching requests answered ${answers.join(', ')}`
+              : answers[0]!.startsWith('no answer')
+                ? `; it got ${answers[0]}`
+                : `; it answered ${answers[0]}`;
         if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded}`);
         throw new Error(
           `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || (other ? ' — a request wait wants a 2xx unless it names another: pass status to wait for that one' : '')}`,
@@ -2863,7 +2872,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!trace || trace.events.some((e) => e.kind === 'route')) return undefined;
     const sent = await d.requests(last.requestFrom).catch(() => undefined);
     if (!sent || sent.requests.some((r) => r.method.toUpperCase() !== 'GET' && r.method.toUpperCase() !== 'HEAD')) return undefined;
-    if (also.request && sent.requests.some((r) => requestMatches({ ...r, status: r.status ?? 0 }, also.request!))) return undefined;
+    // Before a request wait, a press that sent anything at all did something: only one that sent nothing is lost.
+    if (also.request && sent.requests.length) return undefined;
     if (also.still) {
       const target = targetIn(targetParams(last.value));
       const there = target && !('x' in target) ? ((await d.server.call('find', target).catch(() => null)) as Element | null) : null;
