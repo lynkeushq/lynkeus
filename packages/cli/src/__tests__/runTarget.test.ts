@@ -97,3 +97,40 @@ test('an attached device is told about a launch fact only when the run asked for
   const asked = await run('--locale', 'de-DE');
   assert.match(asked.said, /launch: locale not applied/);
 });
+
+test("a case's own clock on an attached device is said not applied under the case; a bad one stops the run first", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-clock-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'shop', dependencies: { 'react-native': '0.81.0' } }));
+  fs.mkdirSync(path.join(root, 'cases'));
+  const write = (time: string) =>
+    fs.writeFileSync(
+      path.join(root, 'cases', 'payout.md'),
+      `---\nid: payout\nlaunch: { time: ${time} }\n---\nsteps:\n  - app.see: { text: "nothing", absent: true, timeoutMs: 100 }\n`,
+    );
+  const app = new FakeApp(new VirtualClock(), { hello: { native: true, commands: ['reset'] } });
+  const device = new Device({ id: 'fake', name: 'Fake', platform: 'ios', type: 'simulator', connected: true }, { server: app as unknown as AgentServer });
+  const run = async () => {
+    const said: string[] = [];
+    const outcome = await execute(['case', 'run', '--once'], {
+      root,
+      config: { port: 40_000 + Math.floor(Math.random() * 10_000) },
+      attached: true,
+      err: (line) => said.push(line),
+      graph: () => {
+        throw new Error('no graph');
+      },
+      device: async () => device,
+    });
+    return { said: [...said, outcome.text ?? ''].join('\n'), code: outcome.code };
+  };
+  write('"12:00"');
+  const attached = await run();
+  assert.match(
+    attached.said,
+    /⚠ launch\.time 12:00 not applied: the app was not started by this run \(a Simulator, emulator or phone keeps the device's own clock/,
+  );
+  write('"7pm"');
+  const bad = await run();
+  assert.equal(bad.code, 2);
+  assert.match(bad.said, /cases\/payout\.md: launch\.time "7pm" is not a time of day/);
+});

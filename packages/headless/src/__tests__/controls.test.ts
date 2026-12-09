@@ -254,6 +254,23 @@ describe('clock', () => {
     await expect(clock({ now: 'next tuesday' })).rejects.toThrow(/cannot parse/);
   });
 
+  it('launch sets where every reset starts Date until it is set back with null', async () => {
+    const set = (await clock({ launch: '2027-03-01T12:00:00Z' })) as unknown as { launch: string | null };
+    expect(set.launch).toBe('2027-03-01T12:00:00.000Z');
+    // Date moves at the reset that mounts the next case, not before.
+    expect(Math.abs(Date.now() - RealDate.now())).toBeLessThan(1000);
+    reset();
+    expect(new Date().toISOString()).toMatch(/^2027-03-01T12:00/);
+    await clock({ now: '2027-05-01T00:00:00Z' });
+    reset();
+    expect(new Date().toISOString()).toMatch(/^2027-03-01T12:00/);
+    const back = (await clock({ launch: null })) as unknown as { launch: string | null };
+    expect(back.launch).toBeNull();
+    reset();
+    expect(Math.abs(Date.now() - RealDate.now())).toBeLessThan(1000);
+    await expect(clock({ launch: 'soon' })).rejects.toThrow(/cannot parse launch/);
+  });
+
   it('a reset returns to real time', async () => {
     await clock({ now: '2027-01-01T00:00:00Z' });
     reset();

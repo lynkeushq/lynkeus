@@ -85,3 +85,6 @@ client/lib/
 
 # Local run output
 packages/cli/out/
+
+# What a Lynkeus run keeps in the example app (runs, seen routes, flakes)
+example/.lynkeus/

@@ -10,7 +10,18 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { Fixtures } from '../cases/fixtures.js';
-import { askedByFlag, caseLaunch, fillLaunch, launchEnv, ignoredByHost, recordLaunch, resolveLaunch } from '../cases/launch.js';
+import {
+  askedByFlag,
+  caseClock,
+  caseLaunch,
+  clockInstant,
+  clockSaid,
+  fillLaunch,
+  ignoredByHost,
+  launchEnv,
+  recordLaunch,
+  resolveLaunch,
+} from '../cases/launch.js';
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
 import { COMPACT, screenGist } from '../cases/screenGist.js';
@@ -264,6 +275,19 @@ export const resetSharedHost = async (base: Base, log: (line: string) => void): 
     return true;
   } catch (error) {
     log(`  ↺ the shared host could not be reset for this case: ${(error as Error).message}`);
+    return false;
+  }
+};
+
+/**
+ * Moves the launch clock of a headless host shared by cases (`clock { launch }`): the next reset starts the app at
+ * `at`, or at the host's own launch clock for null. False when the host could not, as one older than the option.
+ */
+export const setLaunchClock = async (base: Base, at: string | null): Promise<boolean> => {
+  try {
+    const answer = await (await base.device()).command<Record<string, unknown> | null>('clock', { launch: at });
+    return !!answer && 'launch' in answer;
+  } catch {
     return false;
   }
 };
@@ -814,6 +838,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const read = files.flatMap(readCases);
   const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
+  const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
+  if (clockProblem) return { text: clockProblem, code: 2 };
   const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
     if (skip) {
@@ -1321,6 +1347,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     const turns = as.turns ?? new Turns();
     // The shared hosts that have served a case: the next case on one starts with a reset.
     const served = new WeakSet<ChildProcess>();
+    // The shared hosts whose launch clock a case moved: the next case without a clock of its own moves it back.
+    const clocked = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
       // Each job keeps its own connection to the fixtures server, warm from one case to the next.
       const own = index === 0 ? fixtures : declared && !dry ? new Fixtures(declared, home) : undefined;
@@ -1357,6 +1385,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               const checked = keepHosts && port !== undefined ? await keptUp(index, port, log, ended) : undefined;
               const caseEnv = async () => ({ ...(await hostEnv()), ...(storage ? { FASTSIM_STORAGE: storage } : {}) });
               const where = port !== undefined ? { host: `port ${port}` } : ctx.flags.host ? { host: 'headless' } : {};
+              const ownClock = caseClock(c.meta);
+              const clock = typeof ownClock === 'object' ? ownClock : undefined;
               let startedAt = new Date();
               // What runs before the host or without it: a step that reaches for the app fails at once.
               const appless = (why: string): Base => ({
@@ -1407,7 +1437,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               const presets = hostCommand && port !== undefined && !keepHosts && !dry ? rulesOf(firstMocks(c, config)) : [];
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
                 const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
-                if (env) host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n));
+                if (env) host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, clock));
               }
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
               if (halt.signal.aborted) {
@@ -1478,7 +1508,19 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                 // A headless host shared by cases (`--host`, kept hosts) still holds what the last case left: mocked
                 // storage, network rules, the clock, the screen. It starts this one as a host of its own would.
                 const shared = headlessHosts && keepHosts && !host ? kept[index] : undefined;
-                const reset = shared !== undefined && served.has(shared) && (await resetSharedHost(scoped.base, log));
+                // A case with a clock of its own on a shared host: the host's launch clock moves before the reset that
+                // mounts the app for it, and moves back for the next case without one.
+                const clockAt = clock ? clockInstant(clock) : undefined;
+                const reclocked =
+                  !dry && shared !== undefined && (clockAt !== undefined || clocked.has(shared)) && (await setLaunchClock(scoped.base, clockAt ?? null));
+                if (shared && reclocked) {
+                  if (clockAt) clocked.add(shared);
+                  else clocked.delete(shared);
+                }
+                const reset = shared !== undefined && (served.has(shared) || reclocked) && (await resetSharedHost(scoped.base, log));
+                // A host started for this case launched with the clock in its environment; an attached app keeps its own.
+                const clockApplied = !!host || (reclocked && reset);
+                if (clock && clockApplied) log(`  🕐 ${clockSaid(clock)}: the app's clock started at ${caseLaunch(launch, c.id, n, clock)?.epoch}`);
                 if (shared) served.add(shared);
                 const report = await runCase(c, {
                   base: scoped.base,
@@ -1535,14 +1577,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                             const env = { ...(await caseEnv()), ...extra };
                             if (keepHosts) {
                               if (kept[index]) await stopHost(kept[index]!);
-                              kept[index] = spawnHost(hostCommand, port, index, ctx.root, env, launch);
+                              kept[index] = spawnHost(hostCommand, port, index, ctx.root, env, clock ? { ...launch, epoch: clockInstant(clock) } : launch);
                               hostPids.add(kept[index]!);
                             } else {
                               if (host) {
                                 await stopHost(host);
                                 perCase.delete(host);
                               }
-                              host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n));
+                              host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n, clock));
                               perCase.add(host);
                               hostPids.add(host);
                             }
@@ -1557,6 +1599,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                   onStep: (p) =>
                     emit({ type: 'step', at: now(), id: c.id, job: index, ...p, ...(before ? { index: p.index + early, steps: p.steps + early } : {}) }),
                 });
+                if (clock && !clockApplied && !dry)
+                  report.warnings = [
+                    ...(report.warnings ?? []),
+                    shared !== undefined
+                      ? `${clockSaid(clock)} not applied: this headless host cannot move its launch clock for one case (update lynkeus-headless, or run with host_command, a host per case); the case ran on the run's clock`
+                      : `${clockSaid(clock)} not applied: the app was not started by this run (a Simulator, emulator or phone keeps the device's own clock, which Lynkeus does not move), so the case ran on the device's time; run it on FastSim or headless, or mock the answer that depends on the time`,
+                  ];
                 if (reset && report.result === 'failed') afterAnother.push(c.id);
                 // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
                 if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);
@@ -2363,6 +2412,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
+    dumpsDir: out ? path.join(path.resolve(out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps'),
     progressFile: out ? path.join(path.resolve(out), PROGRESS_FILE) : path.join(ctx.root, '.lynkeus', `last-run.${PROGRESS_FILE}`),
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
