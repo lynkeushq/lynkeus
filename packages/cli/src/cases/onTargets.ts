@@ -274,7 +274,8 @@ export const skippedEverywhere = (ran: { label: string; reports: Pick<CaseReport
       }
   return [...skipped].map(([on, { steps, cases }]) => {
     const named = [...cases];
-    const where = on === 'device' ? 'on: host, or fastsim' : `on: platform:${on} for any ${on === 'ios' ? 'iOS' : 'Android'} target, or fastsim:${on} for FastSim alone`;
+    const where =
+      on === 'device' ? 'on: host, or fastsim' : `on: platform:${on} for any ${on === 'ios' ? 'iOS' : 'Android'} target, or fastsim:${on} for FastSim alone`;
     return `ℹ on: ${on} held on no target of this run (${labels.join(', ')}), so its ${steps} step${steps === 1 ? '' : 's'} in ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''} never ran: ${on} means a Simulator, emulator or phone. Write ${where}`;
   });
 };

@@ -43,8 +43,14 @@ test('a fixture that failed without a reason is asked once more, and the caller 
   const heard: string[] = [];
   const answer = await fixtures.call('create_user', {}, 'c', [], (note) => heard.push(note));
   assert.equal(answer.id, 2);
-  assert.match(heard[0] ?? '', /^create_user failed without a reason the first time \(create_user: no output from create_user:\): the fixtures server answered, so it was neither slow nor gone.*asked once more, and answered$/);
-  await assert.rejects(fixtures.call('inspect', {}, 'c', [], (note) => heard.push(note)), /^Error: inspect: no such user$/);
+  assert.match(
+    heard[0] ?? '',
+    /^create_user failed without a reason the first time \(create_user: no output from create_user:\): the fixtures server answered, so it was neither slow nor gone.*asked once more, and answered$/,
+  );
+  await assert.rejects(
+    fixtures.call('inspect', {}, 'c', [], (note) => heard.push(note)),
+    /^Error: inspect: no such user$/,
+  );
   assert.equal(heard.length, 1);
   fixtures.close();
 });

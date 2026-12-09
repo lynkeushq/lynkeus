@@ -89,7 +89,10 @@ test('false and 0 are values; an empty reference names the part of its path that
     n: 0,
     s: 'x false',
   });
-  assert.throws(() => interpolate('{{l.country.before.enabled}}', scope), /^Error: \{\{l\.country\.before\.enabled\}\} is empty: l\.country\.before is null in what the step answered$/);
+  assert.throws(
+    () => interpolate('{{l.country.before.enabled}}', scope),
+    /^Error: \{\{l\.country\.before\.enabled\}\} is empty: l\.country\.before is null in what the step answered$/,
+  );
   assert.throws(() => interpolate('day {{l.country.after.day_one}}', scope), /is empty: l\.country\.after has no day_one$/);
 });
 

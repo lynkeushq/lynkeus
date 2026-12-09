@@ -170,13 +170,7 @@ export class Fixtures {
    * create_user: `) is the server's, not a lost connection: under load a command can die before it prints. Asked once
    * more, and `retried` hears how that went.
    */
-  async call(
-    command: string,
-    params: Record<string, unknown>,
-    caseId?: string,
-    implied: string[] = [],
-    retried?: (note: string) => void,
-  ): Promise<Answer> {
+  async call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = [], retried?: (note: string) => void): Promise<Answer> {
     try {
       return await this.#call(command, params, caseId, implied);
     } catch (error) {
