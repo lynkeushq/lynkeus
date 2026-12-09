@@ -111,7 +111,9 @@ Every case starts with no mocks: Lynkeus clears the app's rules and holds before
 the first step and again after the last, so a mock never answers for another case
 or for the app driven by hand. \`app.mock: { clear: true }\` drops them in the
 middle of a case; \`app.mock: { route: "GET /path", hold: true }\` keeps matching
-requests waiting until \`app.mock: { release: true }\`.
+requests waiting until \`app.mock: { release: true }\`. The mocks a case starts
+with (before any other step that reaches the app) answer from the app's first
+request on a host the run starts for the case (FastSim, a headless host per case).
 
 A case that runs over several inputs declares \`matrix: { locale: [en, fr] }\`
 in its frontmatter and runs once per combination; \`{{matrix.locale}}\` is that

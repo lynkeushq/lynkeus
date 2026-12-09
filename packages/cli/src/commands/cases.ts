@@ -20,6 +20,7 @@ import {
   type CasesConfig,
   type CaseReport,
   expandSteps,
+  firstMocks,
   shapeProblems,
   interruptionsProblem,
   missingFixtures,
@@ -29,6 +30,7 @@ import {
   runCase,
   setupBeforeApp,
 } from '../cases/runner.js';
+import { netMocksEnv, rulesOf } from '../cases/netPresets.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
@@ -1400,9 +1402,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                   },
                 ).catch(() => undefined);
               };
+              // The case's first mocks start with its host, in force before the app's first request.
+              const presets = hostCommand && port !== undefined && !keepHosts && !dry ? rulesOf(firstMocks(c, config)) : [];
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
                 const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
-                if (env) host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n));
+                if (env) host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n));
               }
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
               if (halt.signal.aborted) {
@@ -1497,6 +1501,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                   nativeLogs: native,
                   ...(hostCommand && port !== undefined ? { hostLog: fastsimHostLog(hostCommand, port, ctx.root) } : {}),
                   ownHost: !!hostCommand,
+                  presetMocks: !!host && presets.length > 0,
                   signal: halt.signal,
                   // A kept headless host is reset for a relaunch, as between cases: same isolation, without booting
                   // jest and the app again (2-3 s). One that cannot reset is started again.

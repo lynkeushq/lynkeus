@@ -49,6 +49,7 @@ import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote, websocketClients } from '../knowledge/nativeHttp.js';
 import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
+import { netMocksEnv, rulesOf } from './netPresets.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
@@ -320,6 +321,11 @@ export type RunOptions = {
   remount?: () => Promise<boolean>;
   /** A host started again begins with empty storage, where a device keeps it: what keeps it instead. */
   forgetsStorage?: string;
+  /**
+   * The host was started for this case with its first mocks (`firstMocks`): the case starts with those rules in force
+   * instead of clearing them, and its steps take them over.
+   */
+  presetMocks?: boolean;
   /** Told what each frame (and what the step sent) took after its step, with screenshots. */
   onFrames?: (ms: number) => void;
 };
@@ -358,6 +364,36 @@ export const preparable = (c: Case, config: CasesConfig): boolean =>
 export const setupBeforeApp = (c: Pick<Case, 'setup'>, config: CasesConfig): number => {
   const first = c.setup.findIndex((step) => needsApp(step, config));
   return first === -1 ? c.setup.length : first;
+};
+
+/** A case's `app.mock` rule, kept across an app reset inside the case (`sticky`): it is the case's until the case ends. */
+const stickyMock = (value: StepValue): StepValue =>
+  typeof value === 'string'
+    ? { route: value, sticky: true }
+    : value && typeof value === 'object' && !Array.isArray(value) && 'route' in value && !('sticky' in value)
+      ? { ...value, sticky: true }
+      : value;
+
+/**
+ * The `mock` command lines of a case's first `app.mock` steps: those before any other step that reaches the app. A host
+ * started for the case is given them (`LYNKEUS_NET_MOCKS`), so they answer the app's first requests, which leave as
+ * it starts, before its agent attaches and the steps could send them. Only steps that read the same at any time: none
+ * under a condition (`on`) or with a `{{…}}` value, which may read otherwise once the case has run up to it.
+ */
+export const firstMocks = (c: Pick<Case, 'setup' | 'steps'>, config: CasesConfig): string[][] => {
+  const mock = find('mock');
+  if (!mock) return [];
+  const lines: string[][] = [];
+  for (const step of [...c.setup, ...c.steps]) {
+    if (!needsApp(step, config)) continue;
+    if (step.on || step.verb !== 'app.mock' || JSON.stringify(step.value).includes('{{')) break;
+    try {
+      lines.push(argvFor(mock, stickyMock(step.value)));
+    } catch {
+      break;
+    }
+  }
+  return lines;
 };
 
 /** What a buffer holds that it did not before, whichever end it grows from. */
@@ -3077,14 +3113,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // A case's rule is the case's until it ends (the runner clears them before and after each case): an app reset
         // inside it (a sign-in macro calling the app's `reset`) must not drop it on a host, as it does not on a device
         // (otherwise a sign-in macro drops the case's mock and the request goes to the network).
-        const kept =
-          name !== 'mock'
-            ? value
-            : typeof value === 'string'
-              ? ({ route: value, sticky: true } as StepValue)
-              : value && typeof value === 'object' && !Array.isArray(value) && 'route' in value && !('sticky' in value)
-                ? ({ ...value, sticky: true } as StepValue)
-                : value;
+        const kept = name !== 'mock' ? value : stickyMock(value);
         const argv = argvFor(command, kept, isKnownRoute);
         await timed('action', () => cli(argv));
         if (name === 'mock') {
@@ -3141,7 +3170,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         hostFilm.on = false;
         hostFilm.from = steps.length;
       }
-      await options.relaunch(launch ? { LYNKEUS_LAUNCH_NOTIFICATION: JSON.stringify(launch) } : undefined);
+      // The case's rules go with the new host, in force before the app's first request; sent again below, they are
+      // taken over rather than set twice.
+      await options.relaunch({ ...(launch ? { LYNKEUS_LAUNCH_NOTIFICATION: JSON.stringify(launch) } : {}), ...netMocksEnv(rulesOf(caseMocks)) });
       how = 'started the host again';
       // A check after it about what was saved would pass or fail on nothing.
       if (options.forgetsStorage)
@@ -4037,7 +4068,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // A mock answers for the case that set it: one an earlier case or a hand left on the app would make this case pass
   // or fail on an answer it never asked for. Cleared again once a case that set one is done, so neither the next case
   // nor the app driven by hand meets it.
-  const clearMocks = async () => {
+  const clearMocks = async (keepPresets = false) => {
     if (options.setupOnly || options.dry || away) return;
     mocksSet = false;
     caseMocks = [];
@@ -4045,12 +4076,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     if (!d?.server.connected) return;
     await Promise.all([
-      d.command('netmock', { action: 'clear' }).catch(() => undefined),
+      // A host older than presets clears them too: the case's steps set them again, as before.
+      d.command('netmock', { action: 'clear', ...(keepPresets ? { keep: 'preset' } : {}) }).catch(() => undefined),
       // Patches are the agent's (an agent older than them lists no netpatch).
       d.server.hello?.commands?.includes('netpatch') ? d.command('netpatch', { action: 'clear' }).catch(() => undefined) : undefined,
     ]);
   };
-  await clearMocks();
+  await clearMocks(!!options.presetMocks);
   // The app's log from here on is this case's: why reads nothing an earlier case or run printed.
   if (!options.dry && !options.setupOnly && !away) {
     const d = await device().catch(() => undefined);

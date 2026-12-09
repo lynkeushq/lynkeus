@@ -651,7 +651,7 @@ Solo sin pantalla. Entrega un valor al lector de códigos de la cámara que est�
 lynkeus os gallery [uri] [--cancel] [--name <name>] [--mime <type>]
 ```
 
-Solo sin pantalla. Define qué responde el próximo selector de imágenes. Forma corta: `lynkeus gallery`.
+En el host sin pantalla y en Lynkeus FastSim. Define qué responde el próximo selector de imágenes (`launchImageLibrary` y `launchCamera` de react-native-image-picker). Cada llamada deja lista una respuesta para una sola selección; si no queda ninguna, la app recibe una cancelación. En FastSim, si le pasas la ruta de un archivo de tu máquina, la app recibe su URI `file://`. Forma corta: `lynkeus gallery`.
 
 | Argumento | Qué es |
 |---|---|

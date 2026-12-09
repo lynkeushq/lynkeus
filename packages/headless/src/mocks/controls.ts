@@ -399,16 +399,18 @@ export type NetRule = {
   hits: number;
   sticky?: boolean;
   lost?: boolean;
+  /** Given when the host started (LYNKEUS_NET_MOCKS), until the driver sends the same rule. */
+  preset?: boolean;
 };
 type Recorded = { method: string; path: string; status: number; body: string };
 /** A gate: requests that match wait where they are until `release`, then go on to a rule or the network. */
-type Hold = { method: string; path: string; times?: number; hits: number; sticky?: boolean };
-type Held = { method: string; path: string; since: number; go: () => void };
+type Hold = { method: string; path: string; times?: number; hits: number; sticky?: boolean; preset?: boolean };
+type Held = { method: string; path: string; since: number; go: () => void; gate?: Hold };
 const net = { rules: [] as NetRule[], holds: [] as Hold[], held: [] as Held[], recording: false, recorded: [] as Recorded[] };
 
-const releaseHeld = (route?: { method: string; path: string }): number => {
+const releaseHeld = (route?: { method: string; path: string }, keep?: (h: Held) => boolean): number => {
   const [released, kept] = [[], []] as [Held[], Held[]];
-  for (const h of net.held) (!route || matches(route, h.method, h.path) ? released : kept).push(h);
+  for (const h of net.held) ((!route || matches(route, h.method, h.path)) && !keep?.(h) ? released : kept).push(h);
   net.held = kept;
   for (const h of released) h.go();
   return released.length;
@@ -447,7 +449,7 @@ export const netControls = {
     gate.hits += 1;
     log(`netmock: holding ${method.toUpperCase()} ${path}`);
     return new Promise<void>((go) => {
-      net.held.push({ method: method.toUpperCase(), path, since: Date.now(), go });
+      net.held.push({ method: method.toUpperCase(), path, since: Date.now(), go, gate });
     });
   },
   async respond(rule: NetRule, ResponseCtor: new (body: string | null, init: { status: number; headers?: Record<string, string> }) => unknown) {
@@ -462,33 +464,72 @@ export const netControls = {
   },
 };
 
+type NetParams = Partial<NetRule> & { action?: string };
+const ruleOf = (p: NetParams & { path: string }): NetRule => ({
+  method: (p.method ?? '*').toUpperCase(),
+  path: p.path,
+  status: p.status ?? 200,
+  body: p.body,
+  headers: p.headers,
+  delayMs: p.delayMs,
+  times: p.times,
+  hits: 0,
+  sticky: p.sticky,
+  lost: p.lost,
+});
+const gateOf = (p: NetParams & { path: string }): Hold => ({ method: (p.method ?? '*').toUpperCase(), path: p.path, times: p.times, hits: 0, sticky: p.sticky });
+const shapeOf = (r: Partial<NetRule>) => JSON.stringify([r.method, r.path, r.status, r.body, r.headers, r.times, r.delayMs, r.lost]);
+// The preset this rule from the driver is, the driver's own from now on (hits and all); undefined when none is.
+const claim = <T extends Partial<NetRule> & { preset?: boolean }>(list: T[], rule: T): T | undefined => {
+  const preset = list.find((r) => r.preset && shapeOf(r) === shapeOf(rule));
+  if (preset) delete preset.preset;
+  return preset;
+};
+
+/**
+ * The rules a host is started with (LYNKEUS_NET_MOCKS: a case's first `app.mock` steps), in force before the app's
+ * first request, which leaves before the driver could send them. Not `process.env.X`: a babel transform that inlines
+ * environment variables would freeze the first run's value into jest's cache.
+ */
+const presetRules = (): void => {
+  const env = process.env;
+  const given = env.LYNKEUS_NET_MOCKS;
+  if (!given) return;
+  try {
+    for (const p of JSON.parse(given) as NetParams[]) {
+      if (!p?.path) continue;
+      if (p.action === 'hold') net.holds.unshift({ ...gateOf(p as NetParams & { path: string }), preset: true });
+      else net.rules.unshift({ ...ruleOf(p as NetParams & { path: string }), preset: true });
+    }
+  } catch {
+    log('netmock: LYNKEUS_NET_MOCKS is not a JSON list of rules; ignored');
+  }
+};
+
 const installNetMock = () => {
   countHeldFrom(() => net.held.length);
+  presetRules();
   onReset(() => {
-    // A sticky rule outlives a reset: it is how a case makes the first load fail, since a login starts with one.
-    net.rules = net.rules.filter((r) => r.sticky);
-    net.holds = net.holds.filter((h) => h.sticky);
+    // A sticky rule outlives a reset: it is how a case makes the first load fail, since a login starts with one. The
+    // rules the host started with were that launch's.
+    net.rules = net.rules.filter((r) => r.sticky && !r.preset);
+    net.holds = net.holds.filter((h) => h.sticky && !h.preset);
     // What the last app was waiting for goes on, so no promise is left hanging; the new app never sees the answers.
     releaseHeld();
     net.recording = false;
   });
   qa.register('netmock', (params) => {
-    const p = (params ?? {}) as Partial<NetRule> & { action?: string; entries?: Recorded[] };
+    const p = (params ?? {}) as NetParams & { entries?: Recorded[]; keep?: string };
     switch (p.action ?? 'add') {
       case 'add': {
         if (!p.path) throw new Error('netmock: add needs a path (substring, or ^regex)');
-        const rule: NetRule = {
-          method: (p.method ?? '*').toUpperCase(),
-          path: p.path,
-          status: p.status ?? 200,
-          body: p.body,
-          headers: p.headers,
-          delayMs: p.delayMs,
-          times: p.times,
-          hits: 0,
-          sticky: p.sticky,
-          lost: p.lost,
-        };
+        const rule = ruleOf(p as NetParams & { path: string });
+        // The same rule the host started with: in force since the launch.
+        const preset = claim(net.rules, rule);
+        if (preset) {
+          preset.sticky = rule.sticky;
+          return { rules: net.rules.length, preset: true };
+        }
         net.rules.unshift(rule);
         log(
           `netmock: ${rule.method} ${rule.path} → ${rule.lost ? 'lost' : rule.status}${rule.delayMs ? ` after ${rule.delayMs}ms` : ''}${rule.times ? ` ×${rule.times}` : ''}`,
@@ -497,7 +538,10 @@ const installNetMock = () => {
       }
       case 'hold': {
         if (!p.path) throw new Error('netmock: hold needs a path (substring, or ^regex)');
-        net.holds.unshift({ method: (p.method ?? '*').toUpperCase(), path: p.path, times: p.times, hits: 0, sticky: p.sticky });
+        const gate = gateOf(p as NetParams & { path: string });
+        const preset = claim(net.holds, gate);
+        if (preset) preset.sticky = gate.sticky;
+        else net.holds.unshift(gate);
         return { holds: net.holds.length, held: net.held.length };
       }
       case 'release': {
@@ -505,11 +549,14 @@ const installNetMock = () => {
         log(`netmock: released ${released} held request(s)`);
         return { released, held: net.held.length };
       }
-      case 'clear':
-        net.rules = [];
-        net.holds = [];
-        releaseHeld();
-        return { rules: 0 };
+      case 'clear': {
+        // `keep: "preset"` is a case starting on a host started for it: the rules it came with are the case's.
+        const keep = p.keep === 'preset';
+        net.rules = keep ? net.rules.filter((r) => r.preset) : [];
+        net.holds = keep ? net.holds.filter((h) => h.preset) : [];
+        releaseHeld(undefined, keep ? (h) => !!h.gate?.preset : undefined);
+        return { rules: net.rules.length };
+      }
       case 'list':
         return {
           rules: net.rules,
