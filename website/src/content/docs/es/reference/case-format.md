@@ -697,6 +697,8 @@ Un bloque con `do:` y sin `on:` se rechaza, igual que una condición que Lynkeus
 
 Antes de 0.7.7, `ios` y `android` se cumplían en cualquier lugar donde la app informara esa plataforma, incluidos el host sin pantalla y FastSim. Ese significado ahora se escribe `platform:ios`.
 
+Si en una corrida que incluyó FastSim o el host sin pantalla ninguna plataforma cumplió `ios`, `android` o `device`, la corrida termina con una línea que nombra la condición, cuántos pasos se saltaron y en qué casos. Así un bloque que nunca corrió no se confunde con uno que pasó.
+
 Antes de 0.7.7, `headless` también se cumplía en FastSim. Pero FastSim corre la app como un dispositivo, así que un paso pensado para el host en Node (por ejemplo, un control de texto que reemplaza a uno nativo) no le corresponde. Para un paso que necesitan los dos hosts, usa `host`.
 
 ## Referencias `{{…}}`

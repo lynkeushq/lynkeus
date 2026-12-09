@@ -242,6 +242,10 @@ export type CaseReport = {
   warnings?: string[];
   /** What each `app.dump` step printed: the screen there, and the requests since the dump before it (or the case's start). */
   dumps?: Dump[];
+  /** Each `on` condition that did not hold here, with how many steps or blocks it skipped. */
+  onSkipped?: Record<string, number>;
+  /** Each `on` condition that held here. */
+  onHeld?: string[];
 };
 
 export type Dump = { step: number; of: number; screen: string; requests?: string[] };
@@ -3396,7 +3400,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const all = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
         if ('when' in entry && !all(entry.when).every((c) => holds(c, param, ran))) continue;
         if ('unless' in entry && all(entry.unless).some((c) => holds(c, param, ran))) continue;
-        if ('on' in entry && !(await runsHere(String(entry.on)))) continue;
+        if ('on' in entry && !(await ranHere(String(entry.on)))) continue;
         for (const inner of Array.isArray(entry.do) ? entry.do : [entry.do]) {
           // A block inside a block: its own conditions, then its steps.
           if (inner && typeof inner === 'object' && !Array.isArray(inner) && 'do' in inner) await performAll([inner], param, macroName);
@@ -3446,11 +3450,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return hello?.platform === on;
   };
 
+  // Each `on` condition as it came out: one skipped on every target of a run is said once for the run.
+  const onSkipped: Record<string, number> = {};
+  const onHeld = new Set<string>();
+  const ranHere = async (on: string): Promise<boolean> => {
+    const here = await runsHere(on);
+    if (here) onHeld.add(on);
+    else onSkipped[on] = (onSkipped[on] ?? 0) + 1;
+    return here;
+  };
+
   // Each step's value as it ran, its `{{alias.path}}` filled: what a failure says it looked for is that, not the template
   // (filled again, a `{{random.*}}` would draw another value).
   const filledValues = new WeakMap<Step, StepValue>();
   const perform = async (step: Step): Promise<'skipped' | undefined> => {
-    if (step.on && !(await runsHere(step.on))) return 'skipped';
+    if (step.on && !(await ranHere(step.on))) return 'skipped';
     ran.add(step.verb);
     if (!['assert', 'app.see', 'app.wait'].includes(step.verb)) inspected.clear();
     const value = interpolate(step.value, scope);
@@ -4468,6 +4482,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     ms: Date.now() - started,
     steps,
     ...(warnings.length ? { warnings } : {}),
+    ...(Object.keys(onSkipped).length ? { onSkipped } : {}),
+    ...(onHeld.size ? { onHeld: [...onHeld] } : {}),
     ...(dumps.length ? { dumps } : {}),
   };
   if (options.events) report.events = recorded;

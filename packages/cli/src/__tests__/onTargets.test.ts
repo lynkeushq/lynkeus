@@ -10,6 +10,7 @@ import {
   parseTargets,
   retryNote,
   runOnTargets,
+  skippedEverywhere,
   skippedOn,
   type SuiteReport,
   type SuiteResult,
@@ -942,4 +943,16 @@ test('cases grouped as failing alike name each screen they failed on, not the fi
   assert.match(text, /^ {4}screen: Card\.Main \(c\)$/m);
   const same = { headless: { code: 1, reports: ['a', 'b', 'c'].map((id) => on(id, 'Home.Main')) } };
   assert.match((await onTargets({ plans, results: same, cases: ['a', 'b', 'c'] })).outcome.text ?? '', /^ {4}screen: Home\.Main$/m);
+});
+
+test('a device condition that held on no target of a run with a host of its platform is said once, with what to write', () => {
+  const ran = [
+    { label: 'fastsim:ios', reports: [{ id: 'card', onSkipped: { ios: 2, android: 1 } }, { id: 'pay', onSkipped: { ios: 1 }, onHeld: ['fastsim'] }] },
+    { label: 'fastsim:android', reports: [{ id: 'card', onSkipped: { ios: 2 }, onHeld: ['android'] }] },
+  ];
+  assert.deepEqual(skippedEverywhere(ran), [
+    'ℹ on: ios held on no target of this run (fastsim:ios, fastsim:android), so its 5 steps in card, pay never ran: ios means a Simulator, emulator or phone. Write on: platform:ios for any iOS target, or fastsim:ios for FastSim alone',
+  ]);
+  // On a device run the same block is meant to be skipped on the other platform: nothing to say.
+  assert.deepEqual(skippedEverywhere([{ label: 'ios', reports: [{ id: 'card', onSkipped: { android: 2 } }] }]), []);
 });

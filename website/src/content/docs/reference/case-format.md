@@ -766,7 +766,7 @@ steps:
 
 An entry with `do` and no `on` is refused, and so is a condition Lynkeus does not know. `--dry-run` checks both, in the case and inside the macros it calls, before anything runs.
 
-Before 0.7.7, `ios` and `android` held wherever the app reported that platform, the headless host and FastSim included. Write `platform:ios` for that meaning.
+Before 0.7.7, `ios` and `android` held wherever the app reported that platform, the headless host and FastSim included. Write `platform:ios` for that meaning. When `ios`, `android` or `device` holds on no target of a run that had FastSim or the headless host, the run ends with a line naming the condition, how many steps it skipped and in which cases, so a block that never ran does not pass unnoticed.
 
 Before 0.7.7, `headless` also held on FastSim. FastSim draws natively, with real layout, so a step written for the Node host (a text control that stands in for a native one) does not belong there; write `host` for a step both hosts need.
 

@@ -253,6 +253,32 @@ const indent = (text: string, by: string) =>
 const stopPlans = (planned: { plan: TargetPlan }[]) =>
   Promise.all(planned.map(({ plan }) => ('stop' in plan && plan.stop ? plan.stop().catch(() => undefined) : undefined)));
 
+/**
+ * The device conditions (`on: ios`, `android`, `device`) that held on no target of a run that had a host of that
+ * platform (FastSim, headless): a block written as `on: ios` for FastSim iOS is skipped there, as `ios` is a
+ * Simulator, emulator or phone, and the case passes as if it ran. One line each, naming the targets and the cases.
+ */
+export const skippedEverywhere = (ran: { label: string; reports: Pick<CaseReport, 'id' | 'onSkipped' | 'onHeld'>[] }[]): string[] => {
+  const labels = ran.filter(({ reports }) => reports.length).map(({ label }) => label);
+  const host = (on: string) => labels.some((l) => /^headless/.test(l) || (/^fastsim/.test(l) && (on === 'device' || l.endsWith(`:${on}`) || l === 'fastsim')));
+  const held = new Set(ran.flatMap(({ reports }) => reports.flatMap((r) => r.onHeld ?? [])));
+  const skipped = new Map<string, { steps: number; cases: Set<string> }>();
+  for (const { reports } of ran)
+    for (const r of reports)
+      for (const [on, n] of Object.entries(r.onSkipped ?? {})) {
+        if (held.has(on) || !/^(ios|android|device)$/.test(on) || !host(on)) continue;
+        const one = skipped.get(on) ?? { steps: 0, cases: new Set<string>() };
+        one.steps += n;
+        one.cases.add(r.id);
+        skipped.set(on, one);
+      }
+  return [...skipped].map(([on, { steps, cases }]) => {
+    const named = [...cases];
+    const where = on === 'device' ? 'on: host, or fastsim' : `on: platform:${on} for any ${on === 'ios' ? 'iOS' : 'Android'} target, or fastsim:${on} for FastSim alone`;
+    return `ℹ on: ${on} held on no target of this run (${labels.join(', ')}), so its ${steps} step${steps === 1 ? '' : 's'} in ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''} never ran: ${on} means a Simulator, emulator or phone. Write ${where}`;
+  });
+};
+
 export const wants = (c: Pick<OnTargetsOptions['cases'][number], 'targets'>, t: TargetName) => !c.targets || c.targets.includes(t);
 
 // Skipped cases are in no count: said beside the count, so `91/98 passed` does not read as counting them as passed.
@@ -478,6 +504,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       );
     }
   lines.push(...skipped, ...missing);
+  lines.push(...skippedEverywhere(results.map(({ lane, result }) => ({ label: lane.label, reports: result.reports ?? [] }))));
   // A one-line note several targets give word for word (the native values notice, a library's warning) is said once,
   // for all of them.
   const shared = new Map<string, string[]>();

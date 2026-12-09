@@ -62,6 +62,7 @@ import {
   declaredTargets,
   dumpHint,
   dumpLines,
+  skippedEverywhere,
   skippedOn,
   onRetry,
   parseTargets,
@@ -1785,6 +1786,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         ]
       : []),
     ...(copiesNote ? [copiesNote] : []),
+    // Beside other targets, `--on` says it once for all of them.
+    ...(!as.target && !dry ? skippedEverywhere([{ label: ranOn ?? 'this run', reports }]) : []),
     ...(nativeHttp ? [`⚠ ${httpKnown ? knownLine(nativeHttp) : nativeHttp}`] : []),
     // Over MCP the line said when the run began went by as progress; the answer says it too.
     ...(ctx.attached && notApplied?.length && !dry
