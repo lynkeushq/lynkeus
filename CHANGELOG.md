@@ -127,6 +127,7 @@
 
 ### Changed
 
+- A `{{alias.path}}` that comes out empty says where its path ran out: `{{l.country.before.enabled}} is empty: l.country.before is null in what the step answered`, or `… has no enabled` for a missing key. A `false` or a `0` was never empty and still is not; the error used to leave a fixture that answered `null` looking like a boolean Lynkeus dropped.
 - A mock rule that never matched, in an app that depends on a WebSocket client (Action Cable, Socket.IO, GraphQL subscriptions, SignalR, Pusher, Phoenix, Centrifugo), says that `app.mock` answers HTTP requests only and cannot answer a socket, when no HTTP request fits the rule. The case format reference says so too.
 - A request check with `absent: true` that passes while the app made that request earlier in the case, before the action the check counts from, warns and names the earlier request: it checked only what the last action caused. `app.requests: mark` before the screen opens checks the whole visit.
 - Concurrent runs no longer bundle one FastSim bundle folder at once: the first takes a lock beside it (`<folder>.bundling`) while it checks and bundles, and a second run says another run is bundling, waits for it and runs on its bundle. Four runs that each found the bundle stale bundled together (about 260 s each) and Metro's cache clashed (`ENOTEMPTY … .metro-tmp`), so runs could not start. A lock whose process is gone is taken over.

@@ -326,6 +326,25 @@ const random = (kind: string, scope: Scope): string | undefined => {
   return drawn;
 };
 
+/**
+ * Where a reference that came out empty ran out: the first part of its path that is null or missing, so `{{l.a.b.c}}`
+ * says `l.a.b is null` (the step answered no `b` to read) rather than only that the whole is empty. A `false` or a `0`
+ * is a value, never empty.
+ */
+const emptyAt = (scope: Scope, name: string, path: string): string => {
+  if (!(name in scope) || path.includes('*')) return '';
+  const keys = path.split('.');
+  for (let i = 1; i <= keys.length; i++) {
+    const at = dig(scope[name], keys.slice(0, i).join('.'));
+    if (at === undefined || at === null) {
+      return at === null
+        ? `: ${[name, ...keys.slice(0, i)].join('.')} is null in what the step answered`
+        : `: ${[name, ...keys.slice(0, i - 1)].join('.')} has no ${keys[i - 1]}`;
+    }
+  }
+  return '';
+};
+
 /** `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. */
 export const interpolate = <T>(value: T, scope: Scope): T => {
   if (typeof value === 'string') {
@@ -340,12 +359,12 @@ export const interpolate = <T>(value: T, scope: Scope): T => {
     // A value that is one reference keeps its type; inside a sentence it is text.
     if (whole) {
       const found = lookup(whole[1]!, whole[2]!);
-      if (found === undefined || found === null) throw new Error(`${value} is empty`);
+      if (found === undefined || found === null) throw new Error(`${value} is empty${emptyAt(scope, whole[1]!, whole[2]!)}`);
       return found as T;
     }
     return value.replace(/\{\{\s*([\w-]+)\.([\w.*-]+)\s*\}\}/g, (ref, name: string, path: string) => {
       const found = lookup(name, path);
-      if (found === undefined || found === null) throw new Error(`${ref} is empty`);
+      if (found === undefined || found === null) throw new Error(`${ref} is empty${emptyAt(scope, name, path)}`);
       return typeof found === 'object' ? JSON.stringify(found) : String(found);
     }) as T;
   }
