@@ -3697,6 +3697,51 @@ test('a press that did nothing before a route wait that times out is pressed onc
   assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('a press that sent nothing before a request wait that runs out is pressed once more; one that sent the request is not', async () => {
+  const c = parseCase('---\nid: lang\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "PATCH /api/lang", timeoutMs: 100 }\n', 'lang.md');
+  const { base, calls, requests } = fakeApp();
+  const device = await base.device();
+  const pressOf = device.press;
+  device.press = (async (params: never) => {
+    const done = await pressOf(params);
+    if (calls.filter((x) => x.method === 'press').length >= 2)
+      requests.push({ id: requests.length + 1, method: 'PATCH', url: 'http://x/api/lang', status: 200, startedAt: Date.now() });
+    return done;
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps.map((s) => s.error)));
+  assert.equal(calls.filter((x) => x.method === 'press').length, 2);
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(step 1\) was lost: .*pressed once more and then sent PATCH \/api\/lang/);
+  // The press sent the request, answered otherwise: the wait fails as it is, with no second press.
+  const other = fakeApp();
+  const answered = await other.base.device();
+  const pressed = answered.press;
+  answered.press = (async (params: never) => {
+    const done = await pressed(params);
+    other.requests.push({ id: other.requests.length + 1, method: 'PATCH', url: 'http://x/api/lang', status: 500, startedAt: Date.now() });
+    return done;
+  }) as never;
+  const failed = await runCase(c, { base: other.base, config, fixtures });
+  assert.equal(failed.result, 'failed');
+  assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
+  assert.match(failed.steps[1]!.error!, /it answered 500/);
+});
+
+test('a press whose target never came after a press that did nothing presses that one once more, then this one', async () => {
+  const c = parseCase('---\nid: sheet\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#sheet-button"\n', 'sheet.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const pressOf = device.press;
+  device.press = (async (params: { testId?: string }) => {
+    if (params.testId === 'sheet-button' && calls.filter((x) => x.method === 'press' && (x.params as { testId?: string }).testId === 'refresh').length < 2)
+      throw new Error('No element matches {"testId":"sheet-button"}');
+    return pressOf(params as never);
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps.map((s) => s.error)));
+  assert.match((report.warnings ?? []).join('\n'), /app\.press #refresh \(step 1\) was lost: .*then app\.press #sheet-button found its target/);
+});
+
 test('a request check that it was not made passes, and says when the app made it earlier, before the action it counts from', async () => {
   const c = parseCase('---\nid: cached\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { request: "GET /api/membership", absent: true }\n', 'cached.md');
   const { base, requests } = fakeApp();

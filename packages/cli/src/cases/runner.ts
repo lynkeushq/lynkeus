@@ -2803,15 +2803,56 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
 
-  /** The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that changes data. */
-  const lostPress = async (d: Device): Promise<NonNullable<typeof lastPress> | undefined> => {
+  /**
+   * The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that
+   * changes data. `still`: its own target must also be on screen still, uncovered and taking touches, for a step that
+   * looked for something a press may open without a new screen (a sheet, a row): one that opened anything over it
+   * was not lost. `request`: nothing the app sent since matched it.
+   */
+  const lostPress = async (d: Device, also: { still?: boolean; request?: string } = {}): Promise<NonNullable<typeof lastPress> | undefined> => {
     const last = lastPress;
-    if (!last || last.retried || last.from === undefined) return undefined;
+    if (!last || last.retried || last.from === undefined || away) return undefined;
     const trace = await d.trace(last.from).catch(() => undefined);
     if (!trace || trace.events.some((e) => e.kind === 'route')) return undefined;
     const sent = await d.requests(last.requestFrom).catch(() => undefined);
     if (!sent || sent.requests.some((r) => r.method.toUpperCase() !== 'GET' && r.method.toUpperCase() !== 'HEAD')) return undefined;
+    if (also.request && sent.requests.some((r) => requestMatches({ ...r, status: r.status ?? 0 }, also.request!))) return undefined;
+    if (also.still) {
+      const target = targetIn(targetParams(last.value));
+      const there = target && !('x' in target) ? ((await d.server.call('find', target).catch(() => null)) as Element | null) : null;
+      if (!there || there.hidden || there.covered) return undefined;
+    }
     return last;
+  };
+  /**
+   * After a step that needed the last press's effect failed and that press did nothing: pressed once more, as a person
+   * would, and the step tried again (`again`), with a warning naming the lost press. `then` says what the step saw once
+   * it passed (`reached Card.Intro`), `wants` what the press should lead to.
+   */
+  const pressAgain = async (
+    d: Device,
+    error: unknown,
+    lost: NonNullable<typeof lastPress> | undefined,
+    words: { then: string; wants: string },
+    again: () => Promise<unknown>,
+  ): Promise<void> => {
+    if (!lost) throw error;
+    const said = label({ verb: 'app.press', value: lost.value });
+    lost.retried = true;
+    try {
+      await interrupted(lost.value);
+      await press(lost.value);
+      await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
+      await again();
+    } catch {
+      throw new Error(
+        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${words.wants}`,
+      );
+    }
+    why = undefined;
+    warn(
+      `${said} (step ${lost.n}) was lost: the app stayed on its screen and sent nothing that changes data, so it was pressed once more and then ${words.then}. A press on a screen still loading or re-rendering is dropped: wait for it first (app.idle, or app.wait for its last element)`,
+    );
   };
   const app = async (name: string, written: StepValue): Promise<'skipped' | undefined> => {
     const value = ['press', 'wait', 'see', 'type', 'swipe'].includes(name) ? hoistTarget(name, written) : written;
@@ -2851,7 +2892,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       case 'press': {
         await interrupted(value);
         const from = actedFrom;
-        const outcome = await press(value);
+        const outcome = await press(value).catch(async (error: unknown) => {
+          // A target the press before should have brought (a sheet's button) that never came, after a press that did
+          // nothing at all: that press was lost, and is pressed once more before this one is tried again.
+          if (!/^No element matches|never in the tree/.test((error as Error).message ?? '')) throw error;
+          let pressed: 'skipped' | undefined;
+          const lost = await lostPress(d, { still: true });
+          await pressAgain(d, error, lost, { then: `${label({ verb: 'app.press', value })} found its target`, wants: label({ verb: 'app.press', value }).replace(/^app\.press /, '') }, async () => {
+            pressed = await press(value);
+          });
+          return pressed;
+        });
         lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress };
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
@@ -3008,32 +3059,26 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
         }
         // A request the app makes only once a prompt is answered (a passcode before a payment) waits on the interruption.
-        else if (params?.request) await timed('wait', () => waitForRequest(params, () => interrupted(value)));
+        else if (params?.request) {
+          const request = String(params.request);
+          await timed('wait', () => waitForRequest(params, () => interrupted(value))).catch(async (error: unknown) => {
+            // The press before it sent nothing, the request included: it was lost, as before a route wait.
+            const lost = await lostPress(d, { request });
+            await pressAgain(d, error, lost, { then: `sent ${request}`, wants: request }, () => timed('wait', () => waitForRequest(params, () => interrupted(value))));
+          });
+        }
         else {
           const what = typeof value === 'string' ? value : String(params?.what ?? params?.target ?? '');
           try {
             await waitFor(what);
           } catch (error) {
             // A press that landed while the screen was still settling (a busy screen re-rendering) is lost: the app
-            // stays where it was, opens nothing and sends nothing that changes data. Pressed once more, as a person would.
-            const lost = isRoute(what) && params?.gone !== true && !away ? await lostPress(d) : undefined;
-            if (!lost) throw error;
-            const said = label({ verb: 'app.press', value: lost.value });
-            lost.retried = true;
-            try {
-              await interrupted(lost.value);
-              await press(lost.value);
-              await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
-              await waitFor(what);
-            } catch {
-              throw new Error(
-                `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${what}`,
-              );
-            }
-            why = undefined;
-            warn(
-              `${said} (step ${lost.n}) was lost: the app stayed on its screen and sent nothing that changes data, so it was pressed once more and then reached ${what}. A press on a screen still loading or re-rendering is dropped: wait for it first (app.idle, or app.wait for its last element)`,
-            );
+            // stays where it was, opens nothing and sends nothing that changes data. Pressed once more, as a person
+            // would. A target waited for (not a route) may come without a new screen, so the press's own target must
+            // still be there, uncovered, for the press to count as lost.
+            const route = isRoute(what);
+            const lost = params?.gone !== true ? await lostPress(d, { still: !route }) : undefined;
+            await pressAgain(d, error, lost, { then: route ? `reached ${what}` : `showed ${what}`, wants: what }, () => waitFor(what));
           }
         }
         // A wait is where an unexpected sheet shows up most: one a screen opens on arrival, after the wait's own last
