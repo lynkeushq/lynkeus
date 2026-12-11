@@ -370,10 +370,15 @@ export const setupBeforeApp = (c: Pick<Case, 'setup'>, config: CasesConfig): num
   return first === -1 ? c.setup.length : first;
 };
 
-/** A case's `app.mock` rule, kept across an app reset inside the case (`sticky`): it is the case's until the case ends. */
-const stickyMock = (value: StepValue): StepValue =>
+/**
+ * A case's `app.mock` rule, kept across an app reset inside the case (`sticky`): it is the case's until the case ends.
+ * A bare word the command takes as a flag (`app.mock: clear`, `list`, `release`) stays that flag, not a route.
+ */
+const stickyMock = (command: Command, value: StepValue): StepValue =>
   typeof value === 'string'
-    ? { route: value, sticky: true }
+    ? command.flags?.[value]?.type === 'boolean'
+      ? value
+      : { route: value, sticky: true }
     : value && typeof value === 'object' && !Array.isArray(value) && 'route' in value && !('sticky' in value)
       ? { ...value, sticky: true }
       : value;
@@ -392,7 +397,7 @@ export const firstMocks = (c: Pick<Case, 'setup' | 'steps'>, config: CasesConfig
     if (!needsApp(step, config)) continue;
     if (step.on || step.verb !== 'app.mock' || JSON.stringify(step.value).includes('{{')) break;
     try {
-      lines.push(argvFor(mock, stickyMock(step.value)));
+      lines.push(argvFor(mock, stickyMock(mock, step.value)));
     } catch {
       break;
     }
@@ -3336,7 +3341,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // A case's rule is the case's until it ends (the runner clears them before and after each case): an app reset
         // inside it (a sign-in macro calling the app's `reset`) must not drop it on a host, as it does not on a device
         // (otherwise a sign-in macro drops the case's mock and the request goes to the network).
-        const kept = name !== 'mock' ? value : stickyMock(value);
+        const kept = name !== 'mock' ? value : stickyMock(command, value);
         const argv = argvFor(command, kept, isKnownRoute);
         await timed('action', () => cli(argv));
         if (name === 'mock') {
