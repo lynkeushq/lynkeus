@@ -2831,6 +2831,39 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
   assert.deepEqual(added, ['/v1/api.json', '/v1/api.json']);
 });
 
+test("app.mock: clear drops the case's rules: none is added for a route named clear, and a relaunch is given none", async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const sent: string[] = [];
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; path?: string; sticky?: boolean }) => {
+      if (name === 'netmock' && params.action === 'add') sent.push(`add ${params.path}${params.sticky ? ' sticky' : ''}`);
+      if (name === 'netmock' && params.action === 'clear') sent.push('clear');
+      return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+    },
+  });
+  const relaunched: Record<string, string>[] = [];
+  const c = parseCase('---\nid: cleared\n---\nsteps:\n  - app.mock: "GET /v1/api.json"\n  - app.mock: clear\n  - app.relaunch\n', 'cleared.md');
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async (env?: Record<string, string>) => {
+      relaunched.push(env ?? {});
+    },
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  const added = sent.indexOf('add /v1/api.json sticky');
+  assert.ok(added >= 0, sent.join(', '));
+  assert.ok(sent.indexOf('clear', added) > added, sent.join(', '));
+  assert.deepEqual(
+    sent.filter((s) => s.startsWith('add')),
+    ['add /v1/api.json sticky'],
+  );
+  assert.equal(relaunched.length, 1);
+  assert.equal(relaunched[0]!.LYNKEUS_NET_MOCKS, undefined);
+});
+
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
