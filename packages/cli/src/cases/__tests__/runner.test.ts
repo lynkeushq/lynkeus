@@ -1817,6 +1817,73 @@ test('a step that passes keeps no listing', async () => {
   );
 });
 
+// A "Continue" button the app lists as disabled until `enabledAfter` ms have passed (never, when undefined).
+const disabledButton = async (enabledAfter?: number) => {
+  const { base, calls } = fakeApp();
+  const device = (await base.device()) as unknown as {
+    server: { call: (method: string, params: { testId?: string; text?: string }) => Promise<unknown> };
+    press: (params: unknown) => Promise<unknown>;
+  };
+  const call = device.server.call;
+  const since = Date.now();
+  const enabled = () => enabledAfter !== undefined && Date.now() - since >= enabledAfter;
+  device.server.call = async (method, params) => {
+    if (method !== 'find' || params.text !== 'Continue') return call(method, params);
+    calls.push({ method, params });
+    return { i: 2, kind: 'button', text: 'Continue', enabled: enabled(), depth: 0, frame: { x: 0, y: 100, w: 200, h: 44 } };
+  };
+  // Whether the button was enabled when each press reached it.
+  const pressedEnabled: boolean[] = [];
+  const press = device.press;
+  device.press = async (params) => {
+    pressedEnabled.push(enabled());
+    return press(params);
+  };
+  return { base, calls, pressedEnabled };
+};
+
+test('a press by text on a control that stays disabled fails after its wait, naming it, and presses nothing', async () => {
+  const c = parseCase('---\nid: disabled\n---\nsteps:\n  - app.press: { text: "Continue", timeoutMs: 300 }\n', 'disabled.md');
+  const { base, calls } = await disabledButton();
+  const started = Date.now();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.steps[0]!.status, 'failed');
+  assert.match(report.steps[0]!.error!, /^"Continue" stayed disabled for 0\.\d s: a touch on it does nothing/);
+  assert.ok(Date.now() - started >= 300, `waited ${Date.now() - started} ms`);
+  assert.ok(!calls.some((call) => call.method === 'press'));
+});
+
+test('a press by text waits for a disabled control to be enabled, then presses it', async () => {
+  const c = parseCase('---\nid: enabling\n---\nsteps:\n  - app.press: { text: "Continue", timeoutMs: 2000 }\n', 'enabling.md');
+  const { base, pressedEnabled } = await disabledButton(200);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  assert.deepEqual(pressedEnabled, [true]);
+});
+
+test('an optional press on a control that stays disabled is skipped with a warning, not failed', async () => {
+  const c = parseCase('---\nid: optional-disabled\n---\nsteps:\n  - app.press: { text: "Continue", optional: true, timeoutMs: 300 }\n', 'optional-disabled.md');
+  const { base, calls } = await disabledButton();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.steps[0]!.status, 'skipped');
+  assert.ok(
+    report.warnings?.some((w) => /^app\.press "Continue" \(optional\) was skipped: it stayed disabled for 0\.\d s$/.test(w)),
+    String(report.warnings),
+  );
+  assert.ok(!calls.some((call) => call.method === 'press'));
+});
+
+test('a press on a point stays immediate: it looks for nothing, enabled or not', async () => {
+  const c = parseCase('---\nid: point\n---\nsteps:\n  - app.press: "100,122"\n', 'point.md');
+  const { base, calls } = await disabledButton();
+  const started = Date.now();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  assert.ok(Date.now() - started < 300, `waited ${Date.now() - started} ms`);
+  assert.ok(!calls.some((call) => call.method === 'find'));
+  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
+});
+
 // A field with focus and the keyboard over the button: the agent closes it before the press, so the runner does not wait.
 const keyboardOver = async (focused: boolean) => {
   const { base, calls } = fakeApp();

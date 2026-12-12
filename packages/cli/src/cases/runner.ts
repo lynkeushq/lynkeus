@@ -1508,6 +1508,18 @@ class HostLacks extends Error {
   }
 }
 
+/** A press whose control was still disabled when its wait ran out: an optional press skips rather than fails. */
+class StayedDisabled extends Error {
+  constructor(
+    named: string,
+    readonly seconds: string,
+  ) {
+    super(
+      `${named} stayed disabled for ${seconds} s: a touch on it does nothing, and nothing would be pressed. Do first what enables it, or give the step a longer timeoutMs`,
+    );
+  }
+}
+
 // A request is read from the app at the end of the step after the one that sent it when it leaves at the very
 // end of a step (a GET the app sends as an action finishes): its trace, carrying the step it left in, says where
 // it belongs. Each request without a trace in its own step moves to the step whose trace served the same method
@@ -2587,7 +2599,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
     requestBeforePress = undefined;
     const loading = !('x' in target) && (await timed('target', () => quietBeforePress(d)));
-    await timed('target', () => pressable(d, target, params));
+    try {
+      await timed('target', () => pressable(d, target, params));
+    } catch (error) {
+      if (!(error instanceof StayedDisabled) || params.optional !== true) throw error;
+      warn(`app.press ${shownAs} (optional) was skipped: it stayed disabled for ${error.seconds} s`);
+      return 'skipped';
+    }
     pressedBusy = undefined;
     const atPress = loading ? await d.screen().catch(() => undefined) : undefined;
     if (atPress?.busy) {
@@ -2706,7 +2724,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     }
   };
 
-  /** Until the target is listed, in the window and clear of what covers it, and (by testId) enabled and still. */
+  /**
+   * Until the target is listed, in the window, clear of what covers it and enabled, and (by testId) still. A control
+   * still disabled when the wait runs out fails the step: a touch on it does nothing, and the step would pass.
+   */
   const pressable = async (d: Device, target: Target, params: Record<string, unknown>): Promise<void> => {
     // A point is where the case asked to press, whatever covers it: there is nothing to find, scroll to or wait for.
     if ('x' in target) return;
@@ -2749,11 +2770,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (side) await scrollTo(async () => (await outside()) === undefined, side === 'above', given);
     // The control may still be disabled while what it depends on loads. The waits go through the app,
     // so a host with its own clock moves it on instead of standing still while this one sleeps.
-    const deadline = given ?? Date.now() + 3000;
-    const hard = given ?? Date.now() + 15_000;
+    const started = Date.now();
+    const deadline = given ?? started + 3000;
+    const hard = given ?? started + 15_000;
     let was: string | undefined;
     const underKeyboard = async (e: Element) => e.kind !== 'input' && (await d.screen()).elements.some((x) => x.focused);
-    while (Date.now() < hard && ('testId' in target || (seen as Element | null)?.covered)) {
+    // A field reads as disabled when it is read-only (`editable={false}`), and such a field often sits inside a
+    // pressable that opens a picker: the touch reaches that, so it is pressed as before rather than failed.
+    const disabled = (e: Element | null) => !!e && !e.enabled && e.kind !== 'input';
+    while (Date.now() < hard && ('testId' in target || (seen as Element | null)?.covered || disabled(seen))) {
       const found = (await d.server.call('find', target)) as Element | null;
       seen = found;
       // Covered or still moving is often for a moment (a screen or button sliding in, a sheet still
@@ -2780,6 +2805,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           `${named} is ${coverName(screen.elements, last)}: a tap there reaches that instead, and nothing would be pressed. Close or wait out what covers it (press it, app.back), or give the step covered: true to tap it anyway`,
         );
       }
+    }
+    if (disabled(last)) {
+      const named =
+        'testId' in target ? `#${target.testId}` : 'text' in target ? JSON.stringify(target.text) : last?.testId ? `#${last.testId}` : `element ${last?.i}`;
+      throw new StayedDisabled(named, ((Date.now() - started) / 1000).toFixed(1));
     }
   };
 
