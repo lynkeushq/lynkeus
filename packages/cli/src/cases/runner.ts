@@ -905,6 +905,23 @@ const stateOf = (found: Element | null, window: { w: number; h: number }, elemen
 };
 
 /**
+ * What keeps a typed step's field from taking keys yet, as its slow note says it; undefined once it takes them. A field
+ * holding the focus takes them whatever is over it. One drawn under views of its own (a code input behind its digit
+ * boxes) reads as inert for good: a host types into it untapped, but a device sends keys only to the focused field, so
+ * there it waits, as one on a screen still sliding in does, until it takes a tap or the focus. A covered field waits
+ * only while it moves (a screen or sheet still arriving): one covered for good (a pressable drawn over a code input to
+ * focus it, the keyboard) is the tap's to reach, and waiting on it only ran out the step's time.
+ */
+export const fieldHeldBy = (seen: Element | null, at: { native: boolean; moving: boolean }): string | undefined => {
+  if (!seen) return 'was never listed';
+  if (seen.focused) return undefined;
+  if (seen.hidden === 'inert') return seen.kind === 'input' && !at.native ? undefined : 'stayed inert (a view over it takes no touches)';
+  if (seen.hidden && seen.kind !== 'input') return `stayed hidden (${seen.hidden})`;
+  if (seen.covered && at.moving) return 'stayed covered while it moved (something is over it)';
+  return undefined;
+};
+
+/**
  * An element the target names that the platform hides (a closed drawer's row, a screen behind another): the agent's
  * `find` passes over it, but it is in the tree, and the step's note says so as `why` does, not "never in the tree".
  */
@@ -1235,6 +1252,25 @@ const storesProblem = (value: StepValue): string | undefined => {
   return off ? `app.call stores expects ${off}, but ${STORES_NAMES}: ${storesHow}` : undefined;
 };
 
+/**
+ * Numbers at `x` and `y`, a point in window points as the protocol's Target has it, as the string a point target is
+ * written as (`"370,437"`, whole points); undefined for anything else.
+ */
+const pointString = (value: unknown): string | undefined => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { x, y } = value as Record<string, unknown>;
+  const at = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  return at(x) && at(y) ? `${Math.round(x)},${Math.round(y)}` : undefined;
+};
+
+const PRESS_NEEDS_TARGET = 'app.press needs a target: "#testId", a text, or "x,y" for a point, or an object with target, testId, text, or x and y';
+
+/** Whether a press step, its target hoisted, names something to press, as the run reads it. */
+const pressNames = (value: StepValue): boolean => {
+  const asked = targetParams(value);
+  return typeof asked.target === 'string' || !!asked.testId || typeof asked.text === 'string';
+};
+
 // What a target written as an object may hold to be read as the step's own keys (`target: { text: "Pay" }`).
 const HOISTED = ['text', 'testId', 'contains', 'nth', 'within'];
 
@@ -1242,11 +1278,21 @@ const HOISTED = ['text', 'testId', 'contains', 'nth', 'within'];
  * A target written as an object (`target: { text: "Pay" }`, as a check elsewhere names it) read as what it says: its
  * keys become the step's own (`text: "Pay"`), the forms press, see and wait take. `app.type` and `app.swipe`, whose own
  * keys mean other things, get the string it stands for (`target: '"Pay"'`, `target: "#pay"`). Anything else is left
- * as it is, for {@link objectTargetProblem} to refuse.
+ * as it is, for {@link objectTargetProblem} to refuse. A press at a point written as the protocol writes one
+ * (`{ x: 370, y: 437 }`, on the step or as its `target`) is the point's string, `target: "370,437"`.
  */
 export const hoistTarget = (name: string, value: StepValue): StepValue => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const v = value as Record<string, unknown>;
+  if (name === 'press') {
+    const point = pointString(v);
+    if (point && v.target === undefined && v.testId === undefined && v.text === undefined) {
+      const { x: _x, y: _y, ...rest } = v;
+      return { ...rest, target: point } as StepValue;
+    }
+    const pointed = pointString(v.target);
+    if (pointed && Object.keys(v.target as object).length === 2) return { ...v, target: pointed } as StepValue;
+  }
   const key = ['target', 'what'].find((k) => v[k] !== null && typeof v[k] === 'object' && !Array.isArray(v[k]));
   if (!key) return value;
   const given = v[key] as Record<string, unknown>;
@@ -1306,6 +1352,7 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (name === 'wait' && anyOfLooks(value)) return anyOfProblem(value);
   if (name === 'dump') return dumpProblem(value);
   if (name === 'call') return storesProblem(step.value);
+  if (name === 'press' && !pressNames(value)) return PRESS_NEEDS_TARGET;
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
   const waits = name === 'wait' && !(value && typeof value === 'object' && 'request' in value);
   if (BUILT_IN.includes(name) && !waits) return undefined;
@@ -2518,7 +2565,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A `text:` is always text: quoted, "33" is not the element at index 33. Only a bare number (`app.press: 2`) is one.
     const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: asText(text) };
     let target = targetIn(params);
-    if (!target) throw new Error('app.press needs a target');
+    if (!target) throw new Error(PRESS_NEEDS_TARGET);
     const d = await device();
     // `{ testId, contains: true }`: the first element whose testID holds it, pressed by its whole testID.
     if (params.contains === true && 'testId' in target) {
@@ -3090,25 +3137,35 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // A field that arrives with its screen (a code input that mounts a moment after the keyboard) takes
         // what is typed only once it is there: under load that moment is longer than the step's own wait.
         const field = name === 'type' && params ? targetIn(params) : undefined;
-        if (field)
+        // A point is where the case asked to type, as with a press: there is no field to find there, so a wait for one
+        // would run its whole timeout.
+        if (field && !('x' in field))
           await timed('target', async () => {
-            // A field takes keys once it is listed: one drawn under views of its own (a code input behind its digit
-            // boxes) reads as inert, and a tap first is the type command's. Only a field not listed yet is waited for.
-            const until = Date.now() + (typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000);
+            const waitMs = typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000;
+            const until = Date.now() + waitMs;
+            const native = !!helloOf(d)?.native;
             let seen: Element | null = null;
+            let was: string | undefined;
             for (;;) {
               seen = (await d.server.call('find', field).catch(() => null)) as Element | null;
-              if (seen && (seen.kind === 'input' || seen.focused || (seen.hidden !== 'inert' && !seen.hidden))) break;
+              const at = seen ? JSON.stringify(seen.frame) : undefined;
+              const held = fieldHeldBy(seen, { native, moving: was !== undefined && at !== was });
+              was = at;
+              if (!held) break;
               if (Date.now() >= until) {
-                slowBecause = seen
-                  ? `stayed ${seen.hidden === 'inert' ? 'inert (a view over it takes no touches)' : `hidden (${seen.hidden})`}`
-                  : 'was never listed';
+                // Keys sent now would reach no field: a device types only into the focused one, and this one can
+                // neither be tapped nor holds the focus.
+                if (native && seen?.kind === 'input' && seen.hidden === 'inert' && !seen.focused)
+                  throw new Error(
+                    `${'testId' in field ? `#${field.testId}` : 'text' in field ? JSON.stringify(field.text) : JSON.stringify(field)} ${held} for ${waitMs / 1000} s and never took the focus, so the keys would reach no field and nothing was typed: wait for its screen to land first (app.wait for something on it), or press what is drawn over the field to focus it, then type`,
+                  );
+                slowBecause = held;
                 break;
               }
               await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => sleep(100));
             }
             // A device's field may still be sliding in with its screen; a host's is where it will be once it is listed.
-            if (helloOf(d)?.native) await d.idle({ quietMs: 100, timeoutMs: 800 }).catch(() => undefined);
+            if (native) await d.idle({ quietMs: 100, timeoutMs: 800 }).catch(() => undefined);
           });
         // A swipe's target still landing (a pager's page arriving, a sheet sliding in) reads as inert for a moment. The
         // agent waits for it too, but on a host with a virtual clock its wait runs out in no real time, so the wait

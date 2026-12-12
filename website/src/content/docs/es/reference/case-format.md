@@ -182,11 +182,13 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 - app.press: { target: "#skip-promo", optional: true }
 - app.press: { testId: pay-button }
 - app.press: { text: "Continuar" }
+- app.press: { x: 370, y: 437 }
 ```
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `target` | objetivo | obligatorio, salvo que des `testId` o `text` | Lo que se pulsa. |
+| `target` | objetivo | obligatorio, salvo que des `testId`, `text` o `x` e `y` | Lo que se pulsa. |
+| `x`, `y` | número (puntos) | ninguno | En lugar de `target`: un punto de la ventana. Equivale a `target: "370,437"`, y también se acepta `target: { x: 370, y: 437 }`. Si das decimales, se redondean al punto entero más cercano. |
 | `testId` | texto | ninguno | En lugar de `target`: el `testID` del control, sin `#`. |
 | `text` | texto | ninguno | En lugar de `target`: el texto del control. Si además das `target` o `testId`, busca ese texto dentro de ese objetivo, como hace `within`: `{ target: "#card-0", text: "Pagar" }` pulsa el botón Pagar de la primera tarjeta. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
@@ -207,7 +209,7 @@ Si el control sigue tapado cuando se acaba la espera, el paso falla en vez de pu
 
 Un punto en coordenadas (`app.press: "390,450"`) se pulsa tal cual: no se busca, no se desplaza la página ni se espera a que nada lo destape, aunque lo cubra algo (el fondo de un menú lateral, por ejemplo). Si un paso tarda más de 3 s en encontrar su objetivo, pase o no, el caso lo anota entre sus advertencias con el tiempo que tardó.
 
-Sin `target`, `testId` ni `text`, el paso falla con `app.press needs a target`.
+Sin `target`, `testId`, `text` ni `x` e `y`, el paso falla con `app.press needs a target`, y `--dry-run` ya lo marca antes de correr. Antes de la 0.7.7, `{ x, y }` pasaba el `--dry-run` y recién fallaba así al correr el caso.
 
 Si la pantalla tiene peticiones en curso, el toque espera hasta 1,5 s a que terminen. Cuando llega la respuesta la pantalla se vuelve a dibujar, y un toque que cae justo en ese momento puede dar en un control que se está reemplazando y no hacer nada. Si una pantalla sigue cargando pasado ese tiempo (porque consulta el servidor todo el rato, por ejemplo), en ese caso ya no se la vuelve a esperar. Y si el toque igual cayó mientras cargaba y después no pasó nada (ni pantalla nueva, ni petición nueva, ni un texto distinto), las advertencias del caso lo dicen, y si falla el paso siguiente, el error empieza por ese toque. Fuera de ese caso, si la app no reacciona en absoluto a un toque (en el segundo siguiente no vuelve a dibujar nada ni manda ninguna petición), también queda una advertencia, del estilo `app.press #withdraw changed nothing: …`. Suele pasar cuando el toque llega en medio de una transición o cuando el control todavía no hace nada. El paso no falla, porque hay toques cuyo efecto es solo nativo (una vibración, el menú de compartir) y tampoco dibujan nada; pero si falla el paso siguiente, el error empieza por ese toque.
 
@@ -234,6 +236,8 @@ Escribe en un campo.
 Sin `paste`, las teclas se envían de a una, con una pequeña pausa entre ellas, para que los formateadores del campo se comporten como con un teclado real.
 
 `timeoutMs` existe para el campo que se monta un momento después que su pantalla, como el de un código de verificación. El paso espera a que el campo esté y recién entonces lo toca y escribe.
+
+Puede pasar que el campo ya esté en el árbol pero todavía no reciba toques (aparece como `~inert`): por ejemplo, el campo del código en una pantalla que sigue entrando con su animación. En ese caso el paso espera, dentro de `timeoutMs`, a que el campo acepte el toque o tenga el foco, igual que `app.press` espera a su objetivo. En un Simulator, un emulador, un teléfono o FastSim, lo que se escribe solo llega al campo con foco. Por eso, si el campo sigue inerte y nunca recibe el foco, el paso falla al agotarse la espera con `#code-input stayed inert (a view over it takes no touches) for 5 s and never took the focus`. Antes de la 0.7.7 escribía enseguida y fallaba con `No focused text input`. Hay campos que la app deja a propósito debajo de otras vistas, como el de un código de un solo uso tapado por sus casillas: si ese campo ya tiene el foco, se escribe sin esperar. El host headless escribe en un campo así aunque no tenga el foco.
 
 El objetivo tiene que ser un campo de texto o contener uno. Un teclado numérico que la app dibuja con botones, como el de un PIN o un monto, no es un campo: `app.type` falla, dice qué encontró y no escribe nada. En ese caso se aprieta cada tecla (`app.press: "1"`, después `"2"`, …).
 
