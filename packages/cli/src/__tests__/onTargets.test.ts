@@ -18,7 +18,7 @@ import {
   type TargetPlan,
 } from '../cases/onTargets.js';
 import { lastRunFile, statusOf } from '../cases/progress.js';
-import { caseCommands, deviceProbes, fastsimBundles, fastsimHostCommand } from '../commands/cases.js';
+import { caseCommands, deviceProbes, fastsimBundles, fastsimHostCommand, relaunchCandidates } from '../commands/cases.js';
 import { driveCommands } from '../commands/drive.js';
 import type { Device } from '../device/driver.js';
 import { type Base, type Ctx, register } from '../registry.js';
@@ -843,6 +843,33 @@ test('an app alive on the Simulator but not attached is launched again before io
   });
   assert.equal(relaunched, 1);
   assert.match(outcome.text ?? '', /✅ ios\s+one/);
+});
+
+test('a stuck app is launched again only on the device the project asked for, never on another booted Simulator', async () => {
+  const p = simulatorProject({ native: true, commands: [], platform: 'ios' });
+  const relaunched: string[] = [];
+  const base: Base = {
+    ...p.base,
+    config: { ...p.base.config, app: 'com.shop', device: 'ios-1' },
+    forApp: (() => ({ base: { ...p.base, device: async () => Promise.reject(new Error('No app attached')) }, stop: async () => undefined })) as never,
+  };
+  await withDevices(2, 0, () => {
+    deviceProbes.runs = async () => true;
+    deviceProbes.relaunch = async (device) => {
+      relaunched.push(device.id);
+    };
+    return execute(['case', 'run', '--on', 'ios', '--once'], base);
+  });
+  assert.deepEqual(relaunched, ['ios-1']);
+  const one = { platform: 'ios', type: 'simulator', connected: true } as const;
+  const sims = [
+    { ...one, id: 'A', name: 'iPhone 17 Pro' },
+    { ...one, id: 'B', name: 'QA iPhone 17 Pro' },
+  ];
+  assert.deepEqual(relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id), ['A']);
+  assert.deepEqual(relaunchCandidates(sims, 'ios', 'B').map((d) => d.id), ['B']);
+  assert.deepEqual(relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id), []);
+  assert.deepEqual(relaunchCandidates(sims, 'ios').map((d) => d.id), ['A', 'B']);
 });
 
 test('FastSim targets run together keep the app’s storage apart, each case in its own file, gone when it ends', { timeout: 30_000 }, async () => {

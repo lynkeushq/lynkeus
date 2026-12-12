@@ -63,7 +63,7 @@ import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { foldWhy, knownNoiseProblem, noisy, saidInSession, saidThisSession } from '../knowledge/whyNoise.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
-import { androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
+import { androidAllowed, androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
 import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
 import { runtimeAt } from '../runtimes/index.js';
 import type { FlagValues } from '../args.js';
@@ -123,11 +123,23 @@ export const deviceProbes = {
   relaunch: (device: DeviceInfo, appId: string) => lifecycleFor(device.platform).launchApp(device.id, appId, true),
 };
 
-/** Relaunches the app on the first device of `platform` where it has a process; false when none does. */
+/**
+ * The devices a relaunch may touch. With one asked for (`--device`, LYNKEUS_DEVICE, the config's `device`) only that one:
+ * another booted Simulator with the same app is someone else's work. An exact id or name wins over a name containing it.
+ */
+export const relaunchCandidates = (devices: DeviceInfo[], platform: 'ios' | 'android', wanted?: string): DeviceInfo[] => {
+  if (platform === 'android') return androidAllowed(devices, wanted);
+  if (!wanted) return devices;
+  const exact = devices.filter((d) => d.id === wanted || d.name === wanted);
+  return exact.length ? exact : devices.filter((d) => d.name.includes(wanted));
+};
+
+/** Relaunches the app on the first device of `platform` it may touch where it has a process; false when none does. */
 const relaunchStuck = async (ctx: Ctx, platform: 'ios' | 'android'): Promise<boolean> => {
   const appId = appIdsOf(ctx.root, ctx.config.app)[platform];
   if (!appId || ctx.flags.launch) return false;
-  for (const device of await deviceProbes[platform]().catch(() => [])) {
+  const wanted = (ctx.flags.device as string | undefined) ?? process.env.LYNKEUS_DEVICE ?? ctx.config.device;
+  for (const device of relaunchCandidates(await deviceProbes[platform]().catch(() => []), platform, wanted)) {
     if (!(await deviceProbes.runs(device, appId))) continue;
     ctx.err(`${platform}: ${appId} is running on ${device.name} but has not attached: launching it again`);
     await deviceProbes.relaunch(device, appId);
