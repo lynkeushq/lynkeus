@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { ownNativeConstantsNote } from '../cases/nativeValues.js';
 import { packageName } from '../config.js';
 import { describeShadow, nativeMockShadows } from './appEnv.js';
 
@@ -436,6 +437,9 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean; na
   } else if (refs.length) {
     lines.push('Every referenced native module appears covered. ✓');
   }
+
+  const constantsNote = ownNativeConstantsNote(root, options.nativeMocks);
+  if (constantsNote) lines.push('', ...constantsNote);
 
   const nitroStub = nitroThrows.length > 0;
   if (options.fix && (uncovered.length || nitroStub)) {

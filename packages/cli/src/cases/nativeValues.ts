@@ -464,3 +464,24 @@ export const versionGateNote = (
   const where = o.host === 'headless' ? ' (or mock the module in the headless entry)' : '';
   return `${asked.join(', ')} refused the app as too old (an "update required" gate), and ${HOST[o.host]} guessed the values the app may send as its version: ${parts.join('; ')}. Set them in the cases config${where}: ${mocks}`;
 };
+
+/**
+ * Before any run: the version-like constants the app's own native modules hold, which FastSim and headless have no
+ * module to answer (the backend may refuse an app whose version header reads "undefined"), with the `nativeMocks` to
+ * paste. The value is left as a placeholder: only the app's native code, or the person, knows it. Undefined when there
+ * are none, or `nativeMocks` sets them all.
+ */
+export const ownNativeConstantsNote = (root: string, nativeMocks?: Record<string, unknown>): string[] | undefined => {
+  const missing = ownVersionConstants(root).filter((k) => nativeMocks?.[k] === undefined);
+  if (!missing.length) return undefined;
+  const shown = missing.slice(0, 6);
+  return [
+    `Native constants of the app's own modules (${missing.length}) that FastSim and headless do not provide, so the app reads them as undefined:`,
+    ...shown.map((k) => `  ⚠ ${k}`),
+    ...(missing.length > shown.length ? [`  … and ${missing.length - shown.length} more`] : []),
+    '  A version the app sends on (a request header) reaches the backend as "undefined", which may refuse every request. If one is that, set it in the cases config, with the value from the native code:',
+    ...JSON.stringify({ nativeMocks: Object.fromEntries(shown.map((k) => [k, { value: '<what the device answers>' }])) }, null, 2)
+      .split('\n')
+      .map((l) => `  ${l}`),
+  ];
+};
