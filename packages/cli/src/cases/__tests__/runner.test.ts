@@ -2701,6 +2701,22 @@ test('app.type does not wait on a field drawn under views of its own (inert), wh
   assert.equal(report.warnings, undefined);
 });
 
+test('app.type at a point types there at once: it does not look for a field the point cannot name', async () => {
+  const c = parseCase('---\nid: point\n---\nsteps:\n  - app.type: { text: "Lucia", target: "201,229" }\n', 'point.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  let finds = 0;
+  device.server.call = (async (method: string) => {
+    if (method === 'find') finds += 1;
+    return null;
+  }) as never;
+  (device as unknown as { type: () => Promise<unknown> }).type = async () => ({});
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.equal(finds, 0);
+  assert.ok((report.steps[0]?.phases?.target ?? 0) < 500, `target phase ${report.steps[0]?.phases?.target} ms`);
+});
+
 test('app.type on a device waits for a field still inert as its screen slides in, then types into it', async () => {
   const c = parseCase('---\nid: otp\n---\nsteps:\n  - app.type: { text: "123456", target: "#otp-code-input" }\n', 'otp.md');
   const { base } = fakeApp();

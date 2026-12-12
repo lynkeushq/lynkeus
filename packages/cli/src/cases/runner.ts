@@ -3137,7 +3137,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // A field that arrives with its screen (a code input that mounts a moment after the keyboard) takes
         // what is typed only once it is there: under load that moment is longer than the step's own wait.
         const field = name === 'type' && params ? targetIn(params) : undefined;
-        if (field)
+        // A point is where the case asked to type, as with a press: there is no field to find there, so a wait for one
+        // would run its whole timeout.
+        if (field && !('x' in field))
           await timed('target', async () => {
             const waitMs = typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000;
             const until = Date.now() + waitMs;
