@@ -1217,18 +1217,10 @@ export const lookProblem = (verb: 'app.see' | 'app.event' | 'app.wait', value: S
 /** How long after the app attached `app.call` waits for it to register a command it does not have yet: an app registers them as it starts. */
 const REGISTRATION_MS = 5000;
 
-// The agent's own `stores` answers the names of the stores the app observes, unless it is given one to read.
+// The agent's own `stores` answers the names of the stores the app observes, unless it is given one to read. An app
+// may register its own `stores`, so a case that expects fields from it is never refused before it runs.
 const STORES_NAMES = 'stores without params: { name } answers only the names of the stores the app observes ({ stores: [...] })';
 const storesHow = 'read one with params: { name: <store> }, which the app makes readable with qa.observe(<name>, store) from lynkeus-agent';
-
-/** An `app.call` of `stores` that expects a store's fields without naming the store: nothing it answers can match. */
-const storesProblem = (value: StepValue): string | undefined => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const v = value as { command?: unknown; params?: { name?: unknown }; expect?: Record<string, unknown> };
-  if (v.command !== 'stores' || v.params?.name !== undefined || !v.expect) return undefined;
-  const off = Object.keys(v.expect).find((p) => p !== 'stores' && !p.startsWith('stores.'));
-  return off ? `app.call stores expects ${off}, but ${STORES_NAMES}: ${storesHow}` : undefined;
-};
 
 // What a target written as an object may hold to be read as the step's own keys (`target: { text: "Pay" }`).
 const HOISTED = ['text', 'testId', 'contains', 'nth', 'within'];
@@ -1300,7 +1292,6 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (name === 'wait' && waitsLikeSee(value)) return lookProblem('app.wait', value);
   if (name === 'wait' && anyOfLooks(value)) return anyOfProblem(value);
   if (name === 'dump') return dumpProblem(value);
-  if (name === 'call') return storesProblem(step.value);
   // `app.wait` hands its keys to the `wait` command as written (all but the request form): checked like any command's.
   const waits = name === 'wait' && !(value && typeof value === 'object' && 'request' in value);
   if (BUILT_IN.includes(name) && !waits) return undefined;
@@ -2823,8 +2814,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       });
       if (!miss) return;
       if (Date.now() > deadline) {
-        const names = params.command === 'stores' && (params.params as { name?: unknown } | undefined)?.name === undefined;
-        const observed = names ? (answer as { stores?: unknown } | undefined)?.stores : undefined;
+        // An app may register a `stores` of its own that answers its fields: only the agent's list of names gets the hint.
+        const listed = (answer as { stores?: unknown } | undefined)?.stores;
+        const names =
+          params.command === 'stores' &&
+          (params.params as { name?: unknown } | undefined)?.name === undefined &&
+          Array.isArray(listed) &&
+          Object.keys(answer as object).length === 1;
+        const observed = names ? listed : undefined;
         const hint = names
           ? `; ${STORES_NAMES}, and it observes ${Array.isArray(observed) && observed.length ? observed.join(', ') : 'none'}: ${storesHow}`
           : '';
