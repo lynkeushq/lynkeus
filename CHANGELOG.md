@@ -4,6 +4,7 @@
 
 ### Breaking
 
+- `app.press` on a control the app lists as disabled (`!disabled` in a screen dump) passed with nothing pressed when the target was a text or an index: only a `#testId` target waited for its control to be enabled, and even that one pressed it anyway once the wait ran out. Every target that names an element now waits up to the step's `timeoutMs` (3 s by default) for it to be enabled, and a control still disabled then fails the step (`"Continue" stayed disabled for 3.0 s: …`); an `optional` press is skipped with a warning. A read-only field (`editable={false}`) is pressed as before, and a point (`"x,y"`) is still pressed at once.
 - In `app.wait`, the value of a `text:` key is always a text, a capitalized word included: `app.wait: { text: Idioma }` waits for the text, not for a route called `Idioma` (it timed out while the word was on screen). A bare `app.wait: Next` is still a route; write `route:Next` or the bare word for one.
 - `app.see` with `props` (or `sdk`) but no `event` fails, in a run and in `--dry-run`: `props` checks an analytics event's properties, so `app.see: { testId: pay, props: { disabled: true } }` passed whatever the button's state. Check a control's state with `enabled: false`, below.
 - `app.mock` with `times: 0` (and `lynkeus mock --times 0`) is refused, in a run and in `--dry-run`: such a rule answered no request. Leave `times` out for a rule with no limit.
