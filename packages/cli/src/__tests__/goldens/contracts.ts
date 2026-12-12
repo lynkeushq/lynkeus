@@ -215,7 +215,8 @@ export const probeReport = async (): Promise<Entries> => {
   const device = new DeviceClass({ id: 'fake', name: 'Fake', platform: 'ios', type: 'simulator', connected: true }, { server: fake as unknown as AgentServer });
   const base: Base = {
     root,
-    config: {},
+    // The run claims its port like a real one; 8123 may belong to a Lynkeus run on this machine.
+    config: { port: 40_000 + Math.floor(Math.random() * 10_000) },
     attached: true,
     err: () => undefined,
     graph: () => {
@@ -309,7 +310,7 @@ const CONFIGS: Record<string, { own?: string; extra?: string; env?: Record<strin
     flags: { seed: 42, locale: 'pt-br', 'time-zone': 'UTC', epoch: '2026-01-01T00:00:00Z' },
   },
   'a locale that is not one': { own: JSON.stringify({ launch: { locale: 'not a locale!' } }) },
-  'a time zone that is not one': { own: JSON.stringify({ launch: { timeZone: 'Mars/Olympus' } }) },
+  'a time zone that is not one': { own: JSON.stringify({ launch: { timeZone: 'Mars/Base' } }) },
   'an epoch that is not one': { own: JSON.stringify({ launch: { epoch: 'yesterday' } }) },
   'not JSON': { own: '{ "port": 8200, }' },
 };

@@ -117,6 +117,12 @@ describe('nativeMocks values', () => {
     expect(report().some((r) => r.property === 'gone')).toBe(false);
   });
 
+  it('does not list a module the project declared absent as one the host does not know', () => {
+    expect(applyNativeValues({ EXDevLauncher: { absent: true } })).toContain('EXDevLauncher');
+    expect(modules.EXDevLauncher).toBeUndefined();
+    expect(report().some((r) => r.module === 'EXDevLauncher')).toBe(false);
+  });
+
   it('applies the entries of the environment before the app reads them', () => {
     expect(applyNativeValues({ 'RNBar.level': { value: 7 }, 'RNBar.launch': { result: 1 } })).toEqual(['RNBar.level']);
     expect(modules.RNBar?.level).toBe(7);
@@ -135,6 +141,8 @@ describe('LYNKEUS_NATIVE_VALUES', () => {
     }
     expect(modules.RNEnv?.isTablet).toBe(false);
     expect(modules.RNEnv?.sdk).toBe(Platform.OS === 'android' ? 2 : 1);
+    // An app module read once at import, `const { sdk } = NativeModules.RNEnv.getConstants()`, gets them as well.
+    expect((modules.RNEnv as { getConstants: () => unknown }).getConstants()).toEqual({ isTablet: false, sdk: Platform.OS === 'android' ? 2 : 1 });
   });
 
   it('ignores a value that is not JSON', () => {
@@ -148,5 +156,28 @@ describe('LYNKEUS_NATIVE_VALUES', () => {
     } finally {
       delete process.env.LYNKEUS_NATIVE_VALUES;
     }
+  });
+});
+
+describe('getConstants of a module nativeMocks answers', () => {
+  it('answers the constants set for the module, over what its own getConstants answers', () => {
+    applyNativeValues({ 'RNConfigured.appGroup': { value: 'group.app' }, 'RNConfigured.isTablet': { value: false } });
+    const module = modules.RNConfigured as { getConstants: () => Record<string, unknown> };
+    expect(module.getConstants()).toEqual({ appGroup: 'group.app', isTablet: false });
+    (NativeModules as Record<string, Record<string, unknown>>).RNOwn = { getConstants: () => ({ version: '1', isTablet: true }) };
+    applyNativeValues({ 'RNOwn.isTablet': { value: false } });
+    expect((modules.RNOwn as { getConstants: () => unknown }).getConstants()).toEqual({ version: '1', isTablet: false });
+  });
+
+  it('takes "Module.getConstants" with a value as what the call returns, and with a result as a synchronous answer', () => {
+    applyNativeValues({ 'RNWhole.getConstants': { value: { region: 'eu' } } });
+    expect((modules.RNWhole as { getConstants: () => unknown }).getConstants()).toEqual({ region: 'eu' });
+    nativeMocks({
+      set: { 'RNCalled.getConstants': { result: { region: 'us' } }, 'RNCalled.isSplit': { result: true, sync: true }, 'RNCalled.load': { result: 1 } },
+    });
+    const called = modules.RNCalled as Record<string, () => unknown>;
+    expect(called.getConstants!()).toEqual({ region: 'us' });
+    expect(called.isSplit!()).toBe(true);
+    expect(called.load!()).toBeInstanceOf(Promise);
   });
 });

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { headlessMissing, init, installFailure, mountAgent, setupChecks } from '../commands/init.js';
+import { ageGateHint, headlessMissing, init, installFailure, mountAgent, preapproveLynkeus, setupChecks } from '../commands/init.js';
 import { LYNKEUS_GITIGNORE } from '../config.js';
 import { explainError } from '../knowledge/errors.js';
 
@@ -99,6 +99,9 @@ test('an Expo Router app gets an entry that mounts the agent, then the router, a
   assert.ok(notes.some((n) => n.includes('added .env*.local to .gitignore')));
   assert.equal(fs.readFileSync(path.join(root, '.env.local'), 'utf8'), `EXPO_PUBLIC_LYNKEUS_TOKEN=${token}\n`);
   assert.ok(notes.some((n) => n.includes('made a token')));
+  // What git will list, and what is meant to be committed, so nobody ignores .lynkeus/ from the root.
+  assert.ok(notes.some((n) => n.includes('`git status` showing .lynkeus/ as new is expected')));
+  assert.ok(notes.some((n) => n.includes('commit: .lynkeus/.gitignore now, and lynkeus.config.json')));
   // A second run changes nothing.
   assert.ok(mountAgent(root).some((n) => n.includes('already mounts the agent')));
   assert.equal(fs.readFileSync(path.join(root, '.lynkeus', 'token'), 'utf8').trim(), token);
@@ -128,6 +131,17 @@ test('a bare React Native app gets the plugin that carries the token into the bu
   assert.match(fs.readFileSync(path.join(withPlugins, 'babel.config.js'), 'utf8'), /plugins: \['lynkeus-agent\/babel', 'react-native-worklets\/plugin'\]/);
   assert.ok(notes.some((n) => n.includes('added lynkeus-agent/babel to babel.config.js')));
   assert.ok(notes.some((n) => n.includes('--reset-cache')));
+
+  // A list of one entry per line gets the plugin on a line of its own, with no space left at a line's end.
+  const multiline = tmpApp();
+  fs.writeFileSync(
+    path.join(multiline, 'babel.config.js'),
+    "module.exports = {\n  plugins: [\n    [\n      'babel-plugin-react-compiler',\n      {},\n    ],\n  ],\n};\n",
+  );
+  mountAgent(multiline);
+  const written = fs.readFileSync(path.join(multiline, 'babel.config.js'), 'utf8');
+  assert.match(written, /^ {2}plugins: \[\n {4}'lynkeus-agent\/babel',\n {4}\[\n/m);
+  assert.doesNotMatch(written, /[ \t]$/m);
 
   const presetsOnly = tmpApp();
   fs.writeFileSync(path.join(presetsOnly, 'babel.config.js'), "module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n};\n");
@@ -181,6 +195,36 @@ test('a failed install says why, not where npm keeps its logs', () => {
   assert.equal(installFailure({ stderr: '', error: new Error('spawnSync yarn ENOENT') }), 'spawnSync yarn ENOENT');
 });
 
+test('a Yarn 2+ install failure is read from stdout, without its progress lines', () => {
+  // As Yarn 4 prints it into a pipe, on stdout, with nothing on stderr.
+  const stdout = [
+    '➤ YN0000: · Yarn 4.18.0',
+    '➤ YN0000: ┌ Resolution step',
+    '➤ YN0016: │ lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined',
+    '➤ YN0000: └ Completed',
+    '➤ YN0000: · Failed with errors in 0s 19ms',
+  ].join('\n');
+  assert.equal(installFailure({ stdout, stderr: '' }), 'lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined');
+});
+
+test('a release held back by the package manager’s minimum age says the exception that package manager takes', () => {
+  const yarn = ageGateHint(
+    'yarn',
+    'YN0016: │ lynkeus-agent@npm:1.2.3: All versions satisfying "1.2.3" are quarantined',
+    ['lynkeus-agent@1.2.3'],
+    ['yarn', 'add', 'lynkeus-agent@1.2.3'],
+  );
+  assert.match(yarn ?? '', /: run it once as `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@1\.2\.3`/);
+  assert.match(yarn ?? '', /npmPreapprovedPackages: \["lynkeus-agent", "lynkeus-headless"\]` to \.yarnrc\.yml/);
+  assert.match(yarn ?? '', /older than that age/);
+  const pnpm = ageGateHint('pnpm', 'ERR_PNPM_NO_MATURE_MATCHING_VERSION No matching version found', ['lynkeus-headless@1.2.3'], []);
+  assert.match(pnpm ?? '', /minimumReleaseAgeExclude: \["lynkeus-headless", "lynkeus-agent"\]` to pnpm-workspace\.yaml/);
+  const npm = ageGateHint('npm', 'No matching version found for lynkeus-agent@1.2.3 with a date before 12/1/2026', ['lynkeus-agent@1.2.3'], []);
+  assert.match(npm ?? '', /min-release-age-exclude\[\]=lynkeus-agent` and `min-release-age-exclude\[\]=lynkeus-headless` to \.npmrc/);
+  // Any other failure is the package manager's own to explain.
+  assert.equal(ageGateHint('yarn', 'YN0035: │ lynkeus-agent@npm:1.2.3: Package not found', ['lynkeus-agent@1.2.3'], []), undefined);
+});
+
 test('headless init hosts an Expo Router app through its router, with jest-expo', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-router-'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'routed', main: 'expo-router/entry', dependencies: { expo: '~57.0.0' } }));
@@ -209,4 +253,48 @@ test('headless init asks for React Native’s jest preset from 0.86 on', () => {
   assert.ok(!headlessMissing(root).includes('@react-native/jest-preset'));
   version('0.86.0');
   assert.ok(headlessMissing(root).includes('@react-native/jest-preset'));
+});
+
+test('init tells Metro to leave .lynkeus alone, keeping the FastSim folders, and once', () => {
+  const root = tmpApp();
+  const file = path.join(root, 'metro.config.js');
+  fs.writeFileSync(file, 'const config = { resolver: { blockList: /old/ } };\nmodule.exports = config;\n');
+  assert.ok(
+    setupChecks(root).every((c) => !c.what.startsWith('Metro watches')),
+    'not mounted yet',
+  );
+  assert.match(mountAgent(root).join('\n'), /told Metro to leave \.lynkeus alone/);
+  const module = { exports: {} as { resolver: { blockList: RegExp[] } } };
+  new Function('module', fs.readFileSync(file, 'utf8'))(module);
+  const blocked = (p: string) => module.exports.resolver.blockList.some((r) => r.test(p));
+  assert.ok(blocked('/app/.lynkeus/runs/a/frame.json') && blocked('/app/old'));
+  assert.ok(!blocked('/app/.lynkeus/fastsim-ios/entry.js') && !blocked('/app/src/a.ts'));
+  assert.ok(!mountAgent(root).join('\n').includes('.lynkeus alone'));
+  // An Expo app with no config of its own gets one; a status line says an older setup still watches it.
+  const expo = tmpApp();
+  fs.writeFileSync(path.join(expo, 'package.json'), JSON.stringify({ name: 'demo', dependencies: { expo: '55.0.0' } }));
+  fs.writeFileSync(path.join(expo, 'index.js'), "import { auto } from 'lynkeus-agent/auto'\nauto()\n");
+  assert.ok(setupChecks(expo).some((c) => c.what.startsWith('Metro watches')));
+  mountAgent(expo);
+  assert.match(fs.readFileSync(path.join(expo, 'metro.config.js'), 'utf8'), /expo\/metro-config/);
+});
+
+test('the cases README says what app.relaunch keeps, as the guide does', async () => {
+  const { FORMAT } = await import('../cases/templates.js');
+  assert.doesNotMatch(FORMAT, /mocks go with it/);
+  assert.match(FORMAT, /so do the case's mocks/);
+});
+
+test("Lynkeus's packages are preapproved in .yarnrc.yml past Yarn's age gate, keeping what the file had", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-yarnrc-'));
+  const file = path.join(root, '.yarnrc.yml');
+  fs.writeFileSync(file, '# the project settings\nnodeLinker: node-modules\nnpmMinimalAgeGate: 3d\nnpmPreapprovedPackages:\n  - left-pad\n');
+  assert.match(preapproveLynkeus(root) ?? '', /^added lynkeus-agent, lynkeus-headless to npmPreapprovedPackages in \.yarnrc\.yml/);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^# the project settings\nnodeLinker: node-modules\nnpmMinimalAgeGate: 3d\n/);
+  assert.match(text, /npmPreapprovedPackages:\n {2}- left-pad\n {2}- lynkeus-agent\n {2}- lynkeus-headless\n/);
+  assert.equal(preapproveLynkeus(root), undefined);
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-yarnrc-'));
+  preapproveLynkeus(fresh, ['lynkeus-agent']);
+  assert.equal(fs.readFileSync(path.join(fresh, '.yarnrc.yml'), 'utf8'), 'npmPreapprovedPackages:\n  - lynkeus-agent\n');
 });

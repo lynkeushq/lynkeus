@@ -6,7 +6,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { type FastsimRelease, fastsimVariant, installedFastsim, installFastsim, newestFirst } from '../commands/fastsim.js';
+import {
+  accessRefusal,
+  ensureHostLine,
+  type FastsimRelease,
+  fastsimVariant,
+  installedFastsim,
+  installFastsim,
+  installHostLine,
+  kitHostLines,
+  lineOfHost,
+  newestFirst,
+} from '../commands/fastsim.js';
 
 const archive = (files: Record<string, string>) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-src-'));
@@ -144,18 +155,119 @@ test('the build is chosen by the machine and the platform; Windows goes through 
   assert.throws(() => fastsimVariant('web', 'darwin', 'arm64'), /ios or android/);
 });
 
-test('a refusal for no plan or no seat says where to get it; a refused key and other errors add nothing', async () => {
+test('a refusal because FastSim is not enabled says whom to write to; a refused key and other errors add nothing', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-'));
   const refusedWith = (error: string) => installFastsim(options((async () => new Response(JSON.stringify({ error }), { status: 403 })) as typeof fetch, dir));
-  await assert.rejects(refusedWith('this organization has no Lynkeus FastSim entitlement'), /\nPlans: https:\/\/lynkeus\.io\/pricing$/);
-  await assert.rejects(refusedWith("this organization's Lynkeus FastSim entitlement has expired"), /\nPlans: https:\/\/lynkeus\.io\/pricing$/);
-  await assert.rejects(
-    refusedWith('you have no Lynkeus FastSim seat: an owner of the organization gives you one'),
-    /\nAn owner gives seats under Members on lynkeus\.io$/,
-  );
+  const notEnabled = /\nYour organization does not have Lynkeus FastSim enabled\. .*write to admin@lynkeus\.io\.$/;
+  await assert.rejects(refusedWith('this organization has no Lynkeus FastSim entitlement'), notEnabled);
+  await assert.rejects(refusedWith("this organization's Lynkeus FastSim entitlement has expired"), notEnabled);
+  await assert.rejects(refusedWith('you have no Lynkeus FastSim seat: an owner of the organization gives you one'), notEnabled);
   await assert.rejects(
     refusedWith('this key may not download Lynkeus FastSim: an owner makes a key that may'),
-    (e: Error) => !/Plans:|Members on/.test(e.message),
+    (e: Error) => !/admin@lynkeus\.io/.test(e.message),
+  );
+});
+
+test('a refusal from a newer service names the organization signed in for and the others that have FastSim', () => {
+  const what = 'cannot get a Lynkeus FastSim grant';
+  const hint = 'You also belong to Company, which has Lynkeus FastSim: run `lynkeus login` and choose that organization.';
+  const withOther = accessRefusal(
+    what,
+    { error: `Personal has no Lynkeus FastSim entitlement. ${hint}`, org: { id: 'p', name: 'Personal' }, other_orgs_with_fastsim: ['Company'], hint },
+    { login: true },
+  );
+  assert.equal(
+    withOther,
+    [
+      'cannot get a Lynkeus FastSim grant: Personal has no Lynkeus FastSim entitlement',
+      'Signed in for Personal, which does not have Lynkeus FastSim.',
+      'You also belong to Company, which has it: run `lynkeus login` and choose it.',
+    ].join('\n'),
+  );
+  const alone = accessRefusal(
+    what,
+    { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' }, other_orgs_with_fastsim: [] },
+    { login: true },
+  );
+  assert.equal(
+    alone,
+    [
+      'cannot get a Lynkeus FastSim grant: Personal has no Lynkeus FastSim entitlement',
+      'Signed in for Personal, which does not have Lynkeus FastSim.',
+      'Lynkeus enables FastSim for specific organizations: to ask for it, write to admin@lynkeus.io.',
+    ].join('\n'),
+  );
+  const two = accessRefusal(
+    what,
+    { error: 'the Lynkeus FastSim entitlement of P has expired', org: { id: 'p', name: 'P' }, other_orgs_with_fastsim: ['A', 'B'] },
+    { login: true },
+  );
+  assert.match(two, /\nYou also belong to A and B, which have it: run `lynkeus login` and choose one of them\.$/);
+  assert.doesNotMatch(two, /admin@lynkeus\.io/);
+});
+
+test('a refusal from an older service falls back to the saved sign-in organization and the old advice', () => {
+  const what = 'cannot list Lynkeus FastSim releases';
+  assert.equal(
+    accessRefusal(what, { error: 'this organization has no Lynkeus FastSim entitlement' }, { login: true }, { organization: { id: 'p', name: 'Personal' } }),
+    [
+      'cannot list Lynkeus FastSim releases: this organization has no Lynkeus FastSim entitlement',
+      'Signed in for Personal, which does not have Lynkeus FastSim.',
+      'Your organization does not have Lynkeus FastSim enabled. Lynkeus enables it for specific organizations: to ask for it, write to admin@lynkeus.io.',
+    ].join('\n'),
+  );
+  assert.equal(
+    accessRefusal(what, { error: 'this organization has no Lynkeus FastSim entitlement' }, { login: true }),
+    'cannot list Lynkeus FastSim releases: this organization has no Lynkeus FastSim entitlement\nYour organization does not have Lynkeus FastSim enabled. Lynkeus enables it for specific organizations: to ask for it, write to admin@lynkeus.io.',
+  );
+  assert.equal(accessRefusal(what, { error: 'something else' }, { login: true }), 'cannot list Lynkeus FastSim releases: something else');
+});
+
+test('a refusal says which key from the environment was used, and when it won over a sign-in for another organization', () => {
+  const what = 'cannot get a Lynkeus FastSim grant';
+  const keyed = accessRefusal(
+    what,
+    { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' } },
+    { login: false, variable: 'LYNKEUS_REPORTS_KEY' },
+    { organization: { id: 'c', name: 'Company' } },
+  );
+  assert.equal(
+    keyed,
+    [
+      'cannot get a Lynkeus FastSim grant: Personal has no Lynkeus FastSim entitlement',
+      'Used LYNKEUS_REPORTS_KEY, a key of Personal.',
+      'LYNKEUS_REPORTS_KEY wins over your lynkeus login, signed in for Company. To use the login, run this command with LYNKEUS_REPORTS_KEY unset (env -u LYNKEUS_REPORTS_KEY lynkeus …), or set LYNKEUS_CLOUD_KEY to a key of Company made with "May download Lynkeus FastSim".',
+      'Lynkeus enables FastSim for specific organizations: to ask for it, write to admin@lynkeus.io.',
+    ].join('\n'),
+  );
+  const sameOrg = accessRefusal(
+    what,
+    { error: 'this key may not download Lynkeus FastSim: an owner of Company makes a key that may', org: { id: 'c', name: 'Company' } },
+    { login: false, variable: 'LYNKEUS_CLOUD_KEY' },
+    { organization: { id: 'c', name: 'Company' } },
+  );
+  assert.equal(
+    sameOrg,
+    'cannot get a Lynkeus FastSim grant: this key may not download Lynkeus FastSim: an owner of Company makes a key that may\nUsed LYNKEUS_CLOUD_KEY, a key of Company.',
+  );
+  const noLogin = accessRefusal(
+    what,
+    { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' } },
+    { login: false, variable: 'LYNKEUS_CLOUD_KEY' },
+  );
+  assert.doesNotMatch(noLogin, /wins over/);
+});
+
+test('install prints the organization a newer service names', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-'));
+  const body = { error: 'Personal has no Lynkeus FastSim entitlement', org: { id: 'p', name: 'Personal' }, other_orgs_with_fastsim: ['Company'] };
+  const refused = installFastsim({
+    ...options((async () => new Response(JSON.stringify(body), { status: 403 })) as typeof fetch, dir),
+    signedIn: true,
+  });
+  await assert.rejects(
+    refused,
+    /: Personal has no Lynkeus FastSim entitlement\nSigned in for Personal, which does not have Lynkeus FastSim\.\nYou also belong to Company, which has it/,
   );
 });
 
@@ -170,7 +282,7 @@ test('installedFastsim lists the installed releases without calling anyone', () 
 });
 
 test('fastsim start finds the newest installed FastSim that draws the bundle’s platform', async () => {
-  const { installedKit } = await import('../commands/fastsim.js');
+  const { installedKit, newerInstalled } = await import('../commands/fastsim.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fastsim-kits-'));
   const kit = (version: string, variant: string, platform: string) => {
     const at = path.join(dir, version, variant);
@@ -187,5 +299,150 @@ test('fastsim start finds the newest installed FastSim that draws the bundle’s
   assert.equal(installedKit('ios', dir), newest);
   assert.equal(installedKit('android', dir), android);
   assert.equal(installedKit('ios', path.join(dir, 'none')), undefined);
+  // The service offering an older release than the one installed: runs use the installed one, and install says so.
+  assert.equal(newerInstalled({ version: '2026.11.3', variant: 'darwin-arm64-ios' }, dir), newest);
+  assert.equal(newerInstalled({ version: '2026.11.17', variant: 'darwin-arm64-ios' }, dir), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the FastSim folder in use is said with the variable that moved it, so a shell and an MCP server reading different installs show it', async () => {
+  const { fastsimCacheNote } = await import('../commands/fastsim.js');
+  const saved = { dir: process.env.LYNKEUS_FASTSIM_DIR, xdg: process.env.XDG_CACHE_HOME };
+  try {
+    delete process.env.LYNKEUS_FASTSIM_DIR;
+    process.env.XDG_CACHE_HOME = '/tmp/xdg/cache';
+    assert.equal(fastsimCacheNote(), '/tmp/xdg/cache/lynkeus/fastsim (from XDG_CACHE_HOME)');
+    process.env.LYNKEUS_FASTSIM_DIR = '/kits';
+    assert.equal(fastsimCacheNote(), '/kits (from LYNKEUS_FASTSIM_DIR)');
+    delete process.env.LYNKEUS_FASTSIM_DIR;
+    delete process.env.XDG_CACHE_HOME;
+    assert.equal(fastsimCacheNote(), path.join(os.homedir(), '.cache', 'lynkeus', 'fastsim'));
+  } finally {
+    for (const [key, value] of [
+      ['LYNKEUS_FASTSIM_DIR', saved.dir],
+      ['XDG_CACHE_HOME', saved.xdg],
+    ] as const)
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+  }
+});
+
+// A host line is downloaded apart from the base install and only adds files to it.
+const lineKit = async () => {
+  const base = archive({
+    'bin/fastsim-host': 'host',
+    'lib/libhermes.dylib': 'kit lib',
+    'share/licensed': 'darwin-arm64-ios\n',
+    'share/host-lines.tsv': '# host\tworklets\nfastsim-host-x1\t0.8.x\n',
+  });
+  const line = archive({ 'bin/fastsim-host-x1': 'x1 host', 'lib/libhermes.dylib': 'not the kit lib' });
+  const releases = [
+    { version: '2026.11.29.5', variant: 'darwin-arm64-ios', sha256: sha(base), bytes: base.length, signature: sign(base) },
+    { version: '2026.11.29.5', variant: 'darwin-arm64-ios-x1', sha256: sha(line), bytes: line.length, signature: sign(line) },
+  ];
+  const served = service(releases, { '2026.11.29.5/darwin-arm64-ios': base, '2026.11.29.5/darwin-arm64-ios-x1': line });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-fastsim-lines-'));
+  const { dir: kit } = await installFastsim({ ...options(served.fetchImpl, dir), variant: 'darwin-arm64-ios' });
+  return { ...served, kit, line, releases };
+};
+
+test('a host line is fetched from the service as the kit is, checked, and added to the kit without replacing a file of it', async () => {
+  const { asked, fetchImpl, kit } = await lineKit();
+  assert.deepEqual(kitHostLines(kit), ['fastsim-host-x1']);
+  assert.equal(lineOfHost('fastsim-host-x1'), 'x1');
+  assert.equal(lineOfHost('fastsim-host'), undefined);
+  const got = await installHostLine({ cloud: 'https://lynkeus.io', key: 'lk_abc', kit, line: 'x1', fetchImpl, releaseKey: pair.publicKey });
+  assert.equal(got.installed, true);
+  assert.equal(fs.readFileSync(path.join(kit, 'bin', 'fastsim-host-x1'), 'utf8'), 'x1 host');
+  assert.equal(fs.readFileSync(path.join(kit, 'lib', 'libhermes.dylib'), 'utf8'), 'kit lib');
+  assert.equal(fs.readFileSync(path.join(kit, '.lines', 'x1.sha256'), 'utf8').trim(), got.release.sha256);
+  assert.ok(
+    asked.some((a) => a.url.endsWith('/v1/fastsim/releases/2026.11.29.5/darwin-arm64-ios-x1') && a.auth === 'Bearer lk_abc' && a.redirect === 'manual'),
+  );
+  // Once per kit version: asked again, it is kept.
+  const again = await installHostLine({ cloud: 'https://lynkeus.io', key: 'lk_abc', kit, line: 'x1', fetchImpl, releaseKey: pair.publicKey });
+  assert.equal(again.installed, false);
+  assert.equal(asked.filter((a) => a.url.endsWith('-x1')).length, 1);
+});
+
+test('a host line that is damaged, unsigned or not on the service is refused, and nothing is added', async () => {
+  const { kit, line, releases } = await lineKit();
+  const tampered = releases.map((r) => (r.variant.endsWith('-x1') ? { ...r, sha256: '0'.repeat(64) } : r));
+  const damaged = service(tampered, { '2026.11.29.5/darwin-arm64-ios-x1': line });
+  await assert.rejects(
+    installHostLine({ cloud: 'https://lynkeus.io', key: 'k', kit, line: 'x1', fetchImpl: damaged.fetchImpl, releaseKey: pair.publicKey }),
+    /fastsim-host-x1 of Lynkeus FastSim 2026\.11\.29\.5 arrived damaged/,
+  );
+  const other = crypto.generateKeyPairSync('ed25519');
+  const forged = releases.map((r) => (r.variant.endsWith('-x1') ? { ...r, signature: crypto.sign(null, line, other.privateKey).toString('base64') } : r));
+  const unsigned = service(forged, { '2026.11.29.5/darwin-arm64-ios-x1': line });
+  await assert.rejects(
+    installHostLine({ cloud: 'https://lynkeus.io', key: 'k', kit, line: 'x1', fetchImpl: unsigned.fetchImpl, releaseKey: pair.publicKey }),
+    /is not signed by Lynkeus: not installed/,
+  );
+  const none = service(
+    releases.filter((r) => !r.variant.endsWith('-x1')),
+    {},
+  );
+  await assert.rejects(
+    installHostLine({ cloud: 'https://lynkeus.io', key: 'k', kit, line: 'x1', fetchImpl: none.fetchImpl, releaseKey: pair.publicKey }),
+    /no fastsim-host-x1 for Lynkeus FastSim 2026\.11\.29\.5 \(darwin-arm64-ios\) on the service \(fastsim-2026\.11\.29\.5-darwin-arm64-ios-x1\.tar\.gz\)/,
+  );
+  assert.ok(!fs.existsSync(path.join(kit, 'bin', 'fastsim-host-x1')));
+  assert.ok(!fs.existsSync(path.join(kit, '.lines')));
+});
+
+test('a run whose bundle needs a host line the kit lacks fetches it, and offline names the archive to fetch', async () => {
+  const { fetchImpl, kit } = await lineKit();
+  const was = process.env.LYNKEUS_CLOUD_KEY;
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
+  try {
+    const lines: string[] = [];
+    const ctx = { root: kit, attached: true, err: (l: string) => lines.push(l), flags: {} } as never;
+    assert.deepEqual(await ensureHostLine(ctx, { kit, host: 'fastsim-host' }), {});
+    const offline = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    const failed = await ensureHostLine(ctx, { kit, host: 'fastsim-host-x1', fetchImpl: offline, releaseKey: pair.publicKey });
+    assert.ok('failed' in failed);
+    assert.match(
+      failed.failed.text ?? '',
+      /the bundle runs on fastsim-host-x1, which the Lynkeus FastSim in .* lacks, and fetching it failed: fetch failed\. It comes as fastsim-2026\.11\.29\.5-darwin-arm64-ios-x1\.tar\.gz \(with \.sha256 and \.sig\) from lynkeus\.io: `lynkeus fastsim install --line x1`/,
+    );
+    const fetched = await ensureHostLine(ctx, { kit, host: 'fastsim-host-x1', fetchImpl, releaseKey: pair.publicKey });
+    assert.match('fetched' in fetched ? (fetched.fetched ?? '') : '', /fetched it \(fastsim-2026\.11\.29\.5-darwin-arm64-ios-x1\.tar\.gz\)/);
+    // Held now: nothing is asked.
+    assert.deepEqual(await ensureHostLine(ctx, { kit, host: 'fastsim-host-x1', fetchImpl: offline }), {});
+  } finally {
+    if (was === undefined) delete process.env.LYNKEUS_CLOUD_KEY;
+    else process.env.LYNKEUS_CLOUD_KEY = was;
+  }
+});
+
+test('a bundle names its host in its host file, else its bundle.json, else it runs on the kit’s own', async () => {
+  const { bundleHost } = await import('../commands/cases.js');
+  const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-bundle-host-'));
+  assert.equal(bundleHost(bundle), 'fastsim-host');
+  fs.writeFileSync(path.join(bundle, 'bundle.json'), JSON.stringify({ platform: 'ios', host: 'fastsim-host-x1' }));
+  assert.equal(bundleHost(bundle), 'fastsim-host-x1');
+  fs.writeFileSync(path.join(bundle, 'host'), 'fastsim-host\n');
+  assert.equal(bundleHost(bundle), 'fastsim-host');
+  fs.writeFileSync(path.join(bundle, 'host'), '../../bin/sh\n');
+  assert.equal(bundleHost(bundle), 'fastsim-host-x1');
+});
+
+test('an explorer host starts with the launch facts case runs start with, and says what its FastSim cannot apply', async () => {
+  const { explorerLaunch } = await import('../commands/fastsim.js');
+  const config = { launch: { locale: 'es-AR', timeZone: 'America/Argentina/Buenos_Aires' } } as never;
+  const able = explorerLaunch(config, ['launch-locale']);
+  assert.ok(typeof able !== 'string');
+  assert.equal(able.env.LYNKEUS_LOCALE, 'es-AR');
+  assert.equal(able.env.TZ, 'America/Argentina/Buenos_Aires');
+  assert.match(able.note ?? '', /launched as case runs launch: locale es-AR, timeZone America\/Argentina\/Buenos_Aires/);
+  const old = explorerLaunch(config, []);
+  assert.ok(typeof old !== 'string');
+  assert.match(old.note ?? '', /locale not applied/);
+  assert.doesNotMatch(old.note ?? '', /launched as case runs launch: locale/);
+  assert.deepEqual(explorerLaunch({} as never, []), { env: {} });
+  assert.match(explorerLaunch({ launch: { timeZone: 'Mars/Base' } } as never, []) as string, /not an IANA time zone/);
 });

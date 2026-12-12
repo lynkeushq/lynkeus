@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { packageName } from '../config.js';
+import { describeShadow, nativeMockShadows } from './appEnv.js';
 
 // What lynkeus-headless mocks, read out of the installed package when there is one (importing it would pull in
 // React Native); this copy is only right for the version it shipped with.
@@ -47,6 +48,8 @@ type NativeRef = { name: string; file: string; line: number; how: string };
 const SCAN_DIRS = ['app', 'src', 'modules', 'components', 'screens'];
 const SKIP = new Set(['node_modules', '.git', 'ios', 'android', 'lib', 'build', '.lynkeus', '__tests__', '__mocks__']);
 const CODE = /\.[cm]?[jt]sx?$/;
+// A unit test's native module is its own mock's business, not the app's.
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
 const walk = (dir: string, out: string[]): void => {
   let entries: fs.Dirent[];
@@ -60,7 +63,7 @@ const walk = (dir: string, out: string[]): void => {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (!SKIP.has(e.name)) walk(full, out);
-    } else if (CODE.test(e.name)) {
+    } else if (CODE.test(e.name) && !TEST_FILE.test(e.name)) {
       out.push(full);
     }
   }
@@ -164,7 +167,50 @@ const nativeIn = (dir: string): boolean => {
 };
 
 /** How the host answers a native dependency: the same order lynkeus-headless follows. */
-type Answer = { name: string; how: string; empty?: boolean };
+type Answer = { name: string; how: string; empty?: boolean; throws?: boolean };
+
+const NITRO = 'react-native-nitro-modules';
+
+/**
+ * The app's dependencies built on Nitro: each creates its native object as it is imported, through
+ * react-native-nitro-modules, which under jest has no native side and throws "Failed to install Nitro". The empty
+ * answer other native modules get does not reach them.
+ */
+export const nitroPackages = (root: string, deps: string[]): string[] =>
+  deps.filter((name) => {
+    if (name === NITRO) return false;
+    const dir = packageDir(root, name);
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir ?? '', 'package.json'), 'utf8')) as {
+        dependencies?: Record<string, string>;
+        peerDependencies?: Record<string, string>;
+      };
+      return NITRO in { ...manifest.dependencies, ...manifest.peerDependencies };
+    } catch {
+      return false;
+    }
+  });
+
+/**
+ * A mock of react-native-nitro-modules for the headless entry: each hybrid object answers every method with undefined,
+ * as other native modules are answered, and a Nitro view is a plain View. The packages' own JavaScript still runs.
+ */
+const NITRO_MOCK = `jest.mock('react-native-nitro-modules', () => {
+  const hybrid = (name: string) =>
+    new Proxy({ name } as Record<PropertyKey, unknown>, {
+      get: (object, key) => (key in object || typeof key === 'symbol' || key === 'then' ? object[key] : () => undefined),
+    })
+  return {
+    NitroModules: {
+      createHybridObject: hybrid,
+      hasHybridObject: () => true,
+      getAllHybridObjectNames: () => [],
+      box: <T,>(object: T) => ({ unbox: () => object }),
+      updateMemorySize: () => undefined,
+    },
+    getHostComponent: () => require('react-native').View,
+  }
+})`;
 
 // The paths lynkeus-headless looks for a library's own jest mock and setup file at (mocks/shipped.ts).
 const OWN_MOCK = ['jest/mock', 'mock', 'jest'];
@@ -174,12 +220,23 @@ const RUNS_AS_IS = new Set(['react-native-reanimated']);
 
 const nativeAnswers = (root: string, deps: string[], autoMocked: string[], entrySpecs: Set<string>): Answer[] => {
   const jestExpo = resolvesFrom(root, 'jest-expo/package.json');
+  const nitro = new Set([NITRO, ...nitroPackages(root, deps)]);
   const answers: Answer[] = [];
   for (const name of deps) {
     const dir = packageDir(root, name);
     // React Native itself (it has a jest preset) and the agent (the host is the agent's native side) are the host.
     if (!dir || !nativeIn(dir) || fs.existsSync(path.join(dir, 'jest-preset.js')) || name === 'lynkeus-agent') continue;
     if (entrySpecs.has(name)) answers.push({ name, how: 'mocked in the entry' });
+    else if (nitro.has(name) && entrySpecs.has(NITRO)) answers.push({ name, how: `${NITRO} is mocked in the entry` });
+    else if (nitro.has(name))
+      answers.push({
+        name,
+        how:
+          name === NITRO
+            ? 'no native side under jest: Nitro packages throw "Failed to install Nitro"'
+            : 'built on Nitro: throws "Failed to install Nitro" as it is imported',
+        throws: true,
+      });
     else if (autoMocked.includes(name)) answers.push({ name, how: 'Lynkeus default mock' });
     else if (RUNS_AS_IS.has(name)) answers.push({ name, how: 'runs under jest as it is (its babel plugin)' });
     else if (OWN_MOCK.some((sub) => resolvesFrom(root, `${name}/${sub}`))) answers.push({ name, how: 'its own jest mock' });
@@ -187,6 +244,10 @@ const nativeAnswers = (root: string, deps: string[], autoMocked: string[], entry
     else if (jestExpo && fs.existsSync(path.join(dir, 'expo-module.config.json'))) answers.push({ name, how: 'jest-expo' });
     else answers.push({ name, how: 'no mock: what it asks its native side is answered empty by default', empty: true });
   }
+  // Nitro itself only throws for a package that reaches it: with each of those mocked, nothing does.
+  const own = answers.find((a) => a.name === NITRO && a.throws);
+  if (own && !answers.some((a) => a.throws && a.name !== NITRO))
+    Object.assign(own, { how: 'reached only through packages mocked in the entry', throws: false });
   return answers;
 };
 
@@ -252,7 +313,22 @@ const rntlLine = (root: string): string | undefined => {
     : `Testing Library: ${RNTL} ${installed} is outside what lynkeus-headless supports (${range}); install a version in that range.`;
 };
 
-export const doctor = (root: string, entry: string, options: { fix?: boolean } = {}): string[] => {
+/**
+ * The jest config with Lynkeus's packages first in the allow-list of its first transformIgnorePatterns entry
+ * (`node_modules/(?!(react-native|…)/)` becomes `node_modules/(?!lynkeus-[^/]+/|(react-native|…)/)`), or undefined
+ * when it has no such list. The alternative carries its own slash, so it holds whatever follows the list.
+ */
+export const allowLynkeus = (text: string): string | undefined => {
+  const at = text.search(/transformIgnorePatterns/);
+  if (at < 0) return undefined;
+  const list = text.indexOf('(?!', at);
+  // Past the array, the lookahead belongs to something else.
+  const close = /\]\s*[,;}\n]/.exec(text.slice(at));
+  if (list < 0 || (close && list > at + close.index)) return undefined;
+  return `${text.slice(0, list + 3)}lynkeus-[^/]+/|${text.slice(list + 3)}`;
+};
+
+export const doctor = (root: string, entry: string, options: { fix?: boolean; nativeMocks?: Record<string, unknown> } = {}): string[] => {
   let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } = {};
   try {
     pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -272,6 +348,7 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
   const uncovered = refs.filter((r) => !covered(r));
 
   const lines: string[] = [];
+  const changed: string[] = [];
   lines.push(`lynkeus headless doctor — headless readiness for ${packageName(root)}\n`);
 
   const rntl = rntlLine(root);
@@ -281,7 +358,12 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
   const answers = nativeAnswers(root, Object.keys(pkg.dependencies ?? {}), autoMocked, specs);
   lines.push('Native dependencies, and how the host answers each:');
   if (answers.length === 0) lines.push('  (no dependency with native code)');
-  for (const a of answers) lines.push(`  ${a.empty ? '⚠' : '✓'} ${a.name.padEnd(40)} ${a.how}`);
+  for (const a of answers) lines.push(`  ${a.empty || a.throws ? '⚠' : '✓'} ${a.name.padEnd(40)} ${a.how}`);
+  const nitroThrows = answers.filter((a) => a.throws && a.name !== NITRO);
+  if (nitroThrows.length)
+    lines.push(
+      `  ${nitroThrows.map((a) => a.name).join(', ')} ${nitroThrows.length === 1 ? 'is' : 'are'} built on Nitro and stop the app as ${nitroThrows.length === 1 ? 'it is' : 'they are'} imported. \`--fix\` mocks ${NITRO} in ${entry}: every hybrid object answers each method with undefined, and their own JavaScript runs. Mock a package itself where the app needs real answers.`,
+    );
   const empty = answers.filter((a) => a.empty);
   if (empty.length) {
     lines.push(
@@ -314,10 +396,25 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
   if (jestConfig) {
     const text = fs.readFileSync(jestConfig, 'utf8');
     if (/transformIgnorePatterns/.test(text) && !/lynkeus/.test(text)) {
-      lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
-      lines.push("  Add 'lynkeus-[^/]+' next to react-native, or the host stops at \"Unexpected token 'export'\" in lynkeus-agent.");
+      const fixed = options.fix ? allowLynkeus(text) : undefined;
+      if (fixed) {
+        fs.writeFileSync(jestConfig, fixed);
+        changed.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
+      } else {
+        lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
+        lines.push(
+          `  Add 'lynkeus-[^/]+' next to react-native, or the host stops at "Unexpected token 'export'" in lynkeus-agent.${options.fix ? ' --fix found no (?! allow-list to add it to.' : ' `--fix` adds it.'}`,
+        );
+      }
       lines.push('');
     }
+  }
+  const jestText = jestConfig ? fs.readFileSync(jestConfig, 'utf8') : '';
+  const shadows = nativeMockShadows(root, jestText, options.nativeMocks);
+  if (shadows.length) {
+    lines.push("nativeMocks the app's unit-test mocks answer first under jest (FastSim and devices read the values):");
+    for (const s of shadows) lines.push(`  ${s.kind === 'mapper' && !s.real ? '⚠' : '✓'} ${describeShadow(s)}`);
+    lines.push('');
   }
   lines.push("Native modules your app's source references:");
   if (refs.length === 0) {
@@ -336,32 +433,41 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean } =
     for (const r of uncovered) lines.push(`  jest.mock('...${r.name}...', () => ({ /* the methods your app calls */ }))`);
     lines.push('');
     lines.push('(Heuristic: some may be provided by a mocked wrapper or a library. Review.)');
-    if (options.fix) {
-      // `{}` gets past the import; a method the app then calls fails with a name `doctor --explain` understands.
-      const packages = [...new Set(uncovered.map((r) => r.file.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1]).filter((p): p is string => !!p))];
-      const local = uncovered.filter((r) => !r.file.includes('node_modules/'));
-      const block = [
-        '',
-        '// Added by `lynkeus headless doctor --fix`: stubs for native modules nothing covered.',
-        '// Replace {} with the methods the app calls; `lynkeus headless doctor` re-checks.',
-        ...packages.map((p) => `jest.mock('${p}', () => ({}))`),
-        ...local.map((r) => `// TODO ${r.name} (${r.file}:${r.line}, ${r.how}): app-local, mock the module that wraps it`),
-        '',
-      ].join('\n');
-      if (entryHasFile) {
-        const entryPath = path.join(root, entry);
-        const text = fs.readFileSync(entryPath, 'utf8');
-        // Before the App is required, whichever form the entry requires it in.
-        const at = text.search(/^(\/\/ The app's own entry runs|\/\/ Whatever the app's entry|const \{[^}]*\bApp\b[^}]*\} = require|const App = )/m);
-        fs.writeFileSync(entryPath, at >= 0 ? `${text.slice(0, at) + block.trimStart()}\n${text.slice(at)}` : text + block);
-        lines.push(`--fix: wrote ${packages.length} stub(s) and ${local.length} TODO(s) into ${entry}`);
-      } else {
-        lines.push('--fix: no entry to write into; run `lynkeus headless init` first');
-      }
-    }
   } else if (refs.length) {
     lines.push('Every referenced native module appears covered. ✓');
   }
 
+  const nitroStub = nitroThrows.length > 0;
+  if (options.fix && (uncovered.length || nitroStub)) {
+    // `{}` gets past the import; a method the app then calls fails with a name `doctor --explain` understands.
+    const packages = [...new Set(uncovered.map((r) => r.file.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1]).filter((p): p is string => !!p))];
+    const local = uncovered.filter((r) => !r.file.includes('node_modules/'));
+    const block = [
+      '',
+      '// Added by `lynkeus headless doctor --fix`: stubs for native modules nothing covered.',
+      '// Replace {} with the methods the app calls; `lynkeus headless doctor` re-checks.',
+      ...(nitroStub ? [`// ${nitroThrows.map((a) => a.name).join(', ')}: built on Nitro, whose native side jest lacks.`, NITRO_MOCK] : []),
+      ...packages.map((p) => `jest.mock('${p}', () => ({}))`),
+      ...local.map((r) => `// TODO ${r.name} (${r.file}:${r.line}, ${r.how}): app-local, mock the module that wraps it`),
+      '',
+    ].join('\n');
+    if (entryHasFile) {
+      const entryPath = path.join(root, entry);
+      const text = fs.readFileSync(entryPath, 'utf8');
+      // Before the App is required, whichever form the entry requires it in.
+      const at = text.search(/^(\/\/ The app's own entry runs|\/\/ Whatever the app's entry|const \{[^}]*\bApp\b[^}]*\} = require|const App = )/m);
+      fs.writeFileSync(entryPath, at >= 0 ? `${text.slice(0, at) + block.trimStart()}\n${text.slice(at)}` : text + block);
+      const stubs = packages.length + (nitroStub ? 1 : 0);
+      changed.push(
+        `--fix: wrote ${stubs} stub(s)${nitroStub ? ` (${NITRO}, for ${nitroThrows.map((a) => a.name).join(', ')})` : ''} and ${local.length} TODO(s) into ${entry}`,
+      );
+    } else {
+      lines.push('--fix: no entry to write into; run `lynkeus headless init` first');
+    }
+  }
+
+  // What --fix changed, without the report it read before changing it (that report is the one a run without --fix
+  // printed, and it no longer holds); what is left is the next run's to say.
+  if (changed.length) return [lines[0]!, ...changed, '', '`lynkeus headless doctor` (headless_doctor) says what is left.'];
   return lines;
 };

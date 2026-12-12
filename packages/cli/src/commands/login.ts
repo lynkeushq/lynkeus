@@ -25,6 +25,10 @@ export type Credential = {
 export const DEFAULT_CLOUD = 'https://lynkeus.io';
 const SCOPE = 'fastsim:download';
 const REFRESH_MARGIN_MS = 60_000;
+// A renewal is two requests; both are cut off well before another process may take the lock over as stale.
+const LOCK_STALE_MS = 30_000;
+const RENEW_TIMEOUT_MS = 15_000;
+const LOCK_WAIT_MS = 45_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 
 export const cloudUrl = (flag: unknown): string => serviceBase(typeof flag === 'string' ? flag : (process.env.LYNKEUS_REPORTS_URL ?? DEFAULT_CLOUD));
@@ -53,6 +57,17 @@ const writeAll = (all: Record<string, Credential>): void => {
 
 export const savedLogin = (cloud: string): Credential | undefined => readAll()[serviceBase(cloud)];
 
+/**
+ * Where Lynkeus FastSim is downloaded and granted from: `--cloud`, else the service signed in to (lynkeus.io, or the
+ * one other sign-in there is). Never the reports service as such: a team that sends its reports elsewhere keeps
+ * FastSim.
+ */
+export const fastsimCloud = (flag: unknown): string => {
+  if (typeof flag === 'string') return serviceBase(flag);
+  const saved = Object.keys(readAll());
+  return saved.includes(serviceBase(DEFAULT_CLOUD)) || saved.length !== 1 ? serviceBase(DEFAULT_CLOUD) : saved[0]!;
+};
+
 export const saveLogin = (credential: Credential): void => writeAll({ ...readAll(), [serviceBase(credential.cloud)]: credential });
 
 export const removeLogin = (cloud: string): boolean => {
@@ -64,13 +79,89 @@ export const removeLogin = (cloud: string): boolean => {
   return true;
 };
 
+type LockOwner = { pid: number; host: string; nonce: string };
+
+const isStale = (lock: string, raw: string): boolean => {
+  try {
+    if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) return true;
+  } catch {
+    return false;
+  }
+  let owner: Partial<LockOwner>;
+  try {
+    owner = JSON.parse(raw) as Partial<LockOwner>;
+  } catch {
+    // A lock being written right now reads empty; the age check above catches one that stays broken.
+    return false;
+  }
+  if (owner.host !== os.hostname() || typeof owner.pid !== 'number') return false;
+  try {
+    process.kill(owner.pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+};
+
+/**
+ * Runs `work` holding an exclusive lock next to credentials.json, so two processes (an MCP server and a terminal, two
+ * terminals) never renew the same refresh token: the service rotates it and ends the whole sign-in when a used one comes
+ * back. A lock whose owner died on this machine, or older than LOCK_STALE_MS, is taken over.
+ */
+export const withCredentialsLock = async <T>(work: () => Promise<T> | T): Promise<T> => {
+  const file = credentialsPath();
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const me: LockOwner = { pid: process.pid, host: os.hostname(), nonce: crypto.randomBytes(8).toString('hex') };
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.writeFileSync(lock, JSON.stringify(me), { flag: 'wx', mode: 0o600 });
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    let raw = '';
+    try {
+      raw = fs.readFileSync(lock, 'utf8');
+    } catch {
+      continue;
+    }
+    if (isStale(lock, raw)) {
+      // Removed only if it is still the lock judged stale, so a lock another process just took over is left alone.
+      try {
+        if (fs.readFileSync(lock, 'utf8') === raw) fs.unlinkSync(lock);
+      } catch {}
+      continue;
+    }
+    if (Date.now() > deadline) throw new Error(`another lynkeus process holds ${lock}; try again, or delete that file if no lynkeus is running`);
+    await new Promise((resolve) => setTimeout(resolve, 25 + Math.random() * 50));
+  }
+  try {
+    return await work();
+  } finally {
+    try {
+      if (fs.readFileSync(lock, 'utf8') === JSON.stringify(me)) fs.unlinkSync(lock);
+    } catch {}
+  }
+};
+
 type Fetch = typeof fetch;
+
+class OAuthError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
 
 const oauthError = async (response: Response, doing: string): Promise<Error> => {
   if (response.status >= 300 && response.status < 400) return new Error(`${doing}: the service answered a redirect, which is not followed`);
   const body = (await response.json().catch(() => undefined)) as { error?: unknown; error_description?: unknown } | undefined;
   const reason = [body?.error, body?.error_description].filter((v) => typeof v === 'string').join(': ') || `HTTP ${response.status}`;
-  return new Error(`${doing}: ${reason}`);
+  return new OAuthError(`${doing}: ${reason}`, typeof body?.error === 'string' ? body.error : undefined);
 };
 
 // Endpoints the service names get the same checks as its own address, and stay on its origin so a code or a
@@ -82,10 +173,11 @@ const endpoint = (cloud: string, value: unknown, name: string): string => {
   return url;
 };
 
-const tokenRequest = async (tokenEndpoint: string, params: Record<string, string>, doing: string, fetchImpl: Fetch) => {
+const tokenRequest = async (tokenEndpoint: string, params: Record<string, string>, doing: string, fetchImpl: Fetch, signal?: AbortSignal) => {
   const response = await fetchImpl(tokenEndpoint, {
     method: 'POST',
     redirect: 'manual',
+    signal,
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
     body: new URLSearchParams(params).toString(),
   });
@@ -106,8 +198,8 @@ const tokenRequest = async (tokenEndpoint: string, params: Record<string, string
   };
 };
 
-const metadata = async (cloud: string, fetchImpl: Fetch) => {
-  const response = await fetchImpl(`${cloud}/.well-known/oauth-authorization-server`, { redirect: 'manual', headers: { accept: 'application/json' } });
+const metadata = async (cloud: string, fetchImpl: Fetch, signal?: AbortSignal) => {
+  const response = await fetchImpl(`${cloud}/.well-known/oauth-authorization-server`, { redirect: 'manual', signal, headers: { accept: 'application/json' } });
   if (!response.ok) throw await oauthError(response, 'cannot read the sign-in metadata (is this service new enough?)');
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   return {
@@ -241,7 +333,7 @@ export const login = async (o: LoginOptions): Promise<Credential> => {
       fetchImpl,
     ).catch((error: Error) => fail(failureReason.exchange(new URL(cloud).host, shortReason(error)), error));
     const credential: Credential = { cloud, clientId, ...tokens };
-    saveLogin(credential);
+    await withCredentialsLock(() => saveLogin(credential));
     answer(signedInPage({ command, cloud, organization: tokens.organization?.name, email: tokens.account?.email }));
     return credential;
   } finally {
@@ -250,32 +342,53 @@ export const login = async (o: LoginOptions): Promise<Credential> => {
   }
 };
 
-/** A bearer token from the saved sign-in for this cloud, refreshed first when it expires within a minute. */
+const fresh = (credential: Credential) => credential.expiresAt - Date.now() > REFRESH_MARGIN_MS;
+
+/**
+ * A bearer token from the saved sign-in for this cloud, refreshed first when it expires within a minute. The renewal
+ * holds the credentials lock and reads the file again under it, so a process that waited while another renewed uses
+ * the new tokens instead of presenting the used refresh token.
+ */
 export const signedInToken = async (cloud: string, fetchImpl: Fetch = fetch): Promise<string | undefined> => {
-  const saved = savedLogin(cloud);
-  if (!saved) return undefined;
-  if (saved.expiresAt - Date.now() > REFRESH_MARGIN_MS) return saved.accessToken;
-  if (!saved.refreshToken) throw new Error('your sign-in expired: run lynkeus login again');
-  const meta = await metadata(serviceBase(cloud), fetchImpl);
-  const fresh = await tokenRequest(
-    meta.token,
-    { grant_type: 'refresh_token', refresh_token: saved.refreshToken, client_id: saved.clientId },
-    'your sign-in could not be renewed; run lynkeus login again',
-    fetchImpl,
-  );
-  saveLogin({ ...saved, ...fresh, refreshToken: fresh.refreshToken ?? saved.refreshToken });
-  return fresh.accessToken;
+  const first = savedLogin(cloud);
+  if (!first) return undefined;
+  if (fresh(first)) return first.accessToken;
+  return withCredentialsLock(async () => {
+    const saved = savedLogin(cloud);
+    if (!saved) return undefined;
+    if (fresh(saved)) return saved.accessToken;
+    if (!saved.refreshToken) throw new Error('your sign-in expired: run lynkeus login again');
+    const signal = AbortSignal.timeout(RENEW_TIMEOUT_MS);
+    const meta = await metadata(serviceBase(cloud), fetchImpl, signal);
+    let renewed: Awaited<ReturnType<typeof tokenRequest>>;
+    try {
+      renewed = await tokenRequest(
+        meta.token,
+        { grant_type: 'refresh_token', refresh_token: saved.refreshToken, client_id: saved.clientId },
+        'your sign-in could not be renewed; run lynkeus login again',
+        fetchImpl,
+        signal,
+      );
+    } catch (error) {
+      // A process that does not take the lock (an older lynkeus) may have renewed meanwhile and made ours the used token.
+      const now = savedLogin(cloud);
+      if (error instanceof OAuthError && error.code === 'invalid_grant' && now && now.refreshToken !== saved.refreshToken && fresh(now)) return now.accessToken;
+      throw error;
+    }
+    saveLogin({ ...saved, ...renewed, refreshToken: renewed.refreshToken ?? saved.refreshToken });
+    return renewed.accessToken;
+  });
 };
 
 export const loginCommands = [
   define({
     name: 'login',
     group: 'runs',
-    summary: 'Sign in to lynkeus.io in a browser, so a member with a Lynkeus FastSim seat can download it without a key',
+    summary: 'Sign in to lynkeus.io in a browser, so this machine can use Lynkeus services without a key',
     details:
-      'Opens the sign-in page of the reports service (LYNKEUS_REPORTS_URL, https://lynkeus.io by default) in your browser, where you sign in and pick the organization. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.',
+      'Opens the sign-in page of lynkeus.io (--cloud names another; LYNKEUS_REPORTS_URL, which says where reports go, does not) in your browser, where you sign in and pick the organization. The sign-in is for that organization only: to use another, run lynkeus login again and pick it. A short-lived listener on 127.0.0.1 receives the answer, once, for at most 15 minutes; the sign-in uses PKCE, and the CLI registers itself with the service for each login. The tokens are saved in ~/.config/lynkeus/credentials.json (XDG_CONFIG_HOME moves it; the file is readable only by you), one entry per service address. `lynkeus fastsim install` uses them when LYNKEUS_CLOUD_KEY is not set, and renews them as they expire. lynkeus logout removes them. Exit code 1 when the sign-in fails or is refused.',
     flags: {
-      cloud: { type: 'string', help: 'service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io)', value: 'url' },
+      cloud: { type: 'string', help: 'service URL (default https://lynkeus.io)', value: 'url' },
       'no-browser': { type: 'boolean', help: 'print the sign-in address instead of opening it' },
     },
     needs: 'nothing',
@@ -283,7 +396,7 @@ export const loginCommands = [
     mcp: false,
     run: async (ctx) => {
       try {
-        const cloud = cloudUrl(ctx.flags.cloud);
+        const cloud = serviceBase(typeof ctx.flags.cloud === 'string' ? ctx.flags.cloud : DEFAULT_CLOUD);
         const credential = await login({ cloud, open: ctx.flags['no-browser'] ? undefined : openInBrowser, tell: ctx.err, command: 'lynkeus login' });
         const who = credential.account && credential.organization ? ` as ${credential.account.email} in ${credential.organization.name}` : '';
         return {
@@ -308,14 +421,14 @@ export const loginCommands = [
     summary: 'Remove the saved sign-in for a lynkeus.io service from this machine',
     details:
       "Deletes that service's entry from ~/.config/lynkeus/credentials.json. The sign-in stays valid on the service until it expires; an owner can end it there.",
-    flags: { cloud: { type: 'string', help: 'service URL (default LYNKEUS_REPORTS_URL or https://lynkeus.io)', value: 'url' } },
+    flags: { cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' } },
     needs: 'nothing',
     session: false,
     mcp: false,
     run: async (ctx) => {
       try {
-        const cloud = cloudUrl(ctx.flags.cloud);
-        return removeLogin(cloud)
+        const cloud = fastsimCloud(ctx.flags.cloud);
+        return (await withCredentialsLock(() => removeLogin(cloud)))
           ? { text: `signed out of ${cloud}`, json: { cloud, removed: true } }
           : { text: `no sign-in saved for ${cloud}`, json: { cloud, removed: false } };
       } catch (error) {

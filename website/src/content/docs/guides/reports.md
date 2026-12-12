@@ -5,7 +5,7 @@ description: Keep a run as a directory with screenshots and video, and push it t
 
 A terminal summary is enough while you write a test. A team needs more: what each step looked like, which step failed and why, and a link to send. A **report** is one run of your cases kept in that form.
 
-There are two parts. The open-source CLI writes a run to a directory on your machine. The hosted service at [lynkeus.io](https://lynkeus.io) turns that directory into a page anyone with the link can open. The first part works on its own. The second is the paid service, which has a free plan.
+There are two parts. The open-source CLI writes a run to a directory on your machine. The hosted service at [lynkeus.io](https://lynkeus.io) turns that directory into a page anyone with the link can open. The first part works on its own. The second is an optional hosted service; see the plans at https://lynkeus.io/pricing.
 
 ## Before you start
 
@@ -38,10 +38,12 @@ run/
 
 Each screenshot has a `.json` file beside it with the screen's structure at that moment. The frames are AVIF by default and PNG with `--frames png`.
 
+A run with `--out` keeps a picture of the screen at each step that fails, `--screenshots` or not, taken before the teardown changes the screen. The headless host draws no screen, so a failed step there says so instead.
+
 Add `--video` to film each case, where the host can film. Each step then records the second of the video at which it began. `--video-fps <n>` sets the frame rate (30 by default), and `--video-scale <n>` the pixels per point where the host lets you choose.
 
 :::note
-`--video` films a case only where the host offers a `record` command, which the host names in `hello` (`lynkeus hello` lists it). The built-in headless host draws nothing, and a simulator or emulator session offers no such command, so on those a run keeps its screenshots and has no video. The flag is not an error there: the case runs and is not filmed.
+`--video` films a case where the host can: a host that offers a `record` command, which it names in `hello` (`lynkeus hello` lists it), an iOS Simulator (`xcrun simctl io recordVideo`), or an Android emulator or phone (`adb shell screenrecord`). The built-in headless host draws nothing, so a run there has no video. The flag is not an error there: the case runs and is not filmed.
 :::
 
 ## Step 2: Read the run directory
@@ -63,7 +65,7 @@ You do not need the hosted service to use a run. The directory is a documented f
 }
 ```
 
-`native` says whether the app ran on a device or simulator (`true`) or was hosted without one. `git` is present when the run was made from a git checkout. `launch` is present when the run pinned a seed, locale, time zone or epoch (see [Launch facts](/reference/cli/#launch-facts)); `launch.unsupported` lists the ones the host could not apply. `totals` counts each case by its last attempt.
+`target` says where the app ran: `ios` (a Simulator or iPhone), `android` (an emulator or phone), `fastsim-ios`, `fastsim-android` or `headless`. A report shows it, and the hosted service compares runs, ranks flaky cases and lists a case's history per target, so a case that fails on FastSim and passes on a Simulator is not taken for a regression or a flake. `native` says whether the app ran on a device or simulator (`true`) or was hosted without one. `git` is present when the run was made from a git checkout. `launch` is present when the run pinned a seed, locale, time zone or epoch (see [Launch facts](/reference/cli/#launch-facts)); `launch.unsupported` lists the ones the host could not apply. `totals` counts each case by its last attempt.
 
 Each line of `cases.jsonl` is one attempt of one case. It carries the case's `id`, `title`, `description` and `file`, the `attempt` (1, or 2 for the second chance), the `result`, when it started, how long it took, and its `steps`.
 
@@ -76,9 +78,11 @@ Each step says:
 | `heading` | The numbered section of the case the step is in, such as `3 A wrong PIN`. A step of `setup`, or one before the first numbered comment, has none. See [Sections](/reference/case-format/#sections). |
 | `status` | `passed`, `failed`, `skipped` or `unsupported` |
 | `ms` | How long it took |
+| `phases` | Where that time went, in ms, for the phases it spent time in: `marks` (where the trace and requests stood before it acted), `target` (waiting for its target to be listed, clear and enabled, a scroll to it included), `action` (the command itself, with the agent's wait for the target to hold still), `settle` (the app going quiet after it), `wait` (an `app.wait`, or the route a nav leads to), `look` (an `app.see`), `events` (reading the app's analytics) and `relaunch` (an `app.relaunch`, until the app is back). A macro's steps add up under the step that runs it. `other` is what is left of `ms`, the runner's own work between them (reading the screen, the trace, a frame), so the phases add up to `ms`. The run's console writes them out after a step that took 500 ms or more, and the report shows them on hover over a step's time (written beside it from 500 ms). |
 | `error` | Why it failed, when it did |
 | `events` | The analytics events the app sent while it ran |
-| `screenshot` | The frame after it, relative to the run directory |
+| `screenshot` | The frame after it, relative to the run directory. A failed step has one even without `--screenshots`, where the host can take it |
+| `noShot` | On a step that should have a frame and has none, why: a failed step (such as `the headless host draws no screen`), or any step of a run with `--screenshots` the host left without one. The run warns `no frame at step(s) …` and `evidence` lists it |
 | `videoS` | The second of the video at which it began |
 | `backend` | What the backend did for it, with `--traces` |
 | `requests` | The requests the app sent while it ran, with their headers and bodies. A request that one of the case's mocks answered carries `mocked: true`. |
@@ -95,23 +99,65 @@ The TypeScript types are `RunManifest`, `RunCase`, `RunStep` and `RunEvent` in t
 
 `progress.ndjson` is not part of the schema. It is one JSON event per line, written while the run goes on, and `lynkeus case status <dir>` reads it. See [Watch a long run](#watch-a-long-run).
 
-## Step 3: Get a key for the hosted service
+## Open the run as a page, offline
 
-1. Sign in at lynkeus.io with Google or GitHub. You get an organization of your own, or join the one that invited you.
-2. Under **API keys**, create a key. It is shown once.
-3. Export the key. The CLI talks to `https://lynkeus.io` unless `LYNKEUS_REPORTS_URL` names another service:
+Every run written with `--out` ends with a page beside it, `report.html`:
+
+```text
+run kept in /path/to/app/run
+report: /path/to/app/run/report.html (open it in a browser, offline)
+```
+
+Open it in any browser, with no network and no account. It shows each case by its last attempt, and earlier attempts are named. You see its steps under their sections with the frame after each step, and why a failed case failed. With `--video`, the film plays from any step at the press of a button. Each step lists the requests it sent, with their bodies, and its events, logs and backend spans. The frames and the film stay as files in the folder, so share the folder, for example as a CI artifact or a zip.
+
+To write the page again, or to write it for a run made by an older version:
 
 ```bash
-export LYNKEUS_REPORTS_KEY=lk_…
+npx lynkeus report html run
+npx lynkeus report html run --embed
 ```
+
+`--embed` puts the frames inside the page exactly as stored (AVIF or PNG, never re-encoded) and leaves the film as a file beside it, so send the folder if you want the film. `--embed-film` inlines the film too, which makes the page much larger. The command prints the size and warns above 10 MB. Over MCP the tool is `report_html`.
+
+## Step 3: Set up reports and give Lynkeus a key
+
+```bash
+npx lynkeus reports setup
+```
+
+It writes `report` in `lynkeus.config.json`, makes an empty key file, `.lynkeus/reports.env`, that git ignores, and says what is left for you:
+
+1. Sign in at [lynkeus.io](https://lynkeus.io/#keys) with Google or GitHub. You get an organization of your own, or join the one that invited you.
+2. Under **API keys**, create a key (an owner of the organization does). It is shown once.
+3. Paste it after `LYNKEUS_REPORTS_KEY=` in `.lynkeus/reports.env` and save.
+
+`LYNKEUS_REPORTS_KEY` in the environment wins over the file, which is how CI gets it from its secrets. The CLI talks to `https://lynkeus.io` unless `LYNKEUS_REPORTS_URL` names another service.
+
+`npx lynkeus status` then says whether the key works, and why reports would not work: no key, a key the service refuses, or the organization's plan not taking another project. It never prints the key.
+
+### What `report` sets
+
+```json title="lynkeus.config.json"
+{
+  "report": { "project": "shop", "push": { "caseRun": false, "evidence": true, "ci": true } }
+}
+```
+
+`project` is the project the runs are filed under (the app folder's name without it). `push` says which runs upload by themselves: `case run`, `evidence` and `lynkeus ci`. `reports setup` turns on `evidence` and `ci` and leaves `case run` off, since writing a case runs it many times and you rarely want those runs uploaded. `--push-on case-run,evidence,ci` (or `none`) chooses, and `--project` names the project. For one run, `--push` uploads and `--no-push` does not.
+
+### With an AI agent
+
+An agent connected over MCP does the same with the `reports` tool: `setup`, then `list`, `history`, `flaky` and `push`. The key never passes through it: no argument takes it, nothing prints it, and the server's instructions tell the agent not to open the key file. You paste the key yourself.
 
 ## Step 4: Push the run
 
-Add `--push` to upload the run when it ends:
+A run that `report.push` covers uploads on its own. For any other, add `--push`:
 
 ```bash
 npx lynkeus case run --out run --screenshots --push
 ```
+
+A case run that uploads by itself and was given no `--out` keeps its folder under `.lynkeus/runs/push/`.
 
 The report is made when the run starts and fills case by case, so its address works from the first case. It is printed as soon as the run has it:
 
@@ -122,12 +168,11 @@ report: https://lynkeus.io/r/… (it fills as the cases run)
 If the service cannot make the report ahead (a reports service older than this CLI), or a send fails along the way, the whole run is uploaded when it ends, as before. You should see the report's address again at the end of the summary:
 
 ```text
-11/12 passed
-report: https://lynkeus.io/r/…
+11/12 passed · report: https://lynkeus.io/r/…
 newly failing (1): checkout-declined-card
 ```
 
-The lines after the address compare this run to the one before it: `newly failing (n): …` and `fixed since the run before (n): …`. They appear only when there is something to say.
+The lines after it compare this run to the one before it: `newly failing (n): …` and `fixed since the run before (n): …`. They appear only when there is something to say. A case counts as fixed only when this run ran it and it passed. One that failed before and was left out of this run (a run of a few files, or one its budget stopped) is listed apart as `failed the run before, not run in this one (n): …`.
 
 A run you already have on disk goes up with `report push`:
 
@@ -135,18 +180,25 @@ A run you already have on disk goes up with `report push`:
 npx lynkeus report push run --project myapp
 ```
 
-`--project <name>` is the project the run is filed under. It defaults to the name of the app's folder.
+`--project <name>` is the project the run is filed under. It defaults to `report.project`, then to the name of the app's folder.
 
 The upload is strict about where it goes and what it reads. The service address must be HTTPS (a loopback address is allowed for a service on your own machine) and carry no credentials, and no redirect is followed, so your key only ever goes to the address you set. A symlink in the run folder, or a hard link to a file outside it, is refused instead of its target being sent.
 
-`--push` checks for the key before the run starts, so a missing key stops the command at once instead of after every case has run. If the upload itself fails, the run still counts: the summary says `the report was not uploaded: …` and the exit code reflects the cases.
+An upload never decides how the run went. Without a usable key the run says so before it starts and runs all the same. Whether the key was missing or the upload failed, the results and the exit code are the cases' own, the count line ends with `⚠ report not uploaded`, and a line says why and how to try again:
+
+```text
+11/12 passed · ⚠ report not uploaded
+⚠ the report was not uploaded: creating the run: the service refused the key (revoked or mistyped). The results above stand; retry with `lynkeus report push /path/to/run`
+```
+
+A file the service does not take (a kind or size it refuses) is left out and named; the rest of the run goes up. Pushing a folder again (after an upload that stopped halfway, or one `evidence` already pushed) goes on with the same report instead of making another one.
 
 After a push the output ends with a line such as `run folder: 48 MB on disk` and the `report prune` command that frees old ones. What happens to the run folder afterward is up to `report.afterPush` in `lynkeus.config.json`: `"keep"` (the default) leaves it, `"delete"` removes it once the service took every file. `npx lynkeus report prune <dir> --older 7d` deletes old run folders either way.
 
 ## What the hosted report shows
 
 - Each case, with its steps and how each one ended.
-- The screenshot after each step, and the video in step with the steps where one was recorded. Since 0.5.0 a host that can (Lynkeus FastSim on a Mac) writes the screenshots as AVIF, about a fifth of a PNG's size; a simulator's or an emulator's PNG is encoded to AVIF by the CLI, about 4 % of its bytes; `--frames png` keeps PNG, for frames you compare pixel for pixel.
+- The screenshot after each step, and the video in step with the steps where one was recorded. Since 0.5.0 a host that can (Lynkeus FastSim) writes the screenshots as AVIF, about a fifth of a PNG's size; a simulator's or an emulator's PNG is encoded to AVIF by the CLI, about 4 % of its bytes; `--frames png` keeps PNG, for frames you compare pixel for pixel.
 - What the case is about: its `description`, `why`, `given`, `ticket` and `expected`.
 - The analytics events each step sent, with the service they went to (over 40 services: Mixpanel, Amplitude, Segment, PostHog, RudderStack, Firebase and Google Analytics, Meta, TikTok, AppsFlyer, Adjust, Branch, Braze, Iterable, Customer.io, MoEngage, OneSignal, Intercom, Sentry, Datadog, New Relic, Bugsnag, Embrace, Instabug, FullStory, LogRocket, Smartlook, Hotjar, Heap, Pendo, mParticle, Statsig, LaunchDarkly and others). See [Analytics events](/guides/analytics-events/).
 - The requests each step sent, with their headers and bodies, and what came back. Secrets in them (passwords, codes, tokens, card numbers, `Authorization` and cookies) are replaced by `…`, and a body is cut at 16 KB. Since 0.5.0, for any run made with `--out`.
@@ -171,12 +223,25 @@ The report's address contains a token of its own that cannot be guessed. Anyone 
 ```bash
 npx lynkeus report list                              # the organization's latest reports
 npx lynkeus report history checkout-declined-card    # how one case came out, run by run
-npx lynkeus report flakes --project myapp            # cases that do not always pass at the first try (Team)
+npx lynkeus report flakes --project myapp            # cases that do not always pass at the first try
 ```
 
-`report list` prints one line per run: when it started, its project and platform, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100).
+`report list` prints one line per run (and under it, the passing cases whose [events stopped being sent](/guides/analytics-events/#when-an-event-stops-being-sent) or met new errors): when it started, its project and target, how many cases passed, and the report's address. `--limit <n>` sets how many (20 by default, at most 100), and `--project <name>` lists one project's.
 
 `report history` and `report flakes` are explained in [Flaky tests](/guides/flaky-tests/).
+
+### Trends, in numbers
+
+The service also answers trends over your runs, computed from what each run already sent: how many cases passed at the first try per day or per run, how long each case takes (p50 and p95, and how that moved), how many cases were flaky each week, and which passing cases stopped sending analytics events or met new errors and in which commit. `lynkeus cloud` asks for them with the project's key, so an agent that uses Lynkeus's MCP needs nothing else:
+
+```bash
+npx lynkeus cloud                                                  # what the service offers, with each tool's arguments
+npx lynkeus cloud pass_rate_trend --args '{"by":"run","target":"ios"}'
+npx lynkeus cloud case_durations --args '{"branch":"main"}'
+npx lynkeus cloud usage
+```
+
+Each tool takes `project` (this one by default; `"project": ""` for the whole organization), `target`, `branch` and how far back (`days`, `runs`). Answers are one line of JSON. A tool the service adds shows up in the list with no new CLI. Over MCP it is the `cloud` tool.
 
 ## Watch a long run
 
@@ -204,30 +269,13 @@ The time left comes from how long each case took when it last passed, else from 
 
 ## Plans and retention
 
-| | Free | Team |
-|---|---|---|
-| Projects | 1 | Unlimited |
-| History kept | 7 days | 90 days |
-| Screenshot per step | Yes | Yes |
-| Video | No | Yes |
-| Events per step | Yes | Yes |
-| Flaky-test trends | No | Yes |
-
-Each day, a scheduled job deletes the runs that are older than their plan keeps, with their files.
-
-On the Free plan a video is refused at upload. The rest of the run is kept, and the command says which files were left out:
+How long runs are kept, and which files a plan keeps, depends on your organization's plan; see the plans at https://lynkeus.io/pricing. A scheduled job deletes the runs older than the plan keeps, with their files. A file the plan does not keep is refused at upload; the rest of the run is kept, and the command says which files were left out:
 
 ```text
 report: https://lynkeus.io/r/… (not kept on this plan: login/video.mp4)
 ```
 
-See your plan, or change it:
-
-```bash
-npx lynkeus report plan             # the organization's plan and what it keeps
-npx lynkeus report plan --upgrade   # prints the Stripe checkout address for Team
-npx lynkeus report plan --manage    # prints the Stripe portal: card, invoices, canceling
-```
+`npx lynkeus report plan` shows the organization's plan.
 
 ## How it works
 
@@ -241,13 +289,19 @@ The run directory is the only thing the service reads. It does not connect to yo
 
 **`--push uploads the run directory: add --out <dir>`.** Same cause.
 
-**`set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service`.** The key is not set in this shell.
+**`set LYNKEUS_REPORTS_KEY to an API key of your organization …, or run `lynkeus reports setup` for a key file`.** No key in the environment and no key file. Run `reports setup`, or export the variable.
+
+**`no reports key: … the person pastes one after LYNKEUS_REPORTS_KEY= in …`.** The key file is there and still empty.
+
+**`the service refused the key (revoked or mistyped)`.** Make a new key under API keys and paste it over the old one.
 
 **``run: no cases.jsonl; pass the directory `case run --out` wrote``.** `report push` was given a directory that is not a run.
 
 **The run has no screenshots.** The host takes none. The headless host renders nothing to capture; use a simulator or an emulator for runs that need pictures.
 
-**The run has no video.** A case is filmed only where the host offers a `record` command; run `npx lynkeus hello` and look for `record` among its `commands`. The built-in headless host and a simulator or emulator session offer none, so a run there keeps its screenshots and no video. The case does not fail because of it, and the run ends with a warning that `--video` kept no film. A host on another machine (FastSim in a Linux VM or on a server) films there, and the CLI reads the film from it at the end of each case.
+**The run has no video.** A case is filmed by a host that offers a `record` command (run `npx lynkeus hello` and look for `record` among its `commands`), as Lynkeus FastSim does. On a Simulator it is filmed with `xcrun simctl io recordVideo`. On an emulator or Android phone it is filmed with `adb shell screenrecord`, in segments of up to 3 minutes (its limit) joined with `ffmpeg` when it is installed. The built-in headless host draws nothing, so a run there keeps no video. The case does not fail because of it, and the run ends with a warning that `--video` kept no film. A host on another machine films there, and the CLI reads the film from it at the end of each case.
+
+**`no film: the file is empty: the recorder never finished it`** (or **`has no index (moov)`**). A recorder ran but left nothing a player can open. Lynkeus checks every film before it keeps it: the file must have its index and a length. A film that fails the check is deleted, along with what the recorder left beside it (`video.mp4.sb-…`). The case's warnings say why, the run ends with `⚠ --video: N of M case(s) have no film that plays`, and `evidence` answers `⚠ film missing for …` and fails. A FastSim host started again for an `app.relaunch` finishes the film so far before it stops, and the new host starts filming again. When that happens after the first step, the film before the relaunch is kept as `video.1.mp4`, and the case says at which step `video.mp4` begins.
 
 ## Next steps
 

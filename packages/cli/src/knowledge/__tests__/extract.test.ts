@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Project } from 'ts-morph';
 
-import { collectImports, screenDeclarations } from '../extract.js';
+import { collectImports, collectNavigationEdges, screenDeclarations } from '../extract.js';
 
 const file = (code: string) => new Project({ useInMemoryFileSystem: true }).createSourceFile('Nav.tsx', code);
 
@@ -12,7 +12,7 @@ test('JSX screens are found', () => {
     const Nav = () => <Stack.Navigator><Stack.Screen name="A.Main" component={AMain} /></Stack.Navigator>
   `),
   );
-  assert.deepEqual(decls, [{ route: 'A.Main', component: 'AMain' }]);
+  assert.deepEqual(decls, [{ route: 'A.Main', component: 'AMain', declaredBy: 'Nav' }]);
 });
 
 test('static-config screens are found, with quoted and bare keys', () => {
@@ -25,8 +25,8 @@ test('static-config screens are found, with quoted and bare keys', () => {
   `),
   );
   assert.deepEqual(decls, [
-    { route: 'Settings.Notifications', component: 'SettingsNotifications' },
-    { route: 'Settings', component: 'SettingsMain' },
+    { route: 'Settings.Notifications', component: 'SettingsNotifications', declaredBy: 'Tabs', byNavigator: true },
+    { route: 'Settings', component: 'SettingsMain', declaredBy: 'Tabs', byNavigator: true },
   ]);
 });
 
@@ -45,7 +45,7 @@ test('an object with a screen key inside a spread still counts', () => {
     const tabs = { ...(hide ? {} : { 'Settings.Main': { screen: SettingsMain } }) }
   `),
   );
-  assert.deepEqual(decls, [{ route: 'Settings.Main', component: 'SettingsMain' }]);
+  assert.deepEqual(decls, [{ route: 'Settings.Main', component: 'SettingsMain', declaredBy: 'tabs' }]);
 });
 
 test('navigate params that name a screen are not declarations', () => {
@@ -107,4 +107,154 @@ test('navigators are found by what they declare, in any folder, and tests are le
   const graph = extractScreenGraph({ root });
   assert.deepEqual(Object.keys(graph.screens), ['Login']);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a navigation in a named function handler is traced to the control that calls it', () => {
+  const source = new Project({ useInMemoryFileSystem: true }).createSourceFile(
+    'Welcome.tsx',
+    `export function Welcome({ navigation }) {
+      function goAbout() { navigation.navigate('About') }
+      return <Button testID="about-button" onPress={goAbout} />
+    }`,
+  );
+  assert.deepEqual(
+    collectNavigationEdges(source).map((e) => [e.to, e.via, e.linkage]),
+    [['About', { kind: 'testId', testId: 'about-button' }, 'handler']],
+  );
+});
+
+test('a tab navigator in the root navigator’s own file is the parent of its screens, and only of those', async () => {
+  const { extractScreenGraph } = await import('../extract.js');
+  const { routeChain, nestedNavigate } = await import('../nesting.js');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-extract-tabs-'));
+  const write = (file: string, code: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), code);
+  };
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', strict: false }, include: ['src'] }));
+  for (const name of ['Books', 'Settings', 'Welcome', 'About'])
+    write(`src/screens/${name}Screen.tsx`, `export function ${name}Screen() { return <Text>${name}</Text> }\n`);
+  // An app with its tabs and the stack that binds them under Library, in one file.
+  write(
+    'src/navigation/RootNavigator.tsx',
+    `import { BooksScreen } from '../screens/BooksScreen'
+import { SettingsScreen } from '../screens/SettingsScreen'
+import { WelcomeScreen } from '../screens/WelcomeScreen'
+import { AboutScreen } from '../screens/AboutScreen'
+const Stack = createNativeStackNavigator()
+const Tab = createBottomTabNavigator()
+function LibraryTabs() {
+  return (
+    <Tab.Navigator>
+      <Tab.Screen name="Books" component={BooksScreen} options={{ tabBarButtonTestID: 'tab-books' }} />
+      <Tab.Screen name="Settings" component={SettingsScreen} />
+    </Tab.Navigator>
+  )
+}
+export function RootNavigator() {
+  const { email } = useAuth()
+  return (
+    <Stack.Navigator>
+      {email === null ? null : (
+        <>
+          <Stack.Screen name="Welcome" component={WelcomeScreen} />
+          <Stack.Screen name="Library" component={LibraryTabs} />
+          <Stack.Screen name="About" component={AboutScreen} />
+        </>
+      )}
+    </Stack.Navigator>
+  )
+}
+`,
+  );
+  const graph = extractScreenGraph({ root });
+  assert.equal(graph.screens.Books?.declaredBy, 'LibraryTabs');
+  assert.deepEqual(routeChain('Books', { graph }), ['Library', 'Books']);
+  assert.deepEqual(routeChain('Settings', { graph }), ['Library', 'Settings']);
+  assert.deepEqual(routeChain('About', { graph }), ['About']);
+  assert.deepEqual(routeChain('Library', { graph }), ['Library']);
+  // What smoke and nav send: React Navigation's own nested navigate.
+  assert.deepEqual(nestedNavigate(routeChain('Books', { graph })!), { name: 'Library', params: { screen: 'Books' } });
+});
+
+test('Expo Router routes are read from the folder the app hands ExpoRoot, named as its layouts name them', async () => {
+  const { extractScreenGraph } = await import('../extract.js');
+  const { routeChain } = await import('../nesting.js');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-expo-router-'));
+  const write = (file: string, code: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), code);
+  };
+  write('package.json', JSON.stringify({ name: 'mm', dependencies: { 'expo-router': '6.0.0', 'react-native': '0.83.9' } }));
+  write('tsconfig.json', JSON.stringify({ compilerOptions: { jsx: 'react-jsx', strict: false }, include: ['app', 'share_extension', 'index.tsx'] }));
+  // An RN CLI app's shape: routes under app/routes, mounted by index.tsx; a share extension declares a navigator of its own.
+  write('index.tsx', "export function App() {\n  const ctx = require.context('./app/routes');\n  return <ExpoRoot context={ctx}/>;\n}\n");
+  write('app/routes/_layout.tsx', '<Stack><Stack.Screen name="(authenticated)" /><Stack.Screen name="(unauthenticated)" /></Stack>\n');
+  write('app/routes/index.tsx', 'export default function Index() { return null }\n');
+  write('app/routes/+native-intent.ts', 'export const redirectSystemPath = () => null\n');
+  write('app/routes/(unauthenticated)/_layout.tsx', '<Stack />\n');
+  write('app/routes/(unauthenticated)/welcome.tsx', 'export default () => <TextInput testID="welcome.email.input" />\n');
+  write('app/routes/(unauthenticated)/login.tsx', 'export default () => null\n');
+  write('app/routes/(authenticated)/_layout.tsx', '<Stack />\n');
+  write('app/routes/(authenticated)/(home)/_layout.tsx', '<Tabs />\n');
+  write('app/routes/(authenticated)/(home)/inbox.tsx', 'export default () => null\n');
+  write('app/routes/(authenticated)/(home)/index.tsx', 'export default () => null\n');
+  write('app/routes/(authenticated)/(home)/inbox.test.tsx', 'test("x", () => {})\n');
+  write('share_extension/index.tsx', '<Stack.Navigator><Stack.Screen name="Share" component={ShareScreen} /></Stack.Navigator>\n');
+  const graph = extractScreenGraph({ root });
+  assert.deepEqual(Object.keys(graph.screens).sort(), ['(authenticated)', '(home)', '(unauthenticated)', 'Share', 'inbox', 'index', 'login', 'welcome']);
+  assert.equal(graph.screens.welcome?.file, 'app/routes/(unauthenticated)/welcome.tsx');
+  assert.deepEqual(routeChain('inbox', { graph }), ['(authenticated)', '(home)', 'inbox']);
+  assert.deepEqual(routeChain('index', { graph }), ['index']);
+  assert.equal(graph.screens.index?.file, 'app/routes/index.tsx');
+  assert.ok(!graph.warnings.some((w) => w.includes('(authenticated)" has no resolvable component')), graph.warnings.join('\n'));
+});
+
+test('a route in the stack of a tab of an object-built navigator names that tab, and its navigator variable', () => {
+  const decls = screenDeclarations(
+    file(`
+    const ShopTabs = createAppTabs({
+      tabsName: 'Shop.Tabs',
+      tabs: {
+        'Shop.Orders': { titleKey: 'tabs.orders', stack: { 'Orders.Main': { screen: OrdersMain }, 'Orders.Detail': OrdersDetail } },
+        'Shop.Cart': { screen: CartMain },
+      },
+    })
+    const Root = createStack({ groups: { SignedIn: { screens: { Home: { screen: HomeMain } } } } })
+  `),
+  );
+  assert.deepEqual(decls, [
+    { route: 'Orders.Main', component: 'OrdersMain', declaredBy: 'ShopTabs', nestedIn: ['Shop.Orders'], byNavigator: true },
+    { route: 'Shop.Cart', component: 'CartMain', declaredBy: 'ShopTabs', byNavigator: true },
+    { route: 'Home', component: 'HomeMain', declaredBy: 'Root' },
+  ]);
+});
+
+test('a JSX screen declared under a condition says which', () => {
+  const decls = screenDeclarations(
+    file(`
+    const Root = () => (
+      <Stack.Navigator>
+        <Stack.Screen name="Home" component={Home} />
+        {isTester && <Stack.Screen name="Labs" component={Labs} />}
+        {signedIn ? <Stack.Screen name="Account" component={Account} /> : <Stack.Screen name="Login" component={Login} />}
+      </Stack.Navigator>
+    )
+  `),
+  );
+  assert.deepEqual(
+    decls.map((d) => [d.route, d.when]),
+    [
+      ['Home', undefined],
+      ['Labs', '`isTester` (Nav.tsx:5)'],
+      ['Account', '`signedIn` (Nav.tsx:6)'],
+      ['Login', '`!signedIn` (Nav.tsx:6)'],
+    ],
+  );
 });

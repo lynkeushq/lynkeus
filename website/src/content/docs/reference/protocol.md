@@ -18,7 +18,7 @@ The roles are the reverse of what you might expect. The **driver** is the WebSoc
 | Where the app dials | `ws://localhost:8123` on iOS, `ws://10.0.2.2:8123` on the Android emulator. The app can be given another host and port. |
 | When nobody answers | The app retries quietly: every 100 ms for the first 3 seconds after it starts or loses a connection, then with a wait that doubles each time, up to 1.5 seconds. |
 | When the app does not dial at all | An app with no `token` option, or one whose value is empty, keeps its agent off and logs why (unless it was given `allowUnauthenticated`). It never opens a socket, so a driver sees the same thing as with no app running. |
-| When the app connects again | A relaunched app reconnects before its old socket notices it is gone. `lynkeus-client` therefore keeps the newest connection and closes the older one; a driver of your own should do the same. |
+| When the app connects again | A relaunched app reconnects before its old socket notices it is gone. `lynkeus-client` therefore keeps the newest connection and closes the older one; a driver of your own should do the same. Another app (another platform, or another app id) does not take the place of one that is attached and in the foreground: once both sides have proven the token, `lynkeus-client` closes the newcomer with code 1013, and it attaches when it dials again after the first one leaves. |
 
 There are three kinds of message:
 
@@ -64,6 +64,9 @@ Neither side ever sends the token. Each proves that it holds it, with an HMAC-SH
 |---|---|---|
 | `protocolVersion` | number | The protocol version the agent speaks. |
 | `agentVersion` | string | The release of `lynkeus-agent` in the app. Absent from older agents. |
+| `appId` | string | The app's own bundle identifier (iOS) or application id (Android). The CLI uses it to bring the app back or relaunch it when neither `app` in `lynkeus.config.json` nor `--app` gives one. Absent from older agents and from hosts with none. |
+| `js` | object | How old the JavaScript the app runs is, in ms before this message: `loadedMs` since the bundle loaded, `refreshedMs` since a Fast Refresh last applied an edit (absent when none has). Ages, not instants, so a device clock that differs from the computer's does not matter. `ping` answers it too. `case run` compares it with the app's newest source file and warns when the app on a device runs older code. Absent from older agents. |
+| `heartbeatMs` | number | How often the app sends `heartbeat` while it runs a command. Absent from agents that send none. |
 | `platform` | string | `ios`, `android`, or whatever the host reports. |
 | `native` | boolean | Whether touch synthesis is compiled in, so that presses are real touches. Debug builds only. |
 | `commands` | string[] | The commands the app answers beyond the core methods: the ones it registered with `qa.register`, and the built-in ones. The driver calls them like any method. |
@@ -101,6 +104,16 @@ Whenever the focused route may have changed, the app sends:
 ```json
 { "event": "navigation", "route": "Auth.Login" }
 ```
+
+### 5. The app beats while it runs a command
+
+While at least one request is in progress, the app sends this every `heartbeatMs` (1000 ms), where `running` is how many requests it is working on:
+
+```json
+{ "event": "heartbeat", "running": 1 }
+```
+
+A heartbeat proves the app's JavaScript thread is free. When a call times out, the driver uses it to say why: heartbeats came, so the command itself was still waiting; or nothing came, so that thread was blocked. In both cases the driver waits up to half the call's timeout more (10 s at most) before giving up, since the answer may still come. A driver that does not know the event ignores it.
 
 ## Requests and responses
 
@@ -161,7 +174,7 @@ When several elements match:
 
 - An element a touch can reach wins over a covered one. A covered element is returned only when nothing reachable matches.
 - Ties go to the later element in the tree, because it draws on top.
-- `nth` picks among the matches, counted from 0.
+- `nth` picks among the matches, counted from 0: matches of the whole text first, then matches of a part of a control's label, each group in tree order. A control's own text is not counted apart from it.
 - `within` narrows the search to a scope: the element the scope names, then each container up from it, nearest first. Among the matches in the first container that has any, the one closest to the scope in tree order wins. This is how a feed of five rows with the same `like` button says which one.
 
 Elements that are hidden are never matched, with one exception: an `inert` element still matches, because a label inside a pressable is readable even though no touch reaches it.
@@ -182,7 +195,7 @@ Elements that are hidden are never matched, with one exception: an `inert` eleme
 | [`idle`](#idle) | `{ quietMs?, timeoutMs?, after? }` | `{ commit, idle }` |
 | [`deepLink`](#deeplink) | `{ url }` | `{ opened }` |
 | [`requests`](#requests) | `{ since? }` | `{ inFlight, held, requests }` |
-| [`trace`](#trace) | `{ since? }` | `{ last, events }` |
+| [`trace`](#trace) | `{ since? }` | `{ last, events, now? }` |
 | [`dismissKeyboard`](#dismisskeyboard) | none | `true` |
 | [`batch`](#batch) | `{ calls }` | `{ results }` |
 | [`debug`](#debug) | any | what the tree walker can see |
@@ -209,7 +222,7 @@ Takes a target, plus:
 | `holdMs` | number | `50` | How long the finger stays down. About 600 is a long press. |
 | `mode` | `"native"` or `"js"` | `"native"` | How to press. |
 
-It answers the point pressed, the element when the target named one, and the mode used.
+It answers the point pressed, the element when the target named one, and the mode used. When the press made the app open a URL (`Linking.openURL`), it also answers it as `opened`: the browser or another app is about to be in front.
 
 In `native` mode the app:
 
@@ -220,7 +233,7 @@ In `native` mode the app:
 
 In `js` mode the app calls the element's `onPress` directly. There is no touch, no gesture and no wait for animations. It refuses a control that is disabled or covered, so the app's own gates still mean something. Use it when you want the outcome, not the gesture.
 
-`press` refuses a hidden element with `<target> is not presented (<reason>)`, and a target that matches nothing with `No element matches <target>`.
+`press` refuses a hidden element with `<target> is not presented (<reason>)`, a target that matches nothing with `No element matches <target>`, and a control under a view the app did not draw (see `Screen.system`) with `<target> is under a view the app did not draw`, which names that view's buttons when it can read them.
 
 ### `type`
 
@@ -311,7 +324,7 @@ It also looks inside values: a URL's query, JSON kept as text and `name=value` p
 
 ### `trace`
 
-Answers `{ last, events }`: the sequence number of the newest entry, and the recent entries as [`TraceEvent`](#traceevent)s. With `since`, only entries whose `seq` is greater. The app keeps the last 500.
+Answers `{ last, events, now }`: the sequence number of the newest entry, the recent entries as [`TraceEvent`](#traceevent)s, and the app's clock as it answered, which the entries' `t` are on (`now` from agent 0.7.7). With `since`, only entries whose `seq` is greater. The app keeps the last 500.
 
 Pass the `last` you got as the next `since` to read only what is new.
 
@@ -353,7 +366,7 @@ A host that stands in for the device (the headless host, or a host of your own) 
 | `record` | `{ read: offset }` | `{ data, done }`: the next piece of the film from `offset`, base64-encoded. `done` is true on the last piece. |
 | `memory` | none | On the headless host: `{ heapUsedMb, heapTotalMb, heapLimitMb, rssMb, … }`, read after a garbage collection. `heapLimitMb` is where Node gives up. |
 
-`record { read }` exists for a host on another machine, such as Lynkeus FastSim in a Linux VM or on a server. The path the driver gave is a path on the driver's machine, so the host films where it can and hands the film over a piece at a time once `stop` has said how big it is. A film that does not arrive whole is left out of the report; it never fails the case. Since 0.6.0.
+`record { read }` exists for a host that runs on another machine than the driver. The path the driver gave is a path on the driver's machine, so the host films where it can and hands the film over a piece at a time once `stop` has said how big it is. A film that does not arrive whole is left out of the report; it never fails the case. Since 0.6.0.
 
 ### Mocked answers
 
@@ -375,6 +388,7 @@ type Screen = {
   busy: boolean;
   window: { w: number; h: number };
   presenting?: { i: number; modal: boolean; testId?: string };
+  system?: { frame: { x: number; y: number; w: number; h: number } };
   costMs: number;
 };
 ```
@@ -388,6 +402,7 @@ type Screen = {
 | `busy` | True while requests are in flight, or while the app's `busy` command says so. |
 | `window` | The window's size, in points. |
 | `presenting` | The layer on top, when the app is presenting one over its screen: a sheet, a dialog. |
+| `system` | A view the app's React tree did not draw is in front of it, over this frame: a system alert or prompt, a native SDK's sheet. Its words are the elements marked `system`. There are none when another process draws it (iOS's "Save Password?"), and then no touch from inside the app reaches it. |
 | `costMs` | Milliseconds the app spent building this snapshot. |
 
 ### `Element`
@@ -412,6 +427,7 @@ type Element = {
   hidden?: 'a11y' | 'inert' | 'behind-modal' | 'behind-overlay';
   offscreen?: boolean;
   texts?: { text: string; frame: { x: number; y: number; w: number; h: number } }[];
+  system?: boolean;
 };
 ```
 
@@ -430,11 +446,12 @@ type Element = {
 | `covered` | A touch at its center would not reach it: something is on top. |
 | `hidden` | It is mounted but the app is not presenting it, and why. |
 | `offscreen` | Its frame lies outside the window: it is on screen only after scrolling. |
+| `system` | The words of a view the app did not draw (see `Screen.system`), listed after the app's own elements. A press by text reaches its buttons. |
 | `texts` | On a control that holds more than one piece of text (a card with a name and a balance), each piece and its frame. They are not elements: `see` and `find` still match the control's `text`. |
 
 `covered` and `hidden` mean different things, and both are reported.
 
-`covered` answers "would a finger land on something else?". It comes from a native hit test at the element's center, when the native module is available. On Android the test asks React Native what a touch at that point would stop at, so a view that is drawn over the control but takes no touches, such as the invisible debugging overlay of a development build, does not cover it.
+`covered` answers "would a finger land on something else?". It comes from a native hit test at the element's center, when the native module is available, in whichever of the app's windows is in front at that point: an alert or a prompt in a window of its own covers what is under it, the keyboard does not. On Android the test asks React Native what a touch at that point would stop at, so a view that is drawn over the control but takes no touches, such as the invisible debugging overlay of a development build, does not cover it; the native views of the window outside React Native (the system bars' backgrounds) count only when they would take the touch, and a `Modal`'s controls are tested in the dialog window that shows them.
 
 :::note[Since 0.3.0]
 Two reads moved to the native module in 0.3.0, and both need the app rebuilt after `lynkeus-agent` is updated. `value` was read from React's props, so a field with no `value` prop read as empty after typing and one with a `defaultValue` kept reading as that; an app that has not been rebuilt still answers that way. On Android, `covered` was true for any visible view over the point, which in a development build was every control.
@@ -482,8 +499,8 @@ Every entry has `seq` (a sequence number) and `t` (a timestamp in milliseconds),
 | `request` | `method`, `url`, `status?`, `ms?`, `error?`, `mocked?` | A request finished. |
 | `store` | `store`, `changed` | A store observed with `qa.observe` changed. `changed` maps each top-level key that changed to `{ from, to }`. The two values are kept short: an object as its number of keys (`{3}`), an array as its length (`[12]`), a string over 80 characters cut, and the value of a key named like a secret (`token`, `password`, `session`, …) as `…`. The `stores` command returns the state in full. |
 | `event` | `name`, `props?`, `route?` | The app reported an analytics event through `qa.event`. |
-| `command` | `method`, `ms`, `error?` | The driver ran a method that acts. Reads such as `screen`, `find` and `waitFor` are left out, unless they fail. |
-| `touch` | `x`, `y`, `testId?`, `text?`, `route?` | A person touched the screen, on a device build mounted with `auto()`. |
+| `command` | `method`, `ms`, `error?`, `target?`, `direction?` | The driver ran a method that acts. Reads such as `screen`, `find` and `waitFor` are left out, unless they fail. A `swipe` of a target carries the `target` and `direction` it was given, so a recording can draft it as a step (agent 0.7.7 and later). |
+| `touch` | `x`, `y`, `testId?`, `text?`, `route?`, `moved?` | A person touched the screen, on a device build mounted with `auto()`. The control is the one the native hit test says the touch reached, so a sheet or modal comes before what it covers. `moved` is how far, in points, the finger went from where it came down (agent 0.7.7 and later). |
 | `stall` | `renders`, `windowMs`, `component?` | The headless host broke a runaway render loop. |
 | `crash` | `message`, `stack?`, `route?` | Something threw where nothing caught it, and the screen may be gone. |
 
@@ -504,6 +521,8 @@ Two rules protect readers:
 
 - A field is only ever added. Anything that would change the meaning of an existing field raises `RUN_SCHEMA`. A reader should refuse a schema it does not know.
 - `run.json` is written when the run starts and again when it ends. A run that was cut short has no `finishedAt` and no `totals`.
+
+A `RunCase` carries `version`, a hash of what the case ran (its steps and the macros they call, read from the file as it was, committed or not), so a reader does not compare runs of different versions of a case.
 
 A step (`RunStep`) carries `section` (`setup` or `steps`) and, since 0.6.0, `heading`: the numbered section of the case's steps it falls under, read from the comment that opens it. `# 3 A wrong PIN` in the case gives `heading: "3 A wrong PIN"`. A step before the first numbered comment, and every setup step, has none.
 
@@ -530,6 +549,10 @@ await server.close();
 | `host` | `127.0.0.1` | The address to listen on. |
 | `token` | none | Must match the app's token. |
 | `reconnectGraceMs` | `2500` | How long requests in flight wait for the app to reconnect before they fail. |
+| `goneMs` | `10000` | How long calls wait for an app that left to dial back in, from when it left, before they fail with code `gone`. |
+| `stillRunning` | none | An async function that says whether the app's process still runs, asked once `goneMs` has passed. When it does, the app is loading or reloading its JavaScript, and calls wait up to `reloadMs` from when it left, then fail with code `loading`. The CLI asks the Simulator (`launchctl list`) or the device (`pidof`). |
+| `reloadMs` | `60000` | How long calls wait for an app whose process still runs, from when it left. |
+| `accepts` | any app | A function of the app's `hello` that says whether this server drives it, such as `(hello) => hello.platform === 'android'`. Servers in one process may then share a port: each app goes to the server that accepts it, else to the one without `accepts`, and an app no server takes is let go. All of them must hold the same token. This is how `case run --on ios,android` keeps the iOS Simulator's app and the emulator's attached at once (it runs their cases in turn). |
 
 | Member | Meaning |
 |---|---|
@@ -537,5 +560,6 @@ await server.close();
 | `waitForApp(timeoutMs = 15000)` | Resolves with the app's `hello`. |
 | `call(method, params?, timeoutMs = 20000)` | Sends a request and resolves with its result. Rejects with an `AgentError`, whose `code` is `timeout`, `disconnected`, or the code the app sent. |
 | `connected`, `hello` | Whether an app is attached, and what it said. |
+| `expectBack(ms)` | The app was started again on purpose (a relaunch): calls wait up to `ms` from now for its `hello`, whatever `goneMs` says. |
 | `close()` | Stops listening and fails the requests in flight. |
 | Events | `hello`, `navigation` and `disconnected`. |

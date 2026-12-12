@@ -24,7 +24,8 @@ export const stateKey = (s: Screen) => {
 };
 
 /** Another tab, or the screen a sheet covers, is mounted but out of a finger's reach. */
-export const presented = (s: Screen): Element[] => s.elements.filter((e) => !e.hidden);
+// A system alert's buttons are not the app's to explore.
+export const presented = (s: Screen): Element[] => s.elements.filter((e) => !e.hidden && !e.system);
 
 /** A sheet has no route, so it is named after the control that opened it: that is also how to get back into it. */
 export const layerName = (s: Screen, openedBy?: string): string | undefined => (s.presenting ? (openedBy ?? layerOf(s)) : undefined);
@@ -62,6 +63,24 @@ export const candidates = (s: Screen, neverPress?: RegExp, backs?: RegExp, close
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
+  });
+};
+
+// A testID or label that calls the control a toggle (`toggle-debug-button`, `notifications-switch`), as a word.
+const TOGGLE_WORDS = /(?:^|[-_.\s])(?:toggle|switch|checkbox|check-box|radio)(?:$|[-_.\s])/i;
+
+/**
+ * A control that flips a setting rather than going somewhere: one the agent marks (role switch, checkbox, radio or
+ * togglebutton, a checked state, a component named as one), one whose testID or label says so, or a row that holds a
+ * native switch. What it changes can stay changed on the device.
+ */
+export const isToggle = (s: Screen, e: Element): boolean => {
+  if (e.toggle) return true;
+  if (TOGGLE_WORDS.test(e.testId ?? '') || TOGGLE_WORDS.test(e.accessibilityLabel ?? '')) return true;
+  return s.elements.some((inner) => {
+    if (inner.kind !== 'switch' && !inner.toggle) return false;
+    for (let p = inner.parent; p !== undefined; p = s.elements[p]?.parent) if (p === e.i) return true;
+    return false;
   });
 };
 

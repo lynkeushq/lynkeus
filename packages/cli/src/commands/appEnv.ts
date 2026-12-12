@@ -5,6 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import type { LynkeusConfig } from '../config.js';
+
 const SKIP = new Set(['node_modules', 'ios', 'android', 'build', 'dist', 'web-build', 'coverage', '__tests__', '__mocks__']);
 const CODE = /\.[cm]?[jt]sx?$/;
 const MAX_FILES = 3000;
@@ -52,6 +54,27 @@ export const detectApiEnv = (root: string): string | undefined => {
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
 };
 
+/**
+ * What lynkeus.config.json adds to this process's environment wherever the app's JavaScript is bundled (Metro for a
+ * device, fastsim-bundle, the headless host's transform): `apiUrl` under `apiEnv` when the environment sets no
+ * value there, then `build.env`, which wins over the environment as it does for the device build. The bundler
+ * inlines `process.env`, so a value left out here is whatever the shell that started Lynkeus happened to export.
+ */
+export const projectBuildEnv = (
+  config: Pick<LynkeusConfig, 'apiUrl' | 'build'>,
+  apiEnv: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> => ({
+  ...(config.apiUrl && apiEnv && !env[apiEnv] ? { [apiEnv]: config.apiUrl } : {}),
+  ...config.build?.env,
+});
+
+/** The env var the app reads its API address from (the config's `apiEnv`, else the one its source reads) and what the config adds to the bundler's environment. */
+export const appBuildEnv = (config: LynkeusConfig, root: string): { apiEnv?: string; env: Record<string, string> } => {
+  const apiEnv = config.apiEnv ?? detectApiEnv(root);
+  return { ...(apiEnv ? { apiEnv } : {}), env: projectBuildEnv(config, apiEnv) };
+};
+
 // What every React Native app has untranspiled, by convention of the ecosystem, whatever it depends on.
 const ALWAYS = ['(jest-)?react-native[^/]*', '@react-native[^/]*', 'expo(nent)?', '@expo(nent)?/.*', 'expo-.*', '@unimodules', 'unimodules', 'lynkeus-[^/]+'];
 
@@ -59,6 +82,7 @@ type Manifest = {
   type?: string;
   main?: unknown;
   module?: string;
+  exports?: unknown;
   'react-native'?: unknown;
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -75,11 +99,28 @@ const readJson = (file: string): Manifest | undefined => {
 const ESM = /^\s*(import\s[^(]|export\s)/m;
 const FLOW_OR_JSX = /@flow\b|<[A-Z][\w.]*[\s/>]/;
 
+// The first condition of an export that React Native's jest environment takes, in the package's own order.
+const JEST_CONDITIONS = new Set(['react-native', 'require', 'default']);
+
+const exportTarget = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return exportTarget(value[0]);
+  if (!value || typeof value !== 'object') return undefined;
+  const found = Object.entries(value).find(([key]) => JEST_CONDITIONS.has(key));
+  return found && exportTarget(found[1]);
+};
+
+const mainExport = (exports: unknown): string | undefined =>
+  exports && typeof exports === 'object' && '.' in exports ? exportTarget((exports as Record<string, unknown>)['.']) : exportTarget(exports);
+
 /** Whether the file jest would load from the package is something only a transform makes runnable. */
 const needsTransform = (dir: string, manifest: Manifest): boolean => {
   if (manifest.type === 'module') return true;
   const rn = manifest['react-native'];
-  const entry = typeof rn === 'string' ? rn : typeof manifest.main === 'string' ? manifest.main : 'index.js';
+  // `exports` wins over the fields: @sentry/core's main is CommonJS while its react-native export is ES modules.
+  const exported = mainExport(manifest.exports);
+  if (exported?.endsWith('.mjs')) return true;
+  const entry = exported ?? (typeof rn === 'string' ? rn : typeof manifest.main === 'string' ? manifest.main : 'index.js');
   for (const candidate of [entry, `${entry}.js`, path.join(entry, 'index.js')]) {
     try {
       const text = fs.readFileSync(path.join(dir, candidate), 'utf8').slice(0, 20000);
@@ -152,3 +193,120 @@ export const setupMocks = (root: string, config: string): string[] => {
   }
   return [...mocks];
 };
+
+const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Whether code reads the native module `name`: by its quoted name (the registry, Expo), off NativeModules, or destructured from it. */
+const readsNativeModule = (text: string, name: string): boolean => {
+  const n = escaped(name);
+  return new RegExp(`(['"\`])${n}\\1|NativeModules\\??\\.${n}\\b|\\{[^}]*\\b${n}\\b[^}]*\\}\\s*=\\s*NativeModules\\b`).test(text);
+};
+
+const packageReads = (dir: string, modules: string[], limit = 600): string[] => {
+  const found = new Set<string>();
+  let seen = 0;
+  const walk = (at: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (seen >= limit || found.size === modules.length) return;
+      const full = path.join(at, e.name);
+      if (e.isDirectory()) {
+        if (!['node_modules', 'android', 'ios', 'windows', 'macos', '__tests__'].includes(e.name) && !e.name.startsWith('.')) walk(full);
+      } else if (CODE.test(e.name) && !e.name.endsWith('.d.ts')) {
+        seen += 1;
+        let text: string;
+        try {
+          text = fs.readFileSync(full, 'utf8');
+        } catch {
+          continue;
+        }
+        for (const m of modules) if (!found.has(m) && readsNativeModule(text, m)) found.add(m);
+      }
+    }
+  };
+  walk(dir);
+  return [...found];
+};
+
+/** The `moduleNameMapper` entries a jest config written as JavaScript or JSON gives, read statically: pattern → path. */
+export const moduleNameMappings = (config: string): [string, string][] => {
+  const at = config.search(/moduleNameMapper['"]?\s*:\s*\{/);
+  if (at < 0) return [];
+  const open = config.indexOf('{', at);
+  let depth = 0;
+  let end = open;
+  for (; end < config.length; end++) {
+    if (config[end] === '{') depth++;
+    else if (config[end] === '}' && --depth === 0) break;
+  }
+  const block = withoutComments(config.slice(open + 1, end));
+  const unquote = (s: string) => s.replace(/\\(.)/g, '$1');
+  return [...block.matchAll(/(['"])((?:\\.|(?!\1).)*)\1\s*:\s*(['"])((?:\\.|(?!\3).)*)\3/g)].map((m) => [unquote(m[2]!), unquote(m[4]!)]);
+};
+
+/**
+ * A native module the cases config's `nativeMocks` sets that the app's jest setup answers with a unit-test mock first:
+ * a file in the `__mocks__` folder beside node_modules, which jest uses for that package with no `jest.mock`, or a
+ * `moduleNameMapper` entry that sends the app's own wrapper of the module to a mock file. Neither mock reads the native
+ * module, so the values never reached the headless host, while FastSim and a device run the library or the wrapper over
+ * them (an "update required" gate then refused headless alone). `real` is the app's wrapper the mapper hides, when one
+ * file of the app's source is it.
+ */
+export type NativeMockShadow =
+  | { module: string; kind: 'package'; name: string; mock: string }
+  | { module: string; kind: 'mapper'; pattern: string; mock: string; real?: string };
+
+export const nativeMockShadows = (root: string, config: string, nativeMocks: Record<string, unknown> | undefined): NativeMockShadow[] => {
+  const modules = [...new Set(Object.keys(nativeMocks ?? {}).map((k) => k.split('.')[0]!))].filter(Boolean);
+  if (!modules.length) return [];
+  const shadows: NativeMockShadow[] = [];
+  const mocksDir = path.join(root, '__mocks__');
+  const mockFiles: [string, string][] = [];
+  try {
+    for (const e of fs.readdirSync(mocksDir, { withFileTypes: true })) {
+      if (e.isFile() && CODE.test(e.name)) mockFiles.push([e.name.replace(CODE, ''), path.join('__mocks__', e.name)]);
+      else if (e.isDirectory() && e.name.startsWith('@'))
+        for (const f of fs.readdirSync(path.join(mocksDir, e.name)))
+          if (CODE.test(f)) mockFiles.push([`${e.name}/${f.replace(CODE, '')}`, path.join('__mocks__', e.name, f)]);
+    }
+  } catch {
+    // no __mocks__ folder
+  }
+  for (const [name, mock] of mockFiles) {
+    const dir = path.join(root, 'node_modules', name);
+    if (!fs.existsSync(path.join(dir, 'package.json'))) continue;
+    for (const module of packageReads(dir, modules)) shadows.push({ module, kind: 'package', name, mock });
+  }
+  const mappers = moduleNameMappings(config).filter(([, target]) => /(^|\/)__mocks__\/|mock/i.test(target));
+  if (mappers.length) {
+    const sources = sourceFiles(root).map((file) => ({ file, rel: path.relative(root, file).replace(/\\/g, '/') }));
+    for (const [pattern, target] of mappers) {
+      let re: RegExp;
+      try {
+        re = new RegExp(pattern);
+      } catch {
+        continue;
+      }
+      const wrappers = sources.filter((s) => re.test(s.rel.replace(CODE, '')));
+      for (const module of modules) {
+        const real = wrappers.filter((s) => readsNativeModule(fs.readFileSync(s.file, 'utf8'), module));
+        if (!real.length && !re.test(module)) continue;
+        shadows.push({ module, kind: 'mapper', pattern, mock: target.replace('<rootDir>/', ''), ...(real.length === 1 ? { real: real[0]!.rel } : {}) });
+      }
+    }
+  }
+  return shadows;
+};
+
+/** What a shadow costs and what the host does about it, for the host's start and `headless doctor`. */
+export const describeShadow = (s: NativeMockShadow): string =>
+  s.kind === 'package'
+    ? `${s.module} (nativeMocks): ${s.mock} stands in for ${s.name} in the app's jest setup and never reads ${s.module}; the host takes it back, so ${s.name} runs over the values as on FastSim`
+    : s.real
+      ? `${s.module} (nativeMocks): the jest config maps ${s.pattern} to ${s.mock}, which never reads ${s.module}; the host runs ${s.real} instead, so it reads the values as on FastSim`
+      : `${s.module} (nativeMocks): the jest config maps ${s.pattern} to ${s.mock}, which never reads ${s.module}, so the values do not reach headless; mock that module with them in the headless entry`;

@@ -1,11 +1,12 @@
 import { Dimensions, Platform, StyleSheet, TextInput } from 'react-native';
 
 import { centre, type Snapshot } from './backend';
-import { kindOf, SCREEN_CONTAINERS } from './hosts';
+import { acrossOf, componentName, isToggle, isToggleComponent, kindOf, SCREEN_CONTAINERS } from './hosts';
 import { touch } from './native';
 import {
   blocksTouches,
   isA11yHidden,
+  isOpenDrawer,
   isUnrendered,
   layerKindOf,
   opaqueContainer,
@@ -94,6 +95,12 @@ const liveA11yProps = (fiber: Fiber): Record<string, unknown> | undefined => {
       try {
         const now = initial.updater() as Record<string, unknown> | null;
         if (now && typeof now === 'object') for (const key of A11Y_KEYS) if (key in now) live[key] = now[key];
+        // View renders `aria-hidden` as the two props below and never passes it on: what the first render made of it
+        // would keep an opened drawer's "Close drawer" hidden.
+        if (now && typeof now === 'object' && 'aria-hidden' in now) {
+          live.accessibilityElementsHidden = now['aria-hidden'];
+          live.importantForAccessibility = now['aria-hidden'] === true ? 'no-hide-descendants' : 'auto';
+        }
       } catch {
         // An updater that cannot run off the UI thread leaves React's props as the answer.
       }
@@ -203,6 +210,16 @@ const onScreen = (frame: Frame, window: { w: number; h: number }): boolean =>
 const aboveHeaderText = (kind: Element['kind'], frame: Frame, window: { w: number; h: number }): boolean =>
   kind === 'text' && frame.w > 0 && frame.h > 0 && frame.y + frame.h <= 0 && frame.x < window.w && frame.x + frame.w > 0;
 
+// Inside a control whose centre something else takes: a floating label sits over a field's middle, never all of it.
+const INNER = [
+  [0.85, 0.5],
+  [0.15, 0.75],
+  [0.85, 0.75],
+  [0.5, 0.85],
+  [0.15, 0.25],
+  [0.85, 0.25],
+] as const;
+
 // Hidden elements cannot be reached anyway, so only presented controls are asked about.
 const markCovered = (elements: Element[]): void => {
   const controls = elements.filter((e) => e.hidden === undefined && (e.kind === 'button' || e.kind === 'input') && e.tag !== undefined);
@@ -214,10 +231,97 @@ const markCovered = (elements: Element[]): void => {
     return;
   }
   if (!chains) return;
+  const missed: Element[] = [];
+  const byTag = new Map(elements.filter((e) => e.tag !== undefined).map((e) => [e.tag as number, e]));
+  // The chain runs from the view a touch reaches up through its ancestors: the first listed one is what is on top.
+  const coverOf = (chain: number[] | undefined, e: Element) => chain?.map((t) => byTag.get(t)).find((x) => x !== undefined && x !== e)?.i;
+  const covers = new Map<Element, number | undefined>();
   controls.forEach((e, index) => {
-    if (chains[index]?.includes(e.tag as number)) delete e.covered;
-    else e.covered = true;
+    if (chains[index]?.includes(e.tag as number)) {
+      delete e.covered;
+      delete e.coveredBy;
+    } else {
+      missed.push(e);
+      covers.set(e, coverOf(chains[index], e));
+    }
   });
+  // Covered only when no point inside reaches it (a field under its floating label read covered).
+  const points = missed.flatMap((e) => INNER.map(([fx, fy]) => ({ x: e.frame.x + e.frame.w * fx, y: e.frame.y + e.frame.h * fy })));
+  let inner: number[][] | null = null;
+  try {
+    inner = points.length ? touch.hitTest(points) : null;
+  } catch {
+    inner = null;
+  }
+  missed.forEach((e, index) => {
+    const at = inner ? INNER.findIndex((_, k) => inner![index * INNER.length + k]?.includes(e.tag as number)) : -1;
+    if (at === -1) {
+      e.covered = true;
+      const by = covers.get(e);
+      if (by !== undefined) e.coveredBy = by;
+      else delete e.coveredBy;
+      return;
+    }
+    delete e.covered;
+    delete e.coveredBy;
+    e.touchAt = points[index * INNER.length + at]!;
+  });
+};
+
+const TOUCHABLE = new Set(['button', 'input', 'switch']);
+
+/**
+ * The control a touch at a point reached. `chain` is what the native hit test says a touch there reaches, the view and
+ * its ancestors, innermost first: the first control on it is the one. Without it, the smallest control there that is
+ * presented and not covered: what an open sheet or modal covers (the screen under it) is never the one, however small.
+ */
+export const controlAt = (elements: Element[], point: { x: number; y: number }, chain?: number[] | null): Element | undefined => {
+  const there = elements.filter(
+    (e) =>
+      TOUCHABLE.has(e.kind) &&
+      e.hidden === undefined &&
+      e.frame.w > 0 &&
+      point.x >= e.frame.x &&
+      point.x <= e.frame.x + e.frame.w &&
+      point.y >= e.frame.y &&
+      point.y <= e.frame.y + e.frame.h,
+  );
+  if (chain?.length) {
+    const byTag = new Map(there.filter((e) => e.tag !== undefined).map((e) => [e.tag as number, e]));
+    for (const tag of chain) {
+      const hit = byTag.get(tag);
+      if (hit) return hit;
+    }
+  }
+  const open = there.filter((e) => !e.covered);
+  return (open.length ? open : there).sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h || b.i - a.i)[0];
+};
+
+const rectOf = ([x = 0, y = 0, w = 0, h = 0]: number[]): Frame => ({ x, y, w, h });
+
+// What another window shows over the app is read as words with frames, after the app's own elements: the overlay
+// mechanism and a press by text then find an alert's buttons like any others.
+const addSystemViews = (elements: Element[]): Snapshot['system'] => {
+  let found: ReturnType<typeof touch.systemViews>;
+  try {
+    found = touch.systemViews();
+  } catch {
+    return undefined;
+  }
+  if (!found) return undefined;
+  for (const item of found.items) {
+    if (typeof item.text !== 'string' || !Array.isArray(item.frame)) continue;
+    elements.push({
+      i: elements.length,
+      kind: item.kind === 'button' ? 'button' : 'text',
+      frame: rectOf(item.frame),
+      enabled: true,
+      depth: 0,
+      text: item.text,
+      system: true,
+    });
+  }
+  return { frame: rectOf(found.frame) };
 };
 
 /**
@@ -246,10 +350,10 @@ export const moveToViews = (elements: Element[], frameOf: (tag: number) => numbe
 };
 
 // On Android a view can stand somewhere other than where the shadow tree puts
-// it (a status bar lower, in an app that draws under it), and a touch goes to
-// where the view is.
+// it (a status bar lower, in an app that draws under it), and on iOS inside a sheet (a pageSheet modal shows its
+// surface lower than its origin); a touch goes to where the view is. iOS answers nothing while no sheet is up.
 const placeAsViews = (elements: Element[]): void => {
-  if (Platform.OS !== 'android') return;
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
   const tags = elements.flatMap((e) => (e.tag === undefined ? [] : [e.tag]));
   let frames: (number[] | null)[] | null;
   try {
@@ -265,18 +369,22 @@ const placeAsViews = (elements: Element[]): void => {
 // What the shadow tree put on screen and whose view stands outside the window (a footer moved down by a native
 // animation, a pager's other page) is no more on screen than what the shadow tree put outside it: it goes too, and the
 // indexes that point at elements follow.
-const keepOnScreen = (elements: Element[], layers: Layer[], window: { w: number; h: number }): void => {
+const keepOnScreen = (elements: Element[], layers: Layer[], window: { w: number; h: number }): Element[] => {
   const index = new Map<number, number>();
+  const dropped: Element[] = [];
   // A header can center a taller title over its fixed height. Its first text ends above the native window while
   // remaining a valid assertion target; mark it offscreen so gestures still refuse it. Pager pages and footers below
   // the window stay out.
   const kept = elements.filter((e) => {
     if (onScreen(e.frame, window)) return true;
-    if (!aboveHeaderText(e.kind, e.frame, window)) return false;
+    if (!aboveHeaderText(e.kind, e.frame, window)) {
+      dropped.push(e);
+      return false;
+    }
     e.offscreen = true;
     return true;
   });
-  if (kept.length === elements.length) return;
+  if (kept.length === elements.length) return dropped;
   for (const [i, e] of kept.entries()) index.set(e.i, i);
   for (const e of kept) {
     e.i = index.get(e.i) as number;
@@ -289,7 +397,14 @@ const keepOnScreen = (elements: Element[], layers: Layer[], window: { w: number;
     else layers.splice(k, 1);
   }
   elements.splice(0, elements.length, ...kept);
+  return dropped;
 };
+
+// Enough to find a press target on a pager's other pages, not a second tree.
+const ASIDE_MAX = 300;
+
+/** What a pager holds outside the window, as a press looks for it: its own frame and page, no place in the tree. */
+const asideOf = (e: Element): Element => ({ ...e, i: -1, parent: undefined, offscreen: true });
 
 type Field = { element: Element; secure: boolean };
 
@@ -320,6 +435,10 @@ type Walk = {
   hidden?: HiddenReason;
   /** Still a direct child of the app's root, so a full-size view is a layer. */
   rootAttached: boolean;
+  /** The nearest container above that scrolls sideways. */
+  across?: { frame: Frame; pager: boolean };
+  /** Inside a component named as a toggle (`Checkbox`), down to the first element listed. */
+  toggleBy?: boolean;
 };
 
 export const snapshotElements = (): Snapshot => {
@@ -329,6 +448,7 @@ export const snapshotElements = (): Snapshot => {
   const elements: Element[] = [];
   const fields: Field[] = [];
   const layers: Layer[] = [];
+  const aside: Element[] = [];
 
   const walkChildren = (parent: Fiber, at: Walk) => {
     for (let node = parent.child; node; node = node.sibling) walk(node, at);
@@ -336,7 +456,7 @@ export const snapshotElements = (): Snapshot => {
 
   const walk = (node: Fiber, at: Walk) => {
     if (node.tag !== HOST_COMPONENT) {
-      walkChildren(node, at);
+      walkChildren(node, !at.toggleBy && isToggleComponent(componentName(node.type)) ? { ...at, toggleBy: true } : at);
       return;
     }
     const name = String(node.type);
@@ -352,10 +472,13 @@ export const snapshotElements = (): Snapshot => {
 
     const hidden = at.hidden ?? (isA11yHidden(p) ? 'a11y' : blocksTouches(p) ? 'inert' : undefined);
     const layer = layerKindOf(name, p, at.rootAttached);
+    const sideways = acrossOf(name, p);
+    const sidewaysFrame = sideways ? measure(node) : undefined;
     const inside: Walk = {
       ...at,
       hidden,
       rootAttached: at.rootAttached && layer === null && !opaqueContainer(name, p),
+      ...(sideways && sidewaysFrame ? { across: { frame: sidewaysFrame, pager: sideways.pager } } : {}),
     };
 
     const kind = kindOf(name, p);
@@ -383,7 +506,24 @@ export const snapshotElements = (): Snapshot => {
     // keepOnScreen. Elsewhere the frame is all there is.
     const outside = frame !== undefined && !onScreen(frame, window) && !aboveHeader;
     if (!frame || (outside && Platform.OS !== 'android')) {
-      if (kind !== 'text') walkChildren(node, inside);
+      // On another page of a pager: kept apart, so a press can turn the pager to it.
+      const beside = frame !== undefined && at.across?.pager === true && aside.length < ASIDE_MAX;
+      if (beside)
+        aside.push({
+          i: -1,
+          kind,
+          frame,
+          enabled: isEnabled(p),
+          depth: at.depth,
+          testId,
+          accessibilityLabel: label,
+          hidden,
+          across: at.across,
+          offscreen: true,
+          ...(kind !== 'view' && kind !== 'input' ? { text: textOf(node) } : {}),
+        });
+      // A button's text is its label there too: not kept apart a second time.
+      if (kind !== 'text') walkChildren(node, beside && kind === 'button' ? { ...inside, inButton: true } : inside);
       return;
     }
 
@@ -400,6 +540,8 @@ export const snapshotElements = (): Snapshot => {
       hidden,
     };
     if (aboveHeader) element.offscreen = true;
+    if (kind === 'button' && (isToggle(p) || at.toggleBy)) element.toggle = true;
+    if (at.across) element.across = at.across;
     if (kind === 'input') {
       const value = p.text ?? p.value ?? p.defaultValue;
       // A masked field stays masked here too: the agent learns the length, not the secret.
@@ -425,6 +567,7 @@ export const snapshotElements = (): Snapshot => {
         inButton: at.inButton || kind === 'button',
         button: at.button ?? (kind === 'button' ? element.i : undefined),
         owner: element.i,
+        toggleBy: undefined,
       });
     }
   };
@@ -434,11 +577,13 @@ export const snapshotElements = (): Snapshot => {
   }
   for (const element of elements) if (element.texts && element.texts.length < 2) delete element.texts;
   placeAsViews(elements);
-  if (Platform.OS === 'android') keepOnScreen(elements, layers, window);
+  if (Platform.OS === 'android')
+    for (const e of keepOnScreen(elements, layers, window)) if (e.across?.pager && aside.length < ASIDE_MAX) aside.push(asideOf(e));
   readFields(fields);
   const presenting = resolvePresentation(elements, layers);
   markCovered(elements);
-  return { elements, presenting };
+  const system = addSystemViews(elements);
+  return { elements, presenting, ...(system ? { system } : {}), ...(aside.length ? { aside } : {}) };
 };
 
 type Pressable = {
@@ -468,6 +613,20 @@ export const pressHandlerFor = (testId: string): ((event: unknown) => void) | un
     if (typeof p.onClick === 'function') return p.onClick;
   }
   return undefined;
+};
+
+/** The `onClose` of the innermost open drawer in the tree (`isOpenDrawer`), composite components included. */
+export const openDrawerOnClose = (): (() => void) | undefined => {
+  let found: (() => void) | undefined;
+  const visit = (fiber: Fiber | null) => {
+    for (let node = fiber; node; node = node.sibling) {
+      const p = props(node);
+      if (isOpenDrawer(p)) found = p.onClose as () => void;
+      visit(node.child);
+    }
+  };
+  for (const root of rootFibers()) visit(root.child);
+  return found;
 };
 
 let commits = 0;

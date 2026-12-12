@@ -1,226 +1,374 @@
 {
-  "surface/help/back": {
-    "why": "back, mock and os language are served over MCP by default: the trial agent needed them while writing cases and the CLI cannot run beside the MCP server, which holds the driver port.",
-    "now": "84d0aaaaa77e859f"
+  "surface/help/headless doctor": {
+    "why": "--fix now also adds lynkeus to the jest config's transformIgnorePatterns allow-list, which it used to only report",
+    "now": "3c003220b27a175c"
   },
-  "surface/help/mock": {
-    "why": "back, mock and os language are served over MCP by default: the trial agent needed them while writing cases and the CLI cannot run beside the MCP server, which holds the driver port.",
-    "now": "f374b38ef79785b0"
+  "surface/help/setup": {
+    "why": "setup reads the project's build config (scheme, configuration, variant, appId, command, env), opens an installed build of the project's own, and names schemes or flavors when a build fails The build's line names repository files setup changed, and an app that did not attach is said not to run when no process of it does. build.env also reaches FastSim bundles and the headless host.",
+    "now": "180118f4a1f8d313"
   },
-  "surface/help/os language": {
-    "why": "back, mock and os language are served over MCP by default: the trial agent needed them while writing cases and the CLI cannot run beside the MCP server, which holds the driver port.",
-    "now": "253ddb33db343fd5"
+  "surface/mcp/tool/headless_doctor": {
+    "why": "the fix parameter's description says it also adds lynkeus to the jest allow-list",
+    "now": "55c2fd934c1d4aac"
+  },
+  "surface/mcp/tool/setup": {
+    "why": "the setup tool describes the build config in lynkeus.config.json and the installed build it opens It says the build's line names repository files it changed. It says env also reaches FastSim bundles and the headless host.",
+    "now": "7eff205bb7eb11db"
+  },
+  "surface/help/crawl": {
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges. A control named as a toggle (its component, a testID word) is left alone too.",
+    "now": "9c720e0d544069cc"
   },
   "surface/mcp/instructions": {
-    "why": "The MCP instructions lead with the cheap way to write cases (coverage, case_new, map_plan, then driving) and with case_impact after a code change; a trial agent never found those tools from the old text.",
-    "now": "4a19231e51c54c57"
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs. They point an agent asked to cover an app to guide coverage, and list coverage among the guide topics; they tell an agent to look at a screen mid-case with an app.dump step, not a failing check (a few words trimmed elsewhere to stay within the 5000-byte budget).",
+    "now": "482bf318c3bef83c"
   },
-  "surface/mcp/tool/back": {
-    "why": "back, mock and os language are served over MCP by default: the trial agent needed them while writing cases and the CLI cannot run beside the MCP server, which holds the driver port.",
-    "now": "3b22d5060ad7f230"
-  },
-  "surface/mcp/tool/mock": {
-    "why": "back, mock and os language are served over MCP by default: the trial agent needed them while writing cases and the CLI cannot run beside the MCP server, which holds the driver port.",
-    "now": "531cd80fd32f9adc"
-  },
-  "surface/mcp/tool/os_language": {
-    "why": "back, mock and os language are served over MCP by default: the trial agent needed them while writing cases and the CLI cannot run beside the MCP server, which holds the driver port.",
-    "now": "8685c9122536c4f8"
-  },
-  "surface/commands": {
-    "why": "fastsim start and fastsim stop: a FastSim host for a session or an MCP server to explore on",
-    "now": "1a81dab195ee463b"
-  },
-  "surface/help/fastsim start": {
-    "why": "new command: starts a FastSim host on the session's driver port",
-    "now": "8b0563dd8a253230"
-  },
-  "surface/help/fastsim stop": {
-    "why": "new command: stops the host fastsim start started",
-    "now": "5186ac9dfb138829"
-  },
-  "surface/mcp/full": {
-    "why": "fastsim_start and fastsim_stop are served over MCP",
-    "now": "fc91aa1f80ae07f4"
-  },
-  "surface/mcp/tool/fastsim_start": {
-    "why": "new tool: explore the app on a FastSim host",
-    "now": "3ddc9af3a0b1586b"
-  },
-  "surface/mcp/tool/fastsim_stop": {
-    "why": "new tool: stops the host fastsim_start started",
-    "now": "ad9c9cf2a470a8a1"
+  "surface/mcp/tool/crawl": {
+    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles, known also by a toggle component's name or a testID word. It says in-place presses are restored and interruption screens are not learned.",
+    "now": "94d025072022a332"
   },
   "surface/usage": {
-    "why": "the usage lists fastsim start and fastsim stop",
-    "now": "f7ecf6f889d15a4b"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker.",
+    "now": "f9b95044e39d2b66"
   },
-  "report/answer": {
-    "why": "A failed case's summary now opens with the failing step's own error (\u2014 failed at: <step>), which it used to leave out when the evidence explained nothing.",
-    "now": "8458926e4a06a9a2"
+  "surface/fails/help for press": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "f32eccf1268bdc73"
   },
-  "surface/help/case stop": {
-    "why": "case stop is new: it stops a case run that is going, from a terminal or over MCP (case_stop).",
-    "now": "55dc59d4708a09b0"
+  "surface/fails/press with an unknown flag": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "5821c7ad3677d9cc"
   },
-  "surface/mcp/tool/case_stop": {
-    "why": "case_stop is a new MCP tool, so a model can stop a case_run its client moved to the background.",
-    "now": "87d4605d6f7ddbc9"
+  "surface/fails/press without a target": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "f32eccf1268bdc73"
   },
-  "wire/press-by-number": {
-    "why": "A failed case reads its reasons from the trace since the case's first step (trace since), not the whole trace, so an older failure is not given as its cause.",
-    "now": "c967c68bb87ee5e4"
+  "surface/help/press": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "587c55ecc74b8dfc"
   },
-  "detect/empty/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
+  "surface/mcp/tool/press": {
+    "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
+    "now": "d4f8dc438116869d"
   },
-  "detect/expo app/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "6695166aeae6fb74"
+  "surface/help/wait": {
+    "why": "the scroll flag says a target on another page of a pager turns the pager to it once this page is scrolled through; enabled says a control is always waited for until it takes touches",
+    "now": "44e55ec5699fc0d2"
   },
-  "detect/node package, no react-native/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "detect/pubspec.yaml app beside a broken package.json/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/pubspec.yaml app beside a package.json without react-native/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "detect/pubspec.yaml app with a tsconfig/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/pubspec.yaml app, inline sdk/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/pubspec.yaml app/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/pubspec.yaml package without an sdk/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/pubspec.yaml with an sdk only under dev_dependencies/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/react-native beside a pubspec.yaml app, inline sdk/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "detect/react-native beside a pubspec.yaml app/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "detect/react-native dependency/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "detect/react-native dev dependency/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "detect/react-native peer dependency/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "57bfc37534bfc49a"
-  },
-  "detect/react-native with tsconfig/status": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
-  },
-  "devices/reverse/no adb": {
-    "why": "the adb reverse of the driver's port now covers emulators too and answers the serials it reversed (none without adb), so status can say which devices can reach the port.",
-    "now": "97974b25e3ad0e5a"
-  },
-  "devices/reverse/phones only": {
-    "why": "every adb device and emulator gets `adb reverse` of the driver's port, not only phones: an emulator whose 10.0.2.2 is blocked attached to nothing until it was reversed by hand.",
-    "now": "f2d22b677976ddbe"
-  },
-  "report/file/cases.jsonl": {
-    "why": "a failed app.press or app.type reads the screen once more to tell whether a native view outside React Native covers the app; that read moves the virtual clock by a millisecond or two.",
-    "now": "e1ab20a0c6d1ef91"
-  },
-  "report/file/progress.ndjson": {
-    "why": "a failed app.press or app.type reads the screen once more to tell whether a native view outside React Native covers the app; that read moves the virtual clock by a millisecond or two.",
-    "now": "f50c437ac40925b5"
-  },
-  "surface/fails/status offline": {
-    "why": "status marks an optional line that fails with \u25cb instead of \u2717 (and never \u2713 for something missing, as it did for 'FastSim is not installed'), and lists headless and FastSim under 'Where cases can run on this machine' with a day-to-day and CI recommendation.",
-    "now": "2432312394237059"
+  "surface/mcp/tool/wait": {
+    "why": "the scroll flag says a target on another page of a pager turns the pager to it once this page is scrolled through; enabled says a control is always waited for until it takes touches",
+    "now": "d16bb231e0ad20fe"
   },
   "surface/help/case run": {
-    "why": "--jobs and --host-command no longer need --ports: free driver ports are picked when none are given, as the FastSim guide promised.",
-    "now": "868f9d0eb9e70a5f"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "0103419521aca3eb"
   },
   "surface/mcp/tool/case_run": {
-    "why": "--jobs and --host-command no longer need --ports: free driver ports are picked when none are given, as the FastSim guide promised.",
-    "now": "e9d76baeeea7ff57"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
+    "now": "8319c25cfcb529cb"
   },
-  "wire/failure-stops-and-tears-down": {
-    "why": "a failed app.press reads the screen once more, to name a native view outside React Native that covers the app (the Expo dev menu's onboarding sheet) instead of leaving only ~covered.",
-    "now": "de96f3f297f4f28a"
+  "surface/help/evidence": {
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.",
+    "now": "b90b41257bcdcb9f"
   },
-  "wire/compare-run-frames": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one. With screenshots, an action step reads the commit count first and the frame waits for a commit past it (idle after), so a press frame no longer shows the screen from before the press.",
-    "now": "60583c0bc20eb7a3"
+  "surface/mcp/tool/evidence": {
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.",
+    "now": "e752ffc8c45f95f6"
   },
-  "wire/counter-name-and-countdown": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one. app.type goes through the type command, which now looks its field up (find) and waits while it is covered before tapping it, as MCP type right after a reset needed.",
-    "now": "ebcf2212c36c4144"
+  "surface/help/map show": {
+    "why": "map show says a screen crawl stood on counts as read",
+    "now": "334f69e085d4cedb"
   },
-  "wire/events": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one. app.type goes through the type command, which now looks its field up (find) and waits while it is covered before tapping it, as MCP type right after a reset needed.",
-    "now": "d363e69a85ec0a16"
-  },
-  "wire/every-wait": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "7f2754e1df91d9c1"
-  },
-  "wire/failure-evidence-and-continue": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "de8e55b02842d403"
-  },
-  "wire/interruptions": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one. app.type goes through the type command, which now looks its field up (find) and waits while it is covered before tapping it, as MCP type right after a reset needed.",
-    "now": "aea231d90b0a9802"
-  },
-  "wire/list-back-and-dialog": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "9bfb78881d182c35"
-  },
-  "wire/macros-blocks-and-commands": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "cdb41b0060c163c2"
-  },
-  "wire/native-window-scrolls": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "ebd35f1d65aae5b1"
-  },
-  "wire/retries-until-enabled-and-listed": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "75662c85c309bd73"
+  "surface/mcp/tool/map_show": {
+    "why": "map show says a screen crawl stood on counts as read",
+    "now": "d8ad44037b000d1a"
   },
   "wire/screenshots-each-step": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one. With screenshots, an action step reads the commit count first and the frame waits for a commit past it (idle after), so a press frame no longer shows the screen from before the press.",
-    "now": "162773e89fd5f0c6"
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "0e70ed4a390a11aa"
   },
-  "wire/unsupported-command": {
-    "why": "Every case now clears the app's netmock rules before its first step (and after its last when it set one), so a mock left by an earlier case or by hand never answers for this one.",
-    "now": "81e072ad46a07ef4"
+  "report/answer": {
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
+    "now": "7b671aa323072010"
   },
-  "surface/help/headless init": {
-    "why": "headless init no longer writes a local-backend guard: the entry runs the app's own entry and the host's network fence keeps the app off non-local hosts, so the summary says what it writes now.",
-    "now": "a88d858460672de3"
+  "report/file/cases.jsonl": {
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
+    "now": "6aa5665d26da3e13"
   },
-  "surface/mcp/tool/headless_init": {
-    "why": "headless init no longer writes a local-backend guard: the entry runs the app's own entry and the host's network fence keeps the app off non-local hosts, so the summary says what it writes now.",
-    "now": "f07d7c562f25d929"
+  "report/file/progress.ndjson": {
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
+    "now": "bdc6b245a98cd62e"
+  },
+  "surface/help/case coverage": {
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
+    "now": "052f6afdab7c8aec"
+  },
+  "surface/mcp/tool/case_coverage": {
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
+    "now": "362a3f9c04f55b1b"
+  },
+  "surface/mcp/tool/record": {
+    "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",
+    "now": "35630147e7358493"
+  },
+  "surface/mcp/tool/smoke": {
+    "why": "smoke says when to reach for it and that case_coverage does not count it It also reads which routes need params from the screens' reads of route.params, and answers the routes that threw opened without params and why it stopped early; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator. Smoke also says its screens run their own requests, writes included, and takes a read-only mode that answers writes with a 403.",
+    "now": "6453ef7f0f217ef0"
+  },
+  "surface/help/smoke": {
+    "why": "smoke skips a route whose screen reads route.params with no default, counts a route that threw a TypeError opened without params with those, restarts the app after a render error (it only brought it to the front), goes back to its start route, stops early when the app keeps failing, and honors \"logbox\": \"dismiss\"; it also opens nested routes through their parent navigator, skips routes that crash the app, and reports and closes permission prompts. Smoke also answers a prompt's deny button in the device's language, stops at one it cannot close, and opens a navigator's screens rather than the navigator; on FastSim and the headless host it restarts the app through the agent, with no app id; a route that threw or crashed without params stays out of later runs until named. A FastSim host fastsim start started is started again when a crash took the agent with it, and the route names the JavaScript error from the host log. Smoke also says its screens run their own requests, writes included, and takes --read-only, which answers writes with a 403.",
+    "now": "37255c9ad7ea7d6b"
+  },
+  "wire/native-window-scrolls": {
+    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A scroll search swipes in a column clear of controls and sideways lists, here the right edge (x 359, not the middle).",
+    "now": "f643c3e3a2b35673"
+  },
+  "surface/help/ci setup": {
+    "why": "The time estimate counts only cases whose targets include a CI target, and the help says so.",
+    "now": "f0cb346c84eddb56"
+  },
+  "surface/mcp/tool/ci_setup": {
+    "why": "The description says the time covers only cases whose targets include the CI target.",
+    "now": "70b6d84155aba6b3"
+  },
+  "wire/retries-until-enabled-and-listed": {
+    "why": "An optional press whose target did not show reads the screen once more, to tell a target that is moving (waited for, as a plain press waits) from one that is absent (skipped at once). A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
+    "now": "93d0164c4679abb7"
+  },
+  "surface/help/record": {
+    "why": "The help says touches are named after the control the native hit test reached (a sheet before what it covers), a touch past 10 points is a drag, a tool's target swipe becomes app.swipe, a press just before start is kept, and the drafted way only goes through pressable controls.",
+    "now": "84ef32e9c6a51b37"
+  },
+  "wire/interruptions": {
+    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
+    "now": "baacdd9e2daaba73"
+  },
+  "surface/help/os language": {
+    "why": "os language says that a language the app stores itself wins over it.",
+    "now": "18f3eb6f7e58d105"
+  },
+  "surface/help/status": {
+    "why": "status says whether the signed-in organization has FastSim when it is not installed.",
+    "now": "3d5272d155731bcb"
+  },
+  "surface/mcp/tool/os_language": {
+    "why": "os language says that a language the app stores itself wins over it.",
+    "now": "82b5c0a777af6a4b"
+  },
+  "surface/mcp/tool/status": {
+    "why": "status says whether the signed-in organization has FastSim when it is not installed.",
+    "now": "34b7d8983cb406ef"
+  },
+  "surface/help/case impact": {
+    "why": "case impact counts a translation key named under a namespace or key prefix the file binds (useTranslation/withTranslation/keyPrefix)",
+    "now": "dbff887a21ad36bb"
+  },
+  "surface/mcp/tool/case_impact": {
+    "why": "case_impact counts a translation key named under a namespace or key prefix the file binds (useTranslation/withTranslation/keyPrefix)",
+    "now": "f4c1e8c699c4a901"
+  },
+  "wire/macros-blocks-and-commands": {
+    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. The case report counts each on: condition that held nowhere (onSkipped) and names those that held (onHeld), so a run can say once that an on: ios block never ran on any of its targets.",
+    "now": "bd6681157982ee16"
+  },
+  "surface/help/fastsim install": {
+    "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
+    "now": "80b76f41f1981b38"
+  },
+  "surface/help/login": {
+    "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
+    "now": "c8817d09e9de78d0"
+  },
+  "surface/mcp/tool/fastsim_install": {
+    "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
+    "now": "86d2d8daac373e1f"
+  },
+  "surface/help/ci": {
+    "why": "a declared FastSim target with no bundle yet gets one made first instead of failing the job",
+    "now": "4c8f63a8011df59e"
+  },
+  "surface/help/fastsim start": {
+    "why": "fastsim start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes --platform; a bundle made with another environment than lynkeus.config.json's build.env (and apiUrl) is bundled again, with that environment, before the host starts",
+    "now": "7ad47c91ffb65218"
+  },
+  "surface/help/headless start": {
+    "why": "the headless host sets build.env over the environment, as the device build and FastSim bundles get it",
+    "now": "669fbb5e75ccd634"
+  },
+  "surface/mcp/tool/fastsim_start": {
+    "why": "fastsim_start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes platform; it says a bundle made without the config's build.env is bundled again with it",
+    "now": "be535e5caa001a2e"
+  },
+  "surface/help/mock": {
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does.",
+    "now": "2579c9ad7c475029"
+  },
+  "surface/mcp/tool/mock": {
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does.",
+    "now": "4c8e04d8aeb7a0d2"
+  },
+  "wire/every-wait": {
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next).",
+    "now": "89dc80e95477d4d7"
+  },
+  "wire/failure-stops-and-tears-down": {
+    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "db9cd8aa0c007c6d"
+  },
+  "devices/reverse/phones only": {
+    "why": "adb reverse runs only on the device named (--device, LYNKEUS_DEVICE, device in the config), else on the emulators: Lynkeus leaves alone a phone nobody asked it to use",
+    "now": "6bac0c1929618558"
+  },
+  "surface/help/report list": {
+    "why": "report list shows this project's runs unless --all, dates each by when it ran where the service says, and counts event changes unless --events lists them.",
+    "now": "d55ae978a58b042d"
+  },
+  "surface/help/report push": {
+    "why": "report push takes the folder a run on several targets wrote and pushes each target's run.",
+    "now": "f36177bbfc4676fb"
+  },
+  "surface/help/reports": {
+    "why": "reports gains all and events for list, as report list.",
+    "now": "6e38145b70c00072"
+  },
+  "surface/mcp/tool/reports": {
+    "why": "reports gains all and events for list, as report list; push takes a folder per target.",
+    "now": "c34099bb676df69f"
+  },
+  "surface/help/why": {
+    "why": "why takes --case, to explain one case's last failure on a server several agents share. why takes --run to explain a failure of an earlier run from its folder.",
+    "now": "20f4b9a14c86258d"
+  },
+  "surface/mcp/tool/why": {
+    "why": "why takes case, to explain one case's last failure on a server several agents share. the why tool takes run, to explain a failure of an earlier run from its folder.",
+    "now": "de9f6ebb5213e23d"
+  },
+  "surface/help/fixtures describe": {
+    "why": "fixtures describe prints each command's produces and example too, reads a server's catalog, and --search keeps the commands that mention given words, best first: a command's own name finds it, and words most commands share count only when nothing rarer is asked for",
+    "now": "fd0fa3a5177c9adf"
+  },
+  "surface/mcp/tool/fixtures_describe": {
+    "why": "the fixtures_describe tool describes the catalog fields it prints and its search argument, which ranks a command's own name and rare words first",
+    "now": "937cf4ad5fd083e0"
+  },
+  "surface/commands": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "21dfedc0a02ae3cf"
+  },
+  "surface/help/os notification": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "9c67ea0068b67428"
+  },
+  "surface/mcp/full": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "3087ad9600f60a65"
+  },
+  "surface/mcp/tool/os_notification": {
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
+    "now": "8af1c859266a8dc5"
+  },
+  "detect/empty/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
+    "now": "d235220793f6fca0"
+  },
+  "detect/expo app/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "266ff49a2eedd988"
+  },
+  "detect/node package, no react-native/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
+  },
+  "detect/pubspec.yaml app beside a broken package.json/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
+  },
+  "detect/pubspec.yaml app beside a package.json without react-native/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
+  },
+  "detect/pubspec.yaml app with a tsconfig/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "45e17ea20eb62bf1"
+  },
+  "detect/pubspec.yaml app, inline sdk/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
+  },
+  "detect/pubspec.yaml app/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
+  },
+  "detect/pubspec.yaml package without an sdk/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
+  },
+  "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "a3e32bb7d500fcdc"
+  },
+  "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
+  },
+  "detect/react-native beside a pubspec.yaml app/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "7851029aa09b24e3"
+  },
+  "detect/react-native dependency/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
+  },
+  "detect/react-native dev dependency/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
+  },
+  "detect/react-native peer dependency/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "6db5e81d15fc7cec"
+  },
+  "detect/react-native with tsconfig/init": {
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
+    "now": "db57b156f56361e9"
+  },
+  "wire/compare-run-frames": {
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
+    "now": "79e68b5894f7a814"
+  },
+  "wire/counter-name-and-countdown": {
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
+    "now": "53b0a47f1b69fd88"
+  },
+  "wire/events": {
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
+    "now": "94c0d7e3b88df270"
+  },
+  "wire/failure-evidence-and-continue": {
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
+    "now": "b2e0d8dcde289017"
+  },
+  "wire/list-back-and-dialog": {
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
+    "now": "504cc8e59ae01329"
+  },
+  "wire/press-by-number": {
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
+    "now": "46c852f43c4ca427"
+  },
+  "surface/help/guide": {
+    "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
+    "now": "f3a5d72d0df3a8af"
+  },
+  "surface/mcp/tool/guide": {
+    "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
+    "now": "9c39f5e1e49895f7"
+  },
+  "parse/corpus/drive-steps.md": {
+    "why": "app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next).",
+    "now": "6cd27d0436c6dd60"
+  },
+  "surface/help/os gallery": {
+    "why": "Lynkeus FastSim now answers react-native-image-picker from the queue gallery fills, so the command is no longer headless-only, and a path on this machine goes to FastSim as its file:// URI; headless gets the same parameters as before",
+    "now": "dc0b5bd64c77c055"
   }
 }

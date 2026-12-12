@@ -21,6 +21,8 @@ const show = (value: unknown): string => {
 
 const keep = (level: LogLevel, args: unknown[], stack?: string) => {
   const text = args.map(show).join(' ');
+  // A test host's renderer says this of every update; it is the host's, not the app's.
+  if (text.includes('inside a test was not wrapped in act')) return;
   const error = args.find((a): a is Error => a instanceof Error);
   const stackText = stack ?? error?.stack;
   kept.push({

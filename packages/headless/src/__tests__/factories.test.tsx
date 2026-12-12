@@ -4,7 +4,7 @@ import { host } from 'lynkeus-agent';
 import { render } from '@testing-library/react-native';
 
 import { installControls } from '../mocks/controls.js';
-import { biometrics, cameras, imagePicker, pickerQueue, vectorIconsNative, visionCamera } from '../mocks/factories.js';
+import { biometrics, cameras, deviceInfo, imagePicker, keychain, mmkv, pickerQueue, vectorIconsNative, visionCamera } from '../mocks/factories.js';
 import { reset } from '../runtime.js';
 
 type Command = (params: unknown) => unknown;
@@ -119,7 +119,7 @@ describe('visionCamera', () => {
   });
 
   it('scan with no camera mounted is refused', () => {
-    expect(() => command('scan')({ value: 'x' })).toThrow(/no camera mounted/);
+    expect(() => command('scan')({ value: 'x' })).toThrow(/no camera mounted.*import \{ installDefaultMocks, visionCamera \} from 'lynkeus-headless\/mocks'/);
   });
 
   it('scan without a value is refused', () => {
@@ -187,5 +187,75 @@ describe('vectorIconsNative', () => {
     expect(home).toMatch(/^file:\/\/\/.+\.png$/);
     expect(native.getImageForFontSync('Ionicons', '', 32, 0xffe63946)).not.toBe(home);
     await expect(native.getImageForFont('Ionicons', '', 40, 0xffe63946)).resolves.toBe(home);
+  });
+});
+
+describe('a relaunch', () => {
+  it('keeps what the app stored, as a device does, where a reset between cases empties it', async () => {
+    const MMKV = (mmkv() as { MMKV: new () => { set: (k: string, v: string) => void; getString: (k: string) => string | undefined } }).MMKV;
+    const vault = keychain() as { setGenericPassword: (u: string, p: string) => Promise<unknown>; getGenericPassword: () => Promise<unknown> };
+    new MMKV().set('auth', 'token');
+    await vault.setGenericPassword('me', 'secret');
+    reset({ keepStorage: true });
+    expect(new MMKV().getString('auth')).toBe('token');
+    expect(await vault.getGenericPassword()).toBeTruthy();
+    reset();
+    expect(new MMKV().getString('auth')).toBeUndefined();
+    expect(await vault.getGenericPassword()).toBeFalsy();
+  });
+
+  it('holds what the keychain command put there before the app reads it, until the reset between cases', async () => {
+    type Vault = { getGenericPassword: (o?: { service?: string }) => Promise<false | { username: string; password: string }> };
+    const vault = keychain() as Vault;
+    expect(command('keychain')({ set: { session: 'abc', login: { username: 'ana', password: 'pw' } } })).toEqual({ services: ['login', 'session'] });
+    expect(await vault.getGenericPassword({ service: 'session' })).toEqual({ username: 'session', password: 'abc' });
+    expect(await vault.getGenericPassword({ service: 'login' })).toEqual({ username: 'ana', password: 'pw' });
+    reset({ keepStorage: true });
+    expect(await vault.getGenericPassword({ service: 'session' })).toBeTruthy();
+    expect(command('keychain')({ set: { session: null } })).toEqual({ services: ['login'] });
+    expect(() => command('keychain')({ set: { other: {} } })).toThrow(/needs a password/);
+    reset();
+    expect(await vault.getGenericPassword({ service: 'login' })).toBe(false);
+  });
+});
+
+describe('react-native-device-info', () => {
+  type DeviceInfo = Record<string, () => unknown>;
+  const withValues = (values: Record<string, unknown> | undefined, make: () => DeviceInfo): DeviceInfo => {
+    if (values) process.env.LYNKEUS_NATIVE_VALUES = JSON.stringify(values);
+    try {
+      return make();
+    } finally {
+      delete process.env.LYNKEUS_NATIVE_VALUES;
+    }
+  };
+
+  it('reports a version above any server gate by default', () => {
+    const info = withValues(undefined, () => deviceInfo()() as DeviceInfo);
+    expect(info.getVersion!()).toBe('9.9.9');
+    expect(info.getBuildNumber!()).toBe('9999');
+  });
+
+  it('answers what nativeMocks sets on RNDeviceInfo, as a device does, since nothing reads the mocked module', () => {
+    const info = withValues(
+      {
+        'RNDeviceInfo.appVersion': { value: '3.2.3' },
+        'RNDeviceInfo.buildNumber': { value: 1 },
+        'RNDeviceInfo.isTablet': { value: false },
+        'RNDeviceInfo.model': { ios: 'iPhone 17', android: 'Pixel 9' },
+        'RNOther.appVersion': { value: '0.0.1' },
+      },
+      () => deviceInfo()() as DeviceInfo,
+    );
+    expect(info.getVersion!()).toBe('3.2.3');
+    expect(info.getBuildNumber!()).toBe('1');
+    expect(info.getReadableVersion!()).toBe('3.2.3.1');
+    expect(info.isTablet!()).toBe(false);
+    expect(info.getModel!()).toBe(require('react-native').Platform.OS === 'android' ? 'Pixel 9' : 'iPhone 17');
+  });
+
+  it('lets the entry’s deviceVersion win over nativeMocks', () => {
+    const info = withValues({ 'RNDeviceInfo.appVersion': { value: '3.2.3' } }, () => deviceInfo({ version: '4.0.0' })() as DeviceInfo);
+    expect(info.getVersion!()).toBe('4.0.0');
   });
 });

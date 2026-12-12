@@ -10,7 +10,7 @@ The two need different work, so the first job is to tell them apart. Lynkeus giv
 ## Before you start
 
 - You have cases that run. See [Writing cases](/guides/writing-cases/).
-- For the hosted history: runs pushed to lynkeus.io. See [Reports](/guides/reports/). Flaky-test trends are on the Team plan.
+- For the hosted history: runs pushed to lynkeus.io. See [Reports](/guides/reports/).
 
 ## What the retry tells you
 
@@ -31,8 +31,10 @@ The summary then marks it:
 
 ```text
 ✅ checkout-card  ⚠ passed on retry
-1/1 passed
+1/1 passed (1 on the 2nd attempt)
 ```
+
+The count line says how many passes needed the second attempt, in `case run`, in each target's count of `case run --on` (`brief` included), and `evidence` marks the case `✅ (2nd attempt)` on its target, with how the first try failed.
 
 Read the three outcomes this way:
 
@@ -43,6 +45,8 @@ Read the three outcomes this way:
 | Failed twice | The run is red. The case is broken, or flaky enough to fail twice in a row. |
 
 The retry keeps a suite usable while a flaky test exists. It does not fix anything, and `⚠ passed on retry` is the signal not to lose.
+
+After the mark, in brackets, comes how the first try failed: the step and its error. When the first try was on a different screen at that step than the retry, the line says so, and when that was the very first step, that the case began in another state. That is rarely flakiness: something carried over into the case, such as app storage, backend data, or a host another run shared.
 
 `--once` turns the second chance off. Use it while you work on one case and want the first failure immediately.
 
@@ -62,11 +66,17 @@ When a case's recent runs disagree with each other, the summary says so:
 ⚠ checkout-card is flaky: 3 of its last 12 runs failed or needed a second chance
 ```
 
-The rule is simple. A case is called flaky when some, but not all, of its recorded runs failed or needed the retry. A case with no bad runs is healthy. A case whose every recorded run was bad is not called flaky either: it is failing consistently, which is a different problem.
+The rule is simple. A case is called flaky when some, but not all, of its recorded runs failed or needed the retry. A case with no bad runs is healthy. A case whose every recorded run was bad is not called flaky either: it is failing consistently, which is a different problem. A flaky case that then passed its last three runs in a row on that target, without a retry and whatever app source they ran, is said to have been flaky rather than to be: `ℹ checkout-card was flaky on ios (1 of 6 kept runs failed or needed a second chance) and passed the last 3 in a row`.
+
+Two things keep the warning about flakes and not about breaks. The history starts again when the case changes what it runs: its steps, or a macro they call in `lynkeus.config.json` (a reworded description keeps it). And a failure that reproduced counts on neither side: one that failed again on its retry, or one that failed at the same step with the same error in another kept run. A test that broke and was fixed is not flaky. Runs are also only compared with runs on the same target and of the same app source: the ledger notes what ran the app (`ios`, `android`, `fastsim:ios`, `host:android`, from what the app said when it attached) and a hash of the commit plus the working tree's changes (leaving out the case files and `.lynkeus/`) and of the files a case is written against, committed or not: `lynkeus.config.json`, the headless entry and the other files in the cases folder, such as the fixtures. Failures while a case's config, mocks or fixtures were still being written are then not held against the finished case. So a case that passes headless and fails on Android, or that fails from the moment the app changed, is not called flaky, and the warning names the target (`is flaky on ios`). A run given launch facts other than the project's (`--locale es-ES` to check one locale, or another `--seed`, `--time-zone` or `--epoch`) is only compared with runs given the same ones, so a case that reads English text does not become flaky because it was tried once in Spanish. A case whose app never attached (the driver's port was taken, no app was running) did not run, and the ledger does not record it.
+
+A failure of what the run stands on is not held against the case either: the fixtures command ending or not answering, a host that stopped answering on its port, or no FastSim grant for the next host. Such a run is kept, marked as an infrastructure failure, and counts as neither a pass nor a failure. The summary lists those cases on their own line (`⚠ 2 cases failed on what the run stands on, not on the app or the case: …`) with the cause, so you fix that and run them again instead of chasing a flaky case.
 
 `--flakes <file>` puts the ledger somewhere else. The ledger is local to the machine that ran the cases, so on CI it only accumulates if you keep the file between jobs.
 
 The ledger also remembers how long each case took when it last passed. With `--jobs`, the runner uses that to start the longest cases first, and a run's status line and `lynkeus case status` use it to say how much time is left.
+
+The reports service follows the same rule for pushed runs: `report flakes` (`reports` with `flaky`) counts only the runs of a case's latest version.
 
 ## Measure a flaky flow with `flake`
 
@@ -75,7 +85,7 @@ Once you suspect a sequence, measure it. `flake` replays a flow a number of time
 A **flow** is a JSON file of steps, the format that `lynkeus record` writes and `lynkeus run` replays. See [Recording and snapshots](/guides/recording-and-snapshots/) for how to get one from a session in the app.
 
 ```bash
-npx lynkeus flake flows/login.json --times 10 --var phone=1124888418
+npx lynkeus flake flows/login.json --times 10 --var phone=1155550123
 ```
 
 You should see one line per run as it goes, then the summary:
@@ -153,15 +163,17 @@ npx lynkeus report history checkout-card --project myapp
 ```text
 Paying with a saved card (myapp)
 ✓  2026-10-12 09:14    2.4s  main @ 4f2a9c1  https://lynkeus.io/r/…
-↻  2026-10-11 17:02    2.6s  feature/checkout @ 91be07d  https://lynkeus.io/r/…
+↻  2026-10-11 17:02    2.6s  feature/checkout @ 91be07d +2 uncommitted  https://lynkeus.io/r/…
 ✓  2026-10-11 11:40    2.3s  main @ 0c3d5aa  https://lynkeus.io/r/…
 ```
+
+A run made with files not yet committed says how many (`+2 uncommitted`): two runs of one commit may still have run different code or cases, and its report lists the files.
 
 Each line has the outcome, when the run was made, how long the case took, the branch and commit, and the report to open. `--runs <n>` defaults to 50.
 
 This is the view that tells the two apart. Failures scattered across unrelated commits point to a flaky test. Failures that begin at one commit and continue point to a change that broke it, and the line names the commit.
 
-Both commands need `LYNKEUS_REPORTS_KEY`. `report flakes` is on the Team plan.
+Both commands need `LYNKEUS_REPORTS_KEY`.
 
 ## A routine that works
 

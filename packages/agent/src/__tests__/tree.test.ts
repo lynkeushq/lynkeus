@@ -4,7 +4,7 @@ import { Dimensions, Platform } from 'react-native';
 
 import { touch } from '../native';
 import type { Element } from '../protocol';
-import { moveToViews, snapshotElements } from '../tree';
+import { controlAt, moveToViews, snapshotElements } from '../tree';
 
 type FakeFiber = {
   tag: number;
@@ -106,6 +106,45 @@ describe('snapshotElements', () => {
     expect(input?.value).toBe('••••');
   });
 
+  it('marks a control that flips a state (a switch row, a checkbox) as a toggle, and a plain button not', () => {
+    install(
+      composite([
+        host(
+          'RCTView',
+          { testID: 'hide-balance', onClick: () => null, accessibilityRole: 'switch', accessibilityState: { checked: false } },
+          [10, 10, 300, 40],
+        ),
+        host('RCTView', { testID: 'terms', onClick: () => null, role: 'checkbox' }, [10, 60, 300, 40]),
+        host('RCTView', { testID: 'dark', onClick: () => null, 'aria-checked': true }, [10, 110, 300, 40]),
+        host('RCTView', { testID: 'next', onClick: () => null, accessibilityRole: 'button' }, [10, 160, 300, 40]),
+      ]),
+    );
+    expect(snapshotElements().elements.map((e) => [e.testId, e.toggle ?? false])).toEqual([
+      ['hide-balance', true],
+      ['terms', true],
+      ['dark', true],
+      ['next', false],
+    ]);
+  });
+
+  it("marks the pressable of a component named as a toggle (an app's own Checkbox), not the buttons inside it", () => {
+    function Checkbox() {
+      return null;
+    }
+    const named = (type: () => null, children: FakeFiber[]): FakeFiber =>
+      link({ tag: 0, type, stateNode: null, memoizedProps: {}, child: null, sibling: null, return: null }, children);
+    install(
+      composite([
+        named(Checkbox, [host('RCTView', {}, [0, 0, 400, 40], [host('RCTView', { testID: 'debug', onClick: () => null }, [10, 10, 30, 30])])]),
+        host('RCTView', { testID: 'next', onClick: () => null }, [10, 60, 300, 40]),
+      ]),
+    );
+    expect(snapshotElements().elements.map((e) => [e.testId, e.toggle ?? false])).toEqual([
+      ['debug', true],
+      ['next', false],
+    ]);
+  });
+
   it('gives a button holding several texts their frames, without listing them as elements', () => {
     install(
       composite([
@@ -144,10 +183,49 @@ describe('snapshotElements', () => {
     expect(elements.map((e) => [e.text, e.frame.x])).toEqual([['Go Long', 20]]);
   });
 
+  it('places the controls of an iOS sheet where its views stand, a row lower than its surface says', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    install(composite([host('RCTView', { testID: 'modal-row-3', onClick: () => null }, [0, 198, 402, 48])]));
+    // The pageSheet shows the modal's surface 58 points lower than its origin: the native side says where the view is.
+    jest.spyOn(touch, 'frames').mockImplementation((tags) => tags.map(() => [0, 256, 402, 48]));
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(({ y }) => (y > 256 && y < 304 ? [1] : [])));
+    const row = snapshotElements().elements.find((e) => e.testId === 'modal-row-3')!;
+    expect(row.frame).toEqual({ x: 0, y: 256, w: 402, h: 48 });
+    expect(row.covered).toBeUndefined();
+  });
+
   it('drops text outside the window by its shadow frame where there is no native view to ask (iOS)', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
     install(composite([host('RCTText', {}, [420, 100, 100, 20], [text('next page')])]));
     expect(snapshotElements().elements).toEqual([]);
+  });
+
+  it('keeps what a pager holds on its other pages apart, for a press to turn it there (iOS and Android)', () => {
+    for (const os of ['ios', 'android'] as const) {
+      jest.replaceProperty(Platform, 'OS', os);
+      const slides = host(
+        'RCTScrollView',
+        { horizontal: true, pagingEnabled: true },
+        [0, 200, 400, 300],
+        [
+          host('RCTView', { testID: 'slide-0', onClick: () => null }, [20, 250, 360, 200], [host('RCTText', {}, [30, 260, 100, 20], [text('Basic')])]),
+          host('RCTView', { testID: 'slide-1', onClick: () => null }, [420, 250, 360, 200], [host('RCTText', {}, [430, 260, 100, 20], [text('Gold')])]),
+        ],
+      );
+      install(composite([slides]));
+      jest.spyOn(touch, 'frames').mockImplementation((tags) => tags.map(() => undefined as never));
+      const { elements, aside } = snapshotElements();
+      expect(elements.map((e) => e.testId)).toEqual(['slide-0']);
+      expect(aside?.map((e) => [e.testId, e.text, e.frame.x, e.across?.pager, e.offscreen])).toEqual([['slide-1', 'Gold', 420, true, true]]);
+      jest.restoreAllMocks();
+      jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 400, height: 800, scale: 2, fontScale: 1 });
+    }
+  });
+
+  it('keeps nothing apart outside the window when no pager holds it', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    install(composite([host('RCTView', { testID: 'beside', onClick: () => null }, [420, 100, 100, 40])]));
+    expect(snapshotElements().aside).toBeUndefined();
   });
 
   it('keeps a snapshot when a native view disappears during the read', () => {
@@ -184,6 +262,31 @@ describe('snapshotElements', () => {
 
   const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
   const byTestId = (elements: ReturnType<typeof snapshotElements>['elements']) => Object.fromEntries(elements.map((e) => [e.testId ?? `#${e.i}`, e]));
+
+  it('lists the words of a view the app did not draw after its own elements, and where that view stands', () => {
+    install(composite([host('RCTView', { testID: 'delete', onClick: () => null }, [10, 10, 100, 40])]));
+    jest.spyOn(touch, 'hitTest').mockReturnValue([[]]);
+    jest.spyOn(touch, 'systemViews').mockReturnValue({
+      frame: [0, 0, 400, 800],
+      items: [
+        { text: 'Delete card?', kind: 'text', frame: [71, 397, 260, 20] },
+        { text: 'Cancel', kind: 'button', frame: [100, 477, 54, 20] },
+      ],
+    });
+    const { elements, system } = snapshotElements();
+    expect(system).toEqual({ frame: { x: 0, y: 0, w: 400, h: 800 } });
+    expect(elements.map((e) => [e.i, e.kind, e.testId ?? e.text, e.covered, e.system])).toEqual([
+      [0, 'button', 'delete', true, undefined],
+      [1, 'text', 'Delete card?', undefined, true],
+      [2, 'button', 'Cancel', undefined, true],
+    ]);
+  });
+
+  it('says nothing of system views when nothing is in front, or the native side does not say', () => {
+    install(composite([host('RCTView', { testID: 'delete', onClick: () => null }, [10, 10, 100, 40])]));
+    jest.spyOn(touch, 'systemViews').mockReturnValue(null);
+    expect(snapshotElements().system).toBeUndefined();
+  });
 
   it('hides what a root layer with controls is covering', () => {
     const page = host('RCTView', {}, [0, 0, 400, 800], [host('RCTView', { testID: 'behind', onClick: () => null }, [10, 10, 100, 40])]);
@@ -366,6 +469,47 @@ describe('snapshotElements', () => {
     expect(open['menu-button']?.hidden).toBe('a11y');
   });
 
+  // The drawer's overlay animates `aria-hidden`, which View turns into other props on the host at the first render.
+  it('reads an animated aria-hidden over the props View made of its first value', () => {
+    const progress = { value: 0 };
+    const updater = () => ({ 'aria-hidden': progress.value < 1 });
+    const view = link(
+      {
+        tag: 11,
+        type: {},
+        stateNode: null,
+        memoizedProps: {},
+        child: null,
+        sibling: null,
+        return: null,
+      },
+      [
+        host(
+          'RCTView',
+          { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' },
+          [0, 0, 400, 800],
+          [host('RCTView', { testID: 'overlay', onClick: () => null }, [0, 0, 400, 800])],
+        ),
+      ],
+    );
+    const owner = link(
+      {
+        tag: 1,
+        type: {},
+        stateNode: {},
+        memoizedProps: { animatedProps: { viewDescriptors: {}, initial: { value: updater(), updater } } },
+        child: null,
+        sibling: null,
+        return: null,
+      },
+      [view],
+    );
+    install(composite([host('RCTView', {}, [0, 0, 400, 800], [owner])]));
+    expect(byTestId(snapshotElements().elements).overlay?.hidden).toBe('a11y');
+    progress.value = 1;
+    expect(byTestId(snapshotElements().elements).overlay?.hidden).toBeUndefined();
+  });
+
   it('keeps React props when an animated updater cannot run here', () => {
     const updater = () => {
       throw new Error('UI thread only');
@@ -387,6 +531,77 @@ describe('snapshotElements', () => {
     );
     install(composite([owner]));
     expect(snapshotElements().elements.find((e) => e.testId === 'item')?.hidden).toBe('a11y');
+  });
+
+  // A field under a floating label.
+  it('is not covered when a point inside it takes a touch, and is pressed there', () => {
+    install(
+      composite([
+        host('RCTSinglelineTextInputView', { testID: 'username' }, [20, 100, 300, 56]),
+        host('RCTText', { children: 'Username' }, [36, 110, 200, 40]),
+      ]),
+    );
+    const field = 1;
+    // The label sits over the field's middle and left: only its right side and bottom reach the field.
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(({ x, y }) => (x > 240 || y > 150 ? [field] : [2, field + 100])));
+    const username = snapshotElements().elements.find((e) => e.testId === 'username')!;
+    expect(username.covered).toBeUndefined();
+    expect(username.touchAt).toEqual({ x: 20 + 300 * 0.85, y: 100 + 56 * 0.5 });
+  });
+
+  it('is covered when nothing inside it takes a touch', () => {
+    install(composite([host('RCTSinglelineTextInputView', { testID: 'username' }, [20, 100, 300, 56])]));
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(() => [99]));
+    const username = snapshotElements().elements.find((e) => e.testId === 'username')!;
+    expect(username.covered).toBe(true);
+    expect(username.touchAt).toBeUndefined();
+  });
+
+  it('names the listed element a touch reaches instead, a transparent pressable over it', () => {
+    install(
+      composite([
+        host('RCTView', { testID: 'pay', onClick: () => null, accessibilityRole: 'button' }, [20, 300, 300, 50]),
+        host('RCTView', { testID: 'card-overlay', onClick: () => null, accessibilityRole: 'button' }, [0, 200, 390, 300]),
+      ]),
+    );
+    jest.spyOn(touch, 'hitTest').mockImplementation((points) => points.map(() => [2]));
+    const { elements } = snapshotElements();
+    const pay = elements.find((e) => e.testId === 'pay')!;
+    const overlay = elements.find((e) => e.testId === 'card-overlay')!;
+    expect(pay.covered).toBe(true);
+    expect(pay.coveredBy).toBe(overlay.i);
+  });
+});
+
+describe('controlAt', () => {
+  const el = (i: number, testId: string, frame: Element['frame'], extra: Partial<Element> = {}): Element => ({
+    i,
+    kind: 'button',
+    testId,
+    frame,
+    enabled: true,
+    depth: 1,
+    tag: 100 + i,
+    ...extra,
+  });
+  // A card under an open sheet, and the sheet's own close area over it: the card is smaller, and covered.
+  const card = el(0, 'card-button', { x: 20, y: 500, w: 100, h: 60 }, { covered: true });
+  const closable = el(1, 'bottom-sheet-closable-area', { x: 0, y: 0, w: 390, h: 600 });
+  const behind = el(2, 'header-close-button', { x: 340, y: 520, w: 40, h: 40 }, { hidden: 'behind-modal' });
+
+  it('takes the first control on the native hit test chain', () => {
+    expect(controlAt([card, closable, behind], { x: 60, y: 530 }, [999, 101, 1])?.testId).toBe('bottom-sheet-closable-area');
+  });
+
+  it('without a chain, never takes what the sheet covers or hides, however small', () => {
+    expect(controlAt([card, closable], { x: 60, y: 530 })?.testId).toBe('bottom-sheet-closable-area');
+    expect(controlAt([closable, behind], { x: 350, y: 530 })?.testId).toBe('bottom-sheet-closable-area');
+  });
+
+  it('takes the smallest of nested controls that are not covered', () => {
+    const row = el(3, 'row', { x: 0, y: 100, w: 390, h: 60 });
+    const send = el(4, 'send-button', { x: 300, y: 110, w: 60, h: 40 });
+    expect(controlAt([row, send], { x: 320, y: 120 })?.testId).toBe('send-button');
   });
 });
 
@@ -411,5 +626,34 @@ describe('moveToViews', () => {
     moveToViews(elements, (tag) => (tag === 7 ? [10, 150, 100, 40] : null));
     expect(elements[1]?.frame.y).toBe(164);
     expect(elements[2]?.frame.y).toBe(300);
+  });
+});
+
+describe('the open drawer back closes', () => {
+  afterEach(() => {
+    delete g.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+  });
+
+  it('is the innermost react-native-drawer-layout Drawer whose props say it is open, composite as it is', async () => {
+    const { openDrawerOnClose } = await import('../tree');
+    const outer = jest.fn();
+    const inner = jest.fn();
+    const drawer = (open: boolean, onClose: () => void, children: FakeFiber[]) => {
+      const fiber = composite(children);
+      fiber.memoizedProps = { open, onClose, renderDrawerContent: () => null };
+      return fiber;
+    };
+    const tree = drawer(true, outer, [host('RCTView', {}, [0, 0, 400, 800], [drawer(true, inner, [host('RCTView', {}, [0, 0, 400, 800])])])]);
+    g.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      renderers: new Map([[1, {}]]),
+      getFiberRoots: () => new Set([{ current: { tag: 3, child: tree, sibling: null } }]),
+      onCommitFiberRoot: () => undefined,
+    };
+    openDrawerOnClose()?.();
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+    (tree.child!.child as FakeFiber).memoizedProps = { open: false, onClose: inner, renderDrawerContent: () => null };
+    openDrawerOnClose()?.();
+    expect(outer).toHaveBeenCalledTimes(1);
   });
 });

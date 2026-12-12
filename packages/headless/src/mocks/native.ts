@@ -10,11 +10,30 @@ import { log, onReset } from '../runtime.js';
 import { applyNativeValues, type NativeValueEntry } from './nativeValues.js';
 
 type Screen = { title?: string; subtitle?: string; image?: string; buttons?: Record<string, unknown> };
-type NativeMock = { result?: unknown; screen?: Screen } & NativeValueEntry;
+type NativeMock = { result?: unknown; sync?: boolean; screen?: Screen } & NativeValueEntry;
 type Shown = { key: string; screen: Screen; resolve: (result: unknown) => void };
 
-// Nothing by default: which SDK screens an app has, and what they answer, is the app's to say in `nativeMocks`.
-const DEFAULTS: Record<string, NativeMock> = {};
+/**
+ * A call answered with its value rather than a Promise of it: an entry that says `sync: true` (the CLI sets it from the
+ * module's TurboModule spec), and `getConstants`, which React Native always calls synchronously.
+ */
+const isSync = (key: string, mock: NativeMock): boolean => mock.sync === true || key.endsWith('.getConstants');
+
+// The call answers of the cases config's `nativeMocks`, which the CLI hands the host in LYNKEUS_NATIVE_VALUES: an
+// app's first calls come before the driver's `nativeMocks` command does. Not `process.env.X`: a babel transform that
+// inlines it would freeze the first run's value into jest's cache.
+const fromEnv = (): Record<string, NativeMock> => {
+  const env = process.env;
+  try {
+    const parsed = JSON.parse(env.LYNKEUS_NATIVE_VALUES ?? '{}') as Record<string, NativeMock>;
+    return Object.fromEntries(Object.entries(parsed).filter(([key, entry]) => key.includes('.') && entry && typeof entry === 'object' && 'result' in entry));
+  } catch {
+    return {};
+  }
+};
+
+// Nothing else by default: which SDK screens an app has, and what they answer, is the app's to say in `nativeMocks`.
+let DEFAULTS: Record<string, NativeMock> = {};
 
 let mocks: Record<string, NativeMock> = { ...DEFAULTS };
 let shown: Shown | null = null;
@@ -31,11 +50,26 @@ export const slug = (text: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-export const callNative = (module: string, method: string): Promise<unknown> | undefined => {
+// What a launch from a notification answers (notifications.ts): the library's "initial notification" call, once per
+// call, as the native side forgets it once read. Kept apart from `nativeMocks`, which the driver replaces after a relaunch.
+let launch: Record<string, NativeMock> = {};
+
+export const setLaunchAnswers = (answers: Record<string, NativeMock>): void => {
+  launch = { ...answers };
+  standIn();
+};
+
+export const callNative = (module: string, method: string): unknown => {
   const key = `${module}.${method}`;
+  const once = mocks[key] ? undefined : launch[key];
+  if (once) {
+    delete launch[key];
+    log(`notification launch: ${key} answered the notification the app was opened from`);
+    return isSync(key, once) ? once.result : Promise.resolve(once.result);
+  }
   const mock = mocks[key];
   if (!mock) return undefined;
-  if (!mock.screen) return Promise.resolve(mock.result);
+  if (!mock.screen) return isSync(key, mock) ? mock.result : Promise.resolve(mock.result);
   log(`native mock: ${key} shows "${mock.screen.title ?? key}"`);
   return new Promise((resolve) => {
     // A second launch while one is up replaces it, as the SDKs present over themselves.
@@ -64,9 +98,10 @@ type RN = { NativeModules: Record<string, Record<string, unknown> | undefined> }
 // SDK's JavaScript loads (`const { SNSMobileSDKModule } = NativeModules`), so this runs before the app does.
 const standIn = () => {
   const rn = require('react-native') as RN;
-  for (const key of Object.keys(mocks)) {
+  const table = { ...launch, ...mocks };
+  for (const key of Object.keys(table)) {
     // An entry that sets a constant (`value`, `ios`, `android`, `absent`) is nativeValues.ts's, not a call.
-    if (!('result' in mocks[key]!) && !mocks[key]!.screen) continue;
+    if (!('result' in table[key]!) && !table[key]!.screen) continue;
     const [module, method] = key.split('.') as [string, string];
     // NativeEventEmitter asks a module for these before it listens.
     // `in` first: reading a missing module would make the fallback answer it as if the app had asked.
@@ -75,13 +110,21 @@ const standIn = () => {
     // Own properties only: what the fallback hands out for a missing one is a no-op, not the app's.
     const own = Object.hasOwn(target, method) ? target[method] : undefined;
     if (typeof own !== 'function' || (own as { nativeMock?: boolean }).nativeMock) {
-      const call = Object.assign((..._args: unknown[]) => callNative(module, method) ?? Promise.resolve(undefined), { nativeMock: true });
+      const call = Object.assign(
+        (..._args: unknown[]) => {
+          const answer = callNative(module, method);
+          return answer !== undefined || isSync(key, mocks[key] ?? launch[key] ?? {}) ? answer : Promise.resolve(undefined);
+        },
+        { nativeMock: true },
+      );
       target[method] = call;
     }
   }
 };
 
 export const installNativeMocks = (): void => {
+  DEFAULTS = fromEnv();
+  mocks = { ...DEFAULTS, ...mocks };
   standIn();
   onReset(() => {
     mocks = { ...DEFAULTS };

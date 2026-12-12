@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { RUN_SCHEMA, type RunCase, type RunLaunch, type RunManifest, type RunNativeValue, type RunStep } from 'lynkeus-protocol';
+import { RUN_SCHEMA, type RunCase, type RunEventChange, type RunLaunch, type RunManifest, type RunNativeValue, type RunStep } from 'lynkeus-protocol';
 
 import { caseArtifactId, type Case } from './format.js';
 import type { CaseReport } from './runner.js';
@@ -37,17 +37,21 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     }));
     const events = [...told, ...sent];
     const screenshot = within(dir, s.screenshot);
+    const baseScreenshot = within(dir, s.baseScreenshot);
     return {
       step: s.step,
       status: s.status,
       ms: s.ms,
+      ...(s.phases ? { phases: s.phases } : {}),
       ...(s.error ? { error: s.error } : {}),
       section: index < c.setup.length ? 'setup' : 'steps',
       // The numbered section of the case the step is in (`3 A wrong PIN`), for a report to group the steps by.
       ...(index >= c.setup.length && c.sections?.[index - c.setup.length] ? { heading: c.sections[index - c.setup.length] } : {}),
       ...(events.length > 0 ? { events } : {}),
       ...(screenshot ? { screenshot } : {}),
+      ...(baseScreenshot ? { baseScreenshot } : {}),
       ...(s.videoS !== undefined ? { videoS: s.videoS } : {}),
+      ...(s.noShot ? { noShot: s.noShot } : {}),
       ...(s.backend?.length ? { backend: s.backend } : {}),
       ...(s.requests?.length ? { requests: s.requests } : {}),
       ...(s.logs?.length ? { logs: s.logs } : {}),
@@ -56,6 +60,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
   });
   const description = typeof c.meta.description === 'string' ? c.meta.description : undefined;
   const video = within(dir, report.video);
+  const gif = within(dir, report.gif);
   return {
     id: report.id,
     ...(report.title ? { title: report.title } : {}),
@@ -63,6 +68,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     ...(report.about ? { about: report.about } : {}),
     file: path.relative(root, path.resolve(root, report.file)),
     attempt,
+    ...(report.version ? { version: report.version } : {}),
     result: report.result,
     startedAt: startedAt.toISOString(),
     ms: report.ms,
@@ -70,27 +76,43 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     ...(report.diagnosis ? { diagnosis: report.diagnosis } : {}),
     ...(report.evidence ? { evidence: report.evidence } : {}),
     ...(video ? { video } : {}),
+    ...(gif ? { gif } : {}),
+    ...(report.videoParts?.length ? { videoParts: report.videoParts.map((p) => ({ file: within(dir, p.file)!, fromStep: p.fromStep })) } : {}),
+    ...(report.warnings?.length ? { warnings: report.warnings } : {}),
   };
 };
 
+/** The files `git status --porcelain` lists: `XY path`, or `XY old -> new` for a rename, whose new name is the one that changed. */
+export const porcelainFiles = (status: string): string[] =>
+  status
+    .split('\n')
+    .filter((l) => l.length > 3)
+    .map((l) =>
+      l
+        .slice(3)
+        .split(' -> ')
+        .at(-1)!
+        .replace(/^"(.*)"$/, '$1'),
+    )
+    .filter(Boolean);
+
 /** The branch and commit the run was made from, so a report can say which code it tested. */
 export const gitOf = (root: string): RunManifest['git'] => {
-  const ask = (...args: string[]) => {
+  const raw = (...args: string[]) => {
     try {
-      return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined;
+      return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     } catch {
       return undefined;
     }
   };
+  const ask = (...args: string[]) => raw(...args)?.trim() || undefined;
   const commit = ask('rev-parse', '--short', 'HEAD');
   if (!commit) return undefined;
   const branch = process.env.GITHUB_HEAD_REF || process.env.GITHUB_REF_NAME || ask('rev-parse', '--abbrev-ref', 'HEAD');
   const remote = webOf(ask('remote', 'get-url', 'origin'));
-  // What the run had that no commit has: a report says the app was not exactly the commit it names.
-  const changed = (ask('status', '--porcelain', '--untracked-files=no') ?? '')
-    .split('\n')
-    .map((l) => l.slice(3).trim())
-    .filter(Boolean);
+  // What the run had that no commit has: a report says the app was not exactly the commit it names. Not trimmed: the
+  // first line's status column may start with a space (` M file`).
+  const changed = porcelainFiles(raw('status', '--porcelain', '--untracked-files=no') ?? '');
   // A branch that lives only on this machine names nothing a reader can open: the run names the remote branch
   // that has its commit instead (the one it tracks first, else any), and keeps the local name beside it.
   const local = branch && branch !== 'HEAD' ? branch : undefined;
@@ -176,19 +198,33 @@ export class RunFile {
     return this.dir;
   }
 
-  finish(app: { platform?: string; native?: boolean; nativeValues?: RunNativeValue[] } = {}, finishedAt = new Date()): void {
+  finish(
+    app: {
+      platform?: string;
+      native?: boolean;
+      target?: string;
+      nativeValues?: RunNativeValue[];
+      eventChanges?: RunEventChange[];
+      skipped?: { id: string; why: string }[];
+    } = {},
+    finishedAt = new Date(),
+  ): void {
     const cases = [...this.last.values()];
     this.manifest.finishedAt = finishedAt.toISOString();
     if (app.platform) this.manifest.platform = app.platform;
     if (app.native !== undefined) this.manifest.native = app.native;
+    if (app.target) this.manifest.target = app.target;
     if (app.nativeValues?.length) this.manifest.nativeValues = app.nativeValues;
+    if (app.eventChanges?.length) this.manifest.eventChanges = app.eventChanges;
     this.manifest.totals = {
       cases: cases.length,
       passed: cases.filter((c) => c.result === 'passed').length,
       failed: cases.filter((c) => c.result === 'failed').length,
       unsupported: cases.filter((c) => c.result === 'unsupported').length,
       retried: cases.filter((c) => c.attempt > 1).length,
+      ...(app.skipped?.length ? { skipped: app.skipped.length } : {}),
     };
+    if (app.skipped?.length) this.manifest.skipped = app.skipped;
     this.save();
   }
 

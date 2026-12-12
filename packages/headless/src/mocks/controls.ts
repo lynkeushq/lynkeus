@@ -5,12 +5,18 @@ import { countHeldFrom, qa } from 'lynkeus-agent';
 import { AppState, Linking } from 'react-native';
 
 import { log, onReset } from '../runtime.js';
-import { cameras, pickerQueue, sensor, webviews, type BiometricOutcome } from './factories.js';
+import { cameras, keychainItems, pickerQueue, sensor, webviews, type BiometricOutcome } from './factories.js';
 
 type Listener = (payload: unknown) => void;
 const listeners = { url: new Set<Listener>(), appState: new Set<Listener>() };
 
 export const listenerCounts = () => ({ url: listeners.url.size, appState: listeners.appState.size });
+
+// The link the app was launched with by a notification it was opened from (notifications.ts), for that launch only.
+let launchUrl: string | null = null;
+export const setLaunchUrl = (url: string | null): void => {
+  launchUrl = url;
+};
 
 // The jest preset's Linking is jest.fn()s, so an opened URL would reach no one.
 const installLinking = (initialUrl: string | null) => {
@@ -20,7 +26,7 @@ const installLinking = (initialUrl: string | null) => {
     return { remove: () => listeners.url.delete(handler) };
   };
   linking.removeEventListener = (_type: string, handler: Listener) => listeners.url.delete(handler);
-  linking.getInitialURL = () => Promise.resolve(initialUrl);
+  linking.getInitialURL = () => Promise.resolve(launchUrl ?? initialUrl);
   linking.canOpenURL = () => Promise.resolve(true);
   linking.openURL = (url: string) => {
     log(`deep link: ${url} → ${listeners.url.size} listener(s)`);
@@ -71,6 +77,18 @@ const launchOffset = (): number => {
 // steps of its own and swaps Date for its own, which would fight the epoch and the offsets Date answers with.
 const ADVANCE_RUN_LIMIT = 100_000;
 
+// A device hands an error thrown by a timer to React Native's global handler, which a crash reporter (Sentry,
+// Datadog) and the agent's log wrap; under jest it would vanish without a trace.
+const reportUncaught = (error: unknown) => {
+  const errors = (globalThis as { ErrorUtils?: { getGlobalHandler?: () => (e: unknown, fatal?: boolean) => void } }).ErrorUtils;
+  log(`uncaught exception: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  try {
+    errors?.getGlobalHandler?.()(error, true);
+  } catch {
+    // Jest's handler throws the error again: it is reported above.
+  }
+};
+
 type VirtualTimer = {
   id: number;
   callback: (...args: unknown[]) => void;
@@ -117,13 +135,25 @@ class VirtualHandle {
   }
 }
 
+let frameClock = (): number => performance.now();
+
+/**
+ * The time a frame callback is handed: performance.now's timebase, which reanimated starts its animations on
+ * (`_getAnimationTimestamp`), moved on by what `clock --advance` ran. Handing it Date.now mixed two clocks, and once
+ * Date started at a launch epoch an animation never reached its end: a drawer stayed shut.
+ */
+export const frameNow = (): number => frameClock();
+
 // Installed before the app loads, so a module that captures `Date` or `setTimeout` captures these.
 const installClock = () => {
   const RealDate = Date;
   const realSetTimeout = globalThis.setTimeout;
   const realClearTimeout = globalThis.clearTimeout;
   const realSetImmediate = globalThis.setImmediate;
-  const launched = launchOffset();
+  const processLaunched = launchOffset();
+  // Where a reset puts Date: the process's launch epoch, or the one the case running on a shared host asked for.
+  let launched = processLaunched;
+  let launchedAt: string | null = process.env.LYNKEUS_EPOCH ?? null;
   let offsetMs = launched;
   // While an advance runs, the instant Date answers, exactly, whatever the real clock reads meanwhile.
   let frozenDateMs: number | null = null;
@@ -142,6 +172,7 @@ const installClock = () => {
   let skewMs = 0;
   let frozenTimerMs: number | null = null;
   const timerNow = () => frozenTimerMs ?? RealDate.now() + skewMs;
+  frameClock = () => performance.now() + timerNow() - RealDate.now();
   const timers = new Map<number, VirtualTimer>();
   let nextId = 1;
   let nextSeq = 0;
@@ -169,7 +200,12 @@ const installClock = () => {
     timer.real = null;
     // An interval that was blocked for a while runs once, not once for every turn it missed.
     if (timer.periodMs !== null) timer.dueMs = Math.max(timer.dueMs, timerNow());
-    fire(timer);
+    // On real time nobody waits for this callback; during an advance its error goes back to that command.
+    try {
+      fire(timer);
+    } catch (error) {
+      reportUncaught(error);
+    }
   };
   const forget = (timer: VirtualTimer) => {
     disarm(timer);
@@ -283,7 +319,20 @@ const installClock = () => {
     offsetMs = launched;
   });
   qa.register('clock', async (params) => {
-    const p = (params ?? {}) as { now?: string; advanceMs?: number; reset?: boolean; settle?: boolean };
+    const p = (params ?? {}) as { now?: string; advanceMs?: number; reset?: boolean; settle?: boolean; launch?: string | null };
+    // `launch`: the instant the next reset (and every reset after) starts Date at, null for the process's own. A host
+    // shared by cases gets each case's own clock this way, before the reset that mounts the app for it.
+    if (p.launch !== undefined) {
+      if (p.launch === null) {
+        launched = processLaunched;
+        launchedAt = process.env.LYNKEUS_EPOCH ?? null;
+      } else {
+        const at = RealDate.parse(p.launch);
+        if (Number.isNaN(at)) throw new Error(`clock: cannot parse launch "${p.launch}"`);
+        launched = at - RealDate.now();
+        launchedAt = new RealDate(at).toISOString();
+      }
+    }
     if (p.reset) offsetMs = launched;
     if (p.now) {
       const target = RealDate.parse(p.now);
@@ -291,7 +340,13 @@ const installClock = () => {
       offsetMs = target - RealDate.now();
     }
     const moved = typeof p.advanceMs === 'number' ? await advance(p.advanceMs) : 0;
-    const answer = () => ({ now: new ControlledDate().toISOString(), offsetMs, advancedMs: moved, nextDueMs: nextDueIn() });
+    const answer = () => ({
+      now: new ControlledDate().toISOString(),
+      offsetMs,
+      advancedMs: moved,
+      nextDueMs: nextDueIn(),
+      ...(p.launch !== undefined ? { launch: launchedAt } : {}),
+    });
     if (!p.settle) {
       const done = answer();
       log(`clock → ${done.now} (offset ${Math.round(offsetMs / 1000)}s${moved ? `, advanced ${moved} ms` : ''})`);
@@ -366,16 +421,18 @@ export type NetRule = {
   hits: number;
   sticky?: boolean;
   lost?: boolean;
+  /** Given when the host started (LYNKEUS_NET_MOCKS), until the driver sends the same rule. */
+  preset?: boolean;
 };
 type Recorded = { method: string; path: string; status: number; body: string };
 /** A gate: requests that match wait where they are until `release`, then go on to a rule or the network. */
-type Hold = { method: string; path: string; times?: number; hits: number; sticky?: boolean };
-type Held = { method: string; path: string; since: number; go: () => void };
+type Hold = { method: string; path: string; times?: number; hits: number; sticky?: boolean; preset?: boolean };
+type Held = { method: string; path: string; since: number; go: () => void; gate?: Hold };
 const net = { rules: [] as NetRule[], holds: [] as Hold[], held: [] as Held[], recording: false, recorded: [] as Recorded[] };
 
-const releaseHeld = (route?: { method: string; path: string }): number => {
+const releaseHeld = (route?: { method: string; path: string }, keep?: (h: Held) => boolean): number => {
   const [released, kept] = [[], []] as [Held[], Held[]];
-  for (const h of net.held) (!route || matches(route, h.method, h.path) ? released : kept).push(h);
+  for (const h of net.held) ((!route || matches(route, h.method, h.path)) && !keep?.(h) ? released : kept).push(h);
   net.held = kept;
   for (const h of released) h.go();
   return released.length;
@@ -390,8 +447,13 @@ export const pathOf = (url: string) => {
   }
 };
 
+// A slash that ends the path is no part of what a rule names: a route copied from a device's request list
+// (`/eligibility/`) matches the same request elsewhere (`/eligibility?eligible=true`).
+const looseSlash = (path: string) => path.replace(/\/(?=[?#]|$)/g, '');
+
 const matches = (rule: Pick<NetRule, 'method' | 'path'>, method: string, path: string) =>
-  (rule.method === '*' || rule.method === method) && (rule.path.startsWith('^') ? new RegExp(rule.path).test(path) : path.includes(rule.path));
+  (rule.method === '*' || rule.method === method) &&
+  (rule.path.startsWith('^') ? new RegExp(rule.path).test(path) : path.includes(rule.path) || looseSlash(path).includes(looseSlash(rule.path)));
 
 // Consulted by the fetch fence before the real network.
 export const netControls = {
@@ -409,7 +471,7 @@ export const netControls = {
     gate.hits += 1;
     log(`netmock: holding ${method.toUpperCase()} ${path}`);
     return new Promise<void>((go) => {
-      net.held.push({ method: method.toUpperCase(), path, since: Date.now(), go });
+      net.held.push({ method: method.toUpperCase(), path, since: Date.now(), go, gate });
     });
   },
   async respond(rule: NetRule, ResponseCtor: new (body: string | null, init: { status: number; headers?: Record<string, string> }) => unknown) {
@@ -424,33 +486,78 @@ export const netControls = {
   },
 };
 
+type NetParams = Partial<NetRule> & { action?: string };
+const ruleOf = (p: NetParams & { path: string }): NetRule => ({
+  method: (p.method ?? '*').toUpperCase(),
+  path: p.path,
+  status: p.status ?? 200,
+  body: p.body,
+  headers: p.headers,
+  delayMs: p.delayMs,
+  times: p.times,
+  hits: 0,
+  sticky: p.sticky,
+  lost: p.lost,
+});
+const gateOf = (p: NetParams & { path: string }): Hold => ({
+  method: (p.method ?? '*').toUpperCase(),
+  path: p.path,
+  times: p.times,
+  hits: 0,
+  sticky: p.sticky,
+});
+const shapeOf = (r: Partial<NetRule>) => JSON.stringify([r.method, r.path, r.status, r.body, r.headers, r.times, r.delayMs, r.lost]);
+// The preset this rule from the driver is, the driver's own from now on (hits and all); undefined when none is.
+const claim = <T extends Partial<NetRule> & { preset?: boolean }>(list: T[], rule: T): T | undefined => {
+  const preset = list.find((r) => r.preset && shapeOf(r) === shapeOf(rule));
+  if (preset) delete preset.preset;
+  return preset;
+};
+
+/**
+ * The rules a host is started with (LYNKEUS_NET_MOCKS: a case's first `app.mock` steps), in force before the app's
+ * first request, which leaves before the driver could send them. Not `process.env.X`: a babel transform that inlines
+ * environment variables would freeze the first run's value into jest's cache.
+ */
+const presetRules = (): void => {
+  const env = process.env;
+  const given = env.LYNKEUS_NET_MOCKS;
+  if (!given) return;
+  try {
+    for (const p of JSON.parse(given) as NetParams[]) {
+      if (!p?.path) continue;
+      if (p.action === 'hold') net.holds.unshift({ ...gateOf(p as NetParams & { path: string }), preset: true });
+      else net.rules.unshift({ ...ruleOf(p as NetParams & { path: string }), preset: true });
+    }
+  } catch {
+    log('netmock: LYNKEUS_NET_MOCKS is not a JSON list of rules; ignored');
+  }
+};
+
 const installNetMock = () => {
   countHeldFrom(() => net.held.length);
+  presetRules();
   onReset(() => {
-    // A sticky rule outlives a reset: it is how a case makes the first load fail, since a login starts with one.
-    net.rules = net.rules.filter((r) => r.sticky);
-    net.holds = net.holds.filter((h) => h.sticky);
+    // A sticky rule outlives a reset: it is how a case makes the first load fail, since a login starts with one. The
+    // rules the host started with were that launch's.
+    net.rules = net.rules.filter((r) => r.sticky && !r.preset);
+    net.holds = net.holds.filter((h) => h.sticky && !h.preset);
     // What the last app was waiting for goes on, so no promise is left hanging; the new app never sees the answers.
     releaseHeld();
     net.recording = false;
   });
   qa.register('netmock', (params) => {
-    const p = (params ?? {}) as Partial<NetRule> & { action?: string; entries?: Recorded[] };
+    const p = (params ?? {}) as NetParams & { entries?: Recorded[]; keep?: string };
     switch (p.action ?? 'add') {
       case 'add': {
         if (!p.path) throw new Error('netmock: add needs a path (substring, or ^regex)');
-        const rule: NetRule = {
-          method: (p.method ?? '*').toUpperCase(),
-          path: p.path,
-          status: p.status ?? 200,
-          body: p.body,
-          headers: p.headers,
-          delayMs: p.delayMs,
-          times: p.times,
-          hits: 0,
-          sticky: p.sticky,
-          lost: p.lost,
-        };
+        const rule = ruleOf(p as NetParams & { path: string });
+        // The same rule the host started with: in force since the launch.
+        const preset = claim(net.rules, rule);
+        if (preset) {
+          preset.sticky = rule.sticky;
+          return { rules: net.rules.length, preset: true };
+        }
         net.rules.unshift(rule);
         log(
           `netmock: ${rule.method} ${rule.path} → ${rule.lost ? 'lost' : rule.status}${rule.delayMs ? ` after ${rule.delayMs}ms` : ''}${rule.times ? ` ×${rule.times}` : ''}`,
@@ -459,7 +566,10 @@ const installNetMock = () => {
       }
       case 'hold': {
         if (!p.path) throw new Error('netmock: hold needs a path (substring, or ^regex)');
-        net.holds.unshift({ method: (p.method ?? '*').toUpperCase(), path: p.path, times: p.times, hits: 0, sticky: p.sticky });
+        const gate = gateOf(p as NetParams & { path: string });
+        const preset = claim(net.holds, gate);
+        if (preset) preset.sticky = gate.sticky;
+        else net.holds.unshift(gate);
         return { holds: net.holds.length, held: net.held.length };
       }
       case 'release': {
@@ -467,11 +577,14 @@ const installNetMock = () => {
         log(`netmock: released ${released} held request(s)`);
         return { released, held: net.held.length };
       }
-      case 'clear':
-        net.rules = [];
-        net.holds = [];
-        releaseHeld();
-        return { rules: 0 };
+      case 'clear': {
+        // `keep: "preset"` is a case starting on a host started for it: the rules it came with are the case's.
+        const keep = p.keep === 'preset';
+        net.rules = keep ? net.rules.filter((r) => r.preset) : [];
+        net.holds = keep ? net.holds.filter((h) => h.preset) : [];
+        releaseHeld(undefined, keep ? (h) => !!h.gate?.preset : undefined);
+        return { rules: net.rules.length };
+      }
       case 'list':
         return {
           rules: net.rules,
@@ -590,7 +703,7 @@ const installDevices = () => {
     const camera = cameras[cameras.length - 1];
     if (!camera)
       throw new Error(
-        "scan: no camera mounted (is the scanner open? react-native-vision-camera needs the opt-in mock: installDefaultMocks({ overrides: { 'react-native-vision-camera': visionCamera } }))",
+        "scan: no camera mounted (is the scanner open? react-native-vision-camera needs the opt-in mock: in lynkeus.headless.tsx, import { installDefaultMocks, visionCamera } from 'lynkeus-headless/mocks' and call installDefaultMocks({ overrides: { 'react-native-vision-camera': visionCamera } }))",
       );
     const scanner = camera.props.codeScanner;
     if (!scanner?.onCodeScanned) throw new Error('scan: the mounted camera has no codeScanner');
@@ -598,6 +711,19 @@ const installDevices = () => {
     scanner.onCodeScanned([{ value: p.value, type, frame: { x: 0, y: 0, width: 100, height: 100 } }], { width: 1080, height: 1920 });
     log(`scan: ${type} "${p.value.slice(0, 60)}" → codeScanner`);
     return { scanned: p.value, cameras: cameras.length };
+  });
+  // What the keychain holds before the app reads it, as on a phone that already has it (a session an SDK keeps there):
+  // `set` is service to password, or to `{ username, password }`, and `null` takes one out. Storage, so a relaunch
+  // keeps it and the reset between cases empties it.
+  qa.register('keychain', (params) => {
+    const p = (params ?? {}) as { set?: Record<string, string | { username?: string; password: string } | null> };
+    for (const [service, item] of Object.entries(p.set ?? {})) {
+      if (item === null) keychainItems.delete(service);
+      else if (typeof item === 'string') keychainItems.set(service, { username: service, password: item });
+      else if (item && typeof item.password === 'string') keychainItems.set(service, { username: item.username ?? service, password: item.password });
+      else throw new Error(`keychain: ${service} needs a password (a string, or { username?, password })`);
+    }
+    return { services: [...keychainItems.keys()].sort() };
   });
   qa.register('gallery', (params) => {
     const p = (params ?? {}) as { uri?: string; cancel?: boolean; fileName?: string; type?: string; width?: number; height?: number };

@@ -12,27 +12,50 @@ const alive = (pid: number): boolean => {
   }
 };
 
-// The runs of this process by port, described: an MCP server or a session runs case_run calls side by side in one
-// process, so the pid in a claim file cannot tell them apart.
-const ours = new Map<number, string>();
+// The runs of this process by port (and by the apps of it they drive, when they share it), described: an MCP server or
+// a session runs case_run calls side by side in one process, so the pid in a claim file cannot tell them apart.
+const ours = new Map<string, string>();
+// How many runs of this process hold each port's claim file.
+const files = new Map<number, number>();
+
+const claimKey = (port: number, share?: string) => (share ? `${port}:${share}` : String(port));
+
+/**
+ * Where runs claim their ports: the machine's temporary folder, shared by every Lynkeus on it. LYNKEUS_LOCK_DIR moves
+ * it, so processes that must not meet real runs (unit tests, a sandbox) keep their claims apart.
+ */
+export const lockDir = (): string => process.env.LYNKEUS_LOCK_DIR || os.tmpdir();
+
+/** Where free driver ports are picked from at the lowest: LYNKEUS_PICK_PORTS_FROM keeps them off real runs' ports. */
+const pickFrom = (after: number): number => Math.max(after + 1, Number(process.env.LYNKEUS_PICK_PORTS_FROM) || 0);
 
 /**
  * A run lets go of its driver port between cases, and the app dials whichever driver is listening: two runs
  * on one port take turns at the app, and each reports steps the other drove. A run claims its ports for as
  * long as it lasts; what it answers is the release, or why another run holds one. `run` describes this run, for
- * the refusal another run of this process gets.
+ * the refusal another run of this process gets. `share` names the apps of the port this run drives when runs of this
+ * process share it (the iOS Simulator's app and the emulator's, each on its own connection): those of other apps do
+ * not keep it out, a run that drives any app there does.
  */
-export const claimPorts = (ports: number[], dir = os.tmpdir(), run = 'a case run'): { release: () => void } | { refused: string } => {
-  const busy = ports.find((port) => ours.has(port));
+export const claimPorts = (ports: number[], dir = lockDir(), run = 'a case run', share?: string): { release: () => void } | { refused: string } => {
+  const holder = (port: number) =>
+    share ? (ours.get(claimKey(port)) ?? ours.get(claimKey(port, share))) : [...ours].find(([key]) => key === String(port) || key.startsWith(`${port}:`))?.[1];
+  const busy = ports.find((port) => holder(port) !== undefined);
   if (busy !== undefined)
     return {
-      refused: `port ${busy} is driving the app for another case run of this Lynkeus, still going: ${ours.get(busy)}. Wait for it (case status), or stop it (case stop; case_stop over MCP), then run again`,
+      refused: `port ${busy} is driving the app for another case run of this Lynkeus, still going: ${holder(busy)}. Wait for it (case status), or stop it (case stop; case_stop over MCP), then run again`,
     };
-  const held: string[] = [];
-  const mine: number[] = [];
+  const held: { port: number; file: string }[] = [];
+  const mine: string[] = [];
   const release = () => {
-    for (const port of mine.splice(0)) ours.delete(port);
-    for (const file of held) {
+    for (const key of mine.splice(0)) ours.delete(key);
+    for (const { port, file } of held.splice(0)) {
+      const users = (files.get(port) ?? 1) - 1;
+      if (users > 0) {
+        files.set(port, users);
+        continue;
+      }
+      files.delete(port);
       try {
         if (fs.readFileSync(file, 'utf8').trim() === String(process.pid)) fs.unlinkSync(file);
       } catch {
@@ -42,12 +65,21 @@ export const claimPorts = (ports: number[], dir = os.tmpdir(), run = 'a case run
   };
   for (const port of ports) {
     const file = path.join(dir, `lynkeus-port-${port}.pid`);
+    // Another run of this process sharing the port holds the file already.
+    if ((files.get(port) ?? 0) > 0) {
+      files.set(port, files.get(port)! + 1);
+      held.push({ port, file });
+      mine.push(claimKey(port, share));
+      ours.set(claimKey(port, share), run);
+      continue;
+    }
     for (;;) {
       try {
         fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
-        held.push(file);
-        mine.push(port);
-        ours.set(port, run);
+        files.set(port, 1);
+        held.push({ port, file });
+        mine.push(claimKey(port, share));
+        ours.set(claimKey(port, share), run);
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -73,13 +105,20 @@ const free = (port: number, host: string): Promise<boolean> =>
     server.listen(port, host, () => server.close(() => resolve(true)));
   });
 
+/** The ones of `ports` some process listens on already. */
+export const listenedPorts = async (ports: number[], host = '127.0.0.1'): Promise<number[]> => {
+  const taken: number[] = [];
+  for (const port of ports) if (!(await free(port, host))) taken.push(port);
+  return taken;
+};
+
 /**
  * `count` driver ports nobody listens on or claims, counted up from just past `after`: the port an attached app
  * dials is left to it, or its app would attach to a case's host instead.
  */
-export const freePorts = async (count: number, after: number, dir = os.tmpdir(), host = '127.0.0.1'): Promise<number[]> => {
+export const freePorts = async (count: number, after: number, dir = lockDir(), host = '127.0.0.1'): Promise<number[]> => {
   const found: number[] = [];
-  for (let port = after + 1; found.length < count && port < 65_536; port++) {
+  for (let port = pickFrom(after); found.length < count && port < 65_536; port++) {
     if (fs.existsSync(path.join(dir, `lynkeus-port-${port}.pid`))) continue;
     if (await free(port, host)) found.push(port);
   }

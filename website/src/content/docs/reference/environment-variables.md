@@ -27,6 +27,7 @@ Three parts can read the environment, and it matters which:
 | [`LYNKEUS_TIME_ZONE`](#lynkeus_locale-lynkeus_time_zone-and-lynkeus_epoch) | CLI, headless host | The time zone a run launches its host with. |
 | [`LYNKEUS_EPOCH`](#lynkeus_locale-lynkeus_time_zone-and-lynkeus_epoch) | CLI, headless host | The instant the app's clock starts at. |
 | [`LYNKEUS_RECORD_SCREENS`](#lynkeus_record_screens) | CLI | Records the structure of every screen read. |
+| [`LYNKEUS_LOCK_DIR` and `LYNKEUS_PICK_PORTS_FROM`](#lynkeus_lock_dir-and-lynkeus_pick_ports_from) | CLI | Keep a set of runs apart from the other runs on the machine. |
 | [`LYNKEUS_REPORTS_URL`](#lynkeus_reports_url-and-lynkeus_reports_key) | CLI | The address of the hosted report service. |
 | [`LYNKEUS_REPORTS_KEY`](#lynkeus_reports_url-and-lynkeus_reports_key) | CLI | The organization's API key for that service. |
 
@@ -136,19 +137,31 @@ Read by the CLI. Set to `1`, every `lynkeus screen` read keeps the screen's stru
 
 Any value other than `1` leaves it off.
 
+### `LYNKEUS_LOCK_DIR` and `LYNKEUS_PICK_PORTS_FROM`
+
+Read by the CLI. A `case run` claims its driver ports with a file per port in the machine's temporary folder, so two runs on one machine do not drive the same app; another run that finds a port claimed refuses to start. When a run picks free ports itself (`--jobs`, `--host`, `--host-command` without `--ports`), it counts up from the port after the default one.
+
+`LYNKEUS_LOCK_DIR` moves the claim files to another folder, and `LYNKEUS_PICK_PORTS_FROM` sets the lowest port a run picks. Set both for processes that must never meet the real runs on the machine. Lynkeus's own unit tests do this, and so can a sandbox or a second CI job on a shared runner that uses ports of its own. Runs with different values do not see each other's claims, so give them ports that cannot overlap.
+
+```bash
+LYNKEUS_LOCK_DIR=$(mktemp -d) LYNKEUS_PICK_PORTS_FROM=40000 npx lynkeus case run --jobs 4 --host
+```
+
 ## Hosted reports
 
 ### `LYNKEUS_REPORTS_URL` and `LYNKEUS_REPORTS_KEY`
 
-Read by the CLI, for `lynkeus case run --push`, `lynkeus ci` with `ci.push`, and the `lynkeus report` commands that talk to the service (all but `report prune`). `LYNKEUS_REPORTS_KEY` is your organization's API key. `LYNKEUS_REPORTS_URL` is the address of the report service, `https://lynkeus.io` unless you set another.
+Read by the CLI, for runs it uploads (`case run`, `evidence` and `ci`), `status`, `lynkeus reports` and the `lynkeus report` commands that talk to the service (all but `report prune`). `LYNKEUS_REPORTS_KEY` is your organization's API key; without it, the CLI reads the line in `.lynkeus/reports.env`, which `lynkeus reports setup` makes and git ignores. `LYNKEUS_REPORTS_URL` is the address of the report service, `https://lynkeus.io` unless you set another.
 
 The service address must use HTTPS, with loopback (`localhost`, `127.0.0.1`, `::1`) allowed for a service on your own machine, and it must not embed credentials. An upload follows no redirects, so a service that moved cannot send your key somewhere else: if a push fails with `the reports service must use HTTPS outside loopback`, set `LYNKEUS_REPORTS_URL` to the address the service answers on directly. A file in the run folder that is a symlink, or a hard link pointing outside it, is refused (`file path escapes the run directory`) instead of its target being sent.
 
-The key is required. Without it, those commands stop with:
+The key is required to talk to the service. The `report` commands stop without one:
 
 ```text
-set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service
+set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys), or run `lynkeus reports setup` for a key file; LYNKEUS_REPORTS_URL names another service
 ```
+
+A run that was to be uploaded runs all the same and says it was not.
 
 ```bash
 export LYNKEUS_REPORTS_KEY=lk_…
@@ -157,7 +170,7 @@ lynkeus case run --out run --screenshots --push
 
 The key is a secret: in CI, keep it in the CI's secret store. See [Reports](/guides/reports/).
 
-`lynkeus relay` reads the same two variables, and `LYNKEUS_CLOUD_KEY` as a fallback for the key. See [Backend relay](/guides/backend-relay/).
+`lynkeus relay` reads the same two variables (not the key file), and `LYNKEUS_CLOUD_KEY` as a fallback for the key.
 
 ## Variables that are not Lynkeus's own
 

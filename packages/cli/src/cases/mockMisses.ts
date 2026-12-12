@@ -1,0 +1,107 @@
+/**
+ * Why a case's mock rule never matched, said from the requests the app sent: a rule names a method and a path, and the
+ * request it was written for differs in one of them, or came before the rule was in place. Matching is the agent's and
+ * the hosts' (`netmock`): the method, or `*`, and the path with its query containing the rule's (`^` for a regex), a
+ * slash at the end of either aside. The host is never part of it.
+ */
+import type { RequestRecord } from 'lynkeus-protocol';
+import { routeParts } from './netPresets.js';
+
+export type MockRule = { method?: string; path?: string; times?: number };
+
+/** When a rule was set: the app's last request id then, and whether it was set again after the app started anew. */
+export type RuleSetAt = { from: number | undefined; again?: boolean };
+
+/**
+ * The rule a `mock` command line sets, named as a host lists it (`GET /path`, `* /path` without a method, a path with
+ * `*` as the regular expression it was sent as); undefined for `--clear` and the like.
+ */
+export const ruleKeyOf = (argv: string[]): string | undefined => {
+  const route = argv[argv.indexOf('mock') + 1];
+  if (!route || route.startsWith('--')) return undefined;
+  const [method, path] = routeParts(route);
+  return `${method.toUpperCase()} ${path}`;
+};
+
+const looseSlash = (path: string) => path.replace(/\/(?=[?#]|$)/g, '');
+
+const pathAndQuery = (url: string) => {
+  try {
+    const u = new URL(url);
+    return u.pathname + u.search;
+  } catch {
+    return url;
+  }
+};
+
+const shown = (url: string) => pathAndQuery(url).split('?')[0]!;
+
+const pathFits = (rule: MockRule, url: string): boolean => {
+  const want = rule.path ?? '';
+  const path = pathAndQuery(url);
+  if (want.startsWith('^')) {
+    try {
+      return new RegExp(want).test(path);
+    } catch {
+      return false;
+    }
+  }
+  return path.includes(want) || looseSlash(path).includes(looseSlash(want));
+};
+
+const methodFits = (rule: MockRule, method: string) => !rule.method || rule.method === '*' || rule.method.toUpperCase() === method.toUpperCase();
+
+const list = (requests: RequestRecord[]) => {
+  const names = [...new Set(requests.map((r) => `${r.method.toUpperCase()} ${shown(r.url)}`))];
+  return `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+};
+
+/**
+ * The warning for a rule nothing matched. `requests` are what the app sent since the case's first mock; `setAt` is when
+ * this rule was set (undefined: not known, every request counts as after it).
+ */
+export const describeMockMiss = (label: string, rule: MockRule, requests: RequestRecord[], setAt?: RuleSetAt, sockets: string[] = []): string => {
+  const miss = describe(label, rule, requests, setAt);
+  // Nothing over HTTP fits the rule, and the app keeps a WebSocket open: the route may well be that socket's.
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(rule.path ?? '');
+  if (!sockets.length || scheme || (rule.times !== undefined && rule.times < 1) || requests.some((r) => pathFits(rule, r.url))) return miss;
+  return `${miss}. If it is a WebSocket endpoint (this app depends on ${sockets.join(', ')}, which talks over one), app.mock cannot answer it: rules answer HTTP requests (fetch and XMLHttpRequest) only, and a socket opened on a device or FastSim reaches its server while the headless host keeps every socket silent. Mock the HTTP requests the screen makes instead, or give the server the state you need`;
+};
+
+const describe = (label: string, rule: MockRule, requests: RequestRecord[], setAt?: RuleSetAt): string => {
+  const network = requests.filter((r) => !r.mocked);
+  const from = setAt?.from;
+  const after = from === undefined ? network : network.filter((r) => r.id > from);
+  const before = from === undefined ? [] : network.filter((r) => r.id <= from);
+  const fits = (r: RequestRecord) => methodFits(rule, r.method) && pathFits(rule, r.url);
+  const head = `${label} never matched`;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(rule.path ?? '')) {
+    return `${head}: its path names a scheme and host (${rule.path}), and a rule matches the path and query of a request only, whatever its host: write it from the path on`;
+  }
+  const fitsAfter = after.filter(fits);
+  // A rule allowed no answer at all: nothing else is wrong with it (an older host took `times: 0` as given).
+  if (rule.times !== undefined && rule.times < 1) {
+    const sent = fitsAfter.length ? `; ${list(fitsAfter)} fits it and went to the network` : '';
+    return `${head}: its times is ${rule.times}, so it may answer no request${sent}. Leave times out for a rule that answers every matching request`;
+  }
+  if (fitsAfter.length) {
+    const native = fitsAfter.filter((r) => r.via);
+    if (native.length === fitsAfter.length) {
+      return `${head}, though ${list(fitsAfter)} went to the network after it was set and fits it by method and path: the app sent it through a native HTTP client (${[...new Set(native.map((r) => r.via))].slice(0, 3).join(', ')}), which the rules do not answer unless the project describes that client's answer (nativeHttp)`;
+    }
+    // The request went through fetch or XMLHttpRequest, where the rules answer: the rule was not in place at that moment.
+    return `${head}, though ${list(fitsAfter.filter((r) => !r.via))} went to the network after it was set, through fetch, and fits it by method and path, yet no rule answered it: the rule was most likely not in place when it was sent (an app reset or a relaunch between the mock and the request dropped it before it was given again). Check the steps between the two`;
+  }
+  const fitsBefore = before.filter(fits);
+  if (fitsBefore.length) {
+    const when = setAt?.again ? 'before the rule was set again after the app started anew' : 'before the rule was set';
+    return `${head}: the app asked for ${list(fitsBefore)} ${when}, so it went to the network then, and did not ask again; set the mock before the step that makes the request`;
+  }
+  const otherMethod = after.filter((r) => pathFits(rule, r.url) && !methodFits(rule, r.method));
+  if (otherMethod.length) {
+    return `${head}: ${list(otherMethod)} went to the network; its path fits the rule, its method does not (the rule says ${rule.method?.toUpperCase()})`;
+  }
+  if (after.length === 0) return head;
+  // A rule matches a request whose path and query contain it, a slash at its end aside: said where the paths differ.
+  return `${head}; ${list(after)} went to the network, and none has a path that contains the rule's (a trailing slash on either does not matter)`;
+};

@@ -2,7 +2,7 @@
 
 How a case prepares and reads a backend. Lynkeus knows nothing about any backend: a project writes a **fixtures
 server** in whatever language its backend speaks, and Lynkeus talks to it through the contract on this page.
-qa-tools (Rails, for one product) is one such server; `lynkeus case init` writes a small one to start from.
+`lynkeus case init` writes a small one to start from.
 
 Protocol version: **1** (`FIXTURES_PROTOCOL` in `lynkeus-protocol`, with the types below).
 
@@ -24,8 +24,8 @@ may print anything to stderr. Lynkeus closes stdin when the run ends; the server
 Every step a case writes that is not Lynkeus's own (`app.*`, `assert`, `exec`, a macro) goes to the server:
 
 ```
-→ {"command": "create_user", "params": {"country": "ar", "as": "u"}, "env": {"COUNTRY": "ar", "AS": "u"}, "case": "sign-up"}
-← {"ok": true, "user_id": "u_1", "phone": "+5491100000000"}
+→ {"command": "create_user", "params": {"role": "member", "as": "u"}, "env": {"ROLE": "member", "AS": "u"}, "case": "sign-up"}
+← {"ok": true, "user_id": "u_1", "email": "ana@example.com"}
 ```
 
 - `params`: the step as the case wrote it, after `{{alias.field}}` and `{{env.X}}` are filled in. `env`: the same,
@@ -34,7 +34,7 @@ Every step a case writes that is not Lynkeus's own (`app.*`, `assert`, `exec`, a
   so a server that derives values from what it was asked before (the third user made, a seed from the step) can start
   each case afresh when `case` changes, and give a case the same values whether it runs alone or after others.
 - The answer is any JSON object. `as: u` in the case keeps it, and later steps read `{{u.user_id}}`.
-- A failure answers `"ok": false` and an `error`; the step and the case fail with that error.
+- A failure answers `"ok": false` and an `error`; the step and the case fail with that error. One with no reason (no `error`, or one that ends at a colon) is asked once more, with a warning: a command that died before it printed.
 - `inspect` is the command `assert` calls (`cases.inspect` renames it): it answers the state an assertion reads.
 
 ## Describing the server
@@ -45,17 +45,27 @@ what it can do:
 ```json
 {
   "protocol": 1,
+  "catalog": [
+    {
+      "name": "set_subscription",
+      "summary": "Puts the user's subscription in a state",
+      "params": { "user": "the user it applies to", "state": "active, expired or grace" },
+      "produces": ["expired subscription", "subscription in grace"],
+      "example": { "state": "expired" }
+    }
+  ],
   "commands": [
     "inspect",
+    "set_subscription",
     {
       "name": "create_user",
-      "summary": "A user who can sign in, in the given country and state",
+      "summary": "A user who can sign in, with the given role and status",
       "params": {
-        "country": { "values": ["ar", "mx", "co"], "required": true },
-        "status": { "values": ["ok", "banned", "frozen"], "default": "ok" }
+        "role": { "values": ["member", "admin"], "required": true },
+        "status": { "values": ["active", "suspended"], "default": "active" }
       },
-      "example": { "country": "ar" },
-      "answers": ["user_id", "phone"],
+      "example": { "role": "member" },
+      "answers": ["user_id", "email"],
       "changes": true
     }
   ]
@@ -63,6 +73,15 @@ what it can do:
 ```
 
 - `commands` lists names, descriptions (`FixtureCommand`), or both. A server that lists names only is valid.
+- `catalog` is the way to describe them while `commands` stays a list of names (what older Lynkeus versions read):
+  one entry per command, `{ "name", "summary", "params": { "NAME": "what it is" }, "produces": [...], "example" }`.
+  A param may be a one-line description or a `FixtureParam` object. An entry adds to the command of that name in
+  `commands`, and one `commands` does not name is added. Describe every command: a list of bare names tells a model
+  nothing about which one builds the state a screen needs, and it stops using them.
+- `produces` lists the backend states a command leaves behind, in the words a screen or a request would use (`loan
+  history`, `expired membership`). `case coverage` and `case new` match them, and the summary and name, against the
+  screen's route, the files it imports and the request that answered empty, to suggest a fixture (a hint, never
+  applied by itself).
 - With the list, a case that names a command nobody answers is refused before anything runs, instead of failing
   halfway with the backend already changed.
 - A description lets whoever writes a case (a person, `lynkeus case new`, a model over MCP) choose a setup without
@@ -78,14 +97,14 @@ answer is ignored; a server that does not know it may answer anything.
 ## Safety
 
 A fixtures server changes a database. It must refuse anything that is not a local, disposable one: check the
-database's host and name before the first command, and refuse to run inside a web server or a console. qa-tools
-does this in `commands/lib/qa.rb`.
+database's host and name before the first command, and refuse to run inside a web server or a console.
 
 ## Checking a server
 
 ```sh
 npx lynkeus fixtures check      # does it answer lynkeus.describe as this page says? changes nothing
-npx lynkeus fixtures describe   # each command, its summary and parameters
+npx lynkeus fixtures describe   # each command, its summary, parameters, what it produces and an example
+npx lynkeus fixtures describe --search subscription   # only the commands about these words
 ```
 
 Both are MCP tools too, so a model writing cases can read what the backend can do. What a server last described

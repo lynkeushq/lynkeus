@@ -1,7 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { parseDocument } from 'yaml';
 
 import { ensureLynkeusIgnore, ensureToken, packageName, readToken } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
@@ -126,18 +128,44 @@ const tokenIn = (expo: boolean): string => (expo ? 'process.env.EXPO_PUBLIC_LYNK
 const IMPORT = /^import\b[^'"]*?(['"])[^'"\n]*\1(;?)[^\n]*$/gm;
 
 /** How a file writes its imports: the quote most of them use, and whether they end with a semicolon. */
-export const importStyle = (text: string): { quote: "'" | '"'; semi: boolean } => {
+type Style = { quote: "'" | '"'; semi: boolean; tight?: boolean };
+
+export const importStyle = (text: string): Style => {
   const imports = [...text.matchAll(IMPORT)];
-  if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text) };
+  // `import {auto}` or `import { auto }`: what the file's own braces do (a lint that wants them tight).
+  const braces = [...text.matchAll(/\{(\s?)[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*(\s?)\}/g)];
+  const tight = braces.length > 0 && braces.filter((m) => m[1] === '' && m[2] === '').length > braces.length / 2;
+  if (!imports.length) return { quote: "'", semi: /;\s*$/m.test(text), tight };
   const double = imports.filter((m) => m[1] === '"').length;
   const semis = imports.filter((m) => m[2] === ';').length;
-  return { quote: double > imports.length / 2 ? '"' : "'", semi: semis > imports.length / 2 };
+  return { quote: double > imports.length / 2 ? '"' : "'", semi: semis > imports.length / 2, tight };
 };
 
-const mountLines = (expo: boolean, style: { quote: "'" | '"'; semi: boolean } = { quote: "'", semi: false }): string => {
+const mountLines = (expo: boolean, style: Style = { quote: "'", semi: false }): string => {
   const q = style.quote;
   const end = style.semi ? ';' : '';
-  return `import { auto } from ${q}lynkeus-agent/auto${q}${end}\n// Dev-only QA agent; a release build never evaluates the client.\nauto({ token: ${tokenIn(expo)} })${end}\n`;
+  const [open, close] = style.tight ? ['{', '}'] : ['{ ', ' }'];
+  return `import ${open}auto${close} from ${q}lynkeus-agent/auto${q}${end}\n// Dev-only QA agent; a release build never evaluates the client.\nauto(${open}token: ${tokenIn(expo)}${close})${end}\n`;
+};
+
+/**
+ * The files init changed, put through the project's own formatter, so what it added passes the project's lint:
+ * ESLint's --fix when the project has ESLint, else
+ * Prettier. The note, or nothing when the project has neither or it failed.
+ */
+export const formatTouched = (root: string, files: string[]): string | undefined => {
+  const present = files.filter((f) => fs.existsSync(path.join(root, f)));
+  if (!present.length) return undefined;
+  const manifest = readManifest(root);
+  const deps = { ...manifest.dependencies, ...manifest.devDependencies };
+  const has = (bin: string) => fs.existsSync(path.join(root, 'node_modules', '.bin', bin));
+  const tool = 'eslint' in deps && has('eslint') ? ['eslint', '--fix'] : 'prettier' in deps && has('prettier') ? ['prettier', '--write'] : undefined;
+  if (!tool) return undefined;
+  const ran = spawnSync(path.join(root, 'node_modules', '.bin', tool[0]!), [...tool.slice(1), ...present], { cwd: root, stdio: 'ignore', timeout: 120_000 });
+  // ESLint exits 1 when problems it cannot fix remain: what it could fix is fixed all the same.
+  return ran.error || (ran.status !== 0 && ran.status !== 1)
+    ? `${tool[0]} could not format ${present.join(', ')}: format them with the project's own tool`
+    : `formatted ${present.join(', ')} with the project's ${tool.join(' ')}`;
 };
 
 const BABEL_CANDIDATES = ['babel.config.js', 'babel.config.cjs'];
@@ -155,8 +183,13 @@ const addTokenPlugin = (root: string): string => {
   // A config written on one line has its presets after the brace, not at the start of a line.
   const inline = plugins || presets ? null : /\bpresets\s*:/.exec(text);
   if (!plugins && !presets && !inline) return byHand;
+  const after = plugins ? plugins.index + plugins[0].length : 0;
+  // A list written one entry per line gets the plugin on a line of its own, indented as the entry after it.
+  const ownLine = plugins ? /^[ \t]*\r?\n([ \t]*)/.exec(text.slice(after)) : null;
   const next = plugins
-    ? `${text.slice(0, plugins.index + plugins[0].length)}'${TOKEN_PLUGIN}', ${text.slice(plugins.index + plugins[0].length)}`
+    ? ownLine
+      ? `${text.slice(0, after)}\n${ownLine[1]}'${TOKEN_PLUGIN}',${text.slice(after).replace(/^[ \t]*/, '')}`
+      : `${text.slice(0, after)}'${TOKEN_PLUGIN}', ${text.slice(after)}`
     : presets
       ? `${text.slice(0, presets.index)}${presets[1]}plugins: ['${TOKEN_PLUGIN}'],\n${text.slice(presets.index)}`
       : `${text.slice(0, inline!.index)}plugins: ['${TOKEN_PLUGIN}'], ${text.slice(inline!.index)}`;
@@ -205,6 +238,40 @@ const giveExpoTheToken = (root: string, token: string): string[] => {
   return [`wrote ${EXPO_TOKEN} to ${EXPO_ENV}`, ignored];
 };
 
+const METRO_CONFIGS = ['metro.config.js', 'metro.config.cjs'];
+// Runs, records and caches, which Lynkeus writes as the app runs. Not the FastSim folders: a bundle's entry is
+// written there, and Metro has to read it.
+const METRO_BLOCK = String.raw`/[\\/]\.lynkeus[\\/](?!fastsim)/`;
+const METRO_LINES = [
+  '// Lynkeus writes in .lynkeus as the app runs: Metro watching it shows "Refreshing..." over the app.',
+  `module.exports.resolver = { ...module.exports.resolver, blockList: [].concat(module.exports.resolver?.blockList ?? [], ${METRO_BLOCK}) };`,
+].join('\n');
+
+/** Whether Metro watches .lynkeus: false when its config already leaves it out, or the folder has no Metro app. */
+const metroWatches = (root: string, expo: boolean): boolean => {
+  const file = findFirst(root, METRO_CONFIGS);
+  return file ? !fs.readFileSync(path.join(root, file), 'utf8').includes('.lynkeus') : expo;
+};
+
+/** Tells Metro to leave .lynkeus alone, in the app's config or one made for an Expo app that has none. */
+export const keepMetroOff = (root: string, expo: boolean): string | undefined => {
+  if (!metroWatches(root, expo)) return undefined;
+  const file = findFirst(root, METRO_CONFIGS);
+  const manual = `add to your Metro config, or its writes show "Refreshing..." over the app: resolver.blockList with ${METRO_BLOCK}`;
+  if (!file) {
+    fs.writeFileSync(
+      path.join(root, 'metro.config.js'),
+      `const { getDefaultConfig } = require('expo/metro-config');\n\nmodule.exports = getDefaultConfig(__dirname);\n\n${METRO_LINES}\n`,
+    );
+    return 'wrote metro.config.js so Metro leaves .lynkeus alone';
+  }
+  const text = fs.readFileSync(path.join(root, file), 'utf8');
+  // An async or function config has no object to add to here.
+  if (!/^module\.exports\s*=/m.test(text) || /^module\.exports\s*=\s*(async\b|function\b|\(|.*=>)/m.test(text)) return manual;
+  fs.writeFileSync(path.join(root, file), `${text}${text.endsWith('\n') ? '' : '\n'}\n${METRO_LINES}\n`);
+  return `told Metro to leave .lynkeus alone (${file}); restart Metro`;
+};
+
 /**
  * Mounts the agent from the app's entry, before anything registers the root component. An Expo Router app
  * has no entry of its own (`"main": "expo-router/entry"`), so it gets one that mounts the agent and then
@@ -212,6 +279,7 @@ const giveExpoTheToken = (root: string, token: string): string[] => {
  */
 export const mountAgent = (root: string): string[] => {
   const notes: string[] = [];
+  const touched: string[] = [];
   const manifest = readManifest(root);
   const expo = !!(manifest.dependencies?.expo ?? manifest.devDependencies?.expo);
   const index = findFirst(root, INDEX_CANDIDATES);
@@ -236,14 +304,20 @@ export const mountAgent = (root: string): string[] => {
     const imports = [...text.matchAll(IMPORT)];
     const at = imports.length ? imports[imports.length - 1]!.index! + imports[imports.length - 1]![0].length + 1 : 0;
     fs.writeFileSync(indexPath, text.slice(0, at) + mountLines(expo, importStyle(text)) + text.slice(at));
+    touched.push(index);
     notes.push(`added auto() to ${index}`);
   }
   const { token, made } = ensureToken(root);
-  if (made) notes.push('made a token for this project in .lynkeus/token (kept out of git); the CLI, the MCP server and the app all read it');
+  if (made) notes.push('made a token for this project in .lynkeus/token; the CLI, the MCP server and the app all read it', ...WHAT_TO_COMMIT);
   // A project set up before .lynkeus/.gitignore covered runs and bundles gets the fuller one.
   else ensureLynkeusIgnore(root);
+  const metro = keepMetroOff(root, expo);
+  if (metro) notes.push(metro);
+  if (metro?.startsWith('told Metro')) touched.push(findFirst(root, METRO_CONFIGS)!);
   if (!expo) {
-    notes.push(addTokenPlugin(root));
+    const plugin = addTokenPlugin(root);
+    notes.push(plugin);
+    if (plugin.startsWith('added')) touched.push(findFirst(root, BABEL_CANDIDATES)!);
     notes.push('restart Metro with --reset-cache so the bundle picks the token up; LYNKEUS_TOKEN in the environment still wins over the file');
   }
   if (expo) {
@@ -251,8 +325,17 @@ export const mountAgent = (root: string): string[] => {
     notes.push('Expo: the agent has native code, so it runs in a development build (npx expo run:ios, npx expo run:android), not in Expo Go');
     notes.push('Expo: restart the dev server so it reads .env.local; EXPO_PUBLIC_LYNKEUS_TOKEN in the environment still wins over the file');
   }
+  const formatted = formatTouched(root, touched);
+  if (formatted) notes.push(formatted);
   return notes;
 };
+
+// `git status` lists `.lynkeus/` as new even though nothing secret in it would be committed: its own .gitignore is the
+// one file there meant for git. Said, so nobody adds `.lynkeus` to the root .gitignore and loses the shared baselines.
+const WHAT_TO_COMMIT = [
+  'git: .lynkeus/.gitignore keeps the token out, with runs, caches and the route map, so `git status` showing .lynkeus/ as new is expected; nothing to add to the root .gitignore',
+  '     commit: .lynkeus/.gitignore now, and lynkeus.config.json, the cases folder and .lynkeus/snapshots, funnels and lint as they appear',
+];
 
 export const init = (root: string, opts: InitOptions): string[] => {
   const notes: string[] = [];
@@ -282,7 +365,7 @@ export const init = (root: string, opts: InitOptions): string[] => {
   }
   if (opts.auto) notes.push(...mountAgent(root));
   // `headless start` refuses to run without one, and an app tested only headless never runs `lynkeus init`.
-  else if (ensureToken(root).made) notes.push('made a token for this project in .lynkeus/token (kept out of git); the CLI and the MCP server read it');
+  else if (ensureToken(root).made) notes.push('made a token for this project in .lynkeus/token; the CLI and the MCP server read it', ...WHAT_TO_COMMIT);
   notes.push(
     "jest: when the app has no jest configuration, `headless start` passes the preset it needs (jest-expo for Expo, React Native's otherwise) and the packages to transpile; an app that sets its own lets 'lynkeus-[^/]+' through, next to react-native",
   );
@@ -300,7 +383,7 @@ const AGENT = 'lynkeus-agent';
 type Manager = 'bun' | 'pnpm' | 'yarn' | 'npm';
 
 /** The package manager whose lockfile is in the app's folder or above it (an app in a monorepo has it at the top), and that folder. */
-const lockfileOf = (root: string): { manager: Manager; dir: string } => {
+export const lockfileOf = (root: string): { manager: Manager; dir: string } => {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, 'bun.lockb')) || fs.existsSync(path.join(dir, 'bun.lock'))) return { manager: 'bun', dir };
     if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) return { manager: 'pnpm', dir };
@@ -310,7 +393,7 @@ const lockfileOf = (root: string): { manager: Manager; dir: string } => {
   }
 };
 
-const managerOf = (root: string): Manager => lockfileOf(root).manager;
+export const managerOf = (root: string): Manager => lockfileOf(root).manager;
 
 /** The pnpm that laid out node_modules, as it wrote itself into node_modules/.modules.yaml (`packageManager: pnpm@9.15.9`). */
 export const pnpmThatInstalled = (root: string): string | undefined => {
@@ -324,7 +407,7 @@ export const pnpmThatInstalled = (root: string): string | undefined => {
   }
 };
 
-const declaresManager = (root: string): boolean =>
+export const declaresManager = (root: string): boolean =>
   [root, lockfileOf(root).dir].some((dir) => {
     try {
       return !!(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as { packageManager?: string }).packageManager;
@@ -396,19 +479,89 @@ const addCommand = (root: string, names: string[], dev: boolean, probe?: PathPro
  */
 export const agentInstallCommand = (root: string, probe?: PathProbe): string[] => addCommand(root, [`${AGENT}@${CLI_VERSION}`], false, probe);
 
+// Yarn colors its report even into a pipe when FORCE_COLOR is set.
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
+
 /**
  * What a failed install said, short enough for one line. npm ends its errors with where its logs are, so
- * the last lines alone told nothing; the reason (a peer range that does not match, say) comes before them.
+ * the last lines alone told nothing; the reason (a peer range that does not match, say) comes before them. Yarn 2+
+ * and pnpm report on stdout, between progress lines: only their error lines are taken from it.
  */
-export const installFailure = (ran: { stderr?: string | null; error?: Error }): string =>
-  `${ran.stderr ?? ''}\n${ran.error?.message ?? ''}`
+export const installFailure = (ran: { stderr?: string | null; stdout?: string | null; error?: Error }): string => {
+  const fromStdout = (ran.stdout ?? '')
+    .replace(ANSI, '')
     .split('\n')
-    .map((line) => line.replace(/^(npm (error|ERR!)|error|ERR_PNPM_\w+|YN\d{4}:)\s*/, '').trim())
+    .filter((line) => /YN(?!0000)\d{4}:|ERR_PNPM_|^\s*(npm )?(error|ERR!)\b/i.test(line));
+  return [...`${ran.stderr ?? ''}\n${ran.error?.message ?? ''}`.replace(ANSI, '').split('\n'), ...fromStdout]
+    .map((line) =>
+      line
+        .replace(/^\s*➤\s*/, '')
+        .replace(/^(npm (error|ERR!)|error|ERR_PNPM_\w+|YN\d{4}:)\s*[│·┌└]?\s*/, '')
+        .trim(),
+    )
     .filter(
       (line) => line && !/^code \w+$|^node_modules\/|_logs|complete log|full report|^Fix the upstream|^this command with|^to accept an incorrect/i.test(line),
     )
     .slice(0, 8)
     .join('; ');
+};
+
+/**
+ * What to do when the project's package manager held a Lynkeus release back for being too new (Yarn's
+ * npmMinimalAgeGate, which recent Yarn 4 sets by default, pnpm's minimumReleaseAge, npm's min-release-age, Bun's
+ * minimumReleaseAge): the project's setting, so the person picks between an exception for these packages and an
+ * older Lynkeus. Undefined for any other failure.
+ */
+export const ageGateHint = (manager: Manager, output: string, names: string[], command: string[]): string | undefined => {
+  if (!AGE_GATED.test(output)) return undefined;
+  // The exception names both packages Lynkeus installs: `headless init` after `init` would stop on the same gate.
+  const bare = [...new Set([...names.map((n) => n.replace(/(.)@[^@/]*$/, '$1')), AGENT, 'lynkeus-headless'])];
+  const list = bare.map((n) => `"${n}"`).join(', ');
+  const exception = {
+    yarn: `${command.length ? `run it once as \`YARN_NPM_MINIMAL_AGE_GATE=0 ${command.join(' ')}\` (that variable lifts Yarn's npmMinimalAgeGate for the one command), or ` : ''}let every Lynkeus release through: add \`npmPreapprovedPackages: [${list}]\` to .yarnrc.yml`,
+    pnpm: `add \`minimumReleaseAgeExclude: [${list}]\` to pnpm-workspace.yaml`,
+    npm: `add ${bare.map((n) => `\`min-release-age-exclude[]=${n}\``).join(' and ')} to .npmrc`,
+    bun: `add \`minimumReleaseAgeExcludes = [${list}]\` under [install] in bunfig.toml`,
+  }[manager];
+  return `the project's package manager holds back releases newer than its minimum age, and this Lynkeus release is newer: ${exception}, then run it again; or use a Lynkeus release older than that age (the CLI and the agent at the same version)`;
+};
+
+const LYNKEUS_PACKAGES = [AGENT, 'lynkeus-headless'];
+const AGE_GATED = /quarantined|NO_MATURE_MATCHING_VERSION|minimumReleaseAge|min-release-age|with a date before/i;
+
+/**
+ * Lets Lynkeus's own packages through Yarn's npmMinimalAgeGate in the project's .yarnrc.yml (`npmPreapprovedPackages`),
+ * keeping what the file had. Only the packages named are let through, whatever their age; nothing else changes. The
+ * line to say, or undefined when they were already there or the file cannot be read as YAML.
+ */
+export const preapproveLynkeus = (root: string, names: string[] = LYNKEUS_PACKAGES): string | undefined => {
+  const file = path.join(root, '.yarnrc.yml');
+  const doc = parseDocument(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  if (doc.errors.length) return undefined;
+  const had = doc.get('npmPreapprovedPackages');
+  const listed = had && typeof had === 'object' && 'toJSON' in had ? ((had as { toJSON: () => unknown }).toJSON() as unknown[]) : [];
+  const added = names.filter((n) => !listed.includes(n));
+  if (!added.length) return undefined;
+  doc.set('npmPreapprovedPackages', [...listed, ...added]);
+  fs.writeFileSync(file, doc.toString());
+  return `added ${added.join(', ')} to npmPreapprovedPackages in .yarnrc.yml, so Yarn's minimum release age lets this Lynkeus pre-release through (only these packages; commit it so CI installs them too)`;
+};
+
+/**
+ * An install of this CLI's own pre-release that Yarn's age gate held back is run again once its packages are
+ * preapproved: a pre-release is always newer than the gate, and the person asked for it by running this CLI.
+ */
+const throughAgeGate = (
+  root: string,
+  command: string[],
+  ran: { status: number | null; stdout?: string | null; stderr?: string | null },
+): { ran: SpawnSyncReturns<string>; said: string } | undefined => {
+  if (ran.status === 0 || !CLI_VERSION.includes('-') || managerOf(root) !== 'yarn' || !AGE_GATED.test(`${ran.stdout ?? ''}\n${ran.stderr ?? ''}`))
+    return undefined;
+  const said = preapproveLynkeus(root);
+  if (!said) return undefined;
+  return { ran: spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() }), said };
+};
 
 const hasAgent = (manifest: Manifest): boolean => !!(manifest.dependencies?.[AGENT] ?? manifest.devDependencies?.[AGENT]);
 
@@ -416,17 +569,21 @@ const hasAgent = (manifest: Manifest): boolean => !!(manifest.dependencies?.[AGE
 export const installAgent = (root: string): { text: string; ok: boolean } => {
   if (hasAgent(readManifest(root))) return { text: `${AGENT} is already a dependency`, ok: true };
   const command = agentInstallCommand(root);
-  const ran = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
-  if (ran.status === 0) return { text: `installed ${AGENT} (${command.join(' ')}); it has native code, so build the app again`, ok: true };
+  const first = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
+  const again = throughAgeGate(root, command, first);
+  const ran = again?.ran ?? first;
+  const note = again ? `${again.said}; ` : '';
+  if (ran.status === 0) return { text: `${note}installed ${AGENT} (${command.join(' ')}); it has native code, so build the app again`, ok: true };
   const said = installFailure(ran);
+  const gate = ageGateHint(managerOf(root), `${ran.stdout ?? ''}\n${ran.stderr ?? ''}`, [`${AGENT}@${CLI_VERSION}`], command);
   return {
-    text: `could not install ${AGENT} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; run it yourself, then \`lynkeus init\` again (the agent is not mounted until it is installed: the app would not build)`,
+    text: `could not install ${AGENT} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; ${gate ?? 'run it yourself'}, then \`lynkeus init\` again (the agent is not mounted until it is installed: the app would not build)`,
     ok: false,
   };
 };
 
 /** `optional`: a line that is not a fault when it fails (shown ○, not ✗). `group`: where status puts it. */
-export type SetupCheck = { what: string; ok: boolean; fix?: string; optional?: boolean; group?: 'runs-on' | 'advice' };
+export type SetupCheck = { what: string; ok: boolean; fix?: string; optional?: boolean; group?: 'runs-on' | 'targets' | 'advice' };
 
 /** What a project has of lynkeus and what it still lacks, each with the one thing that fixes it. Reads files only. */
 export const setupChecks = (root: string): SetupCheck[] => {
@@ -460,6 +617,13 @@ export const setupChecks = (root: string): SetupCheck[] => {
     const given = !!process.env[EXPO_TOKEN] || (fs.existsSync(env) && new RegExp(`^${EXPO_TOKEN}=`, 'm').test(fs.readFileSync(env, 'utf8')));
     checks.push({ what: `Expo is given the token (${EXPO_TOKEN})`, ok: given, fix: '`lynkeus init` writes it to .env.local' });
   }
+  if (mounted && metroWatches(root, expo))
+    checks.push({
+      what: 'Metro watches .lynkeus: what Lynkeus writes there shows "Refreshing..." over the app and its frames',
+      ok: false,
+      optional: true,
+      fix: '`lynkeus init` tells Metro to leave it alone; restart Metro after',
+    });
   return checks;
 };
 
@@ -517,10 +681,15 @@ export const jestPreset = (root: string): string => (resolvable(root, JEST_EXPO)
 const devInstallCommand = (root: string, names: string[]): string[] => addCommand(root, names, true);
 
 const install = (root: string, command: string[], names: string[]): string => {
-  const ran = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
-  if (ran.status === 0) return `installed ${names.join(', ')} (${command.join(' ')})`;
+  const first = spawnSync(command[0]!, command.slice(1), { cwd: root, encoding: 'utf8', timeout: 300_000, env: managerEnv() });
+  const again = throughAgeGate(root, command, first);
+  const ran = again?.ran ?? first;
+  if (ran.status === 0) return `${again ? `${again.said}; ` : ''}installed ${names.join(', ')} (${command.join(' ')})`;
   const said = installFailure(ran);
-  return `could not install ${names.join(', ')} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; run it yourself`;
+  // Lynkeus's own packages are the ones released days ago; the rest of what headless needs is older.
+  const ours = command.filter((a) => a.startsWith('lynkeus-'));
+  const gate = ageGateHint(managerOf(root), `${ran.stdout ?? ''}\n${ran.stderr ?? ''}`, ours.length ? ours : names, command);
+  return `could not install ${names.join(', ')} with \`${command.join(' ')}\`${said ? `: ${said}` : ''}; ${gate ?? 'run it yourself'}`;
 };
 
 /** Adds what the headless host needs as development dependencies; a line saying what happened. */
@@ -556,4 +725,23 @@ export const installHeadless = (root: string): string => {
   if (plain.length) lines.push(install(root, devInstallCommand(root, headlessSpecs(root, plain)), plain));
   if (byExpo) lines.push(install(root, ['npx', 'expo', 'install', JEST_EXPO, '--', '--save-dev'], [JEST_EXPO]));
   return lines.join('\n');
+};
+
+/**
+ * How a CI job installs the app. A pnpm project that declares no packageManager gets the pnpm that installed it here (else
+ * the one its lockfile was written by): corepack's default is the latest major, which refuses a lockfile whose settings
+ * an older one kept in package.json (pnpm 12 ignores `pnpm.overrides` and stops a frozen install).
+ */
+export const ciInstall = (root: string): string => {
+  const { manager, dir } = lockfileOf(root);
+  if (manager === 'npm') return 'npm ci';
+  if (manager === 'yarn') return 'corepack enable && yarn install';
+  if (manager === 'bun') return 'npx --yes bun install --frozen-lockfile';
+  if (declaresManager(root)) return 'corepack enable && pnpm install --frozen-lockfile';
+  let lock = '';
+  try {
+    lock = /^lockfileVersion:\s*'?(\d+)/m.exec(fs.readFileSync(path.join(dir, 'pnpm-lock.yaml'), 'utf8'))?.[1] ?? '';
+  } catch {}
+  const version = pnpmThatInstalled(root) ?? ({ '5': '7', '6': '8', '9': '9' } as Record<string, string>)[lock] ?? '9';
+  return `npx --yes pnpm@${version} install --frozen-lockfile`;
 };

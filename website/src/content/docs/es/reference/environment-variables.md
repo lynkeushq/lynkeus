@@ -23,6 +23,7 @@ Hay tres lectores posibles. El **CLI** es el proceso `lynkeus` que ejecutas en l
 | [`LYNKEUS_TIME_ZONE`](#lynkeus_locale-lynkeus_time_zone-y-lynkeus_epoch) | CLI, host sin pantalla | La zona horaria con la que arranca el host. |
 | [`LYNKEUS_EPOCH`](#lynkeus_locale-lynkeus_time_zone-y-lynkeus_epoch) | CLI, host sin pantalla | El instante en que empieza el reloj de la app. |
 | [`LYNKEUS_RECORD_SCREENS`](#lynkeus_record_screens) | CLI | Graba la estructura de cada pantalla que se lee. |
+| [`LYNKEUS_LOCK_DIR` y `LYNKEUS_PICK_PORTS_FROM`](#lynkeus_lock_dir-y-lynkeus_pick_ports_from) | CLI | Separan un grupo de corridas del resto de las corridas de la máquina. |
 | [`LYNKEUS_REPORTS_URL`](#lynkeus_reports_url-y-lynkeus_reports_key) | CLI | La dirección del servicio de reportes. |
 | [`LYNKEUS_REPORTS_KEY`](#lynkeus_reports_url-y-lynkeus_reports_key) | CLI | La clave de API de la organización. |
 
@@ -184,11 +185,21 @@ LYNKEUS_RECORD_SCREENS=1 npx lynkeus screen
 
 Solo el valor exacto `1` la activa. Lo grabado es lo que después lee `lynkeus map changes`.
 
+### `LYNKEUS_LOCK_DIR` y `LYNKEUS_PICK_PORTS_FROM`
+
+Las lee el CLI. Cada `case run` reserva sus puertos de driver con un archivo por puerto en la carpeta temporal de la máquina, para que dos corridas no manejen la misma app; si una corrida encuentra el puerto reservado, no arranca. Cuando la corrida elige puertos libres por su cuenta (`--jobs`, `--host` o `--host-command` sin `--ports`), los busca a partir del siguiente al puerto por defecto.
+
+`LYNKEUS_LOCK_DIR` lleva esos archivos a otra carpeta y `LYNKEUS_PICK_PORTS_FROM` fija el puerto más bajo que se puede elegir. Conviene definir las dos en procesos que nunca deben cruzarse con las corridas reales de la máquina: los tests unitarios de Lynkeus lo hacen, y también sirve para un entorno aislado o para un segundo job de CI en un runner compartido con puertos propios. Las corridas con valores distintos no ven las reservas de las otras, así que dales rangos de puertos que no se pisen.
+
+```bash
+LYNKEUS_LOCK_DIR=$(mktemp -d) LYNKEUS_PICK_PORTS_FROM=40000 npx lynkeus case run --jobs 4 --host
+```
+
 ## Reportes
 
 ### `LYNKEUS_REPORTS_URL` y `LYNKEUS_REPORTS_KEY`
 
-La dirección del servicio de reportes y la clave de API de la organización. Las leen `lynkeus case run --push` y todos los comandos `lynkeus report`. La clave es obligatoria; la dirección es `https://lynkeus.io` si no defines otra.
+La dirección del servicio de reportes y la clave de API de la organización. Las leen las ejecuciones que se suben (`case run`, `evidence` y `ci`), `status`, `lynkeus reports` y los comandos `lynkeus report` que hablan con el servicio. Sin la variable, la CLI lee la clave de `.lynkeus/reports.env`, que crea `lynkeus reports setup` y git ignora. La dirección es `https://lynkeus.io` si no defines otra.
 
 ```bash
 export LYNKEUS_REPORTS_KEY=lk_…
@@ -197,7 +208,7 @@ npx lynkeus case run --out run --screenshots --push
 
 La dirección tiene que ser HTTPS; solo se admite otra cosa si apunta a loopback (`localhost`, `127.0.0.1`, `::1`), para un servicio en tu propia máquina. Tampoco puede llevar usuario y clave incrustados. La subida no sigue redirecciones, de modo que un servicio que se mudó no puede desviar tu clave a otro sitio: si un push falla con `the reports service must use HTTPS outside loopback`, pon en `LYNKEUS_REPORTS_URL` la dirección que responde directamente. Si dentro de la carpeta de la ejecución hay un enlace simbólico, o un enlace duro a un archivo de afuera, se rechaza (`file path escapes the run directory`) y no se envía lo que señala.
 
-Si falta la clave, el comando termina con `set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys); LYNKEUS_REPORTS_URL names another service`.
+Sin clave, los comandos `report` terminan con `set LYNKEUS_REPORTS_KEY to an API key of your organization (lynkeus.io, API keys), or run `lynkeus reports setup` for a key file; …`. Una ejecución que se iba a subir corre igual y avisa que no se subió.
 
 La clave se crea en el servicio, en la sección de claves de API, y se muestra una sola vez. Es un secreto: en CI va en los secretos del repositorio, nunca en el archivo del workflow.
 
@@ -210,7 +221,7 @@ La clave se crea en el servicio, en la sección de claves de API, y se muestra u
 
 La guía de [Reportes](/es/guides/reports/) cubre el recorrido completo.
 
-`lynkeus relay` lee estas mismas dos variables y, para la clave, también `LYNKEUS_CLOUD_KEY` si la primera no existe. Mira [Relay del backend](/es/guides/backend-relay/).
+`lynkeus relay` lee estas mismas dos variables y, para la clave, también `LYNKEUS_CLOUD_KEY` si la primera no existe. Mira [`lynkeus relay`](/es/reference/cli/#lynkeus-relay).
 
 ## Variables de otros que Lynkeus lee o define
 

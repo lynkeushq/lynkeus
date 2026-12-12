@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { caseArtifactId, dig, interpolate, matcherOf, matches, parseCase, readCases } from '../format.js';
+import { caseArtifactId, dig, duplicateIds, fullUrlRoute, interpolate, matcherOf, matches, parseCase, readCases, unanchoredRoute } from '../format.js';
 
 const CASE = `---
 id: gift
@@ -37,6 +37,36 @@ test('a file without frontmatter, or a step with two verbs, is refused with its 
   assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - { a: 1, b: 2 }\n', 'x.md'), /steps\[0\] must be one step/);
 });
 
+test('a mock route that is a full URL is refused when the case is read, with the path to write', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET https://auth.example.com/api/v1/apps/abc?x=1", body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock route "GET https:\/\/auth\.example\.com\/api\/v1\/apps\/abc\?x=1" is a full URL.* write "GET \/api\/v1\/apps\/abc\?x=1"/,
+  );
+  assert.throws(() => parseCase('---\nid: x\n---\nsetup:\n  - app.mock: "https://example.com"\n', 'x.md'), /write "\/"/);
+  assert.equal(fullUrlRoute('GET /api/v1/apps/abc'), undefined);
+  assert.equal(fullUrlRoute('^/api/.*'), undefined);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: "POST /login"\n', 'x.md').steps.length, 1);
+});
+
+test('a mock route that ends in $ without a leading ^ is refused when the case is read, with the two routes it may mean', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /membership/plans$", body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock route "GET \/membership\/plans\$" ends in \$ but does not start with \^: .* Write "GET \^\.\*\/membership\/plans\$" for a path that ends there, or "GET \/membership\/plans" for one that contains it$/,
+  );
+  assert.equal(unanchoredRoute('GET ^/membership/plans$'), undefined);
+  assert.equal(unanchoredRoute('/plans'), undefined);
+});
+
+test('a mock times of 0 is refused when the case is read, saying to leave it out for no limit', () => {
+  assert.throws(
+    () => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /cards", times: 0, body: {} }\n', 'x.md'),
+    /x\.md: steps\[0\]: the mock's times is 0: .*whole number from 1\. Leave times out for a rule that answers every matching request/,
+  );
+  assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: 1.5 }\n', 'x.md'), /times is 1\.5/);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: 2 }\n', 'x.md').steps.length, 1);
+  assert.equal(parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "GET /a", times: "{{n}}" }\n', 'x.md').steps.length, 1);
+});
+
 test('a path reads into lists, and a star collects from every element', () => {
   const json = { accounts: [{ code: 'usd' }, { code: 'eur' }], user: { id: 7 } };
   assert.equal(dig(json, 'accounts.1.code'), 'eur');
@@ -52,13 +82,50 @@ test('a reference alone keeps its type; inside text it is text; a missing one sa
   assert.throws(() => interpolate('{{u.phone}}', scope), /\{\{u\.phone\}\} is empty/);
 });
 
+test('false and 0 are values; an empty reference names the part of its path that is null or missing', () => {
+  const scope = { l: { country: { before: null, after: { enabled: false, count: 0 } } } };
+  assert.deepEqual(interpolate({ on: '{{l.country.after.enabled}}', n: '{{l.country.after.count}}', s: 'x {{l.country.after.enabled}}' }, scope), {
+    on: false,
+    n: 0,
+    s: 'x false',
+  });
+  assert.throws(
+    () => interpolate('{{l.country.before.enabled}}', scope),
+    /^Error: \{\{l\.country\.before\.enabled\}\} is empty: l\.country\.before is null in what the step answered$/,
+  );
+  assert.throws(() => interpolate('day {{l.country.after.day_one}}', scope), /is empty: l\.country\.after has no day_one$/);
+});
+
+test('a named random value is one value for the whole case; an unnamed one is drawn at each use', () => {
+  const scope = {};
+  const typed = interpolate('{{random.letters.title}}', scope);
+  assert.match(typed, /^[a-z]{6}$/);
+  assert.equal(interpolate('Title {{random.letters.title}}', scope), `Title ${typed}`);
+  assert.notEqual(interpolate('{{random.digits.code}}', scope), undefined);
+  assert.equal(interpolate('{{random.digits.code}}', scope), interpolate('{{random.digits.code}}', scope));
+  const draws = new Set(Array.from({ length: 5 }, () => interpolate('{{random.letters}}', scope)));
+  assert.ok(draws.size > 1);
+});
+
 test('matchers compare numbers as numbers and lists by any element', () => {
   assert.equal(matches('25.0', { equals: 25 }), true);
   assert.equal(matches('abc', { equals: 'abc' }), true);
   assert.equal(matches(['usd', 'bridge_usd'], { includes: 'bridge' }), true);
+  // An object is matched field by field, never as "[object Object]".
+  const apps = [{ state: 'approved', kind: 'primary' }];
+  assert.equal(matches(apps, { includes: { state: 'approved' } }), true);
+  assert.equal(matches(apps, { includes: { state: 'not_a_state' } }), false);
+  assert.equal(matches({ owner: { id: 7 } }, { includes: { owner: { id: '7' } } }), true);
+  assert.equal(matches(apps, { includes: 'approved' }), true);
   assert.equal(matches(9, { gte: 10 }), false);
   assert.equal(matches(null, { absent: true }), true);
   assert.equal(matches('AUTORIZADO', { matches: '^AUT' }), true);
+  // A list or an object is matched as its JSON, and a path ending in length counts a list.
+  assert.equal(matches(apps, { matches: '"state":"approved"' }), true);
+  assert.equal(matches(['usd', 'eur'], { matches: '^\\["usd","eur"\\]$' }), true);
+  assert.equal(dig({ accounts: [{ id: 1 }, { id: 2 }] }, 'accounts.length'), 2);
+  assert.equal(dig({ name: 'Ana' }, 'name.length'), 3);
+  assert.equal(dig({ accounts: [{ length: 9 }] }, 'accounts.0.length'), 9);
   assert.deepEqual(matcherOf({ path: 'a', equals: 1, user: 'u' }), { equals: 1 });
   assert.equal(matcherOf({ path: 'a' }), undefined);
 });
@@ -140,4 +207,23 @@ test('a teardown is read like steps and is empty when a case has none', () => {
   const withIt = parseCase(CASE.replace('expected:', 'teardown:\n  - exec: "echo put back"\nexpected:'), 'cases/gift.md');
   assert.equal(withIt.teardown.length, 1);
   assert.equal(withIt.teardown[0]?.verb, 'exec');
+});
+
+test('two case files under one id are named with both files; variants of one file are not duplicates', () => {
+  assert.equal(
+    duplicateIds([
+      { id: 'a[x=1]', file: 'cases/a.md' },
+      { id: 'a[x=2]', file: 'cases/a.md' },
+      { id: 'b', file: 'cases/b.md' },
+    ]),
+    undefined,
+  );
+  assert.equal(
+    duplicateIds([
+      { id: 'money-link', file: 'cases/money-link.md' },
+      { id: 'money-link', file: 'cases/debug/money-link-inverted.md' },
+      { id: 'b', file: 'cases/b.md' },
+    ]),
+    "case files share an id, so their results could not be told apart: money-link (cases/money-link.md, cases/debug/money-link-inverted.md). Give each its own id (the frontmatter's id, else the file name)",
+  );
 });

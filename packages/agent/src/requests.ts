@@ -1,6 +1,7 @@
 import type { Exchange, RequestRecord } from './protocol';
 import { record as trace } from './trace';
 import { answer, heldCount, holdFor, installNetmock, loseAnswer, mockFor } from './netmock';
+import { installNetpatch, PATCHED_HEADER, patchingFetch, patchResponse, patchXhr } from './netpatch';
 import { redactString, redactText, SENSITIVE, sensitiveKey } from './redact';
 
 const KEEP = 200;
@@ -9,7 +10,6 @@ const KEEP = 200;
  * headless host's network fence, a host's own netmock): such a request is the case's doing, not the backend's.
  */
 export const MOCKED_HEADER = 'x-lynkeus-mocked';
-const REDACTED = '__lynkeus_redacted__';
 
 const records: RequestRecord[] = [];
 // The test step a driver is running, as W3C trace context: a backend that traces files what it did under it.
@@ -27,25 +27,36 @@ let nextId = Date.now() * 1000;
 let inFlight = 0;
 let installed = false;
 
-// Query strings are kept for their shape (page, filters), never for secrets.
-export const redactUrl = (input: string): string => {
+const decoded = (key: string): string => {
   try {
-    const url = new URL(input);
-    for (const key of [...url.searchParams.keys()]) {
-      if (!key.includes('=') && !sensitiveKey(key)) continue;
-      // An encoded '=' becomes part of the decoded key, so remove that whole
-      // parameter instead of retaining a secret inside its name.
-      if (key.includes('=')) url.searchParams.delete(key);
-      else url.searchParams.set(key, REDACTED);
-    }
-    const serialized =
-      url.username || url.password
-        ? `${url.protocol}//${REDACTED}${url.password ? `:${REDACTED}` : ''}@${url.host}${url.pathname}${url.search}${url.hash}`
-        : url.toString();
-    return redactString(serialized.replaceAll(REDACTED, '…').replace(SENSITIVE, '$1=…'));
+    return decodeURIComponent(key.replace(/\+/g, ' '));
   } catch {
-    return redactString(input.replace(SENSITIVE, '$1=…'));
+    return key;
   }
+};
+
+// Query strings are kept for their shape (page, filters), never for secrets. Read as text, not through `URL`: React
+// Native's URL adds a slash to the path and, once its searchParams are read, writes the query a second time
+// (`/eligibility/?a=1&a=1`), where the same request on another host reads `/eligibility?a=1`.
+export const redactUrl = (input: string): string => {
+  const hashAt = input.indexOf('#');
+  const beforeHash = hashAt === -1 ? input : input.slice(0, hashAt);
+  const hash = hashAt === -1 ? '' : input.slice(hashAt);
+  const queryAt = beforeHash.indexOf('?');
+  const base = (queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt)).replace(
+    /^([a-z][a-z0-9+.-]*:\/\/)([^/@?#]*)@/i,
+    (_, scheme: string, info: string) => `${scheme}…${info.includes(':') ? ':…' : ''}@`,
+  );
+  const pairs = queryAt === -1 ? [] : beforeHash.slice(queryAt + 1).split('&');
+  const kept = pairs.flatMap((pair) => {
+    if (pair === '') return [];
+    const eq = pair.indexOf('=');
+    const key = decoded(eq === -1 ? pair : pair.slice(0, eq));
+    // An encoded '=' makes the value part of the decoded key: only the name before it is kept.
+    if (key.includes('=')) return [`${key.slice(0, key.indexOf('='))}=…`];
+    return sensitiveKey(key) ? [`${key}=…`] : [pair];
+  });
+  return redactString(`${base}${kept.length ? `?${kept.join('&')}` : ''}${hash}`.replace(SENSITIVE, '$1=…'));
 };
 
 // Bodies are kept only while a driver asks for them: a test run's report shows what was sent and answered.
@@ -61,7 +72,12 @@ export const setNetworkBodies = (params: unknown): { bodies: boolean } => {
 export const redactBody = (body: unknown): (Exchange['body'] & {}) | undefined => {
   if (body === undefined || body === null || body === '') return undefined;
   if (typeof body !== 'string') return `[${(body as object).constructor?.name ?? typeof body}]`;
-  return redactText(body);
+  // Called from the app's own request listeners: an error here would surface as the app's.
+  try {
+    return redactText(body);
+  } catch {
+    return '[unreadable body removed]';
+  }
 };
 
 export const redactHeaders = (headers: Record<string, string>): Record<string, string> =>
@@ -87,11 +103,15 @@ const parseHeaderBlock = (block: string): Record<string, string> =>
       }),
   );
 
+// A development build asks Metro to symbolicate its errors (React Native's LogBox, Sentry): the tooling's requests,
+// not the app's.
+const DEV_TOOLING = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?\/(symbolicate|__sentry\/)/;
+
 // Method, URL, status and duration; headers and bodies only while a driver asked for them.
-const track = (method: string, url: string) => {
-  const record: RequestRecord = { id: nextId++, method, url: redactUrl(url), startedAt: Date.now() };
+const track = (method: string, url: string, startedAt = Date.now()) => {
+  const record: RequestRecord = { id: nextId++, method, url: redactUrl(url), startedAt };
   inFlight += 1;
-  records.push(record);
+  if (!DEV_TOOLING.test(url)) records.push(record);
   if (records.length > KEEP) records.shift();
   const finish = (status: number, error?: unknown) => {
     inFlight -= 1;
@@ -107,6 +127,7 @@ const track = (method: string, url: string) => {
       ms: record.ms,
       error: record.error,
       ...(record.mocked ? { mocked: true } : {}),
+      ...(record.patched ? { patched: true } : {}),
     });
   };
   return { record, finish };
@@ -117,7 +138,7 @@ const trackFetch = (): void => {
   const g = globalThis as { fetch?: typeof fetch };
   const original = g.fetch;
   if (typeof original !== 'function') return;
-  g.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const tracked = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     const { record, finish } = track(method.toUpperCase(), url);
@@ -135,8 +156,9 @@ const trackFetch = (): void => {
       record.request = exchange(headers, init?.body);
     }
     try {
-      const response = await original(input, init);
+      const response = await patchResponse(method, url, await original(input, init));
       if (response.headers?.get?.(MOCKED_HEADER)) record.mocked = true;
+      if (response.headers?.get?.(PATCHED_HEADER)) record.patched = true;
       finish(response.status);
       if (bodies) {
         const headers: Record<string, string> = {};
@@ -160,6 +182,9 @@ const trackFetch = (): void => {
       throw error;
     }
   }) as typeof fetch;
+  g.fetch = tracked;
+  // What a Node host's fetch-backed XMLHttpRequest sends through: its requests are already counted.
+  (g as { __lynkeusUntrackedFetch?: typeof fetch }).__lynkeusUntrackedFetch = patchingFetch(original);
 };
 
 // In React Native every request, fetch included, goes through XMLHttpRequest.
@@ -192,6 +217,7 @@ const trackXhr = (): void => {
       if (bodies) record.request = exchange(sentHeaders.get(this) ?? {}, args[0]);
       this.addEventListener('loadend', () => {
         if (this.getResponseHeader?.(MOCKED_HEADER)) record.mocked = true;
+        if (this.getResponseHeader?.(PATCHED_HEADER)) record.patched = true;
         finish(this.status);
         if (!bodies) return;
         let body: unknown;
@@ -222,6 +248,10 @@ const trackXhr = (): void => {
       } else if (rule && request && answer(this, rule, request[1])) {
         if (tracked) tracked.mocked = true;
         return;
+      } else if (request) {
+        patchXhr(this, ...request, () => {
+          if (tracked) tracked.patched = true;
+        });
       }
       return send.apply(this, args);
     };
@@ -233,15 +263,46 @@ const trackXhr = (): void => {
   } as typeof proto.send;
 };
 
+/**
+ * A request a native HTTP client sent, seen through the module method that sent it: kept and traced as fetch's are.
+ * `finish` with the status it answered (0 when it failed), and the response's headers and body when known.
+ */
+export const trackNative = (method: string, url: string, via: string, startedAt: number, sent?: { headers?: Record<string, string>; body?: unknown }) => {
+  const { record, finish } = track(method, url, startedAt);
+  record.via = via;
+  const bodies = keepBodies;
+  if (bodies && sent) record.request = exchange(sent.headers ?? {}, sent.body);
+  return (status: number, error?: unknown, answered?: { headers?: Record<string, string>; body?: unknown }, mocked = false) => {
+    if (mocked) record.mocked = true;
+    finish(status, error);
+    if (bodies && answered)
+      record.response = exchange(
+        answered.headers ?? {},
+        typeof answered.body === 'string' || answered.body === undefined ? answered.body : JSON.stringify(answered.body),
+      );
+  };
+};
+
 export const trackRequests = (): void => {
   if (installed) return;
   installed = true;
   installNetmock();
-  if (typeof XMLHttpRequest === 'undefined') trackFetch();
-  else trackXhr();
+  installNetpatch();
+  if (typeof XMLHttpRequest === 'undefined') {
+    trackFetch();
+    return;
+  }
+  trackXhr();
+  // A host whose fetch is not built on XMLHttpRequest (headless, on Node's own) says so: it is counted apart.
+  if ((globalThis as { __lynkeusDirectFetch?: boolean }).__lynkeusDirectFetch) trackFetch();
 };
 
 export const recentRequests = (since?: number): RequestRecord[] => (since === undefined ? [...records] : records.filter((r) => r.id > since));
+
+// A host's reset stands for a new process: what the case before asked for is not this one's. Ids keep counting.
+export const forgetRequests = (): void => {
+  records.length = 0;
+};
 
 // A held request is kept out of this count: the point of holding it is to look at the loading state, so `idle`, a
 // frame's settle and `clock --settle` must not wait for it. It is reported apart, by `requestsHeld`.

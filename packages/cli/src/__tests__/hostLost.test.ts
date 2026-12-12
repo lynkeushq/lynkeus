@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
 
-import { agentSilent, heapPast, hostLost } from '../commands/cases.js';
+import { agentSilent, heapPast, hostLost, resetSharedHost, selfHeadlessCommand, setLaunchClock, startsHeadless } from '../commands/cases.js';
 
 const server = (connected: boolean, attachesWithin?: number) => ({
   connected,
@@ -54,10 +54,65 @@ test('a running host whose app never attached names the agent, not a dev build',
     // A case that failed on its own checks says nothing about the agent.
     assert.equal(agentSilent({ result: 'failed', steps: [{ step: 'app.see Hi', status: 'failed', ms: 1, error: 'not on screen' }] }, host), undefined);
     assert.equal(agentSilent(unattached, undefined), undefined);
+    // A headless host always runs the agent: the bundle is never the reason there.
+    const headless = agentSilent(unattached, host, true) ?? '';
+    assert.match(headless, /another port/);
+    assert.doesNotMatch(headless, /agent off/);
   } finally {
     host.kill();
   }
   await once(host, 'exit');
   // A host that exited has its own words (hostLost); this is only for one still running.
   assert.equal(agentSilent(unattached, host), undefined);
+});
+
+test('a host command that starts headless is told from one that does not', () => {
+  assert.equal(startsHeadless('LYNKEUS_PORT={port} npx -y lynkeus headless start'), true);
+  assert.equal(startsHeadless(selfHeadlessCommand()), true);
+  assert.match(selfHeadlessCommand(), /^LYNKEUS_PORT=\{port\} /);
+  assert.equal(startsHeadless('/opt/fastsim/bin/fastsim-run bundle {port}'), false);
+  assert.equal(startsHeadless(undefined), false);
+});
+
+test('a shared host is reset before the next case, and a host that cannot reset does not stop the run', async () => {
+  const sent: string[] = [];
+  const lines: string[] = [];
+  const device = {
+    command: async (method: string) => {
+      sent.push(method);
+      return null;
+    },
+    idle: async () => ({}),
+  };
+  const base = { device: async () => device } as unknown as Parameters<typeof resetSharedHost>[0];
+  assert.equal(await resetSharedHost(base, (l) => lines.push(l)), true);
+  assert.deepEqual(sent, ['reset']);
+  assert.match(lines[0] ?? '', /shared host was reset/);
+  const broken = {
+    device: async () => ({ ...device, command: async () => Promise.reject(new Error('no command reset registered')) }),
+  } as unknown as Parameters<typeof resetSharedHost>[0];
+  assert.equal(await resetSharedHost(broken, (l) => lines.push(l)), false);
+  assert.match(lines[1] ?? '', /could not be reset for this case: no command reset registered/);
+});
+
+test("a shared headless host takes a case's own launch clock, and one too old to says so by leaving it out of its answer", async () => {
+  const sent: unknown[] = [];
+  const host = (answer: unknown) =>
+    ({
+      device: async () => ({
+        command: async (method: string, params: unknown) => {
+          sent.push({ method, params });
+          return answer;
+        },
+      }),
+    }) as unknown as Parameters<typeof setLaunchClock>[0];
+  assert.equal(await setLaunchClock(host({ now: 'x', launch: '2026-12-09T12:00:00.000Z' }), '2026-12-09T12:00:00.000Z'), true);
+  assert.deepEqual(sent[0], { method: 'clock', params: { launch: '2026-12-09T12:00:00.000Z' } });
+  assert.equal(await setLaunchClock(host({ now: 'x', launch: null }), null), true);
+  // A host from before `launch` moves nothing and answers without it.
+  assert.equal(await setLaunchClock(host({ now: 'x', offsetMs: 0 }), '2026-12-09T12:00:00.000Z'), false);
+  const refusing = { device: async () => ({ command: async () => Promise.reject(new Error('Unknown method clock')) }) } as unknown as Parameters<
+    typeof setLaunchClock
+  >[0];
+  assert.equal(await setLaunchClock(refusing, null), false);
 });
