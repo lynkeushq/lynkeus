@@ -8,7 +8,7 @@ import type { RunNativeValue } from 'lynkeus-protocol';
 
 import { execFileSync } from 'node:child_process';
 
-import { describeNativeValues, mergeNativeValues, nativeValuesEnv, ownVersionConstants, readsOf, shortNotice, versionGateNote } from '../nativeValues.js';
+import { describeNativeValues, mergeNativeValues, nativeValuesEnv, ownNativeConstantsNote, ownVersionConstants, readsOf, shortNotice, versionGateNote } from '../nativeValues.js';
 import { RunFile } from '../runfile.js';
 
 const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativeValue => ({
@@ -369,4 +369,19 @@ test("a call to an app's own restart that FastSim answered with nothing says to 
   assert.match(text, /"AppUpdater\.restart": \{\n\s+"restart": true/);
   assert.doesNotMatch(text, /restarts[^\n]*\n( {2}• [^\n]*\n)* {2}• Clock/);
   assert.match(shortNotice(lines).join('\n'), /^restarts Lynkeus FastSim did not do \(2\): AppUpdater\.restart, ThemeModule\.reloadApp/m);
+});
+
+test('before a run, the own native constants nativeMocks does not set come with a placeholder entry, and none once set', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-own-note-'));
+  try {
+    fs.writeFileSync(path.join(root, 'updater.ts'), "export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n");
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '.'], { cwd: root });
+    const text = (ownNativeConstantsNote(root) ?? []).join('\n');
+    assert.match(text, /⚠ AppUpdater\.BUNDLE_VERSION/);
+    assert.match(text, /"AppUpdater\.BUNDLE_VERSION": \{\n\s+"value": "<what the device answers>"/);
+    assert.equal(ownNativeConstantsNote(root, { 'AppUpdater.BUNDLE_VERSION': { value: '1' } }), undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
