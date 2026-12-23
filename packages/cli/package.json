@@ -46,11 +46,11 @@
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/pngjs": "^6.0.5",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   },
   "homepage": "https://github.com/lynkeushq/lynkeus#readme",
   "optionalDependencies": {
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   }
 }

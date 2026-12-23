@@ -32,12 +32,12 @@
   },
   "dependencies": {
     "lynkeus-protocol": "workspace:^",
-    "ws": "^8.18.0"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/ws": "^8.18.1",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   },
   "homepage": "https://github.com/lynkeushq/lynkeus#readme"
