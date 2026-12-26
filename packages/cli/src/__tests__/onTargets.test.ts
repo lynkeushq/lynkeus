@@ -616,6 +616,31 @@ test('a Simulator build without the native module is refused with what to do, no
   assert.match(`${plain.text ?? ''}${plain.error ?? ''}`, /com\.example\.shop is a build without the Lynkeus native module .*\. No case was run/);
 });
 
+test('a brief failure says that a WebSocket push may have undone a mocked answer', async () => {
+  const pushed = 'the WebSocket /cable brought the app 1 message naming campaigns, whose route this case mocks: a push may have undone the mocked answer';
+  const outcome = await runOnTargets(ctxIn(tmp('lynkeus-on-pushed-'), { on: 'fastsim:ios' }), {
+    targets: ['fastsim:ios'],
+    cases: [{ id: 'a', file: '/cases/a.md' }],
+    plan: async () => host(),
+    run: async () => ({
+      code: 1,
+      reports: [
+        {
+          ...passed('a'),
+          result: 'failed',
+          steps: [{ step: 'app.wait #plain-card', status: 'failed', ms: 1, error: 'Timed out' }],
+          evidence: { why: `  • #plain-card is not on screen\n  • ${pushed}` },
+        } as ReturnType<typeof passed>,
+      ],
+    }),
+    detail: () => '',
+    verbose: false,
+    brief: true,
+  });
+  assert.ok((outcome.text ?? '').split('\n').includes(`    ⚠ ${pushed}`), outcome.text);
+  assert.doesNotMatch(outcome.text ?? '', /#plain-card is not on screen/);
+});
+
 test('--on targets runs each case on its declared targets only; a declared target missing here leaves the check incomplete', async () => {
   const root = tmp('lynkeus-on-declared-');
   const ctx = ctxIn(root, { on: 'targets' });

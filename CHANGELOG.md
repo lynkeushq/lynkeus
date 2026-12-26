@@ -206,6 +206,7 @@
 
 ### Fixed
 
+- A `brief` failure keeps the line that says a WebSocket push may have undone a mocked answer, with the `app.mock` that keeps it out.
 - `app.press: { testId, text }` presses the first of several rows that share the testID; it read that row and pressed the last one, or failed with "No element matches".
 - A step that fails after a press was repeated says what the repeated press sent and how the server answered, instead of always saying it sent nothing.
 - Optional presses of one absent target in a row (a passcode key pressed four times) wait for it once, not once each. A sign-in macro that ends so took about 6 s on every case of a screen that keeps changing.

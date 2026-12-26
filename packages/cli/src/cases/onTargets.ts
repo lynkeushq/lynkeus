@@ -259,6 +259,8 @@ const TELLING = [
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
 const UNDONE = /^teardown .* failed: /;
+// The line of a failure's `why` that says a push undid a mocked answer: the screen alone looks as if the mock did nothing.
+const PUSHED = /^\s*• (the WebSocket \S+ brought the app .*)$/;
 
 /**
  * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
@@ -564,6 +566,8 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         // Where the app stood when it failed, in one line: the route, the layer over it.
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
+        const pushed = report.result === 'failed' ? (report.evidence?.why ?? '').split('\n').flatMap((l) => PUSHED.exec(l)?.[1] ?? []) : [];
+        lines.push(...pushed.map((w) => `    ⚠ ${w}`));
       }
       lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report, '    ', keepDumps(report, lane.label, o.dumpsDir))));
     }
