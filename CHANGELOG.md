@@ -135,6 +135,7 @@
 
 ### Changed
 
+- An element that moves by itself (a ticking balance) and was moving in five frames of a run or more is said once by `evidence` and `case run`, with the frames, the cases and the `cases.stillIgnore` entry to add, instead of once a frame among `frames that look wrong`. A frame where something else moved too is still listed; `answer.txt` and `--verbose` keep every one.
 - Every `app.dump` listing is kept in a file (`dumps/` under `--out`, else `.lynkeus/dumps/`), in every run, and the answer names it beside the listing and once at the end; it was kept only with `--on` and `brief`, and lost when a client cut a long answer.
 - Notes of events a case `no longer sends` or `now also sends` leave out more of those that come and go by themselves: one that is new, stays a few passes and goes again (within five), and one that already comes and goes in three other cases on that target. They are in the line of events that come and go, as before.
 - `why` (and the reason under a failed case) quotes the body a refused request sent, beside what the server answered, when the run kept it: up to 300 characters, with the secrets the agent masks already masked.

@@ -32,6 +32,8 @@ import {
   type CaseReport,
   expandSteps,
   firstMocks,
+  FRAME_MOVING,
+  movingByItself,
   shapeProblems,
   interruptionsProblem,
   missingFixtures,
@@ -1954,8 +1956,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // the first; the others are named once at the end.
   const warnedBy = new Map<string, string>();
   const warnedAgain = new Set<string>();
+  const moving = movingByItself(
+    reports.flatMap((r) => (r.warnings ?? []).filter((w) => w.startsWith(FRAME_MOVING)).map((warning) => ({ case: r.id, warning }))),
+  );
   const ownWarnings = (r: (typeof reports)[number]): string[] =>
     (r.warnings ?? []).filter((w) => {
+      if (!verbose && moving.explained(w)) return false;
       const first = warnedBy.get(w);
       if (first === undefined) warnedBy.set(w, r.id);
       else if (!verbose && first !== r.id) warnedAgain.add(r.id);
@@ -1985,6 +1991,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           `⚠ ${[...warnedAgain].slice(0, 8).join(', ')}${warnedAgain.size > 8 ? ` and ${warnedAgain.size - 8} more` : ''} gave a warning said above in the same words (verbose repeats it under each)`,
         ]
       : []),
+    ...moving.lines.map((l) => `⚠ ${l}`),
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`

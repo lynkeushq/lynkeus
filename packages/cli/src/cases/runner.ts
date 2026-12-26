@@ -458,6 +458,48 @@ export const movingSaid = (where: Moved | undefined, ignore: readonly string[]):
       : `; cases.stillIgnore (${ignore.join(', ')}) matched nothing on this screen`;
   return `the host's screen still moved 1.5 s after the step${at}, so the frame is of a moment${fix}${ignored}`;
 };
+
+/** The entries for cases.stillIgnore a moving-frame warning suggests, as `movingSaid` writes them. */
+const movingEntries = (warning: string): string[] => {
+  const list = / put ("(?:[^"\\]|\\.)*"(?:, "(?:[^"\\]|\\.)*")*) in cases\.stillIgnore/.exec(warning)?.[1];
+  return list ? (JSON.parse(`[${list}]`) as string[]) : [];
+};
+
+// Flagged in this many frames of a run, an element moves by itself: it is no step's doing.
+const MOVES_BY_ITSELF = 5;
+// "$12.30" and "$12.31" are the same ticking text.
+const tickless = (entry: string) => (entry.startsWith('#') ? entry : entry.replace(/\d+/g, '0'));
+
+/**
+ * The moving frames of a run explained by elements that move all the time: said once each, with the setting that leaves
+ * them out, instead of once a frame. `explained` tells whether a warning is one of those; one that also names an
+ * element seen moving only now and then is not.
+ */
+export const movingByItself = (warnings: { case: string; warning: string }[]): { lines: string[]; explained: (warning: string) => boolean } => {
+  const seen = new Map<string, { entry: string; frames: number; cases: Set<string> }>();
+  for (const { case: id, warning } of warnings)
+    for (const entry of new Set(movingEntries(warning))) {
+      const at = seen.get(tickless(entry)) ?? { entry, frames: 0, cases: new Set<string>() };
+      at.frames += 1;
+      at.cases.add(id);
+      seen.set(tickless(entry), at);
+    }
+  const always = [...seen.values()].filter((e) => e.frames >= MOVES_BY_ITSELF).sort((a, b) => b.frames - a.frames);
+  const known = new Set(always.map((e) => tickless(e.entry)));
+  return {
+    lines: always.map(({ entry, frames, cases }) => {
+      const where = `moves by itself: it was moving in ${frames} frames of ${cases.size} case${cases.size === 1 ? '' : 's'}`;
+      return entry.startsWith('#')
+        ? `${entry} ${where}. Add it to the config, "cases": { "stillIgnore": [${JSON.stringify(entry)}] }, and frames are judged without it`
+        : `${JSON.stringify(entry)} ${where}. Give it a testID if its text changes, and add it to cases.stillIgnore in the config: frames are judged without it`;
+    }),
+    explained: (warning) => {
+      const entries = movingEntries(warning);
+      return entries.length > 0 && entries.every((e) => known.has(tickless(e)));
+    },
+  };
+};
+
 /** How a case's warnings start for an action's frame taken while the app's screen still read as before the step; `evidence` lists them. */
 export const FRAME_UNCHANGED = 'frame unchanged after an action';
 
