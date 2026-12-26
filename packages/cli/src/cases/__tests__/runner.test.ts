@@ -3469,7 +3469,7 @@ test('a case calling a command the app never registers fails in a dry run at tha
   }
 });
 
-test('app.call stores that expects a store field runs: the agent\'s list of names says how to read one, an app\'s own stores answers', async () => {
+test("app.call stores that expects a store field runs: the agent's list of names says how to read one, an app's own stores answers", async () => {
   const { base } = fakeApp();
   const c = parseCase(
     '---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false } }\n  - app.call: { command: stores, params: { name: session }, expect: { loggedIn: false } }\n',

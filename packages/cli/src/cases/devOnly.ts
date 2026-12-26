@@ -142,7 +142,10 @@ export const devOnlyReason = (appRoot: string, failure: string): string | undefi
   const testId = /\{"testId":"([^"]+)"/.exec(failure)?.[1];
   const gate = testId ? devOnlyGate(appRoot, testId) : undefined;
   if (gate?.env.length) {
-    const values = gate.env.map((v) => v.split('=')).map(([name, value]) => `"${name}": "${value}"`).join(', ');
+    const values = gate.env
+      .map((v) => v.split('='))
+      .map(([name, value]) => `"${name}": "${value}"`)
+      .join(', ');
     return `${gate.where}, which also accepts ${gate.env.join(', ')} from the bundle's environment: Lynkeus FastSim runs a release bundle, where __DEV__ is false, so set it in lynkeus.config.json (build: { env: { ${values} } }) and run again; Lynkeus bundles the app again with it`;
   }
   const where = gate?.where;

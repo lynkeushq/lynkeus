@@ -106,10 +106,7 @@ export type LogBoxShown = LogBoxEntry & { shown: 'inspector' | 'notification'; l
 /** Where to look for a target: the element this names, then each container up from it, nearest first. */
 export type Scope = { testId: string } | { text: string };
 export type Target =
-  | { testId: string; nth?: number; within?: Scope }
-  | { text: string; nth?: number; within?: Scope }
-  | { i: number }
-  | { x: number; y: number };
+  { testId: string; nth?: number; within?: Scope } | { text: string; nth?: number; within?: Scope } | { i: number } | { x: number; y: number };
 
 export type PressOptions = {
   /** Finger-down time; a long press is ~600. Default 50. */

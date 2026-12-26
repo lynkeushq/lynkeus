@@ -866,10 +866,22 @@ test('a stuck app is launched again only on the device the project asked for, ne
     { ...one, id: 'A', name: 'iPhone 17 Pro' },
     { ...one, id: 'B', name: 'QA iPhone 17 Pro' },
   ];
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id), ['A']);
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'B').map((d) => d.id), ['B']);
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id), []);
-  assert.deepEqual(relaunchCandidates(sims, 'ios').map((d) => d.id), ['A', 'B']);
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id),
+    ['A'],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'B').map((d) => d.id),
+    ['B'],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id),
+    [],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios').map((d) => d.id),
+    ['A', 'B'],
+  );
 });
 
 test('FastSim targets run together keep the app’s storage apart, each case in its own file, gone when it ends', { timeout: 30_000 }, async () => {
