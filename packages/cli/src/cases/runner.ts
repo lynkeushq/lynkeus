@@ -890,6 +890,21 @@ const says = (e: Element, text: string) => textOf(e).toLowerCase().includes(text
 const saysAll = (e: Element, text: string) =>
   [textOf(e), e.accessibilityLabel].some((v) => typeof v === 'string' && v.trim().toLowerCase() === text.trim().toLowerCase());
 
+/**
+ * The element `{ testId, text }` names: the first with that testID (or, with `part`, one that holds it) that says the
+ * text itself or in something inside it. Rows of a list often share a testID, or the start of one, and the first of
+ * them need not be the one meant.
+ */
+const rowSaying = (elements: Element[], testId: string, text: string, part: boolean): Element | undefined => {
+  const parents = new Map(elements.map((e) => [e.i, e.parent]));
+  const saying = elements.filter((e) => (part ? says(e, text) : saysAll(e, text) || (e.kind === 'button' && says(e, text))));
+  const within = (e: Element, row: Element) => {
+    for (let at: number | undefined = e.i; at !== undefined; at = parents.get(at)) if (at === row.i) return true;
+    return false;
+  };
+  return elements.find((row) => (part ? row.testId?.includes(testId) : row.testId === testId) && saying.some((e) => within(e, row)));
+};
+
 const MAX_SCROLLS_KEPT = 20;
 const MAX_SIGHTINGS_KEPT = 8;
 
@@ -1404,13 +1419,15 @@ export const hoistTarget = (name: string, value: StepValue): StepValue => {
 };
 
 /**
- * An `app.wait` for part of a text or testID (`contains: true`, as `app.see` takes it), which the agent's own wait has
- * not: waited for by that check. A whole `text` or `testId` is the agent's wait, as before.
+ * An `app.wait` for part of a text or testID (`contains: true`), or for an element and what it says (`testId` with
+ * `text`), as `app.see` takes them, which the agent's own wait has not: waited for by that check. A whole `text` or
+ * `testId` alone is the agent's wait, as before.
  */
 export const waitsLikeSee = (value: StepValue): boolean => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  return v.request === undefined && v.anyOf === undefined && v.contains === true;
+  const both = v.text !== undefined && (v.testId !== undefined || v.target !== undefined || v.what !== undefined);
+  return v.request === undefined && v.anyOf === undefined && (v.contains === true || both);
 };
 
 /** What `app.dump` would not read: it takes nothing, or `points: true` for where each element sits. */
@@ -2220,7 +2237,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // `{ testId, contains: true }`: the element whose testID holds it, then checked by its whole testID.
     if (target && params.contains === true && 'testId' in target) {
       const part = target.testId;
-      const whole = elements.find((e) => e.testId?.includes(part))?.testId;
+      const saying = typeof params.text === 'string' ? rowSaying(elements, part, params.text, true) : undefined;
+      const whole = (saying ?? elements.find((e) => e.testId?.includes(part)))?.testId;
       if (!whole) return `not on screen: no testID holds ${JSON.stringify(part)}`;
       target = { ...target, testId: whole };
     }
@@ -2800,13 +2818,43 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A target and a text: the text inside that target (a row's button), as `within` reads it.
     const scoped = typeof asked.text === 'string' && (typeof asked.target === 'string' || typeof asked.testId === 'string') && asked.within === undefined;
     const { target: scope, testId: scopeId, ...unscoped } = asked;
-    const given = scoped ? { ...unscoped, within: typeof scope === 'string' ? scope : `#${String(scopeId)}` } : asked;
+    const given: Record<string, unknown> = scoped ? { ...unscoped, within: typeof scope === 'string' ? scope : `#${String(scopeId)}` } : asked;
+    const d = await device();
+    const row = scoped ? parseTarget(String(given.within)) : undefined;
+    // The row `app.see` and `app.wait` read for the same target: the one that says the text, among those that share the
+    // testID or, with `contains`, a part of it.
+    if (row && 'testId' in row && row.nth === undefined) {
+      const part = asked.contains === true;
+      const said = String(asked.text);
+      const until = Date.now() + (typeof asked.timeoutMs === 'number' ? asked.timeoutMs : 5000);
+      const look = async () => {
+        const elements = presented(await d.screen());
+        const found = rowSaying(elements, row.testId, said, part);
+        const place = found ? elements.filter((e) => e.testId === found.testId).indexOf(found) : 0;
+        return found && `#${found.testId}${place > 0 ? `[${place}]` : ''}`;
+      };
+      let name = await timed('target', look);
+      // A whole testID is found by the press's own wait, which also scrolls to it; a part of one has to be known first.
+      while (!name && part && Date.now() < until) {
+        await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+        name = await timed('target', look);
+      }
+      if (name) given.within = name;
+      else if (part) {
+        if (asked.optional === true) return 'skipped';
+        const held = presented(await d.screen()).some((e) => e.testId?.includes(row.testId));
+        throw new Error(
+          held
+            ? `No element whose testID holds ${JSON.stringify(row.testId)} says ${JSON.stringify(said)}`
+            : `No element's testID holds ${JSON.stringify(row.testId)}`,
+        );
+      }
+    }
     const { text, ...named } = given;
     // A `text:` is always text: quoted, "33" is not the element at index 33. Only a bare number (`app.press: 2`) is one.
     const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: asText(text) };
     let target = targetIn(params);
     if (!target) throw new Error(PRESS_NEEDS_TARGET);
-    const d = await device();
     // `{ testId, contains: true }`: the first element whose testID holds it, pressed by its whole testID.
     if (params.contains === true && 'testId' in target) {
       const part = target.testId;

@@ -31,7 +31,7 @@ export const scopedTarget = (raw: string, flags: { in?: unknown; nth?: unknown }
   if (scope && !('testId' in scope) && !('text' in scope)) throw new Error('--in takes a #testId or a text');
   return {
     ...target,
-    ...(scope ? { within: 'testId' in scope ? { testId: scope.testId } : { text: scope.text } } : {}),
+    ...(scope ? { within: scope } : {}),
     ...(typeof flags.nth === 'number' ? { nth: flags.nth } : {}),
   };
 };

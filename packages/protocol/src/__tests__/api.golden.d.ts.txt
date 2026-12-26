@@ -119,8 +119,10 @@ export type LogBoxShown = LogBoxEntry & {
 };
 export type Scope = {
     testId: string;
+    nth?: number;
 } | {
     text: string;
+    nth?: number;
 };
 export type Target = {
     testId: string;

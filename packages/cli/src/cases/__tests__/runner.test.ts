@@ -4109,6 +4109,49 @@ test('app.press with a target and a text presses that text inside the target', a
   assert.deepEqual({ text, within }, { text: 'Refresh', within: { testId: 'refresh' } });
 });
 
+test('app.see, app.wait and app.press read the same row for a testID and a text', async () => {
+  const at = (i: number) => ({ enabled: true, depth: 0, frame: { x: 0, y: i * 40, w: 300, h: 40 } });
+  const rows = [
+    { i: 0, kind: 'button', testId: 'token-1', text: 'Apple', ...at(0) },
+    { i: 1, kind: 'button', testId: 'token-2', ...at(1) },
+    { i: 2, kind: 'text', text: 'Invesco QQQ', parent: 1, ...at(1) },
+    { i: 3, kind: 'button', testId: 'row', text: 'Rent', ...at(3) },
+    { i: 4, kind: 'button', testId: 'row', text: 'Coffee', ...at(4) },
+  ];
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const screen = device.screen.bind(device);
+  device.screen = async () => ({ ...(await screen()), elements: rows }) as never;
+  (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
+    calls.push({ method, params });
+    return method === 'find' ? rows[1] : null;
+  };
+  const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
+  const pressed = () => (calls.findLast((x) => x.method === 'press')!.params as { within?: unknown }).within;
+
+  for (const verb of ['see', 'wait', 'press']) {
+    for (const [target, within] of [
+      ['{ testId: "token-", text: "Invesco QQQ", contains: true, timeoutMs: 300 }', { testId: 'token-2' }],
+      ['{ testId: "token-", text: "invesco", contains: true, timeoutMs: 300 }', { testId: 'token-2' }],
+      ['{ testId: row, text: Coffee, timeoutMs: 300 }', { testId: 'row', nth: 1 }],
+    ] as const) {
+      const report = await run(`app.${verb}: ${target}`);
+      assert.equal(report.result, 'passed', `app.${verb} ${target}: ${report.steps[0]!.error}`);
+      if (verb === 'press') assert.deepEqual(pressed(), within);
+    }
+    const absent = await run(`app.${verb}: { testId: "token-", text: "Tesla", contains: true, timeoutMs: 100 }`);
+    assert.equal(absent.result, 'failed', verb);
+  }
+  assert.match(
+    (await run('app.press: { testId: "token-", text: Tesla, contains: true, timeoutMs: 100 }')).steps[0]!.error ?? '',
+    /No element whose testID holds "token-" says "Tesla"/,
+  );
+  assert.match(
+    (await run('app.press: { testId: "coin-", text: Tesla, contains: true, timeoutMs: 100 }')).steps[0]!.error ?? '',
+    /No element's testID holds "coin-"/,
+  );
+});
+
 test('a search swipe starts beside the controls, and a see whose search left the screen stops there and says so', async () => {
   const { clearColumn } = await import('../runner.js');
   const tile = { i: 0, kind: 'button' as const, testId: 'tile', enabled: true, depth: 0, frame: { x: 0, y: 500, w: 300, h: 200 } };
