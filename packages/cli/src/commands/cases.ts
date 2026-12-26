@@ -1904,7 +1904,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const notes = [
     ...(loadNote ? [loadNote] : []),
     ...keptHostsNote(
-      reports.filter((r) => r.result === 'failed' && afterAnother.has(r.id)).map((r) => r.id),
+      reports.filter((r) => r.result === 'failed' && !r.knownBug && afterAnother.has(r.id)).map((r) => r.id),
       reports.length,
     ),
     ...(copiesNote ? [copiesNote] : []),
