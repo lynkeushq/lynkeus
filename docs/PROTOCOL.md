@@ -108,7 +108,7 @@ no call waits for (one that came after its call timed out).
 ## Targets
 
 ```ts
-type Scope = { testId: string } | { text: string }
+type Scope = { testId: string; nth?: number } | { text: string; nth?: number }
 type Target =
   | { testId: string; nth?: number; within?: Scope }
   | { text: string; nth?: number; within?: Scope }
