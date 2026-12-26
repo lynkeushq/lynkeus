@@ -513,7 +513,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
       const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)) || UNDONE.test(w));
       const undone = telling.some((w) => UNDONE.test(w));
-      if (o.brief && report.result === 'passed' && !report.retried && !undone) {
+      if (o.brief && outcomeOf(report) === 'passed' && !report.retried && !undone) {
         lines.push(...(report.dumps?.length ? [caseLine(report, lane.label.padEnd(width)), ...briefDumpLine(report, lane.label, o.dumpsDir)] : []));
         if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
         continue;

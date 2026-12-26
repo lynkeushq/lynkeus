@@ -654,6 +654,8 @@ export const explain = (e: Evidence): Finding[] => {
         rule: 'disabled',
         message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but disabled: a form is not valid yet, or a request it depends on is in flight.`,
       });
+    // An amount that differs may well be the refused request's doing; other words are not.
+    let reworded = false;
     if (!sought && text) {
       const want = fold(text);
       const near = closestText(text, els);
@@ -671,11 +673,12 @@ export const explain = (e: Evidence): Finding[] => {
       // Only a list is of items to pick among: one text of its kind is the same one reworded.
       const alike = kin.length >= 2 ? kin : [];
       const amount = near || kin.length ? undefined : closestAmount(text, els);
-      const reworded = near ?? (kin.length === 1 ? { text: kin[0]! } : amount);
-      if (reworded && !alike.length)
+      const nearest = near ?? (kin.length === 1 ? { text: kin[0]! } : amount);
+      reworded = !!nearest && !amount && !alike.length;
+      if (nearest && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded.text)}${reworded.testId ? ` (#${reworded.testId})` : ''} is (the ${amount ? 'amount' : 'text'} may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(nearest.text)}${nearest.testId ? ` (#${nearest.testId})` : ''} is (the ${amount ? 'amount' : 'text'} may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)
@@ -764,7 +767,7 @@ export const explain = (e: Evidence): Finding[] => {
       const refusals = (blamed || shown) && failed.length > 0 && failed.every((r) => (r.status ?? 0) >= 400 && (r.status ?? 0) < 500);
       // A testID or text the case names that the app no longer has (renamed, changed on the branch) explains the miss on
       // its own: a refusal beside it is noise the reader chases.
-      const stale = out.some((f) => ['renamed-id', 'renamed', 'text-changed', 'text-absent'].includes(f.rule));
+      const stale = reworded || out.some((f) => ['renamed-id', 'renamed', 'text-changed', 'text-absent'].includes(f.rule));
       if (refusals) {
         if (!stale || blamed)
           out.push({

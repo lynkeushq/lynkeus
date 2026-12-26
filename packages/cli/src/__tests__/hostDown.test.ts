@@ -116,13 +116,13 @@ test('a FastSim host whose app kept its agent off for want of a token says so wh
     400,
   );
   const outcome = await execute(
-    ['case', 'run', '--once', '--ports', String(port), '--host-command', p.command, '--keep-hosts', '--host-timeout', '600'],
+    ['case', 'run', '--once', '--ports', String(port), '--host-command', p.command, '--keep-hosts', '--host-timeout', '1500'],
     p.base,
   );
   assert.equal(outcome.code, 1);
   assert.match(
     outcome.text ?? '',
-    /did not bring its app within 0\.6 s: its app's agent stayed off, as the bundle carries no Lynkeus token; bundle it with the project's token \(EXPO_PUBLIC_LYNKEUS_TOKEN=/,
+    /did not bring its app within 1\.5 s: its app's agent stayed off, as the bundle carries no Lynkeus token; bundle it with the project's token \(EXPO_PUBLIC_LYNKEUS_TOKEN=/,
   );
 });
 

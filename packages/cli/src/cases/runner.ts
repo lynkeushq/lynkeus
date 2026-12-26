@@ -2651,11 +2651,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 10_000;
     let deadline = Date.now() + timeoutMs;
     let graced = false;
+    const any = params.status === 'any' || params.status === '*';
+    if (params.status !== undefined && !any && typeof params.status !== 'number')
+      throw new Error(`status ${JSON.stringify(params.status)} is not one: a number (status: 409), or status: any for any answer. Without it, a 2xx`);
     const status = typeof params.status === 'number' ? params.status : undefined;
     while (true) {
       await between?.();
       const events = await requestsSinceMark();
-      const hit = events.some((e) => requestMatches(e, String(params.request), status) && (status !== undefined || String(e.status).startsWith('2')));
+      const hit = events.some(
+        (e) => requestMatches(e, String(params.request), status) && (any ? !!e.status : status !== undefined || String(e.status).startsWith('2')),
+      );
       if (hit) {
         markedByHand = false;
         return;
@@ -2695,7 +2700,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
                 : `; it answered ${answers[0]}`;
         if (status !== undefined) throw new Error(`no ${status} ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded}`);
         throw new Error(
-          `no 2xx ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || (other ? ' — a request wait wants a 2xx unless it names another: pass status to wait for that one' : '')}`,
+          `no ${any ? 'answer to' : '2xx'} ${String(params.request)} within ${timeoutMs} ms${answered}${unforwarded || (other && !any ? ' — a request wait wants a 2xx unless it names another: pass status to wait for that one' : '')}`,
         );
       }
       await sleep(300);

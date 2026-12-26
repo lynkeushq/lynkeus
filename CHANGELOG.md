@@ -139,6 +139,9 @@
 
 ### Changed
 
+- `app.wait: { request, status: any }` waits for whatever the request answers. A `status` that is neither a number nor `any` is refused; it was read as "a 2xx".
+- A failed check whose text is on screen in other words no longer lists refused requests (4xx) beside it as a possible cause.
+- With `brief`, a case that passes in spite of its `knownBug` is named. It failed the run without a line that said so.
 - `lynkeus map show` (`map_show`) takes several screens at once, lists their testIDs in a line each (seen in the app, then from source) and each screen they lead to once. The MCP instructions and the coverage guide point at it before the app's source.
 - The coverage guide says what a long session costs, the number of turns, and to send independent calls in one; how to split an app among subagents is a section of its own (`coverage split`), which no longer recommends starting each from an empty context.
 - A case whose own `targets:` name a target the project's `cases.targets` does not, and this machine lacks, is said as not checked and no longer makes `--on targets` fail as incomplete. A target the project declares still does.

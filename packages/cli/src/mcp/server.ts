@@ -209,9 +209,9 @@ export const argvFor = (c: Command, given: Record<string, unknown>): string[] =>
 
 // What a model is told once, when it connects: the order things are done in, so "set Lynkeus up" and "write me
 // a test for this" need nothing more from the person asking.
-export const INSTRUCTIONS = `Lynkeus drives a React Native app (bare or Expo) by what is on its screen, through lynkeus-agent inside it, and runs cases: markdown files of readable steps.
+export const INSTRUCTIONS = `Lynkeus drives a React Native app (bare or Expo) by what is on its screen, through lynkeus-agent inside it, and runs cases: markdown files of steps.
 
-Prefer the one-call jobs to driving builds and devices through your shell: setup connects an app from scratch (init, device, Metro, development build, launch, attach, status; safe to re-run), case_run with on: targets and brief runs a suite on the project's targets, evidence runs it with frames, film and report.html. Each answers a few lines and keeps its logs in files: open one only when pointed at it. If your client can run a task in a separate context, give it the one-call jobs and keep only their summaries. In a project you do not know, call status first. With no device: headless_init, headless_doctor, then case_run with host (the backend must be local: apiUrl in lynkeus.config.json).
+Prefer the one-call jobs to driving builds and devices through your shell: setup connects an app from scratch (init, device, Metro, development build, launch, attach, status; safe to re-run), case_run with on: targets and brief runs a suite on the project's targets, evidence runs it with frames, film and report.html. Each answers a few lines and keeps its logs in files: open one only when pointed at it. If your client can run a task in a separate context, give it the one-call jobs and keep only their summaries. In an unknown project, call status first. With no device: headless_init, headless_doctor, then case_run with host (the backend must be local: apiUrl in lynkeus.config.json).
 
 To write cases, spend tokens in this order and stop as soon as you know enough:
 1. case_coverage: the app's screens, which no case reaches yet and, when coverage is low, the cheapest to cover next.

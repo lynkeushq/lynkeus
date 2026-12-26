@@ -691,6 +691,12 @@ test('case run --on targets takes cases.targets, a case may override them, and n
     assert.doesNotMatch(own.text ?? '', /check incomplete/);
     assert.equal(own.code ?? 0, 0, own.text);
 
+    // brief leaves out what passed, never a case that passes in spite of its mark: it fails the run.
+    fs.writeFileSync(path.join(p.root, 'cases', 'two.md'), '---\nid: two\nknownBug: { reason: gone, fails: "#go" }\n---\nsteps:\n  - app.wait: "#go"\n');
+    const fixed = await withDevices(1, 0, () => execute(['case', 'run', '--on', 'targets', '--once', '--brief'], p.base));
+    assert.match(fixed.text ?? '', /❌ simulator {2}two — passes now, but is marked as a known bug \(gone\)/);
+    assert.equal(fixed.code, 1);
+
     p.base.config.cases = { dir: 'cases', targets: ['simulator', 'web'] };
     const wrong = await execute(['case', 'run', '--on', 'targets'], p.base);
     assert.equal(wrong.code, 2);

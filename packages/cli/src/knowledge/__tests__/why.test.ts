@@ -639,6 +639,10 @@ test('a refusal is not said beside a testID the app renamed, which explains the 
   const amount = screen([el({ testId: 'balance', text: '$50.00001729' }, 0)], 'Home.Main');
   const near = explain({ screen: amount, requests: [req(403, 'http://x/api/membership/enrollment')], inFlight: 0, target: { text: '$500' } });
   assert.ok(rules(near).includes('request-refused'), rules(near).join(', '));
+  // Beside the same row in other words, it is not.
+  const row = screen([el({ testId: 'activity-1-item', text: 'Card used5565' }, 0)], 'Home.Main');
+  const other = explain({ screen: row, requests: [req(409, 'http://x/api/risk/reference')], inFlight: 0, target: { text: 'Card used5555' } });
+  assert.deepEqual(rules(other), ['near-match']);
 });
 
 const post = (status: number, path: string, at: number, body?: string): RequestRecord => ({
