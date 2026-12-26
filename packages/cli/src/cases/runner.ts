@@ -1908,6 +1908,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let requestsAfter: number | undefined;
   let markedByHand = false;
   let why: string | undefined;
+  // The target an optional press just skipped as absent, in this step and in the one before it.
+  let absentNow: string | undefined;
+  let absentBefore: string | undefined;
   let pushes: string[] = [];
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
@@ -2969,6 +2972,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const movingNote = (ms: number) =>
       `app.press ${shownAs} (optional) was skipped because it kept moving, not because it was absent: it was in the app's tree but never held still in the window for ${ms} ms (a carousel that advances by itself moves it); give the step a longer timeoutMs, or stop what moves it first`;
     const optionalWait = typeof params.timeoutMs === 'number' ? (params.timeoutMs as number) : 3000;
+    // The step before waited for this same target and found none: the presses of a code after it (`#key-1` four times)
+    // need not wait again each.
+    if (params.optional === true && absentBefore === shownAs && !(await timed('target', () => treeHolds(d, target)))) {
+      absentNow = shownAs;
+      return 'skipped';
+    }
     if (params.optional === true) {
       // Decided once the app has gone quiet: what it presses (a one-time question, a promo) arrives a moment
       // after the screen before it, and a fast host gets here first.
@@ -3004,12 +3013,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return 'skipped';
       }
       if (there === 'absent') {
+        absentNow = shownAs;
         warn(
           `app.press ${shownAs} (optional) was skipped as absent: not in the app's tree within ${Math.min(OPTIONAL_ABSENT_MS, optionalWait) / 1000} s while the screen kept changing (a target in the tree that moves or is covered gets the whole timeoutMs)`,
         );
         return 'skipped';
       }
-      if (!there) return 'skipped';
+      if (!there) {
+        absentNow = shownAs;
+        return 'skipped';
+      }
     }
     requestBeforePress = undefined;
     const loading = !('x' in target) && (await timed('target', () => quietBeforePress(d)));
@@ -4106,6 +4119,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       await macro(custom, value, step.verb);
       return undefined;
     }
+    absentBefore = absentNow;
+    absentNow = undefined;
     const outcome = await bounded(step, value, async () => {
       if (step.verb.startsWith('app.')) return app(step.verb.slice(4), value);
       if (step.verb === 'assert') return void (await assert(value));

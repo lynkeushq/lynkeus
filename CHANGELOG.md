@@ -206,6 +206,7 @@
 
 ### Fixed
 
+- Optional presses of one absent target in a row (a passcode key pressed four times) wait for it once, not once each. A sign-in macro that ends so took about 6 s on every case of a screen that keeps changing.
 - `why` with `run` explains the failure that is not a known bug when the case failed on several targets.
 - `case coverage` names the macro that already says the steps several cases open with when it takes the alias as a parameter, and how to call it (`- app.login: { as: p.user }`). It proposed a new macro with the same steps.
 - A fixture step or an `assert` that names an alias under a parameter `cases.refs` does not map (`user: u` with no `refs`) fails with the line to add. It was sent as the text "u", and a server that ignored it acted on another case's user.

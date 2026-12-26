@@ -484,6 +484,25 @@ test('an optional press whose target is not in the tree is called absent within 
   assert.match((report.warnings ?? []).join('\n'), /app\.press #nowhere \(optional\) was skipped as absent: not in the app's tree within 1 s/);
 });
 
+test('optional presses of one absent target in a row wait for it once', async () => {
+  const press = '  - app.press: { target: "#nowhere", optional: true }\n';
+  const c = parseCase(`---\nid: opt-absent-row\n---\nsteps:\n${press.repeat(4)}`, 'opt-absent-row.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  let waits = 0;
+  (device as unknown as { idle: () => Promise<unknown> }).idle = async () => ({ commit: 9, idle: false });
+  (device as unknown as { waitFor: () => Promise<never> }).waitFor = async () => {
+    waits++;
+    throw new Error('Timed out');
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.deepEqual(
+    report.steps.map((s) => s.status),
+    ['skipped', 'skipped', 'skipped', 'skipped'],
+  );
+  assert.equal(waits, 1);
+});
+
 test('a press on a target still covered once its wait ran out fails, naming the cover, unless the step says covered: true', async () => {
   const c = (extra: string) => parseCase(`---\nid: covered\n---\nsteps:\n  - app.press: { target: "#refresh", timeoutMs: 300${extra} }\n`, 'covered.md');
   const { base, calls } = fakeApp();
