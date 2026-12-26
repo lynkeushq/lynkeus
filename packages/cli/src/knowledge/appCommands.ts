@@ -14,7 +14,7 @@ import { expandMacros, type Step } from '../cases/format.js';
 export const HOST_COMMANDS = new Set(
   [
     // the agent
-    'events stores profile traceContext networkBodies analytics logbox logs nativeHttp netmock',
+    'events stores profile traceContext networkBodies analytics logbox logs nativeHttp netmock netpatch socketmock',
     // headless
     'notificationLaunch memory heap exit deeplink appstate clock network biometrics webview scan gallery keychain nativeMocks nativeValues',
     // FastSim and the rest a driver probes

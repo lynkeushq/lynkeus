@@ -198,6 +198,7 @@ The agent answers some commands of its own. Registering the same name in your ap
 | `traceContext` | `{ traceparent: string \| null }` | Sets the W3C trace context the agent adds to the app's requests. `lynkeus case run --traces` uses it. |
 | `networkBodies` | `{ on: boolean }` | While on, the request log keeps each request's headers and body and the answer's, with secrets hidden. `case run` turns it on for a run that keeps evidence. |
 | `netmock` | `{ action?: 'add' \| 'clear' \| 'list', method?, path, status?, body?, headers?, delayMs?, times?, lost? }` | Answers matching requests in the app, before they reach the network. `lynkeus mock` and a case's `app.mock` send it. A host that stands in for the network answers it itself. |
+| `socketmock` | `{ action?: 'add' \| 'release' \| 'clear' \| 'list', socket, message?, does?: 'hold' \| 'drop' \| 'patch', patch?, remove?, times? }` | Holds, drops or changes the messages a WebSocket brings the app, on every host. `lynkeus mock --socket` and a case's `app.mock` with `socket` send it. |
 
 Two more are answered only where the agent can do the work:
 

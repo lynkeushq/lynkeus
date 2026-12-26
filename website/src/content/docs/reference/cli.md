@@ -711,7 +711,7 @@ lynkeus os gallery ./fixtures/id.jpg --name id.jpg --mime image/jpeg
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--socket <url part>] [--message <text>] [--drop] [--clear] [--list]
 ```
 
 Answers a request before it reaches the network, or holds it there until you let it go. On the headless host, the host stands in for the network. On a device, a simulator or an emulator, the agent answers inside the app. A rule without `--sticky` is dropped by the app's `reset` command.
@@ -734,6 +734,9 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 | `--remove <paths>` | | With or without `--patch`: let the request reach the server and delete these keys from the JSON of its answer, dotted paths separated by commas or a JSON list (`user,data.items.0`). A `null` in `--patch` sets null and does not delete. An agent that predates it fails the command. |
 | `--hold` | | Hold the requests that match the route (required) where they are, until `--release`. Takes no answer to shape: `--status`, `--body`, `--delay` and `--lost` with it are refused (exit 2). With `--times n` only the first `n` are held. With `--sticky` the gate survives an app reset on the headless host. |
 | `--release` | | Let the held requests go on: all of them, or those that match the route. They go to a rule or to the network, oldest first. The gate stays, so the next matching request is held again. |
+| `--socket <url part>` | | Instead of a route: act on the messages a WebSocket brings the app, on the sockets whose URL holds this (a regular expression with a leading `^`). Goes with one of `--drop`, `--hold`, `--release`, or `--patch` and `--remove`. |
+| `--message <text>` | | With `--socket`: only the messages whose text holds this, as the server sent it (a regular expression with a leading `^`). |
+| `--drop` | | With `--socket`: the app never gets the matching messages. |
 | `--clear` | | Drop every rule and gate, and let whatever is held go on. |
 | `--list` | | Show the rules and gates, and what is held and for how long. |
 

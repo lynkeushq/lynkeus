@@ -107,12 +107,22 @@ number, as in \`app.wait\`; a route that starts with \`^\` is a regular expressi
 lost, as a dropped connection would. \`patch: { "can_serve": "no" }\` lets the
 request reach the server and merges that object into the JSON body of its
 answer; \`remove: [user, data.items.0]\` deletes those paths from it (a
-null in a patch sets null). Mocks answer HTTP only, never a WebSocket. \`times\` (1 or more) limits how many requests
+null in a patch sets null). \`times\` (1 or more) limits how many requests
 it answers; leave it out for no limit. A request a mock answered is marked
 \`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result
 with what the app asked the network for instead
 (\`mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network\`).
+
+Routes name HTTP requests. For the messages a WebSocket brings the app (Action
+Cable, Socket.IO, a GraphQL subscription), name the socket by a part of its URL
+and the message by a part of its text (each may be a \`^regex\`):
+\`app.mock: { socket: "/cable", message: "balance", drop: true }\` keeps them from
+the app, \`hold: true\` keeps them until \`release: true\`, and \`patch\` or \`remove\`
+change the JSON of one; \`times\` works as above, and without \`message\` every one
+matches. Use it beside a mocked answer the server's next push would undo. After
+an \`app.relaunch\` the rule is given again once the app attaches, so the first
+messages of a socket opened at start can come before it.
 
 Every case starts with no mocks: Lynkeus clears the app's rules and holds before
 the first step and again after the last, so a mock never answers for another case

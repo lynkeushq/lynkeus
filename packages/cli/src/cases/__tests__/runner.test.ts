@@ -3308,6 +3308,28 @@ test("app.mock: clear drops the case's rules: none is added for a route named cl
   assert.equal(relaunched[0]!.LYNKEUS_NET_MOCKS, undefined);
 });
 
+test("a case's rule on a WebSocket's messages is set again after a relaunch, cleared at the end, and said when it did nothing", async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const sent: string[] = [];
+  Object.assign(d.server, { hello: { native: true, commands: ['socketmock'] } });
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; socket?: string; does?: string; message?: string }) => {
+      if (name !== 'socketmock') return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+      if (params.action !== 'list') sent.push(`${params.action} ${params.does ?? ''} ${params.socket ?? ''}`.trim());
+      return { sockets: [{ socket: '/cable', message: 'balance', does: 'drop', hits: 0, arrived: 2 }] };
+    },
+  });
+  const c = parseCase('---\nid: cable\n---\nsteps:\n  - app.mock: { socket: "/cable", message: balance, drop: true }\n  - app.relaunch\n', 'cable.md');
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(sent, ['clear', 'add drop /cable', 'add drop /cable', 'clear']);
+  assert.ok(
+    report.warnings?.some((w) => /^mock drop socket \/cable message balance never matched: 2 messages came on that socket/.test(w)),
+    `${report.warnings}`,
+  );
+});
+
 test('a request held past the time the app waits for it is said, and is not counted as sent to the network', async () => {
   const { base } = fakeApp();
   const d = await base.device();

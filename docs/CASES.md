@@ -50,6 +50,7 @@ Simulator, emulator or phone runs the app before the case: there, start with
   - app.mock: { route: "POST /api/orders", lost: true, times: 1 }      # the server gets it and acts; the app never hears back
   - app.mock: { route: "GET /api/profile", status: 500 }
   - app.mock: { route: "GET /api/user", patch: { can_serve: "no" } }  # the server answers; this is merged into its JSON
+  - app.mock: { socket: "/cable", message: "balance", drop: true }    # what the server pushes on a WebSocket never reaches the app
 ```
 
 `patch` lets the request reach the server and merges the object into the JSON
@@ -72,6 +73,16 @@ with what the app asked the network for instead:
 `mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network`.
 A patch that never matched or changed nothing is said the same way, under the
 case's line in `case run --on` too.
+
+Routes name HTTP requests. For the messages a WebSocket brings the app (Action
+Cable, Socket.IO, a GraphQL subscription), name the socket by a part of its URL
+and the message by a part of its text (each may be a `^regex`):
+`app.mock: { socket: "/cable", message: "balance", drop: true }` keeps them from
+the app, `hold: true` keeps them until `release: true`, and `patch` or `remove`
+change the JSON of one; `times` works as above, and without `message` every one
+matches. Use it beside a mocked answer the server's next push would undo. After
+an `app.relaunch` the rule is given again once the app attaches, so the first
+messages of a socket opened at start can come before it.
 
 A route matches a request whose path and query contain it; one that starts with
 `^` is a regular expression on them (`GET ^/api/user$`). A route that ends in `$`

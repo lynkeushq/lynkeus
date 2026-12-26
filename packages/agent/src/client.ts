@@ -27,6 +27,7 @@ import { jsAge, watchFastRefresh } from './jsAge';
 import { logboxCommand, watchLogBox } from './logbox';
 import { readLogs, tapLogs } from './logs';
 import { readSdkCalls, tapSdks } from './sdks';
+import { leaveSocket } from './socketmock';
 import { record as trace } from './trace';
 
 export type ClientOptions = {
@@ -254,6 +255,7 @@ export const start = (given: ClientOptions): (() => void) => {
     if (stopped) return;
     const url = `ws://${hosts[at]}:${options.port ?? 8123}`;
     const ws = (options.createSocket ?? openSocket)(url);
+    leaveSocket(ws);
     socket = ws;
     let opened = false;
     let authenticated = options.token === undefined && options.allowUnauthenticated === true;

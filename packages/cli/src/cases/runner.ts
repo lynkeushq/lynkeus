@@ -49,7 +49,18 @@ import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote, websocketClients } from '../knowledge/nativeHttp.js';
-import { describeEscapes, describeGivenUp, describeMockMiss, givenUpWhileHeld, type HeldRequest, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
+import {
+  describeEscapes,
+  describeGivenUp,
+  describeMockMiss,
+  describeSocketMiss,
+  givenUpWhileHeld,
+  type HeldRequest,
+  type RuleSetAt,
+  ruleKeyOf,
+  type SocketRule,
+  socketRuleName,
+} from './mockMisses.js';
 import { netMocksEnv, rulesOf } from './netPresets.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
@@ -1674,7 +1685,7 @@ export const lacking = (message: string): string | undefined =>
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
-  'analytics biometrics clock events exit heap keychain logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot still stores traceContext'.split(
+  'analytics biometrics clock events exit heap keychain logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot socketmock still stores traceContext'.split(
     ' ',
   ),
 );
@@ -1935,16 +1946,20 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     holds?: { method?: string; path?: string; hits?: number; times?: number }[];
     patches?: { method?: string; path?: string; hits?: number; times?: number; patched?: number; unchanged?: string }[];
     held?: HeldRequest[];
+    sockets?: SocketRule[];
   };
   // The case's rules as the app lists them, its patches (`app.mock` with `patch`, kept by the agent) among them.
   const listMocks = async (d: Device | undefined): Promise<NetList | undefined> => {
-    const [listed, patches] = await Promise.all([
+    const [listed, patches, sockets] = await Promise.all([
       d?.command('netmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>,
       caseMocks.some((argv) => argv.includes('--patch') || argv.includes('--remove'))
         ? (d?.command('netpatch', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
         : undefined,
+      caseMocks.some((argv) => argv.includes('--socket'))
+        ? (d?.command('socketmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
+        : undefined,
     ]);
-    return listed || patches ? { ...listed, patches: patches?.patches } : undefined;
+    return listed || patches || sockets ? { ...listed, patches: patches?.patches, sockets: sockets?.sockets } : undefined;
   };
   // How the app's native HTTP clients answer, for the case's mocks to answer in their shape (an agent that knows them).
   const speaksNativeHttp = (d: Device | undefined) => !!d?.server.hello?.commands?.includes('nativeHttp');
@@ -1964,7 +1979,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // Requests the app stopped waiting for while a hold kept them, by id: none of them went to the network.
   const givenUp = new Set<number>();
   const noteGivenUp = async (): Promise<void> => {
-    if (!caseMocks.some((argv) => argv.includes('--hold'))) return;
+    if (!caseMocks.some((argv) => argv.includes('--hold') && !argv.includes('--socket'))) return;
     const d = await device().catch(() => undefined);
     const [listed, sent] = await Promise.all([listMocks(d), d?.requests().catch(() => undefined)]);
     for (const r of givenUpWhileHeld(listed?.held ?? [], sent?.requests ?? [])) {
@@ -1979,6 +1994,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device().catch(() => undefined);
     const listed = await listMocks(d);
     for (const r of [...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])]) if (r.hits) matchedBefore.add(ruleKey(r));
+    for (const r of listed?.sockets ?? []) if (r.hits) matchedBefore.add(socketRuleName(r));
   };
   // The app's last request when the case set its first mock: what it asked for after that is what the mocks were for.
   let mockedFrom: number | undefined;
@@ -4711,6 +4727,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const unchanged = (listed?.patches ?? [])
       .filter((r) => r.hits && !r.patched)
       .map((r) => `${named('patch', r)} matched ${r.hits} request${r.hits === 1 ? '' : 's'} and changed none: ${r.unchanged ?? 'no answer came back'}`);
+    for (const r of listed?.sockets ?? []) {
+      const missed = matchedBefore.has(socketRuleName(r)) ? undefined : describeSocketMiss(r);
+      if (missed) unchanged.push(missed);
+    }
     if (idle.length === 0) return unchanged;
     const asked =
       mockedFrom === undefined
@@ -4737,6 +4757,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       d.command('netmock', { action: 'clear', ...(keepPresets ? { keep: 'preset' } : {}) }).catch(() => undefined),
       // Patches are the agent's (an agent older than them lists no netpatch).
       d.server.hello?.commands?.includes('netpatch') ? d.command('netpatch', { action: 'clear' }).catch(() => undefined) : undefined,
+      d.server.hello?.commands?.includes('socketmock') ? d.command('socketmock', { action: 'clear' }).catch(() => undefined) : undefined,
     ]);
   };
   await clearMocks(!!options.presetMocks);

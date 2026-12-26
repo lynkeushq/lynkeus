@@ -23,6 +23,23 @@ export const ruleKeyOf = (argv: string[]): string | undefined => {
   return `${method.toUpperCase()} ${path}`;
 };
 
+export type SocketRule = { socket: string; message?: string; does: string; hits: number; arrived: number; patched?: number; unchanged?: string };
+
+export const socketRuleName = (r: Pick<SocketRule, 'socket' | 'message' | 'does'>): string =>
+  `mock ${r.does} socket ${r.socket}${r.message ? ` message ${r.message}` : ''}`;
+
+/** The warning for a rule on a socket's messages that did nothing; undefined for one that did. */
+export const describeSocketMiss = (r: SocketRule): string | undefined => {
+  const messages = (n: number) => `${n} message${n === 1 ? '' : 's'}`;
+  if (r.hits > 0)
+    return r.does === 'patch' && !r.patched
+      ? `${socketRuleName(r)} matched ${messages(r.hits)} and changed none: ${r.unchanged ?? 'none was JSON'}`
+      : undefined;
+  if (r.arrived > 0)
+    return `${socketRuleName(r)} never matched: ${messages(r.arrived)} came on that socket, and none was one it takes (message is compared with the text as the server sent it)`;
+  return `${socketRuleName(r)} never matched: no message came on a socket whose URL holds ${r.socket} (the headless host keeps every socket silent unless it is set up with real ones)`;
+};
+
 const looseSlash = (path: string) => path.replace(/\/(?=[?#]|$)/g, '');
 
 const pathAndQuery = (url: string) => {
@@ -104,7 +121,7 @@ export const describeMockMiss = (label: string, rule: MockRule, requests: Reques
   // Nothing over HTTP fits the rule, and the app keeps a WebSocket open: the route may well be that socket's.
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(rule.path ?? '');
   if (!sockets.length || scheme || (rule.times !== undefined && rule.times < 1) || requests.some((r) => pathFits(rule, r.url))) return miss;
-  return `${miss}. If it is a WebSocket endpoint (this app depends on ${sockets.join(', ')}, which talks over one), app.mock cannot answer it: rules answer HTTP requests (fetch and XMLHttpRequest) only, and a socket opened on a device or FastSim reaches its server while the headless host keeps every socket silent. Mock the HTTP requests the screen makes instead, or give the server the state you need`;
+  return `${miss}. If it is a WebSocket endpoint (this app depends on ${sockets.join(', ')}, which talks over one), a route does not name it: rules answer HTTP requests (fetch and XMLHttpRequest), and a socket opened on a device or FastSim reaches its server while the headless host keeps every socket silent. Hold, drop or change the messages it brings with app.mock: { socket: "/path", message: "part of its text", drop: true } (or hold, patch, remove)`;
 };
 
 const describe = (label: string, rule: MockRule, requests: RequestRecord[], setAt?: RuleSetAt): string => {

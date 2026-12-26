@@ -2,6 +2,7 @@ import type { Exchange, RequestRecord } from './protocol';
 import { record as trace } from './trace';
 import { answer, heldCount, holdFor, installNetmock, loseAnswer, mockFor } from './netmock';
 import { installNetpatch, PATCHED_HEADER, patchingFetch, patchResponse, patchXhr } from './netpatch';
+import { installSocketmock } from './socketmock';
 import { redactString, redactText, SENSITIVE, sensitiveKey } from './redact';
 
 const KEEP = 200;
@@ -288,6 +289,7 @@ export const trackRequests = (): void => {
   installed = true;
   installNetmock();
   installNetpatch();
+  installSocketmock();
   if (typeof XMLHttpRequest === 'undefined') {
     trackFetch();
     return;

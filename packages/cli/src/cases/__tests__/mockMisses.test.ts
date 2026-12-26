@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { RequestRecord } from 'lynkeus-protocol';
 
-import { describeEscapes, describeMockMiss, givenUpWhileHeld, ruleKeyOf } from '../mockMisses.js';
+import { describeEscapes, describeMockMiss, describeSocketMiss, givenUpWhileHeld, ruleKeyOf } from '../mockMisses.js';
 
 const sent = (id: number, method: string, url: string, mocked = false): RequestRecord => ({ id, method, url, startedAt: 0, ...(mocked ? { mocked } : {}) });
 
@@ -84,7 +84,10 @@ test('a rule no HTTP request fits, in an app that keeps a WebSocket, says app.mo
   const requests = [sent(3, 'GET', 'http://localhost/api/home')];
   const miss = describeMockMiss('mock rule GET /api/cable', rule, requests, { from: 1 }, ['@rails/actioncable']);
   assert.match(miss, /^mock rule GET \/api\/cable never matched; GET \/api\/home went to the network/);
-  assert.match(miss, /If it is a WebSocket endpoint \(this app depends on @rails\/actioncable, which talks over one\), app\.mock cannot answer it/);
+  assert.match(
+    miss,
+    /If it is a WebSocket endpoint \(this app depends on @rails\/actioncable, which talks over one\), a route does not name it.*app\.mock: \{ socket:/,
+  );
   // A request that fits the rule's path explains the miss on its own; an app with no socket client gets no such note.
   assert.doesNotMatch(
     describeMockMiss('mock rule GET /api/home', { method: 'GET', path: '/api/home' }, requests, { from: 5 }, ['@rails/actioncable']),
@@ -111,4 +114,15 @@ test('a request sent before the mocks were in force again is said, one held, moc
   assert.match(describeEscapes(rules, [sent(1, 'GET', 'http://x/a')], []) ?? '', /^GET \/a went to the network as the app started again/);
   assert.equal(describeEscapes(rules, [sent(1, 'GET', 'http://x/a', true), sent(2, 'GET', 'http://x/b'), sent(3, 'GET', 'http://x/c')], []), undefined);
   assert.equal(describeEscapes(rules, [sent(1, 'GET', 'http://x/a')], [{ method: 'GET', path: '/a' }]), undefined);
+});
+
+test('a socket rule that did nothing says whether its socket spoke at all; one that worked says nothing', () => {
+  const rule = { socket: '/cable', message: 'balance', does: 'drop', hits: 0, arrived: 0 };
+  assert.match(describeSocketMiss(rule) ?? '', /^mock drop socket \/cable message balance never matched: no message came on a socket/);
+  assert.match(describeSocketMiss({ ...rule, arrived: 3 }) ?? '', /3 messages came on that socket, and none was one it takes/);
+  assert.equal(describeSocketMiss({ ...rule, arrived: 3, hits: 1 }), undefined);
+  assert.match(
+    describeSocketMiss({ ...rule, does: 'patch', hits: 1, arrived: 1, patched: 0, unchanged: 'the message was not JSON' }) ?? '',
+    /matched 1 message and changed none: the message was not JSON/,
+  );
 });

@@ -214,6 +214,7 @@ El agente responde estos comandos sin que registres nada. Si registras uno con e
 | `traceContext` | `{ traceparent }` | Lo usa `case run --traces` para marcar las peticiones de cada paso. No hace falta llamarlo a mano. |
 | `networkBodies` | `{ on: boolean }` | Con `on`, el registro de peticiones guarda las cabeceras y los cuerpos de las que siguen (con los secretos ocultos). Lo activa `case run` cuando guarda evidencia. |
 | `netmock` | `{ action: 'add' \| 'clear' \| 'list', … }` | Las reglas con las que el agente contesta una petición antes de que salga de la app: lo que hacen `lynkeus mock` y el paso `app.mock` en un simulador, un emulador o un teléfono. Una regla puede contestar con un estado y un cuerpo (`status`, `body`, `headers`, `delayMs`, `times`) o, con `lost`, dejar salir la petición y perder solo su respuesta. Un host que hace de red registra el suyo y estas reglas quedan vacías. |
+| `socketmock` | `{ action: 'add' \| 'release' \| 'clear' \| 'list', … }` | Las reglas para los mensajes que llegan por un WebSocket: retenerlos, descartarlos o cambiar su JSON (`does`: `hold`, `drop` o `patch`). Las aplica el agente en cualquier host. Es lo que hace `app.mock` con `socket`. |
 
 Según dónde corre la app, el agente suma otros dos: `analytics` (lo que la app mandó a los SDK de analítica que pudo envolver, donde el módulo nativo de cada SDK se deja envolver) y `logs` (lo que la app imprimió, para la evidencia de un reporte). Aparecen en `lynkeus hello` solo cuando existen.
 
