@@ -39,7 +39,8 @@ import { runtimeAt } from '../runtimes/index.js';
 import { changedSources, reachOfChanges, setupOnlyNote } from './map.js';
 
 // The project's cases and what they cover, read the way `case run` reads them.
-const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown) => {
+// `onTargets`: only by the runs on the targets each case must pass on.
+const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown, onTargets = false) => {
   const config = ctx.config.cases ?? {};
   const home = config.base ?? ctx.root;
   const files = caseFiles([], home, config.dir);
@@ -48,11 +49,14 @@ const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown
   const graph = ctx.graph();
   const seenDir = path.resolve(ctx.root, typeof seenFlag === 'string' ? seenFlag : SEEN_DIR);
   pruneSeen(seenDir, new Set(cases.map((c) => c.id)));
-  const seen = readSeenRuns(seenDir);
+  const all = readSeenRuns(seenDir);
+  const seen = onTargets ? Object.fromEntries(Object.entries(all).filter(([, s]) => !s.offTarget)) : all;
+  const offTarget = [...new Set(Object.values(all).flatMap((s) => s.offTarget ?? []))];
   const routes = Object.fromEntries(Object.entries(seen).map(([id, s]) => [id, s.routes]));
   return {
     cases,
     seen,
+    offTarget: { targets: offTarget, cases: Object.values(all).filter((s) => s.offTarget).length },
     routes,
     coverage: coverageOf(cases, Object.keys(graph.screens).sort(), routes, { macros: config.macros, navigators: navigatorRoutes(graph), runs: seen }),
   };
@@ -285,7 +289,7 @@ export const coverageCommands = [
     group: 'runs',
     summary: 'Which of the app’s screens the cases walk to, which they only jump to, which none touches, and which a case names that the app no longer has',
     details:
-      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). A case whose last run failed counts only what it reached before the step it failed at: a screen named only from there on is listed apart as never reached. The figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back, the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run. A screen every case reaches only as the target of `app.nav` (with only looks after it) is jumped to and counted apart (`jumped` in --json): it proves the screen renders, not that a person gets there. An `app.nav` to where a flow begins is fine: the screens the presses after it reach are walked. The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. The figure is out of the screens a person can reach: one nothing opens is left out and listed with why (dead: no navigation, deep link, tab or run opens it; dev-only: registered only in a development build such as under `__DEV__` or an environment check, or opened only from React Native’s dev menu or a development-only branch); `cases.coverage.include` counts such a route back, and `cases.coverage.exclude` leaves others out, each with its reason (`unreachable`, `excluded` and `figure` in --json). Under 80 % walked it ends with what to walk next, cheapest first: the uncovered and jumped screens grouped under the walked screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; the presses that walk to each (`map plan --to <Route>` gives the same), or that no path is known yet and crawl finds it; and that `smoke` opens every screen in one run; then, for the screens behind a backend state, the request of the last runs (smoke or a case’s steps) that answered an error or nothing to show, on the screen or one that leads to it, with the fixture commands whose words match (a hint: `fixtures describe` says what each does).',
+      'A screen counts as touched when a case, or a macro it calls, goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (`case run` keeps that in .lynkeus/seen, or where its --seen says; so does this --seen). A run on a target the case need not pass on (`cases.targets`, or its own `targets:`) does not count. A case whose last run failed counts only what it reached before the step it failed at: a screen named only from there on is listed apart as never reached. The figure is the screens walked to: reached after something a person does (a press, a swipe, typing, back, the app starting, a sign-in macro), read from the steps and from the screen after each step of the last passing run. A screen every case reaches only as the target of `app.nav` (with only looks after it) is jumped to and counted apart (`jumped` in --json): it proves the screen renders, not that a person gets there. An `app.nav` to where a flow begins is fine: the screens the presses after it reach are walked. The screens come from the route graph (`lynkeus map build`). When three or more case files open with the same app steps, a hint names them and the macro (`cases.macros`) that would say them once. The figure is out of the screens a person can reach: one nothing opens is left out and listed with why (dead: no navigation, deep link, tab or run opens it; dev-only: registered only in a development build such as under `__DEV__` or an environment check, or opened only from React Native’s dev menu or a development-only branch); `cases.coverage.include` counts such a route back, and `cases.coverage.exclude` leaves others out, each with its reason (`unreachable`, `excluded` and `figure` in --json). Under 80 % walked it ends with what to walk next, cheapest first: the uncovered and jumped screens grouped under the walked screen (or, with no case, the start) the fewest presses away, as the route map and crawl know the way, with the macro that lands there; the presses that walk to each (`map plan --to <Route>` gives the same), or that no path is known yet and crawl finds it; and that `smoke` opens every screen in one run; then, for the screens behind a backend state, the request of the last runs (smoke or a case’s steps) that answered an error or nothing to show, on the screen or one that leads to it, with the fixture commands whose words match (a hint: `fixtures describe` says what each does).',
     flags: {
       route: { type: 'string', help: 'only this screen: the cases that touch it', value: 'Route' },
       seen: { type: 'string', help: 'where `case run` kept the screens of passing cases (default .lynkeus/seen)', value: 'dir' },
@@ -295,7 +299,7 @@ export const coverageCommands = [
     mcp: 'core',
     mcpJson: true,
     run: async (ctx) => {
-      const read = coverageFor(ctx, ctx.flags.seen);
+      const read = coverageFor(ctx, ctx.flags.seen, true);
       if (typeof read === 'string') return { text: read, code: 1 };
       const { cases, coverage } = read;
       const macros = ctx.config.cases?.macros ?? {};
@@ -369,6 +373,11 @@ export const coverageCommands = [
         ...(next ? [] : uncovered.slice(0, 30).map((r) => `  ${r}`)),
         ...(!next && uncovered.length > 30 ? [`  … ${uncovered.length - 30} more (all of them: --json, or json: true over MCP)`] : []),
         ...(coverage.navigators.length ? [`not counted, navigators whose screens are counted instead: ${coverage.navigators.join(', ')}`] : []),
+        ...(read.offTarget.cases
+          ? [
+              `${read.offTarget.cases} case${read.offTarget.cases === 1 ? ' has' : 's have'} passed only on ${read.offTarget.targets.join(', ')}, not among ${read.offTarget.cases === 1 ? 'its' : 'their'} targets (cases.targets): the screens those runs went through are not counted until one passes on a target`,
+            ]
+          : []),
         ...describeLeftOut(reach, told),
       ];
       const repeated = repeatedOpening(cases, macros);

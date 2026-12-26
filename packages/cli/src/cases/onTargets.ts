@@ -12,6 +12,7 @@ import type { FlagValues } from '../args.js';
 import type { Base, Ctx, Result } from '../registry.js';
 import type { ProgressEvent } from './progress.js';
 import { writeLastRun } from './progress.js';
+import { knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from './knownBug.js';
 import type { CaseReport } from './runner.js';
 import { screenGist } from './screenGist.js';
 
@@ -88,6 +89,15 @@ export const declaredTargets = (meta: Record<string, unknown>, project: readonly
   return targetList(project, 'cases.targets in lynkeus.config.json');
 };
 
+/**
+ * Whether a run on `ran` (as run.json names it: `fastsim-ios`) is one of the targets a case must pass on. True when
+ * none is declared, or the app did not say where it ran.
+ */
+export const isDeclared = (ran: string | undefined, declared: readonly TargetName[] | undefined): boolean =>
+  !ran ||
+  !declared ||
+  declared.some((t) => targetSlug(t) === ran || (t === 'simulator' && (ran === 'ios' || ran === 'android')) || (t === 'fastsim' && ran.startsWith('fastsim')));
+
 /** One line for a case its own `targets:` leave out of `target`, or undefined when it runs there. */
 export const skippedOn = (meta: Record<string, unknown>, target: TargetName, label: string = target): string | undefined => {
   const own = declaredTargets(meta, undefined);
@@ -118,13 +128,33 @@ const screenRows = (report: CaseReport): string[] => {
   return [...shown, ...(left > 0 && rows.length > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
 };
 
-/** What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since. */
-export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    '): string[] =>
+/**
+ * What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since.
+ * `file`: where the listing is kept, named first since whoever shows a long answer may cut it.
+ */
+export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string): string[] =>
   (report.dumps ?? []).flatMap((d) => [
-    `${by}📋 app.dump at step ${d.step}/${d.of}:`,
+    `${by}📋 app.dump at step ${d.step}/${d.of}${file ? ` (kept in ${file})` : ''}:`,
     ...d.screen.split('\n').map((l) => `${by}  ${l}`),
     ...(d.requests?.length ? [`${by}  requests:`, ...d.requests.map((r) => `${by}    ${r}`)] : []),
   ]);
+
+/** Writes a case's dumps to `dir`, one file per case and target; the file, or undefined when there is nothing to keep or no way to. */
+export const keepDumps = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: string, dir: string | undefined): string | undefined => {
+  if (!dir || !report.dumps?.length) return undefined;
+  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
+    return file;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Said at the end of an answer that printed listings: the folder that has them whole. */
+export const dumpsKeptNote = (reports: Pick<CaseReport, 'dumps'>[], dir: string): string[] =>
+  reports.some((r) => r.dumps?.length) ? [`· each app.dump listing is kept whole in ${dir}`] : [];
 
 /**
  * `brief`: each `app.dump` of a case as one line, its listing written to `dir` (one file per case and target) for
@@ -135,15 +165,8 @@ export const briefDumpLine = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: st
   if (!dumps.length) return [];
   const steps = dumps.map((d) => d.step).join(', ');
   const head = `${by}📋 ${dumps.length === 1 ? 'app.dump' : `${dumps.length} app.dump`} at step${dumps.length === 1 ? '' : 's'} ${steps}/${dumps[0]!.of}`;
-  if (!dir) return [`${head}: left out by brief (a run without it prints the screen)`];
-  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
-  } catch {
-    return [`${head}: left out by brief (a run without it prints the screen)`];
-  }
-  return [`${head}: left out by brief, the screen is in ${file}`];
+  const file = keepDumps(report, lane, dir);
+  return [`${head}: left out by brief${file ? `, the screen is in ${file}` : ' (a run without it prints the screen)'}`];
 };
 
 let saidDumpHint = false;
@@ -208,6 +231,7 @@ export const budgetAdvice = (left: string[]): string =>
     ? `not run: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}; run them in another call (name their files), or give budget more seconds`
     : 'every case ran; give budget more seconds if its last one was cut short';
 
+const MARK_KNOWN = '🐞';
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 // From this many cases failing alike on a target, they are said on one line.
 const GROUP_FAILED = 3;
@@ -255,7 +279,9 @@ export const onRetry = (reports: SuiteReport[]): string => {
 
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
-  const head = `${MARK[report.result]} ${label}  ${report.id}`;
+  const outcome = outcomeOf(report);
+  const head = `${outcome === 'knownBug' ? MARK_KNOWN : MARK[outcome]} ${label}  ${report.id}`;
+  if (report.knownBug && outcome === 'failed') return `${head} — ${markOutOfDate(report.knownBug)}`;
   if (report.result === 'passed') return `${head}${report.retried ? `  ⚠ passed on retry${report.firstTry ? ` (${report.firstTry})` : ''}` : ''}`;
   const at = report.steps.findIndex((s) => s.status === report.result);
   const step = report.steps[at];
@@ -264,7 +290,8 @@ export const caseLine = (report: SuiteReport, label: string): string => {
   const why = report.result === 'unsupported' ? 'not on this host' : (step?.error?.split('\n')[0] ?? report.diagnosis?.[0] ?? 'failed, with no error given');
   const where = step ? `step ${at + 1}/${report.steps.length} ${clip(step.step, STEP_CHARS)}: ` : '';
   // An error's first line can carry its whole advice (a navigation error is 500 characters); the line keeps its start.
-  return `${head} — ${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
+  const known = outcome === 'knownBug' ? `known bug (${clip(report.knownBug!, STEP_CHARS)}): ` : '';
+  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
 };
 
 const indent = (text: string, by: string) =>
@@ -449,7 +476,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   for (const c of o.cases)
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
-      if (report?.result !== 'failed') continue;
+      if (report?.result !== 'failed' || report.knownBug) continue;
       const line = caseLine(report, lane.label.padEnd(width));
       const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
       failedAlike.set(key, [...(failedAlike.get(key) ?? []), report.id]);
@@ -471,7 +498,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       }
       const line = caseLine(report, lane.label.padEnd(width));
       const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
-      const alike = report.result === 'failed' ? (failedAlike.get(key) ?? []) : [];
+      const alike = report.result === 'failed' && !report.knownBug ? (failedAlike.get(key) ?? []) : [];
       if (alike.length >= GROUP_FAILED) {
         if (grouped.has(key)) continue;
         grouped.add(key);
@@ -505,7 +532,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         continue;
       }
       lines.push(line);
-      if (o.brief && report.result === 'passed' && !report.retried) {
+      if (outcomeOf(report) === 'knownBug' && !o.verbose) {
+        // Expected: its line says it all.
+      } else if (o.brief && report.result === 'passed' && !report.retried) {
         lines.push(...telling.filter((w) => UNDONE.test(w)).map((w) => `    ⚠ ${w}`));
         if (telling.some((w) => !UNDONE.test(w))) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
       } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
@@ -514,7 +543,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
       }
-      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report)));
+      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report, '    ', keepDumps(report, lane.label, o.dumpsDir))));
     }
   if (warned.length)
     lines.push(
@@ -543,12 +572,12 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     if (notes.length === 1) lines.push(`${lane.label}: ${notes[0]}`);
     else if (notes.length > 1) lines.push(`${lane.label}:`, ...notes.map((n) => `  ${n}`));
   }
-  const count = (reports: SuiteReport[] | undefined, result: CaseReport['result']) => (reports ?? []).filter((r) => r.result === result).length;
+  const count = (reports: SuiteReport[] | undefined, outcome: Outcome) => (reports ?? []).filter((r) => outcomeOf(r) === outcome).length;
   lines.push(
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${knownBugsNote(count(result.reports, 'knownBug'))}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),
@@ -556,16 +585,24 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   );
   if (incomplete) lines.push(incomplete);
   const failed = results.some(({ result }) => (result.code ?? 0) !== 0 || !result.reports) || incomplete !== undefined;
-  if (failed && !o.verbose && results.some(({ result }) => count(result.reports, 'failed') > 0))
+  if (failed && !o.verbose && results.some(({ result }) => result.reports?.some((r) => r.result === 'failed' && !r.knownBug)))
     lines.push(
       results.length > 1
         ? "a failure's whole screen and requests: run that target again alone, or with verbose"
         : "a failure's whole screen and requests: run it again with verbose",
     );
+  if (!o.brief && o.dumpsDir)
+    lines.push(
+      ...dumpsKeptNote(
+        results.flatMap(({ result }) => result.reports ?? []),
+        o.dumpsDir,
+      ),
+    );
   const hint = dumpHint(results.flatMap(({ result }) => result.reports ?? []));
   if (hint) lines.push(hint);
 
   // `case stop` in this process stops each target's run itself, not this one.
+  const known = results.reduce((n, { result }) => n + count(result.reports, 'knownBug'), 0);
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : results.some(({ result }) => result.code === 130) ? 'stopped with case stop' : undefined;
   emit({
     type: 'run-end',
@@ -573,6 +610,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     passed: results.reduce((n, { result }) => n + count(result.reports, 'passed'), 0),
     failed: results.reduce((n, { result }) => n + count(result.reports, 'failed'), 0),
     unsupported: results.reduce((n, { result }) => n + count(result.reports, 'unsupported'), 0),
+    ...(known ? { knownBugs: known } : {}),
     ms: Date.now() - startedAt,
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });

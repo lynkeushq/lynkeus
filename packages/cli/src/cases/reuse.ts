@@ -224,7 +224,10 @@ const macroNameOf = (steps: Step[]): string => {
   if (action) return `app.${camel(action)}`;
   const at = steps.findLastIndex((s) => routeOf(s) !== undefined);
   const route = at === -1 ? undefined : routeOf(steps[at]!)!;
-  const lastPress = steps.map(pressedId).filter((id): id is string => !!id).at(-1);
+  const lastPress = steps
+    .map(pressedId)
+    .filter((id): id is string => !!id)
+    .at(-1);
   if (route && !steps.slice(at + 1).some((s) => MOVES.test(s.verb))) return `app.goTo${route.replace(/[^A-Za-z0-9]/g, '')}`;
   const words = [...(route ? wordsOf(route.replace(/\./g, '-')) : []), ...(lastPress ? wordsOf(lastPress) : [])];
   return words.length ? `app.${camel(words)}` : 'app.openCase';
@@ -293,7 +296,9 @@ export const repeatedOpening = (cases: Case[], macros: Record<string, unknown[]>
   const macro = macroNameOf(found.steps);
   // An alias the steps make themselves (`app.call: { …, as: x }`) is the macro's own, not a parameter.
   const made = aliasesOf(found.steps.filter((s) => !(s.verb in macros)));
-  const aliases = new Set(cases.filter((c) => found.node.files.has(c.file)).flatMap((c) => [...aliasesOf([...c.setup, ...c.steps])].filter((a) => !made.has(a))));
+  const aliases = new Set(
+    cases.filter((c) => found.node.files.has(c.file)).flatMap((c) => [...aliasesOf([...c.setup, ...c.steps])].filter((a) => !made.has(a))),
+  );
   const used = new Set<string>();
   // `as` given to a macro passes an alias on; given to an app step it makes one.
   const body = found.steps.map((s) => ({ ...s, value: asParams(s.value, aliases, used, !(s.verb in macros)) as Step['value'] }));
@@ -319,5 +324,4 @@ export const macroSnippet = (r: Repeated): string =>
   `${JSON.stringify(r.macro)}: ${JSON.stringify((r.body ?? r.steps).map((s) => (s.value === null ? s.verb : { [s.verb]: s.value })))}`;
 
 /** How a case calls the macro: with each alias it reads passed by name (`- app.signIn: { u: u }`). */
-export const macroCall = (r: Repeated): string =>
-  r.params?.length ? `- ${r.macro}: { ${r.params.map((p) => `${p}: ${p}`).join(', ')} }` : `- ${r.macro}`;
+export const macroCall = (r: Repeated): string => (r.params?.length ? `- ${r.macro}: { ${r.params.map((p) => `${p}: ${p}`).join(', ')} }` : `- ${r.macro}`);

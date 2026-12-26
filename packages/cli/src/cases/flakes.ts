@@ -152,12 +152,14 @@ export const caseVersion = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, macro
     .slice(0, 12);
 };
 
+// No app to drive: nothing of the case reached one.
+const NO_APP = [/(?:^|: )No app attached/, /(?:^|: )Port \d+ is already taken/];
+
 // Failures that fail the same way every time until someone changes something: no app to drive, or a case or project
 // that cannot run as written. They say nothing about whether the case passes and fails on its own.
 // Each from the error's start, or from where a macro's step that failed is named (`in app.signIn step 2/3 …: `).
 const STEADY = [
-  /(?:^|: )No app attached/,
-  /(?:^|: )Port \d+ is already taken/,
+  ...NO_APP,
   /is not a step/,
   /\bneeds an? /,
   /(?:^|: )no alias /,
@@ -177,6 +179,9 @@ const INFRASTRUCTURE = [
 
 /** Whether a failure's error is one of what the run stands on (the fixtures command, a host), not of the case. */
 export const infrastructureFailure = (error: string | undefined): boolean => !!error && INFRASTRUCTURE.some((p) => p.test(error));
+
+/** Whether an error says the case never got to the app: what the run stands on failed, or no app was there. */
+export const runFailure = (error: string | undefined): boolean => infrastructureFailure(error) || (!!error && NO_APP.some((p) => p.test(error)));
 
 export const countsForFlakiness = (o: Outcome): boolean =>
   !(o.result === 'failed' && o.error && (STEADY.some((p) => p.test(o.error!)) || infrastructureFailure(o.error)));

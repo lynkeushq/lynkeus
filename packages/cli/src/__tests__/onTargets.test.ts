@@ -866,10 +866,22 @@ test('a stuck app is launched again only on the device the project asked for, ne
     { ...one, id: 'A', name: 'iPhone 17 Pro' },
     { ...one, id: 'B', name: 'QA iPhone 17 Pro' },
   ];
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id), ['A']);
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'B').map((d) => d.id), ['B']);
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id), []);
-  assert.deepEqual(relaunchCandidates(sims, 'ios').map((d) => d.id), ['A', 'B']);
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id),
+    ['A'],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'B').map((d) => d.id),
+    ['B'],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id),
+    [],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios').map((d) => d.id),
+    ['A', 'B'],
+  );
 });
 
 test('FastSim targets run together keep the app’s storage apart, each case in its own file, gone when it ends', { timeout: 30_000 }, async () => {
@@ -1014,5 +1026,7 @@ test('brief says each app.dump in one line and where its screen was written; wit
   assert.match(kept, /📋 app\.dump at step 5\/16:\n {2}Deposit\.Intro\n {4}button #start-button "Start"\n {2}requests:\n {4}200 GET/);
   assert.match(kept, /📋 app\.dump at step 8\/16:/);
   const full = (await onTargets({ plans, results, cases: ['probe-deposit'], dumpsDir: dir })).outcome.text ?? '';
-  assert.match(full, /📋 app\.dump at step 5\/16:\n {6}Deposit\.Intro/);
+  assert.ok(full.includes(`📋 app.dump at step 5/16 (kept in ${file}):\n      Deposit.Intro`), full);
+  assert.ok(full.includes(`· each app.dump listing is kept whole in ${dir}`), full);
+  assert.doesNotMatch(brief, /is kept whole in/);
 });

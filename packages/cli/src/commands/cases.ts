@@ -32,6 +32,8 @@ import {
   type CaseReport,
   expandSteps,
   firstMocks,
+  FRAME_MOVING,
+  movingByItself,
   shapeProblems,
   interruptionsProblem,
   missingFixtures,
@@ -43,7 +45,7 @@ import {
 } from '../cases/runner.js';
 import { netMocksEnv, rulesOf } from '../cases/netPresets.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
-import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
+import { CONFIG, EXAMPLE_CASE, FIXTURES, formatFor } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
 import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../config.js';
@@ -53,7 +55,8 @@ import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
-import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
+import { knownBugOf, knownBugProblem, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
+import { keepSeen, pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
@@ -71,8 +74,11 @@ import {
   budgetAdvice,
   DEVICE_TARGETS,
   declaredTargets,
+  isDeclared,
   dumpHint,
   dumpLines,
+  dumpsKeptNote,
+  keepDumps,
   skippedEverywhere,
   skippedOn,
   onRetry,
@@ -362,13 +368,19 @@ const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mo
 export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean; saidWhy?: Set<string>; noise?: readonly string[] } = {}): string => {
   const counts = { passed: 0, failed: 0, skipped: 0, unsupported: 0 };
   for (const s of report.steps) counts[s.status] += 1;
-  const headline = { passed: '✅ PASSED', failed: '❌ FAILED', unsupported: '🚫 NOT ON THIS HOST' }[report.result];
+  const headline = {
+    passed: '✅ PASSED',
+    failed: report.knownBug ? '❌ PASSES NOW' : '❌ FAILED',
+    unsupported: '🚫 NOT ON THIS HOST',
+    knownBug: '🐞 KNOWN BUG',
+  }[outcomeOf(report)];
   const lines =
     o.headline === false
       ? []
       : [
           `${headline}  ✅ ${counts.passed}${counts.failed ? `  ❌ ${counts.failed}` : ''}${counts.unsupported ? `  🚫 ${counts.unsupported}` : ''}${counts.skipped ? `  ⏭️ ${counts.skipped}` : ''}  — ${(report.ms / 1000).toFixed(1)}s`,
         ];
+  if (report.knownBug && o.headline !== false) lines.push(report.result === 'passed' ? markOutOfDate(report.knownBug) : `known bug: ${report.knownBug}`);
   // The step's own error first: the evidence after it is read from the app, and may say nothing about it.
   for (const [i, s] of report.steps.entries())
     if (s.status === 'failed' || s.status === 'unsupported') {
@@ -827,6 +839,28 @@ const backendHosts = (apiUrl: string | undefined): string[] => {
  * One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on`
  * runs it beside others, and `as.turns` is the turns those runs share, so an exclusive case runs alone on every target.
  */
+/**
+ * The cases that failed on a host another case had used, told with what to do first: a brief answer keeps only what
+ * comes before the first colon.
+ */
+export const keptHostsNote = (failed: string[], ran: number): string[] =>
+  failed.length === 0
+    ? []
+    : [
+        `⚠ run again with --fresh-hosts (fresh_hosts over MCP), a host for each case, to rule out state left by another case: ${failed.length} of ${ran} case${ran === 1 ? '' : 's'} failed on a headless host another case ran on first. It is reset between cases, but what the app keeps in module scope (a store, a cache, a flag set at import) carries over. Failed there: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`,
+      ];
+
+// A known bug in a run's summary: its reason, and where it shows today.
+const knownBugLine = (r: CaseReport): string => {
+  const at = r.steps.findIndex((s) => s.status === 'failed');
+  const step = r.steps[at];
+  return `known bug: ${r.knownBug}${step ? ` (failed at step ${at + 1}/${r.steps.length} ${step.step}: ${(step.error ?? 'no error given').split('\n')[0]!.slice(0, 160)})` : ''}`;
+};
+
+/** Where the listings of `app.dump` are kept: with the run's own files when it was given a folder. */
+const dumpsDirOf = (ctx: Ctx): string =>
+  typeof ctx.flags.out === 'string' ? path.join(path.resolve(ctx.flags.out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps');
+
 const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {}): Promise<SuiteResult> => {
   const config = ctx.config.cases ?? {};
   const home = config.base ?? ctx.root;
@@ -852,6 +886,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   if (shared) return { text: shared, code: 2 };
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
   if (clockProblem) return { text: clockProblem, code: 2 };
+  const badMarks = read.flatMap((c) => {
+    const problem = knownBugProblem(c.meta);
+    return problem ? [`${path.relative(ctx.root, c.file)}: ${problem}`] : [];
+  });
+  if (badMarks.length) return { text: badMarks.join('\n'), code: 2 };
   const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
     if (skip) {
@@ -1101,7 +1140,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   let loadNote: string | undefined;
   // Cases that failed on a kept headless host after another case ran on it: what the app keeps in module scope outlives
   // the reset between cases, and may be why.
-  const afterAnother: string[] = [];
+  const afterAnother = new Set<string>();
   // An app on a device relaunched to load newer source, said again with the summary.
   let staleJs: string | undefined;
   let freshJs: Promise<boolean> | undefined;
@@ -1357,8 +1396,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         : undefined;
     let next = 0;
     const turns = as.turns ?? new Turns();
-    // The shared hosts that have served a case: the next case on one starts with a reset.
-    const served = new WeakSet<ChildProcess>();
+    // The shared hosts that have served a case, and which ones: the next case on one starts with a reset.
+    const served = new WeakMap<ChildProcess, Set<string>>();
     // The shared hosts whose launch clock a case moved: the next case without a clock of its own moves it back.
     const clocked = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
@@ -1533,7 +1572,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                 // A host started for this case launched with the clock in its environment; an attached app keeps its own.
                 const clockApplied = !!host || (reclocked && reset);
                 if (clock && clockApplied) log(`  🕐 ${clockSaid(clock)}: the app's clock started at ${caseLaunch(launch, c.id, n, clock)?.epoch}`);
-                if (shared) served.add(shared);
+                const servedBefore = shared ? (served.get(shared) ?? new Set<string>()) : undefined;
+                const afterOther = !!reset && [...(servedBefore ?? [])].some((id) => id !== c.id);
+                if (shared && servedBefore) served.set(shared, servedBefore.add(c.id));
                 const report = await runCase(c, {
                   base: scoped.base,
                   config,
@@ -1618,7 +1659,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                       ? `${clockSaid(clock)} not applied: this headless host cannot move its launch clock for one case (update lynkeus-headless, or run with host_command, a host per case); the case ran on the run's clock`
                       : `${clockSaid(clock)} not applied: the app was not started by this run (a Simulator, emulator or phone keeps the device's own clock, which Lynkeus does not move), so the case ran on the device's time; run it on FastSim or headless, or mock the answer that depends on the time`,
                   ];
-                if (reset && report.result === 'failed') afterAnother.push(c.id);
+                if (afterOther && report.result === 'failed') afterAnother.add(c.id);
                 // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
                 if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);
                 const mine = keepHosts ? kept[index] : host;
@@ -1630,17 +1671,21 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                     why: [report.evidence?.why, `  • during this case the host ${lost}`].filter(Boolean).join('\n'),
                   };
                 }
+                const marked = dry ? undefined : knownBugOf(c, report);
+                if (marked) report.knownBug = marked;
                 // A failing case is kept too, with the step it failed at: coverage counts only what it reached before it.
                 const failedAt = report.result === 'failed' ? report.steps.findIndex((s) => s.status === 'failed') : -1;
+                const answered = (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined;
                 if (seenDir && (report.result === 'passed' || failedAt >= 0) && report.routes) {
-                  fs.mkdirSync(seenDir, { recursive: true });
                   const walked = report.steps.map((s) => (s.route ? { step: s.step, route: s.route } : { step: s.step }));
                   // A case that never navigates still passed on a screen, and a record says where it was.
                   const routes = [...new Set([...report.routes, ...report.steps.flatMap((s) => s.route ?? [])])].sort();
-                  const record = { id: c.id, routes, steps: walked, ...(failedAt >= 0 ? { failedAt } : {}) };
-                  fs.writeFileSync(path.join(seenDir, `${caseArtifactId(c.id)}.json`), `${JSON.stringify(record, null, 2)}\n`);
+                  const ran = runTargetOf(answered);
+                  const must = declaredTargets(c.meta, config.targets);
+                  const off = ran && Array.isArray(must) && !isDeclared(ran, must) ? { offTarget: ran } : {};
+                  keepSeen(seenDir, c.id, { routes, steps: walked, ...(failedAt >= 0 ? { failedAt } : {}), ...off });
                 }
-                return { report, startedAt, hello: (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined };
+                return { report, startedAt, hello: answered };
               } finally {
                 if (host) {
                   await stopHost(host);
@@ -1667,7 +1712,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             let { report, startedAt, hello }: { report: SuiteReport; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } =
               firstTry;
             seen ??= hello;
-            const retry = report.result === 'failed' && !ctx.flags.once && !dry;
+            // A known bug is expected to fail: a second try would only take longer to say so.
+            const retry = report.result === 'failed' && !report.knownBug && !ctx.flags.once && !dry;
             emit({
               type: 'case-end',
               at: now(),
@@ -1675,6 +1721,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               job: index,
               attempt: 1,
               result: report.result,
+              ...(report.knownBug ? { knownBug: report.knownBug } : {}),
               ms: report.ms,
               ...(retry ? { retrying: true } : {}),
             });
@@ -1700,7 +1747,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               report = { ...again.report, retried: true, version, ...(firstTry ? { firstTry } : {}) };
               if (edited && report.result === 'failed') report.diagnosis = [edited, ...(report.diagnosis ?? [])];
               startedAt = again.startedAt;
-              emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
+              emit({
+                type: 'case-end',
+                at: now(),
+                id: c.id,
+                job: index,
+                attempt: 2,
+                result: report.result,
+                ...(report.knownBug ? { knownBug: report.knownBug } : {}),
+                ms: report.ms,
+              });
               log(describe(report, { verbose }));
               compare(report, 2);
               const second = out?.add(c, { report, attempt: 2, startedAt });
@@ -1711,7 +1767,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
-            if (hello)
+            // Nor is a known bug that fails news of whether it is flaky.
+            if (hello && outcomeOf(report) !== 'knownBug')
               ledger?.note(report, new Date(), version, {
                 where: whereOf(hello),
                 app: stamp,
@@ -1781,7 +1838,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     settle();
   }
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : undefined;
-  const count = (result: CaseReport['result']) => reports.filter((r) => r.result === result).length;
+  const count = (outcome: Outcome) => reports.filter((r) => outcomeOf(r) === outcome).length;
   const unsupported = count('unsupported');
   // A stopped run's report is finished with what ran; one that was to be uploaded at the end is not.
   const runDir = out ? path.resolve(ctx.flags.out as string) : '';
@@ -1807,6 +1864,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     passed: count('passed'),
     failed: count('failed'),
     unsupported,
+    ...(count('knownBug') ? { knownBugs: count('knownBug') } : {}),
     ms: state.status().elapsedMs,
     ...(uploaded?.url ? { report: uploaded.url } : {}),
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
@@ -1845,11 +1903,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
     ...(loadNote ? [loadNote] : []),
-    ...(afterAnother.length
-      ? [
-          `⚠ ${afterAnother.join(', ')} failed on a headless host another case ran on first: it is reset between cases, but what the app keeps in module scope (a store, a cache, a flag set at import) carries over. If ${afterAnother.length === 1 ? 'it passes' : 'they pass'} alone, run with --fresh-hosts (a host for each case)`,
-        ]
-      : []),
+    ...keptHostsNote(
+      reports.filter((r) => r.result === 'failed' && !r.knownBug && afterAnother.has(r.id)).map((r) => r.id),
+      reports.length,
+    ),
     ...(copiesNote ? [copiesNote] : []),
     // Beside other targets, `--on` says it once for all of them.
     ...(!as.target && !dry ? skippedEverywhere([{ label: ranOn ?? 'this run', reports }]) : []),
@@ -1936,8 +1993,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // the first; the others are named once at the end.
   const warnedBy = new Map<string, string>();
   const warnedAgain = new Set<string>();
+  const moving = movingByItself(
+    reports.flatMap((r) => (r.warnings ?? []).filter((w) => w.startsWith(FRAME_MOVING)).map((warning) => ({ case: r.id, warning }))),
+  );
   const ownWarnings = (r: (typeof reports)[number]): string[] =>
     (r.warnings ?? []).filter((w) => {
+      if (!verbose && moving.explained(w)) return false;
       const first = warnedBy.get(w);
       if (first === undefined) warnedBy.set(w, r.id);
       else if (!verbose && first !== r.id) warnedAgain.add(r.id);
@@ -1946,19 +2007,20 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Reasons said in full once in this process (an MCP session) are said in a line after, run after run. This answer's
   // own copy: what it says counts for the session only if it reaches the caller (a target of `on` is cut to a line).
   const saidWhy = new Set(saidThisSession());
+  const dumpsDir = dumpsDirOf(ctx);
   const summary = [
     ...reports.map((r) => {
       const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
       return (
-        `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
+        `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫', knownBug: '🐞' }[outcomeOf(r)]} ${r.id}${r.knownBug ? ` — ${r.result === 'passed' ? markOutOfDate(r.knownBug) : knownBugLine(r)}` : ''}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
-        (ctx.attached && r.result !== 'passed'
+        (ctx.attached && r.result !== 'passed' && (verbose || !r.knownBug)
           ? `\n${describe(r, { verbose, headline: false, saidWhy, noise: config.knownNoise })}`
           : warned.length
             ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
         (dry ? dryLines(r.id) : '') +
-        (r.dumps?.length ? `\n${dumpLines(r, '  ').join('\n')}` : '')
+        (r.dumps?.length ? `\n${dumpLines(r, '  ', as.target ? undefined : keepDumps(r, ranOn ?? 'app', dumpsDir)).join('\n')}` : '')
       );
     }),
     ...(warnedAgain.size
@@ -1966,12 +2028,14 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           `⚠ ${[...warnedAgain].slice(0, 8).join(', ')}${warnedAgain.size > 8 ? ` and ${warnedAgain.size - 8} more` : ''} gave a warning said above in the same words (verbose repeats it under each)`,
         ]
       : []),
+    ...moving.lines.map((l) => `⚠ ${l}`),
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
-      : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+      : `${count('passed')}/${reports.length} passed${onRetry(reports)}${knownBugsNote(count('knownBug'))}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     // The deliberate failure (a check for text no screen has) was how authors printed a screen mid-case.
     ...(ctx.attached && !as.target && !dry ? [dumpHint(reports)].flatMap((h) => (h ? [`· ${h}`] : [])) : []),
+    ...(as.target ? [] : dumpsKeptNote(reports, dumpsDir)),
     ...notes,
     ...uploadedUnder,
   ].join('\n');
@@ -2424,7 +2488,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
-    dumpsDir: out ? path.join(path.resolve(out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps'),
+    dumpsDir: dumpsDirOf(ctx),
     progressFile: out ? path.join(path.resolve(out), PROGRESS_FILE) : path.join(ctx.root, '.lynkeus', `last-run.${PROGRESS_FILE}`),
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
@@ -2761,6 +2825,7 @@ export const caseCommands = [
     mcp: 'core',
     run: async (ctx) => {
       const dir = path.resolve(ctx.root, ctx.config.cases?.dir ?? 'cases');
+      const shown = path.relative(ctx.root, dir).split(path.sep).join('/') || '.';
       fs.mkdirSync(dir, { recursive: true });
       const notes: string[] = [];
       const write = (file: string, content: string) => {
@@ -2769,19 +2834,22 @@ export const caseCommands = [
         notes.push(`wrote ${path.relative(ctx.root, file)}`);
       };
       write(path.join(dir, 'example.md'), EXAMPLE_CASE);
-      write(path.join(dir, 'README.md'), FORMAT);
+      write(path.join(dir, 'README.md'), formatFor(shown));
       write(path.join(dir, 'fixtures.mjs'), FIXTURES);
       const file = configFile(ctx.root);
-      // `lynkeus init` may have written `cases.targets` alone: that is not a cases setup to keep.
-      const setUp = Object.keys(ctx.config.cases ?? {}).some((k) => k !== 'targets' && k !== 'base');
+      // `lynkeus init` may have written `cases.targets` alone, or the person only the folder: not a cases setup to keep.
+      const setUp = Object.keys(ctx.config.cases ?? {}).some((k) => !['targets', 'base', 'dir'].includes(k));
       if (setUp && !ctx.flags.force) notes.push('kept cases in lynkeus.config.json');
       else {
         const current = fs.existsSync(file) ? readJson<Record<string, unknown>>(file) : {};
         const targets = (current.cases as { targets?: unknown } | undefined)?.targets;
-        writeJson(file, { ...current, cases: { ...CONFIG, dir: path.relative(ctx.root, dir), ...(targets !== undefined ? { targets } : {}) } });
+        writeJson(file, {
+          ...current,
+          cases: { ...CONFIG, dir: shown, fixtures: { command: `node ${shown}/fixtures.mjs` }, ...(targets !== undefined ? { targets } : {}) },
+        });
         notes.push('added cases to lynkeus.config.json');
       }
-      notes.push('next: `lynkeus case run cases/example.md --dry-run`, then make fixtures.mjs talk to your backend');
+      notes.push(`next: \`lynkeus case run ${shown}/example.md --dry-run\`, then make fixtures.mjs talk to your backend`);
       return { text: notes.join('\n'), json: { dir } };
     },
   }),

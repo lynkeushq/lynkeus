@@ -31,11 +31,11 @@ Simulator, emulator or phone runs the app before the case: there, start with
 
 | Step | Value | |
 |---|---|---|
-| `app.press` | target, or `{ target, text?, within?, nth?, optional?, hold?, timeoutMs? }` | Waits for the control to be there and enabled. `optional` presses only if it is on screen. A `text` beside the target presses that text inside it (as `within`). While requests are in flight it waits up to 1.5 s for them to land first, and a press that still came on a loading screen and changed nothing is a warning. So is any press the app answers with no render and no request within 1 s (a touch ignored mid-transition); a failure in the next step names it first. |
+| `app.press` | target, or `{ target, text?, within?, nth?, optional?, hold?, timeoutMs? }` | Waits for the control to be there and enabled, whatever names it (`#testId`, text or index), up to `timeoutMs` (3 s by default); one still disabled then fails the step, as a touch on it would do nothing (an `optional` press is skipped with a warning). A read-only field (`editable={false}`), a `disabled` label, or a disabled control inside one that is on is pressed anyway (the touch reaches what holds it), and a point (`"x,y"`) is pressed at once. `optional` presses only if it is on screen. A `text` beside the target presses that text inside it (as `within`). While requests are in flight it waits up to 1.5 s for them to land first, and a press that still came on a loading screen and changed nothing is a warning. So is any press the app answers with no render and no request within 1 s (a touch ignored mid-transition); a failure in the next step names it first. |
 | `app.type` | `{ text, target?, submit?, clear?, timeoutMs? }` | `target` is tapped first, once it is there (`timeoutMs` is how long that may take); `submit` ends with the return key. |
 | `app.swipe` | `{ direction, target?, distance? }` or `{ from, to }` | |
 | `app.wait` | route, target, ms, `{ target, scroll?, enabled? }`, `{ anyOf: [target, ...] }` or `{ request, status? }` | `scroll` swipes until the target is in the window. `enabled` waits until the target is there, enabled and taking touches (not inert). `anyOf` accepts the first target present; an item is a string or any target a single wait or `app.see` takes: `{ testId }`, `{ text, nth? }`, `{ testId, text }` (that testID saying that text), `contains`, `within`, `enabled`. An item the agent's own list cannot hold (a testID with a text, `contains`, `within`) is checked as `app.see` checks one target, without scrolling; `gone` and `scroll` cannot go with it. A `request` is `METHOD /path`, and a trailing slash on either side does not matter; `*` stands for one path segment, `**` for any number, a path that starts with `^` is a regular expression, and so is a whole line that starts with one (`^GET .+/cards$`: the method, then a regex of the path; `^(PUT|POST) …` takes either method); a `?a=1&b=*` part names query parameters the request must hold, in any order and among others (`*`: any value, or any text inside one; `**` asks nothing more). A match that was sent in time and still waits for its answer when the wait runs out is waited for, and an app still busy with the step before gets up to 3 s to go quiet and send it. `gone: true` with a route waits until that route is no longer the screen in front. A `target` written as an object is refused, with the string to write. It is waited for until it answers 2xx unless `status` names another. Only requests the app started after the step before the wait began count, as for `app.see { request }`: a matching one answered earlier does not, and the failure says it answered before. When no request the app made matches at all, the failure names the closest ones it did make, and first, when one under the path would match with `**` (`/loans*` does not reach `/loans/12`), the pattern that does. |
-| `app.see` | target, or `{ testId?, text?, contains?, enabled?, route?, request?, event?, props?, layer?, browser?, absent?, timeoutMs? }` | An assertion on what the app shows or did. Everything named must hold. `enabled` (with a target) checks a control's state; `props` needs `event`, and without it the step fails. A search that scrolls and leaves the screen stops there and says where the app went. Letter case never matters, so a text drawn in capitals (`textTransform`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it: as whole words first, then inside a word, and a press that matched by part names the element it pressed, as a warning); `contains: true` finds it inside a longer text, a paragraph say; with a `testId` it finds the element whose testID holds it (`{ testId: "-account-0", contains: true }`), which `app.press` takes too. A text never matches a testID: when only a testID holds the words, the failure says so. `{ text }` on its own finds it inside any text. |
+| `app.see` | target, or `{ testId?, text?, contains?, enabled?, above?, below?, route?, request?, event?, props?, layer?, browser?, absent?, timeoutMs? }` | An assertion on what the app shows or did. Everything named must hold. `enabled` (with a target) checks a control's state; `above: "#other"` and `below:` (a testID or a text) check that it stands over or under another element, both in view; `props` needs `event`, and without it the step fails. A search that scrolls and leaves the screen stops there and says where the app went. Letter case never matters, so a text drawn in capitals (`textTransform`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it: as whole words first, then inside a word, and a press that matched by part names the element it pressed, as a warning); `contains: true` finds it inside a longer text, a paragraph say; with a `testId` it finds the element whose testID holds it (`{ testId: "-account-0", contains: true }`), which `app.press` takes too. A text never matches a testID: when only a testID holds the words, the failure says so. `{ text }` on its own finds it inside any text. |
 | `app.nav` | route, or `{ route, params }` | A teleport, for getting to where the case starts. A screen inside a nested navigator can be named alone (`app.nav: OrderList`): Lynkeus finds its parents from the path a run last saw it at, else from the route graph. `params: { screen: Inner }` names the nested screen of a navigator route. The step then waits for the screen it lands on; a navigator's own name counts as reached once the focused screen is inside it. |
 | `app.back` | | |
 | `app.requests` | `mark` | A `request` counts only what the app asked for after the step before it began; this marks further back, until a step has looked for a request. |
@@ -155,6 +155,19 @@ ahead (`--ahead`), since that may be what changes the shared state.
 exclusive: true
 ```
 
+A case that fails because of a bug in the app nobody has fixed yet says why in
+its frontmatter:
+
+```yaml
+knownBug: "the total leaves out the fee, #123"
+```
+
+It still runs, once. While it fails, the run lists it apart (`🐞`) with its
+evidence and does not fail because of it; when it passes, the run fails and says
+to remove the key. A failure before the case reaches the bug (its `setup`) or of
+what the run stands on (a host, the fixtures command, no app attached) is an
+ordinary failure. An empty reason is refused before the run and by `--dry-run`.
+
 A case that depends on the time of day (a service the app offers only in some
 hours, by the device's clock) sets its own clock in its frontmatter, and every
 other case keeps the run's:
@@ -191,7 +204,8 @@ Any other step name is a **fixture**: Lynkeus sends it to the command in
 ← {"ok": true, "user_id": "u_1", "name": "Ana"}
 ```
 
-`as: u` keeps the answer; `{{u.user_id}}` reads it later. `assert` calls
+`as: u` keeps the answer; `{{u.user_id}}` reads it later, and `{{u}}` is the
+whole of it (JSON inside a longer text). `assert` calls
 the `inspect` fixture and checks one path of its answer with `equals`,
 `includes` (or `contains`, as `app.see` says it), `gte`, `lte`, `near`, `matches`, `present` or `absent`. A path
 ending in `length` reads a list's length; `matches` reads a list or an object as
@@ -439,8 +453,10 @@ A change to a string table is narrowed to what it changes. A file whose top leve
 (nested or not, with imports, types and spreads of other tables allowed) is read as one by its shape, whatever its name;
 its strings at the base are compared with its strings now. It then reaches the files that name a changed key
 (`tx="settings:title"`, `t('settings.title')`, a key path, `strings.settings.title`, or a key built from a literal
-prefix such as `` t(`settings.${name}`) ``) and the cases whose steps name the changed string's old or new text,
-not every screen that imports it. When a changed key is named nowhere by its whole key (a hook bound to a prefix, a
+prefix such as `` t(`settings.${name}`) ``) and the cases whose steps look for the changed string's old or new text,
+not every screen that imports it. A step looks for a text when it is `app.see`, `app.wait`, `app.press` or `app.swipe`,
+or the `target` of `app.type`, and it names the whole text, holds it in a longer one, or asks for part of it with
+`contains: true`; a push's `title`, a mock's body or what `app.type` types is data handed to the app, not a check. When a changed key is named nowhere by its whole key (a hook bound to a prefix, a
 key built at runtime), every importer counts as before and a line names the key. A JSON file of strings
 (`assets/i18n/en.json`) is a string table as well, imported or not: any file that names a changed key counts, and the
 cases naming its old or new text. An ICU message is named by each arm of its plurals and selects (a step checking

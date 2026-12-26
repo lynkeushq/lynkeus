@@ -17,6 +17,7 @@ import {
   argvFor,
   expandSteps,
   fetchFilm,
+  fieldHeldBy,
   hoistTarget,
   missingFixtures,
   newSince,
@@ -27,6 +28,7 @@ import {
   type Prepared,
   preparable,
   setupBeforeApp,
+  searchSwipe,
   shapeProblems,
   runCase,
   type StepReport,
@@ -1618,6 +1620,112 @@ steps:
   assert.ok(looks >= 4);
 });
 
+// A slider in a sheet that slides up as real time passes, on a host that draws. `slides`: when, in ms from the first look
+// or, with `late`, from the first swipe. `effect`: what a swipe that finds the slider still does.
+const slidingSlider = async (o: {
+  slides?: number;
+  late?: boolean;
+  covered?: number;
+  effect?: (swipes: number) => 'request' | 'along' | 'commit' | undefined;
+}) => {
+  const { base } = fakeApp();
+  const device = (await base.device()) as unknown as Record<string, unknown> & {
+    server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> };
+    screen: () => Promise<{ commit: number; elements: unknown[] }>;
+  };
+  device.server.hello = { native: true, commands: ['clock'] };
+  const listed = device.screen;
+  const call = device.server.call;
+  let from: number | undefined;
+  let finds = 0;
+  const swipedAt: number[] = [];
+  let effect: string | undefined;
+  const y = () => {
+    if (!o.slides || from === undefined) return o.slides ? 800 : 600;
+    return 600 + Math.round(200 * Math.max(0, 1 - (Date.now() - from) / o.slides));
+  };
+  const started = Date.now();
+  const slider = () => ({
+    i: 5,
+    tag: 50,
+    kind: 'view',
+    testId: 'slide-to-confirm',
+    enabled: true,
+    depth: 1,
+    frame: { x: effect === 'along' ? 40 : 0, y: y(), w: 300, h: 60 },
+    ...(o.covered !== undefined && Date.now() - started < o.covered ? { covered: true } : {}),
+  });
+  device.server.call = async (method, params) => {
+    if (method === 'find' && (params as { testId?: string }).testId === 'slide-to-confirm') {
+      finds += 1;
+      if (!o.late) from ??= Date.now();
+      return slider();
+    }
+    if (method === 'swipe') {
+      swipedAt.push(y());
+      effect = o.effect?.(swipedAt.length);
+      if (o.late) from ??= Date.now();
+      // The drag takes its time, and the sheet moves on under it.
+      await new Promise((r) => setTimeout(r, 40));
+      return {};
+    }
+    return call(method, params);
+  };
+  device.idle = async () => {
+    await new Promise((r) => setTimeout(r, 10));
+    return { idle: true };
+  };
+  device.screen = async () => {
+    const screen = await listed();
+    return { ...screen, commit: effect === 'commit' ? 2 : 1, elements: [...screen.elements, slider()] };
+  };
+  device.trace = async () => ({ last: 1, events: effect === 'request' ? [{ seq: 1, t: 0, kind: 'request', method: 'POST', url: 'http://x/api/pay' }] : [] });
+  const c = parseCase('---\nid: s\n---\nsteps:\n  - app.swipe: { target: "#slide-to-confirm", direction: right, distance: 330 }\n', 's.md');
+  const report = await runCase(c, { base, config, fixtures });
+  return { report, swipedAt, finds: () => finds, ms: Date.now() - started };
+};
+
+test('a swipe on a target waits for it to hold still and be uncovered, and one already still costs one more look', async () => {
+  const sliding = await slidingSlider({ slides: 300 });
+  assert.equal(sliding.report.result, 'passed');
+  assert.deepEqual(sliding.swipedAt, [600], 'swiped once, where the sheet stopped');
+  const covered = await slidingSlider({ covered: 200 });
+  assert.equal(covered.swipedAt.length, 1);
+  assert.ok(covered.ms >= 200, `swiped after ${covered.ms} ms`);
+  const still = await slidingSlider({});
+  assert.deepEqual(still.swipedAt, [600]);
+  // Two looks before the swipe, one after it.
+  assert.equal(still.finds(), 3);
+  // Covered for good (a slider under its own label): swiped as it is.
+  assert.equal((await slidingSlider({ covered: 60_000 })).swipedAt.length, 1);
+});
+
+test('a swipe waits for a target that is not there as long as its timeoutMs says', async () => {
+  const { base } = fakeApp();
+  const device = (await base.device()) as unknown as { server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> } };
+  device.server.hello = { native: true, commands: ['clock'] };
+  const call = device.server.call;
+  const started = Date.now();
+  device.server.call = async (method, params) => {
+    if (method === 'find') return null;
+    return call(method, params);
+  };
+  const c = parseCase('---\nid: s\n---\nsteps:\n  - app.swipe: { target: "#nowhere", direction: right, timeoutMs: 200 }\n', 's.md');
+  await runCase(c, { base, config, fixtures });
+  const took = Date.now() - started;
+  assert.ok(took >= 200 && took < 3000, `took ${took} ms`);
+});
+
+test('a swipe whose target slid away under it and that did nothing is made once more; one that did anything is not', async () => {
+  const missed = await slidingSlider({ slides: 200, late: true });
+  assert.deepEqual(missed.swipedAt, [800, 600]);
+  assert.match(missed.report.warnings?.join('\n') ?? '', /app\.swipe .* was made twice: its target was still sliding into place under the first/);
+  for (const effect of ['request', 'commit', 'along'] as const) {
+    const ran = await slidingSlider({ slides: 200, late: true, effect: () => effect });
+    assert.equal(ran.swipedAt.length, 1, effect);
+  }
+});
+
 test('a swipe that changes nothing on a host that draws is warned about; one that moves the screen, or on headless, is not', async () => {
   const c = parseCase('---\nid: slider\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n', 'slider.md');
   const run = async (native: boolean, moves: boolean) => {
@@ -1781,6 +1889,139 @@ test('a scroll search that closed the sheet it searched says so and shows the sc
   assert.match(report.evidence?.screen ?? '', /Profile\.Main/);
 });
 
+test('a search in a sheet starts its swipes on the sheet, never on the backdrop whose press closes it', () => {
+  const window = { w: 400, h: 800 };
+  const el = (kind: 'button' | 'text' | 'view', y: number, h: number, x = 0, w = 400) => ({ i: 0, kind, enabled: true, depth: 0, frame: { x, y, w, h } });
+  const backdrop = el('button', 0, 800);
+  const presenting = { i: 0, modal: false };
+  assert.deepEqual(searchSwipe({ window, elements: [backdrop] }), { x: 200, from: 600, to: 240 }, 'a page with no sheet is searched as before');
+  // A tall sheet: its empty parts are the sheet's too, and its own buttons are kept clear of.
+  assert.deepEqual(searchSwipe({ window, presenting, elements: [backdrop, el('text', 200, 20), el('button', 590, 40, 150, 100), el('text', 760, 20)] }), {
+    x: 368,
+    from: 600,
+    to: 240,
+  });
+  // A short sheet at the bottom: low enough to be on it.
+  assert.equal(searchSwipe({ window, presenting, elements: [backdrop, el('text', 660, 20), el('text', 760, 20)] })?.from, 680);
+  // A card in the middle, over nothing the search could push: left alone.
+  assert.equal(searchSwipe({ window, presenting, elements: [backdrop, el('text', 300, 100)] }), undefined);
+  assert.equal(searchSwipe({ window, presenting, elements: [backdrop] }), undefined);
+});
+
+test('a target in a sheet still loading is waited for before any scroll, and the index of the sheet is not what it is', async () => {
+  const steps = ['app.press: "#how-it-works-button"', 'app.see: "#how-it-works-button"'];
+  for (const step of steps) {
+    const { base, swipes } = await longPage(undefined, 'stuck');
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ elements: { tag?: number }[] }>;
+      waitFor: (p: { timeoutMs: number }) => Promise<unknown>;
+    };
+    const listed = device.screen;
+    const call = device.server.call;
+    let reads = 0;
+    let waited = 0;
+    const button = { i: 9, tag: 90, kind: 'button', testId: 'how-it-works-button', enabled: true, depth: 0, frame: { x: 0, y: 300, w: 100, h: 40 } };
+    device.waitFor = async ({ timeoutMs }) => {
+      waited = Math.max(waited, timeoutMs);
+      if (timeoutMs < 2000) throw new Error('Timed out');
+      return button;
+    };
+    device.server.call = async (method, params) =>
+      method === 'find' && (params as { testId?: string }).testId === 'how-it-works-button' ? (waited >= 2000 ? button : null) : call(method, params);
+    device.screen = async () => {
+      const screen = await listed();
+      // The screen behind renders again: the same layer, listed one place further.
+      const i = reads++ % 2;
+      for (const [n, e] of screen.elements.entries()) e.tag = n === i ? 77 : 100 + n;
+      return { ...screen, elements: waited >= 2000 ? [...screen.elements, button] : screen.elements, presenting: { i, modal: true } };
+    };
+    const report = await runCase(parseCase(`---\nid: s\n---\nsteps:\n  - ${step}\n`, 's.md'), { base, config, fixtures });
+    assert.equal(report.steps[0]!.error, undefined, step);
+    assert.equal(swipes(), 0, step);
+  }
+  const report = await (async () => {
+    const { base, swipes } = await longPage(undefined, 'stuck');
+    const device = (await base.device()) as unknown as { screen: () => Promise<{ elements: { tag?: number }[] }> };
+    const listed = device.screen;
+    let reads = 0;
+    device.screen = async () => {
+      const screen = await listed();
+      const i = reads++ % 2;
+      for (const [n, e] of screen.elements.entries()) e.tag = n === i ? 77 : 100 + n;
+      return { ...screen, presenting: { i, modal: true } };
+    };
+    const r = await runCase(parseCase('---\nid: s\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 's.md'), {
+      base,
+      config,
+      fixtures,
+    });
+    assert.ok(swipes() > 0);
+    return r;
+  })();
+  assert.doesNotMatch(report.steps[0]!.error!, /closed the/);
+});
+
+test('a sheet the app opens during a scroll search stops the scrolling, and its content is waited for', async () => {
+  const button = { i: 9, kind: 'button', testId: 'how-it-works-button', enabled: true, depth: 0, frame: { x: 0, y: 300, w: 100, h: 40 } };
+  // `arrives`: ms from the sheet opening to its content; `over`: a sheet already open, which the new one stands on.
+  const opening = async (step: string, arrives: number | undefined, over = false) => {
+    const { base, swipes } = await longPage(undefined, 'moves');
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ elements: unknown[] }>;
+      waitFor: (p: { timeoutMs: number }) => Promise<unknown>;
+    };
+    const listed = device.screen;
+    const call = device.server.call;
+    let opened: number | undefined;
+    const arrived = () => opened !== undefined && arrives !== undefined && Date.now() - opened >= arrives;
+    device.server.call = async (method, params) => {
+      const answer = await call(method, params);
+      if (method === 'swipe' && swipes() === 2) opened = Date.now();
+      return method === 'find' && (params as { testId?: string }).testId === 'how-it-works-button' && arrived() ? button : answer;
+    };
+    device.waitFor = async ({ timeoutMs }) => {
+      // Before the search the app is given its time to show the target; nothing arrives then.
+      const until = Date.now() + (opened === undefined ? 0 : timeoutMs);
+      while (Date.now() < until && !arrived()) await new Promise((r) => setTimeout(r, 10));
+      if (!arrived()) throw new Error('Timed out');
+      return button;
+    };
+    const layer = (testId: string) => ({ i: 0, kind: 'view', testId, enabled: true, depth: 0, frame: { x: 0, y: 0, w: 400, h: 800 } });
+    device.screen = async () => {
+      const screen = await listed();
+      const under = over ? [layer('first-sheet')] : [];
+      if (opened === undefined)
+        return { ...screen, elements: [...screen.elements, ...under], ...(over ? { presenting: { i: 0, modal: false, testId: 'first-sheet' } } : {}) };
+      return {
+        ...screen,
+        elements: [...screen.elements, ...under, layer('own-sheet'), ...(arrived() ? [button] : [])],
+        presenting: { i: 0, modal: false, testId: 'own-sheet' },
+      };
+    };
+    const started = Date.now();
+    const report = await runCase(parseCase(`---\nid: s\n---\nsteps:\n  - ${step}\n`, 's.md'), { base, config, fixtures });
+    return { step: report.steps[0]!, swipes: swipes(), ms: Date.now() - started };
+  };
+  for (const step of [
+    'app.see: { testId: how-it-works-button, timeoutMs: 4000 }',
+    'app.press: { testId: how-it-works-button, timeoutMs: 4000 }',
+    'app.press: "#how-it-works-button"',
+  ])
+    for (const over of [false, true]) {
+      const ran = await opening(step, 400, over);
+      assert.equal(ran.step.error, undefined, step);
+      assert.equal(ran.swipes, 2, step);
+    }
+  // Content that never arrives fails when the step's own time is up, and nothing is said to have been left or closed.
+  const never = await opening('app.see: { testId: how-it-works-button, timeoutMs: 800 }', undefined);
+  assert.match(never.step.error!, /^not on screen/);
+  assert.doesNotMatch(never.step.error!, /scrolling to look for it/);
+  assert.equal(never.swipes, 2);
+  assert.ok(never.ms >= 750, `gave up after ${never.ms} ms`);
+});
+
 test('a failed see whose target is hidden says so, as why does, not that it was never in the tree', async () => {
   // The agent's find passes over what the platform hides (a closed drawer's row); the screen still lists it.
   const c = parseCase('---\nid: hidden-row\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'hidden-row.md');
@@ -1815,6 +2056,99 @@ test('a step that passes keeps no listing', async () => {
     report.steps.map((s) => s.looked),
     [undefined, undefined],
   );
+});
+
+// A "Continue" button the app lists as disabled until `enabledAfter` ms have passed (never, when undefined).
+const disabledButton = async (enabledAfter?: number, element: Record<string, unknown> = {}) => {
+  const { base, calls } = fakeApp();
+  const device = (await base.device()) as unknown as {
+    server: { call: (method: string, params: { testId?: string; text?: string }) => Promise<unknown> };
+    press: (params: unknown) => Promise<unknown>;
+  };
+  const call = device.server.call;
+  const since = Date.now();
+  const enabled = () => enabledAfter !== undefined && Date.now() - since >= enabledAfter;
+  device.server.call = async (method, params) => {
+    if (method !== 'find' || params.text !== 'Continue') return call(method, params);
+    calls.push({ method, params });
+    return { i: 2, kind: 'button', text: 'Continue', enabled: enabled(), depth: 0, frame: { x: 0, y: 100, w: 200, h: 44 }, ...element };
+  };
+  // Whether the button was enabled when each press reached it.
+  const pressedEnabled: boolean[] = [];
+  const press = device.press;
+  device.press = async (params) => {
+    pressedEnabled.push(enabled());
+    return press(params);
+  };
+  return { base, calls, pressedEnabled };
+};
+
+test('a press by text on a control that stays disabled fails after its wait, naming it, and presses nothing', async () => {
+  const c = parseCase('---\nid: disabled\n---\nsteps:\n  - app.press: { text: "Continue", timeoutMs: 300 }\n', 'disabled.md');
+  const { base, calls } = await disabledButton();
+  const started = Date.now();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.steps[0]!.status, 'failed');
+  assert.match(report.steps[0]!.error!, /^"Continue" stayed disabled for 0\.\d s: a touch on it does nothing/);
+  assert.ok(Date.now() - started >= 300, `waited ${Date.now() - started} ms`);
+  assert.ok(!calls.some((call) => call.method === 'press'));
+});
+
+test('a press on a disabled label, or on a disabled control inside one that is on, goes through: the touch reaches what holds it', async () => {
+  const c = parseCase('---\nid: label\n---\nsteps:\n  - app.press: { text: "Continue", timeoutMs: 300 }\n', 'label.md');
+  const label = await disabledButton(undefined, { kind: 'text' });
+  const started = Date.now();
+  assert.equal((await runCase(c, { base: label.base, config, fixtures })).result, 'passed');
+  assert.ok(Date.now() - started < 300, `waited ${Date.now() - started} ms`);
+
+  const nested = async (outer: boolean) => {
+    const app = await disabledButton(undefined, { tag: 7 });
+    const device = (await app.base.device()) as unknown as { screen: () => Promise<{ elements: unknown[] }> };
+    const screen = device.screen;
+    const frame = { x: 0, y: 100, w: 200, h: 44 };
+    device.screen = async () => ({
+      ...(await screen()),
+      elements: [
+        { i: 0, tag: 5, kind: 'button', enabled: outer, depth: 0, frame },
+        { i: 1, tag: 6, kind: 'view', testId: 'row', enabled: true, depth: 1, parent: 0, frame },
+        { i: 2, tag: 7, kind: 'button', text: 'Continue', enabled: false, depth: 2, parent: 1, frame },
+      ],
+    });
+    return (await runCase(c, { base: app.base, config, fixtures })).steps[0]!.status;
+  };
+  assert.equal(await nested(true), 'passed');
+  assert.equal(await nested(false), 'failed');
+});
+
+test('a press by text waits for a disabled control to be enabled, then presses it', async () => {
+  const c = parseCase('---\nid: enabling\n---\nsteps:\n  - app.press: { text: "Continue", timeoutMs: 2000 }\n', 'enabling.md');
+  const { base, pressedEnabled } = await disabledButton(200);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  assert.deepEqual(pressedEnabled, [true]);
+});
+
+test('an optional press on a control that stays disabled is skipped with a warning, not failed', async () => {
+  const c = parseCase('---\nid: optional-disabled\n---\nsteps:\n  - app.press: { text: "Continue", optional: true, timeoutMs: 300 }\n', 'optional-disabled.md');
+  const { base, calls } = await disabledButton();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.steps[0]!.status, 'skipped');
+  assert.ok(
+    report.warnings?.some((w) => /^app\.press "Continue" \(optional\) was skipped: it stayed disabled for 0\.\d s$/.test(w)),
+    String(report.warnings),
+  );
+  assert.ok(!calls.some((call) => call.method === 'press'));
+});
+
+test('a press on a point stays immediate: it looks for nothing, enabled or not', async () => {
+  const c = parseCase('---\nid: point\n---\nsteps:\n  - app.press: "100,122"\n', 'point.md');
+  const { base, calls } = await disabledButton();
+  const started = Date.now();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  assert.ok(Date.now() - started < 300, `waited ${Date.now() - started} ms`);
+  assert.ok(!calls.some((call) => call.method === 'find'));
+  assert.equal(calls.filter((call) => call.method === 'press').length, 1);
 });
 
 // A field with focus and the keyboard over the button: the agent closes it before the press, so the runner does not wait.
@@ -2700,6 +3034,116 @@ test('app.type does not wait on a field drawn under views of its own (inert), wh
   assert.equal(report.warnings, undefined);
 });
 
+test('app.type at a point types there at once: it does not look for a field the point cannot name', async () => {
+  const c = parseCase('---\nid: point\n---\nsteps:\n  - app.type: { text: "Lucia", target: "201,229" }\n', 'point.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  let finds = 0;
+  device.server.call = (async (method: string) => {
+    if (method === 'find') finds += 1;
+    return null;
+  }) as never;
+  (device as unknown as { type: () => Promise<unknown> }).type = async () => ({});
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.equal(finds, 0);
+  assert.ok((report.steps[0]?.phases?.target ?? 0) < 500, `target phase ${report.steps[0]?.phases?.target} ms`);
+});
+
+test('app.type on a device waits for a field still inert as its screen slides in, then types into it', async () => {
+  const c = parseCase('---\nid: otp\n---\nsteps:\n  - app.type: { text: "123456", target: "#otp-code-input" }\n', 'otp.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: [] };
+  let looks = 0;
+  let typedWhileInert = false;
+  // Inert for its first three looks, as a field on a screen that has not landed reads on a Simulator.
+  const input = () => ({
+    i: 2,
+    kind: 'input',
+    testId: 'otp-code-input',
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y: 90, w: 100, h: 40 },
+    ...(looks <= 3 ? { hidden: 'inert' } : {}),
+  });
+  const call = device.server.call.bind(device.server);
+  device.server.call = (async (method: string, params: never) => {
+    if (method === 'find') {
+      looks += 1;
+      return input();
+    }
+    if (method === 'type') {
+      if (looks <= 3) typedWhileInert = true;
+      return { typed: '123456' };
+    }
+    return call(method, params);
+  }) as never;
+  (device as unknown as { type: (p: never) => Promise<unknown> }).type = (p) => device.server.call('type', p);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.equal(typedWhileInert, false);
+  assert.ok(looks >= 4, `${looks} looks`);
+});
+
+test('app.type on a device fails once its wait runs out on a field that stayed inert and took no focus, naming it', async () => {
+  const c = parseCase('---\nid: otp\n---\nsteps:\n  - app.type: { text: "123456", target: "#otp-code-input", timeoutMs: 400 }\n', 'otp.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: [] };
+  let typed = false;
+  const input = { i: 2, kind: 'input', testId: 'otp-code-input', enabled: true, hidden: 'inert', depth: 0, frame: { x: 0, y: 90, w: 100, h: 40 } };
+  const call = device.server.call.bind(device.server);
+  device.server.call = (async (method: string, params: never) => {
+    if (method === 'find') return input;
+    if (method === 'type') typed = true;
+    return call(method, params);
+  }) as never;
+  (device as unknown as { type: (p: never) => Promise<unknown> }).type = (p) => device.server.call('type', p);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]?.error ?? '', /#otp-code-input stayed inert \(a view over it takes no touches\) for 0\.4 s and never took the focus/);
+  assert.equal(typed, false);
+});
+
+test('a typed field takes keys once focused or uncovered; inert holds it on a device, and covered only while it moves', () => {
+  const field = { i: 2, kind: 'input', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 10, h: 10 } } as Element;
+  const device = { native: true, moving: false };
+  const host = { native: false, moving: false };
+  assert.equal(fieldHeldBy(null, host), 'was never listed');
+  assert.equal(fieldHeldBy(field, device), undefined);
+  assert.equal(fieldHeldBy({ ...field, hidden: 'inert' }, host), undefined);
+  assert.equal(fieldHeldBy({ ...field, hidden: 'inert' }, device), 'stayed inert (a view over it takes no touches)');
+  assert.equal(fieldHeldBy({ ...field, hidden: 'inert', focused: true }, device), undefined);
+  assert.equal(fieldHeldBy({ ...field, kind: 'view', hidden: 'inert' }, host), 'stayed inert (a view over it takes no touches)');
+  assert.equal(fieldHeldBy({ ...field, kind: 'view', hidden: 'behind-modal' }, host), 'stayed hidden (behind-modal)');
+  assert.equal(fieldHeldBy({ ...field, covered: true }, device), undefined);
+  assert.match(fieldHeldBy({ ...field, covered: true }, { native: true, moving: true }) ?? '', /^stayed covered while it moved/);
+});
+
+test('app.press takes a point written as an object, on the step or as its target, and a dry run refuses a press with no target', async () => {
+  assert.deepEqual(hoistTarget('press', { x: 370, y: 437 }), { target: '370,437' });
+  assert.deepEqual(hoistTarget('press', { x: 370.4, y: 436.6, hold: 600 }), { hold: 600, target: '370,437' });
+  assert.deepEqual(hoistTarget('press', { target: { x: 370, y: 437 }, covered: true }), { target: '370,437', covered: true });
+  assert.deepEqual(hoistTarget('see', { x: 370, y: 437 }), { x: 370, y: 437 });
+  const c = parseCase(
+    '---\nid: point\n---\nsteps:\n  - app.press: { x: 370, y: 437 }\n  - app.press: { target: { x: 10, y: 20 } }\n  - app.press: { hold: 600 }\n',
+    'point.md',
+  );
+  const { base, calls } = fakeApp();
+  const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
+  assert.deepEqual(
+    dry.steps.map((s) => s.error),
+    [undefined, undefined, 'app.press needs a target: "#testId", a text, or "x,y" for a point, or an object with target, testId, text, or x and y'],
+  );
+  const run = await runCase(parseCase('---\nid: point\n---\nsteps:\n  - app.press: { x: 370, y: 437 }\n', 'point.md'), { base, config, fixtures });
+  assert.equal(run.result, 'passed', run.steps[0]?.error);
+  assert.deepEqual(
+    calls.filter((x) => x.method === 'press').map((x) => [(x.params as { x: number }).x, (x.params as { y: number }).y]),
+    [[370, 437]],
+  );
+});
+
 test('a run that asked for frames says which steps the host left without one', async () => {
   const c = parseCase(
     '---\nid: gaps\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n',
@@ -2829,6 +3273,39 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
   const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.deepEqual(added, ['/v1/api.json', '/v1/api.json']);
+});
+
+test("app.mock: clear drops the case's rules: none is added for a route named clear, and a relaunch is given none", async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const sent: string[] = [];
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; path?: string; sticky?: boolean }) => {
+      if (name === 'netmock' && params.action === 'add') sent.push(`add ${params.path}${params.sticky ? ' sticky' : ''}`);
+      if (name === 'netmock' && params.action === 'clear') sent.push('clear');
+      return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+    },
+  });
+  const relaunched: Record<string, string>[] = [];
+  const c = parseCase('---\nid: cleared\n---\nsteps:\n  - app.mock: "GET /v1/api.json"\n  - app.mock: clear\n  - app.relaunch\n', 'cleared.md');
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async (env?: Record<string, string>) => {
+      relaunched.push(env ?? {});
+    },
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  const added = sent.indexOf('add /v1/api.json sticky');
+  assert.ok(added >= 0, sent.join(', '));
+  assert.ok(sent.indexOf('clear', added) > added, sent.join(', '));
+  assert.deepEqual(
+    sent.filter((s) => s.startsWith('add')),
+    ['add /v1/api.json sticky'],
+  );
+  assert.equal(relaunched.length, 1);
+  assert.equal(relaunched[0]!.LYNKEUS_NET_MOCKS, undefined);
 });
 
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
@@ -2968,6 +3445,78 @@ test('a case is checked whole before any host starts: every step it cannot run a
     shapeProblems(parseCase('---\nid: ok\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.see: { text: "{{u.name}}" }\n', 'ok.md'), config),
     [],
   );
+});
+
+test('an assert whose matcher Lynkeus does not know is refused before the run, in a case and in a macro it calls', () => {
+  const problems = (steps: string, macros = {}) =>
+    shapeProblems(parseCase(`---\nid: a\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n${steps}`, 'a.md'), { ...config, macros });
+  assert.match(
+    problems('  - assert: { user: u, path: balance, between: [1, 2] }\n')[0]!,
+    /^step 2 assert .*: assert needs a path and a matcher: .* \(it has user, between\)$/,
+  );
+  assert.match(problems('  - assert: { path: balance, gte: 1, timeoutMs: soon }\n')[0]!, /timeoutMs is milliseconds .* not "soon"/);
+  assert.match(problems('  - check: {}\n', { check: [{ assert: { path: 'balance', above: 1 } }] })[0]!, /assert needs .* \(it has above\)/);
+  assert.deepEqual(
+    problems('  - assert: { user: u, path: balance, gte: 1 }\n  - check: { t: 5 }\n', {
+      check: [{ assert: { path: 'x', present: true, timeoutMs: '{{param.t}}' } }],
+    }),
+    [],
+  );
+});
+
+test('app.see above and below check the order on screen of two elements, both in view', async () => {
+  const el = (i: number, testId: string | undefined, text: string, y: number) => ({
+    i,
+    kind: 'text',
+    ...(testId ? { testId } : {}),
+    text,
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y, w: 200, h: 20 },
+  });
+  const extra = [el(20, 'row-new', 'Coffee today', 300), el(21, undefined, 'Rent last week', 340), el(22, undefined, '1,200', 400)];
+  const run = async (step: string) => {
+    const { base } = fakeApp();
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ elements: unknown[] }>;
+    };
+    const listed = device.screen;
+    const call = device.server.call;
+    device.screen = async () => {
+      const screen = await listed();
+      return { ...screen, elements: [...screen.elements, ...extra] };
+    };
+    device.server.call = async (method, params) => {
+      const asked = params as { testId?: string; text?: string };
+      const own = method === 'find' && extra.find((e) => (asked.testId ? e.testId === asked.testId : e.text === asked.text));
+      if (own) return own;
+      return method === 'find' && asked.text === 'Nowhere' ? null : call(method, params);
+    };
+    return (await runCase(parseCase(`---\nid: o\n---\nsteps:\n  - ${step}\n`, 'o.md'), { base, config, fixtures })).steps[0]!;
+  };
+  const passes = [
+    '{ testId: row-new, above: "Rent last week" }',
+    '{ text: "Rent last week", below: "#row-new", above: "1,200" }',
+    '{ target: "#row-new", above: "1,200" }',
+  ];
+  for (const value of passes) assert.equal((await run(`app.see: ${value}`)).error, undefined, value);
+  assert.equal(
+    (await run('app.see: { text: "Rent last week", above: "#row-new", timeoutMs: 50 }')).error,
+    '"Rent last week" (y 340 to 360) is not above #row-new (y 300 to 320)',
+  );
+  assert.match(
+    (await run('app.see: { testId: row-new, below: "Nowhere", timeoutMs: 50 }')).error!,
+    /^not on screen: \{"text":"Nowhere"\}, which #row-new should be below: both have to be in view/,
+  );
+});
+
+test('app.see refuses before the run an order it cannot check', () => {
+  const problem = (value: string) => shapeProblems(parseCase(`---\nid: o\n---\nsteps:\n  - app.see: ${value}\n`, 'o.md'), config)[0];
+  assert.match(problem('{ testId: a, above: 3 }')!, /app\.see above is the other element, "#testId" or the text it shows, not 3$/);
+  assert.match(problem('{ route: Home, below: "#b" }')!, /app\.see below compares two elements: name the first/);
+  assert.match(problem('{ testId: a, above: "#b", absent: true }')!, /does not go with absent/);
+  assert.equal(problem('{ testId: a, above: "#b" }'), undefined);
 });
 
 test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
@@ -3469,7 +4018,7 @@ test('a case calling a command the app never registers fails in a dry run at tha
   }
 });
 
-test('app.call stores that expects a store field runs: the agent\'s list of names says how to read one, an app\'s own stores answers', async () => {
+test("app.call stores that expects a store field runs: the agent's list of names says how to read one, an app's own stores answers", async () => {
   const { base } = fakeApp();
   const c = parseCase(
     '---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false } }\n  - app.call: { command: stores, params: { name: session }, expect: { loggedIn: false } }\n',
@@ -3620,7 +4169,10 @@ test('assert takes contains as app.see does, for includes, and names every match
     ['passed', 'passed', 'failed', 'failed'],
   );
   assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
-  assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent$/);
+  assert.match(
+    report.steps[3]!.error!,
+    /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent \(it has user, has\)$/,
+  );
 });
 
 test('assert with timeoutMs reads the backend again until the value holds, and says how often it read when it never does', async () => {

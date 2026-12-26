@@ -582,6 +582,7 @@ export type RunCase = {
     attempt: number;
     version?: string;
     result: 'passed' | 'failed' | 'unsupported';
+    knownBug?: string;
     startedAt: string;
     ms: number;
     steps: RunStep[];
@@ -644,6 +645,7 @@ export type RunManifest = {
         unsupported: number;
         retried: number;
         skipped?: number;
+        knownBugs?: number;
     };
     skipped?: {
         id: string;

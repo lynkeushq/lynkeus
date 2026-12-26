@@ -48,12 +48,30 @@ The file must start with `---` on its first line. A file without frontmatter is 
 | `why` | string | none | What breaks for people if it fails. Shown in a report. Since 0.5.0. |
 | `given` | string | none | What is true when it starts: who the user is, what is installed. Shown in a report. Since 0.5.0. |
 | `ticket` | string | none | The ticket the case covers. Shown in a report. Since 0.5.0. |
+| `knownBug` | string | none | Why the case fails today, for a bug in the app that is not fixed yet. See [A known bug](#a-known-bug). |
 | `matrix` | object of lists | none | Inputs to run the case over. See [Matrix](#matrix). |
 | `exclusive` | boolean | `false` | `true` runs the case with no other case at the same time under `case run --jobs`: it waits for the cases in flight to end, and no other starts until it has ended. For a case that changes state every case shares, such as a global feature flag. Its setup is never made ahead. |
 | `launch` | object | the run's | The case's own clock, for a case that depends on the time of day. `{ time: "12:00" }` starts the app's clock at that time on the date the case starts, in UTC unless the time ends in an offset (`"09:30-03:00"`); `{ epoch: "2026-03-01T09:00:00Z" }` starts it at that instant, date included. Every other case keeps the run's clock (`launch.epoch`, `--epoch`). See [A case's own clock](#a-cases-own-clock). |
 | `targets` | list of strings | `cases.targets` | Where this case must pass, replacing the project's list for this case: `[ios, android]` for a case that needs a feature only a device has. Same names as `cases.targets`. `case run --on targets` and `lynkeus ci` read it, and so does a run on one host (`--host`, or a `--host-command` that starts headless or FastSim hosts, with or without `--jobs`): a case that leaves that host out is skipped and said. |
 
 Other keys are allowed and ignored by the runner.
+
+### A known bug
+
+A case that checks the right behavior fails for as long as the app has the bug. Mark it with the reason, and it stops turning every run red without being skipped:
+
+```yaml
+---
+id: transfer-total
+knownBug: "the total leaves out the fee, #123"
+---
+```
+
+- While it fails, the run lists it apart as a known bug (`🐞`), with its evidence, and it does not change the exit code. It is not tried a second time.
+- Once it passes, the run fails and says to remove `knownBug`, so the case goes back to guarding the behavior.
+- A failure that says nothing about the bug is an ordinary failure: one in `setup`, a host that exits, a fixtures command that does not answer, no app attached.
+
+The reason must be a text that is not empty: anything else is refused before the run starts, and by `--dry-run`. In `cases.jsonl` the case keeps its real `result` and carries `knownBug`; `totals.knownBugs` in `run.json` counts them, and `totals.failed` does not.
 
 ### A case's own clock
 
@@ -196,11 +214,13 @@ Presses an element. It waits for the control to be listed, in the window, enable
 - app.press: { target: "#message", hold: 600 }
 - app.press: { testId: next-button }
 - app.press: { text: "Continue" }
+- app.press: { x: 370, y: 437 }
 ```
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `target` | target | required, unless `testId` or `text` is given | What to press. A plain string value is the target. |
+| `target` | target | required, unless `testId`, `text`, or `x` and `y` are given | What to press. A plain string value is the target. |
+| `x`, `y` | number (points) | | In place of `target`: a point in the window, the same as `target: "370,437"`. `target: { x: 370, y: 437 }` works too. Fractions are rounded to whole points. |
 | `testId` | string | | In place of `target`: the element with that `testID`. Since 0.3.0. |
 | `text` | string | | In place of `target`: the element with that text. With `target` or `testId`: the element with that text inside that target, as `within` reads it, so `{ target: "#card-0", text: "Pay" }` presses the Pay button of the first card. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
@@ -209,7 +229,7 @@ Presses an element. It waits for the control to be listed, in the window, enable
 | `scroll` | boolean | | Leave it out and a target that is not listed, or is outside the window, is scrolled to as `app.see` does. `scroll: true` also makes an `optional` press look down the page before it skips the step. `scroll: false` presses only what is already there, without scrolling. |
 | `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. A target that is not in the tree at all is decided absent within a second, even on a screen that keeps changing, and the run says it was skipped as absent. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
-| `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
+| `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered, whether the target is a `#testId`, a text or an index. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
 | `js` | boolean | `false` | Call the element's `onPress` directly instead of synthesizing a touch. |
 | `covered` | boolean | `false` | Press the target where it is even though something covers it. The touch reaches what covers it. |
 
@@ -219,9 +239,11 @@ On FastSim and devices, a target on another page of a horizontal pager (a `Scrol
 
 A target still covered once the wait for it to clear has run out fails the step instead of pressing: the touch would reach whatever is on top, and the step would pass with nothing pressed. The error names what covers it, such as `#logout is covered by #promo-sheet at 0,400 390×444`. Close that first (press it, or `app.back`), or give `covered: true` to press anyway. Before 0.7.7 such a press passed.
 
+A control that is still disabled once that wait has run out fails the step too, since a touch on it does nothing: `"Continue" stayed disabled for 3.0 s: a touch on it does nothing, and nothing would be pressed`. Do first whatever enables it (fill the form, accept the terms), or give the step a longer `timeoutMs` when the app takes a while. An `optional` press on such a control is skipped, and the run says so in a warning. What only sits inside a control is pressed as before, because the touch reaches that control: a read-only field (`editable={false}`) or a label with `disabled` in something that opens a picker, or a disabled button inside one that is on. To check that a button is off, use `app.see` with `enabled: false` instead of a press. Before 0.7.7, a press by text or index did not wait for its control to be enabled, and a disabled one passed with nothing pressed.
+
 A point (`app.press: "390,450"`) is pressed where it is: the step does not look for it, scroll or wait for anything to clear, whatever covers the point (a drawer's overlay, say). A step that spends more than 3 s finding its target, passed or not, is named in the case's warnings with the time, so a slow target shows up before it slows the whole suite.
 
-A step that names nothing to press fails with `app.press needs a target`.
+A step that names nothing to press fails with `app.press needs a target`, in a run and in `--dry-run`. Before 0.7.7 the object form `{ x, y }` passed `--dry-run` and then failed this way when the case ran.
 
 While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first. Any other press the app did not answer at all, with no render and no request in the second after it, is a warning too (`app.press #withdraw changed nothing: …`): the app may have ignored a touch that came mid-transition, or the control does nothing yet. The step still passes, since a press whose effect is native only (a haptic, a share sheet) renders nothing either, but a failure in the next step names that press first.
 
@@ -247,6 +269,8 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 | `paste` | boolean | `false` | Insert the whole text at once instead of key by key. |
 | `timeoutMs` | number (ms) | `5000` | With a target: how long the field may take to arrive. A field that mounts a moment after its screen, such as a code input, takes what is typed only once it is there. Since 0.3.0; before, the step refused it with `type has no timeoutMs`. |
 
+A target field that is in the tree but takes no touch yet (listed as `~inert`), such as a code input on a screen still sliding in, is waited for within `timeoutMs` until it takes a tap or holds the focus, as `app.press` waits for its target. On a Simulator, emulator, phone or FastSim the keys reach only the focused field, so a field that stays inert and never takes the focus fails the step once the wait runs out, with `#code-input stayed inert (a view over it takes no touches) for 5 s and never took the focus`. Before 0.7.7 the step typed at once and failed with `No focused text input`. A field kept under views of its own by design (a one-time-code input behind its digit boxes) that holds the focus is typed into without the wait, and the headless host types into such a field even without the focus.
+
 The target must be a text field, or hold one. A PIN or amount keypad the app draws as buttons is not a field: typing on it fails, naming what was found, and nothing is typed. Press its keys instead (`app.press: "1"`, then `"2"`, …).
 
 Without a `target`, the keys go to the field that has the focus. When no field has it (a failed attempt took it away, say) and nothing on screen changes, the step fails with `nothing was typed: no field had the focus`, instead of passing with the field unchanged. The same holds for a target field drawn under another view (listed as `~inert`), which the step does not tap: press the view drawn over it first, or name a field that takes a tap.
@@ -271,7 +295,7 @@ Drags a finger, across the window or on an element.
 | `from`, `to` | `"x,y"` | | Both ends of the drag, in points, instead of a direction. |
 | `durationMs` | number (ms) | | How long the drag takes. |
 
-`app.swipe` does not take `timeoutMs`: it does not wait for its target the way `app.press` and `app.type` do.
+`app.swipe` does not take `timeoutMs`. With a target, it waits by itself until the target is on screen and takes touches (up to 5 s), holds still (up to 3 s) and has nothing over it (up to 1 s), so a slider in a sheet that is still opening is dragged where it lands. If the target slid across the direction of the swipe while the finger moved and the app did nothing with it (no render, no request, no new screen), the swipe is made once more, with a warning.
 
 On a device, a swipe is followed by a wait for the screen to stop moving. A pager keeps going after the finger lifts, and would swallow a swipe sent into that momentum.
 
@@ -368,12 +392,13 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | `event` | string | | The app must have reported this analytics event. |
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. Without `event` the step fails: `props` checks an analytics event, never a control. |
 | `enabled` | boolean | | With `target` or `testId`: `false` checks that the control is there and disabled, `true` that it is enabled. |
+| `above`, `below` | `"#testId"` or text | | The element stands over, or under, this other one on screen: `{ text: "Coffee today", above: "Rent last week" }` checks that a list puts the newest first. Both have to be in view. |
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser, so this step checks the URL the app asked to open. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. With `text`, any text that contains the words keeps the step failing, so `{ text: "Card", absent: true }` fails while "Card settings" is on screen; the failure names that text. To check that one element went away, name it by `testId`. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. A step that gives it is held to it, `absent` included: `timeoutMs: 150` gives up after 150 ms. Without it, a step that runs out while the app reports that it is busy keeps waiting, up to 12 seconds in total. `timeout`, the command flag's spelling, means the same. |
 
-On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. Inside a bottom sheet or a modal it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
+On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. With a bottom sheet or a modal open, the short wait is up to 3 seconds, since a sheet's content often loads after it opens; the swipe starts on the sheet, never on the backdrop around it, and there is no scroll when the sheet leaves no room for one. Inside one it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
 
 There, what a person cannot see does not count: an element under a view the app does not list (a header, a native view), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. An element under a control the app lists, such as a transparent pressable laid over a card, is still in view, so the step passes. The case's warnings then name what covers it (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), because a press would land on that control. `absent` still asks only whether the app lists it.
 
@@ -393,7 +418,7 @@ Prints the screen as it is at that step, and the case goes on. Use it while you 
 - app.dump: { points: true }   # each element's center as @x,y, for a drag with from and to
 ```
 
-The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
+The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. Without `brief` the listing is kept in that same folder too, and the answer names the file, so one cut short by a terminal or an MCP client is still there to read whole. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
 
 A check for a text no screen has (`app.see: "__dump__"`) gave the same listing before, at the cost of a failed run and a scroll search each time.
 
@@ -805,6 +830,7 @@ A value can refer to something that is only known when the case runs, written be
 | Reference | Value |
 |---|---|
 | `{{alias.path}}` | A path into what the step with `as: alias` answered. `{{u.user_id}}`, `{{order.items.0.sku}}`. |
+| `{{alias}}` | The whole answer, as JSON inside a longer text. A name no step kept stays as written. |
 | `{{random.letters}}` | Six random lowercase letters. |
 | `{{random.digits}}` | Six random digits. |
 | `{{random.letters.name}}`, `{{random.digits.name}}` | The same, drawn once per case under `name`: every use in the case gives the same value. |

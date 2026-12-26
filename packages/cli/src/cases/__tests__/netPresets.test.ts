@@ -60,6 +60,19 @@ test('only steps that read the same at launch: none under a condition, with a {{
   );
 });
 
+test('a bare word app.mock takes as a flag stays that flag; a bare route becomes a sticky rule', () => {
+  const mock = find('mock')!;
+  const lines = firstMocks(caseOf('steps:\n  - app.mock: "/a"\n  - app.mock: clear\n  - app.mock: list\n  - app.mock: release\n'), {});
+  assert.deepEqual(lines, [
+    ['mock', '/a', '--sticky'],
+    ['mock', '--clear'],
+    ['mock', '--list'],
+    ['mock', '--release'],
+  ]);
+  assert.deepEqual(rulesOf(lines), []);
+  assert.deepEqual(argvFor(mock, 'clear'), ['mock', '--clear']);
+});
+
 test('the image picker hands FastSim a file on this machine as its file URI, headless the path as given', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-gallery-'));
   fs.mkdirSync(path.join(dir, 'fixtures'));

@@ -61,6 +61,27 @@ test("each attempt of a retried case gets its frames in its own folder, not the 
   );
 });
 
+test('an element that moves in frame after frame is said once with its setting; a frame something else moved in stays', async () => {
+  const { foldMoving } = await import('../commands/evidence.js');
+  const { FRAME_MOVING, movingSaid } = await import('../cases/runner.js');
+  const place = { x: 0, y: 0, w: 10, h: 10 };
+  const flag = (id: string, step: number, ...ignore: string[]) =>
+    `fastsim:ios ${id}: ${FRAME_MOVING} at step ${step} (app.see "x"): ${movingSaid({ matched: [], places: ignore.map((i) => ({ place, element: { name: i, ignore: i } })) }, [])}`;
+  const ticks = [1, 2, 3, 4].flatMap((n) => [flag('home', n, '#balance'), flag('pay', n, '#balance')]);
+  const prices = [1, 2, 3, 4, 5].map((n) => flag('market (attempt 1)', n, `$${n}2.${n}0 "live"`));
+  const other = [flag('home', 5, '#balance', '#badge'), flag('pay', 5, '#badge'), 'fastsim:ios pay step 2 (app.press "#a"): same frame as the step before'];
+  const { suspects, moving } = foldMoving([...ticks, ...prices, ...other]);
+  assert.deepEqual(suspects, other);
+  assert.equal(moving.length, 2);
+  assert.match(
+    moving[0]!,
+    /^#balance moves by itself: it was moving in 9 frames of 2 cases\. Add it to the config, "cases": \{ "stillIgnore": \["#balance"\] \}/,
+  );
+  assert.match(moving[1]!, /live.* moves by itself: it was moving in 5 frames of 1 case\. Give it a testID if its text changes/);
+  const few = ticks.slice(0, 4);
+  assert.deepEqual(foldMoving(few), { suspects: few, moving: [] });
+});
+
 test('the frame flags of an attempt the report no longer holds are counted from cases.jsonl, so the answer and the file agree', async () => {
   const { earlierAttemptFlags } = await import('../commands/evidence.js');
   const { FRAME_MOVING } = await import('../cases/runner.js');

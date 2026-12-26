@@ -373,7 +373,7 @@ export const init = (root: string, opts: InitOptions): string[] => {
     `next: lynkeus headless start${opts.apiEnv ? `  (the app reads its API address from ${opts.apiEnv}: set it, or "apiUrl" in lynkeus.config.json, to your local backend)` : ''}; the token is the project's, in .lynkeus/token`,
   );
   notes.push(
-    '      or, in one go: lynkeus case here first-screen --host --write, then lynkeus case run --host  (lynkeus headless doctor lists what still needs a mock)',
+    '      or, in one go: lynkeus case here first-screen --host --write, then lynkeus case run --host  (lynkeus headless doctor lists what still needs a mock, and the own native constants of the app with a nativeMocks entry to fill)',
   );
   return notes;
 };

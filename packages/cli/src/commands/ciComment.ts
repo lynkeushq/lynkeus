@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import type { RunCase, RunEventChange, RunManifest, RunStep } from 'lynkeus-protocol';
 
+import { outcomeOf } from '../cases/knownBug.js';
 import { PROGRESS_FILE } from '../cases/progress.js';
 import { describeEventChanges } from '../knowledge/eventChanges.js';
 import { PICTURES_FILE, REFUSED_FILE } from './report.js';
@@ -390,12 +391,18 @@ export const commentOf = (o: {
   let total = 0;
   let ms = 0;
   const failures: Failure[] = [];
+  const known: string[] = [];
+  const fixed: string[] = [];
+  const marked = (c: RunCase, lane: CommentLane) => `- ${code(c.id)}${o.lanes.length > 1 ? ` (${named(targetOf(lane))})` : ''}: ${plain(c.knownBug!)}`;
   for (const lane of o.lanes) {
     for (const c of lastOf(readLines(lane.dir))) {
       total += 1;
       ms += c.ms ?? 0;
-      if (c.result === 'passed') passed += 1;
-      if (c.result === 'failed') failures.push(failureOf(c, lane, o.change));
+      const outcome = outcomeOf(c);
+      if (outcome === 'passed') passed += 1;
+      else if (outcome === 'knownBug') known.push(marked(c, lane));
+      else if (outcome === 'failed' && c.knownBug) fixed.push(marked(c, lane));
+      else if (outcome === 'failed') failures.push(failureOf(c, lane, o.change));
     }
   }
   const events = o.lanes.flatMap((lane) => manifestOf(lane).eventChanges ?? []) as RunEventChange[];
@@ -420,17 +427,21 @@ export const commentOf = (o: {
       ? `1 case broke: “${title(one)}”`
       : failures.length
         ? `${failures.length} of ${total} cases broke${causes.length < failures.length ? `, from ${causes.length} ${changes}${causes.length === 1 ? '' : 's'}` : ''}`
-        : total === 0
-          ? 'No case ran'
-          : stopped.length
-            ? `The run stopped after ${total} case${total === 1 ? '' : 's'}`
-            : passed === total
-              ? total === 1
-                ? `1 ${o.change && !o.change.everything ? 'affected ' : ''}case passes`
-                : `All ${total} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
-              : `${passed} of ${total} cases passed, the rest could not run here`);
-  const allPassed = passed === total && total > 0 && !stopped.length;
-  const mark = failures.length || o.untested ? '❌' : allPassed ? '✅' : '⚪';
+        : fixed.length
+          ? `${fixed.length} case${fixed.length === 1 ? '' : 's'} marked as a known bug pass${fixed.length === 1 ? 'es' : ''} now`
+          : total === 0
+            ? 'No case ran'
+            : stopped.length
+              ? `The run stopped after ${total} case${total === 1 ? '' : 's'}`
+              : passed + known.length === total && passed > 0
+                ? passed === 1
+                  ? `1 ${o.change && !o.change.everything ? 'affected ' : ''}case passes`
+                  : `All ${passed} ${o.change && !o.change.everything ? 'affected ' : ''}cases pass`
+                : known.length === total
+                  ? `${total === 1 ? 'The only case that ran is' : `All ${total} cases that ran are`} marked as a known bug`
+                  : `${passed} of ${total} cases passed, the rest could not run here`);
+  const allPassed = passed > 0 && passed + known.length === total && !stopped.length;
+  const mark = failures.length || fixed.length || o.untested ? '❌' : allPassed ? '✅' : '⚪';
 
   const body = one
     ? detailed({ root: o.root, f: one, cause: causeOf(one, o.change), drawn: drawn(one.target) })
@@ -481,6 +492,8 @@ export const commentOf = (o: {
     ...(failures.length && o.change && !(one && whyChanged(causeOf(one, o.change))) ? ['', changedSentence(o.change)] : []),
     ...body,
     ...(failures.length > ROWS ? ['', `and ${failures.length - ROWS} more: see the report.`] : []),
+    ...(fixed.length ? ['', '**No longer broken: remove `knownBug` from their frontmatter** (the check fails until then)', '', ...fixed.slice(0, ROWS)] : []),
+    ...(known.length ? ['', '**Known bugs, still there** (they do not fail this check)', '', ...known.slice(0, ROWS)] : []),
     ...lost,
     '',
     '---',

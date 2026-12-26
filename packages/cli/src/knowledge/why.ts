@@ -547,9 +547,14 @@ export const explain = (e: Evidence): Finding[] => {
     (r) => !r.mocked && (r.status ?? 0) >= 400 && (r.status ?? 0) < 500 && r.status !== 401 && (screenBegan === undefined || r.startedAt >= screenBegan),
   );
   const refusalSaid = refusal ? saidOf(refusal) : undefined;
+  // As the agent kept it, with its secrets already masked.
+  const sentBy = (r: RequestRecord) => (r.mocked || !r.request?.body ? undefined : cut(r.request.body));
   const describeSaying = (r: RequestRecord) => {
-    const said = (r.status ?? 0) >= 400 ? saidOf(r) : undefined;
-    return `${describeRequest(r)}${said ? ` (it said ${JSON.stringify(said)})` : ''}`;
+    const bad = (r.status ?? 0) >= 400;
+    const said = bad ? saidOf(r) : undefined;
+    const sent = bad ? sentBy(r) : undefined;
+    const more = [...(sent ? [`it sent ${sent}`] : []), ...(said ? [`it said ${JSON.stringify(said)}`] : [])];
+    return `${describeRequest(r)}${more.length ? ` (${more.join('; ')})` : ''}`;
   };
 
   if (!e.screen.route && els.length === 0) {
@@ -842,16 +847,19 @@ export const explain = (e: Evidence): Finding[] => {
   const aboutBody = complaints.filter((t) => !NOT_ABOUT_DATA.test(t) && BODY_TROUBLE.test(t));
   // A refusal the target rules above already quoted is not said twice.
   const refusalNamed = refusal && out.some((f) => f.message.includes(`${refusal.method} ${pathOf(refusal.url)} ${refusal.status}`));
+  const refusalSent = refusal ? sentBy(refusal) : undefined;
   const refusedLast = !!refusal && answered.every((r) => r.startedAt <= refusal.startedAt);
   if (refusal && refusedLast && !refusalNamed && (refusalSaid || aboutBody.length))
     out.push({
       rule: 'refused-said',
-      message: refusalSaid
-        ? `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status} and said: ${JSON.stringify(refusalSaid)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`
-        : `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status}, and then the app logged ${aboutBody
-            .slice(-1)
-            .map((t) => JSON.stringify(t))
-            .join('')}: the error is about that refusal. Its body likely says why: a run with out keeps the bodies, and why quotes them`,
+      message: `${
+        refusalSaid
+          ? `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status} and said: ${JSON.stringify(refusalSaid)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`
+          : `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status}, and then the app logged ${aboutBody
+              .slice(-1)
+              .map((t) => JSON.stringify(t))
+              .join('')}: the error is about that refusal. Its body likely says why: a run with out keeps the bodies, and why quotes them`
+      }${refusalSent ? `. The request sent ${refusalSent}` : ''}`,
     });
   if (
     missing &&

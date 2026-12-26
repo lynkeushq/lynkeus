@@ -5,7 +5,7 @@ import path from 'node:path';
 import { casesNamingIds, type IdentifierNarrowing } from '../knowledge/identifiers.js';
 import type { Affected } from '../knowledge/query.js';
 import { casesNamingText, type StringNarrowing } from '../knowledge/stringTables.js';
-import { type Case, expandMacros, type Step } from './format.js';
+import { type Case, caseArtifactId, expandMacros, type Step } from './format.js';
 
 const ROUTE = /^[A-Z][\w.]+$/;
 
@@ -60,8 +60,28 @@ export type WalkedStep = { step: string; route?: string };
 /**
  * What `case run` kept of a case's last run: its screens, and the screen after each step (runs since 0.7.7). A run that
  * failed says at which step (counted over setup and steps): what the steps from there on name was never reached.
+ * `offTarget`: a pass on a target the case does not have to pass on (headless, where the project declares devices). It
+ * tells which screens the case goes through, for the impact of a change; coverage leaves it out.
  */
-export type Seen = { routes: string[]; steps?: WalkedStep[]; failedAt?: number };
+export type Seen = { routes: string[]; steps?: WalkedStep[]; failedAt?: number; offTarget?: string };
+
+/**
+ * Keeps what a case's run saw. A run off the project's targets never takes the place of one on them, and one that
+ * failed there is not kept: it says nothing of the case where it has to pass.
+ */
+export const keepSeen = (dir: string, id: string, seen: Seen): void => {
+  const file = path.join(dir, `${caseArtifactId(id)}.json`);
+  if (seen.offTarget) {
+    if (seen.failedAt !== undefined) return;
+    try {
+      if (!(JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Seen>).offTarget) return;
+    } catch {
+      // No record yet, or one that cannot be read: this one is better than none.
+    }
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ id, ...seen }, null, 2)}\n`);
+};
 
 /** What `case run` kept in `dir`, by case id. */
 export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
@@ -69,7 +89,13 @@ export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
   const seen: Record<string, Seen> = {};
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     try {
-      const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { id?: string; routes?: unknown; steps?: unknown; failedAt?: unknown };
+      const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as {
+        id?: string;
+        routes?: unknown;
+        steps?: unknown;
+        failedAt?: unknown;
+        offTarget?: unknown;
+      };
       if (typeof s.id !== 'string' || !Array.isArray(s.routes)) continue;
       const steps = Array.isArray(s.steps)
         ? s.steps.flatMap((w: { step?: unknown; route?: unknown }) =>
@@ -80,6 +106,7 @@ export const readSeenRuns = (dir: string | undefined): Record<string, Seen> => {
         routes: s.routes.filter((r): r is string => typeof r === 'string'),
         ...(steps ? { steps } : {}),
         ...(typeof s.failedAt === 'number' && s.failedAt >= 0 ? { failedAt: s.failedAt } : {}),
+        ...(typeof s.offTarget === 'string' ? { offTarget: s.offTarget } : {}),
       };
     } catch {}
   }

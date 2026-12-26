@@ -144,6 +144,12 @@ export type RunCase = {
   version?: string;
   /** `unsupported`: one of its steps could not be done on this host, so it proved nothing here. */
   result: 'passed' | 'failed' | 'unsupported';
+  /**
+   * The reason of a case marked as a known bug (`knownBug` in its frontmatter), when this run speaks of the bug. With
+   * `result: 'failed'` the bug is still there and the run is not failed by it; with `passed` it is gone and the run
+   * fails until the mark is removed. Absent when the case failed before it reached the bug.
+   */
+  knownBug?: string;
   /** ISO 8601. */
   startedAt: string;
   ms: number;
@@ -238,9 +244,10 @@ export type RunManifest = {
   nativeValues?: RunNativeValue[];
   /**
    * Cases by their last attempt. `cases` counts those that ran; `skipped`, those of a run on several targets whose own
-   * `targets:` leave this one out, which are in no other count (absent when there were none).
+   * `targets:` leave this one out, which are in no other count (absent when there were none). `knownBugs`: cases that
+   * failed as their `knownBug` says, not in `failed`; one that passes in spite of it is in `failed`.
    */
-  totals?: { cases: number; passed: number; failed: number; unsupported: number; retried: number; skipped?: number };
+  totals?: { cases: number; passed: number; failed: number; unsupported: number; retried: number; skipped?: number; knownBugs?: number };
   /** The cases counted in `totals.skipped`, with why. */
   skipped?: { id: string; why: string }[];
   /** Cases that passed whose events or errors differ from their last pass on this target. */

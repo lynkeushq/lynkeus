@@ -12,7 +12,18 @@ import { runsDir } from '../config.js';
 import { pushes } from '../reportsConfig.js';
 import { CONTACT_SHEET, contactSheet } from '../cases/contactSheet.js';
 import { caseArtifactId } from '../cases/format.js';
-import { type CaseReport, type StepReport, FRAME_MISSING, FRAME_MOVING, FRAME_NOT_APP, FRAME_UNCHANGED, NO_FILM, SHORT_FILM } from '../cases/runner.js';
+import {
+  type CaseReport,
+  type StepReport,
+  FRAME_MISSING,
+  FRAME_MOVING,
+  FRAME_NOT_APP,
+  FRAME_UNCHANGED,
+  movingByItself,
+  NO_FILM,
+  SHORT_FILM,
+} from '../cases/runner.js';
+import { outcomeOf } from '../cases/knownBug.js';
 import { type SuiteReport, targetSlug, type TargetName } from '../cases/onTargets.js';
 import type { RunCase } from 'lynkeus-protocol';
 import { define } from '../registry.js';
@@ -94,6 +105,14 @@ export const earlierAttemptFlags = (run: Pick<TargetRun, 'dir' | 'label'>): stri
         .filter((w) => [FRAME_NOT_APP, FRAME_MOVING, FRAME_MISSING, FRAME_UNCHANGED].some((kind) => w.startsWith(kind)))
         .map((w) => `${run.label} ${c.id} (attempt ${c.attempt ?? 1}): ${w}`),
     );
+};
+
+/** Flagged frames without those an element that always moves explains, and a line for each such element. */
+export const foldMoving = (flags: string[]): { suspects: string[]; moving: string[] } => {
+  const caseOf = (flag: string) => flag.slice(0, flag.indexOf(`: ${FRAME_MOVING}`)).replace(/ \(attempt \d+\)$/, '');
+  const moved = flags.filter((f) => f.includes(`: ${FRAME_MOVING}`)).map((f) => ({ case: caseOf(f), warning: f }));
+  const { lines, explained } = movingByItself(moved);
+  return { suspects: flags.filter((f) => !explained(f)), moving: lines };
 };
 
 const ROWS = 160;
@@ -208,7 +227,12 @@ export const caseResults = (runs: TargetRun[]): string[] => {
       return c ? [{ label: r.label, c }] : [];
     });
     // A pass on the second attempt is not a clean pass: the first try failed, and said so.
-    const marks = on.map(({ label, c }) => `${label} ${MARK[c.result]}${c.result === 'passed' && c.retried ? ' (2nd attempt)' : ''}`).join(' · ');
+    const marks = on
+      .map(
+        ({ label, c }) =>
+          `${label} ${outcomeOf(c) === 'knownBug' ? '🐞 known bug' : c.knownBug ? '❌ passes now, remove knownBug' : MARK[c.result]}${c.result === 'passed' && c.retried ? ' (2nd attempt)' : ''}`,
+      )
+      .join(' · ');
     const retried = on.find(({ c }) => c.result === 'passed' && c.firstTry);
     const failed = on.find(({ c }) => c.result === 'failed');
     const at = failed ? failed.c.steps.findIndex((s) => s.status === 'failed') : -1;
@@ -363,11 +387,12 @@ export const evidenceCommands = [
         .map((run) => ({ run, file: path.join(run.dir, REPORT_FILE) }))
         .filter(({ file }) => fs.existsSync(file))
         .map(({ run, file }) => `report${on ? ` ${run.label}` : ''}: ${file}`);
-      const suspects = [
+      const flagged = [
         ...suspectFrames(runs),
         ...runs.filter((run) => !run.unavailable).flatMap(earlierAttemptFlags),
         ...(await bandSuspects(runs.filter((run) => !run.unavailable))),
       ];
+      const { suspects, moving } = foldMoving(flagged);
       const sheets = await contactSheets(runs.filter((run) => !run.unavailable));
       // Only a host can tell its screen still moved: a Simulator's or emulator's native transition goes unseen.
       const unchecked = on
@@ -377,19 +402,22 @@ export const evidenceCommands = [
           : [];
       const motion = unchecked.length
         ? `; a frame taken mid-transition is not detected on ${unchecked.join(', ')}: the contact sheet shows it`
-        : ', none was taken while the screen moved';
+        : `, none was taken while the screen moved${moving.length ? ' but for the above' : ''}`;
       const pushed = (r.text ?? '')
         .split('\n')
         .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
         .slice(0, 8);
-      const frames = (all: boolean) =>
-        suspects.length
+      const frames = (all: boolean) => [
+        ...moving.map((l) => `⚠ ${l}`),
+        ...(suspects.length
           ? [
               `frames that look wrong (${suspects.length}):`,
               ...(all ? suspects : suspects.slice(0, MAX_SUSPECTS)).map((s) => `  ${s}`),
               ...(!all && suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more (all of them in ${answer})`] : []),
             ]
-          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`];
+          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`]),
+        ...(all && moving.length ? ['frames taken while only those moved:', ...flagged.filter((f) => !suspects.includes(f)).map((f) => `  ${f}`)] : []),
+      ];
       const head = [
         ...(reports.length ? reports : [`no report.html was written (whole answer: ${answer})`]),
         ...pushed,
@@ -406,7 +434,11 @@ export const evidenceCommands = [
       fs.writeFileSync(answer, [...head, ...frames(true), '', 'the run:', r.text ?? ''].join('\n'));
       // A recorder that ran and left nothing that plays makes the evidence incomplete, however the cases did.
       const filmFailed = runs.some((run) => run.reports.some((c) => !c.video && c.warnings?.some((w) => w.startsWith(NO_FILM))));
-      return { text: lines.join('\n'), json: { out, reports, suspects, contactSheets: sheets.files }, code: r.code || (filmFailed ? 1 : 0) };
+      return {
+        text: lines.join('\n'),
+        json: { out, reports, suspects, ...(moving.length ? { moving } : {}), contactSheets: sheets.files },
+        code: r.code || (filmFailed ? 1 : 0),
+      };
     },
   }),
 ];

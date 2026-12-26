@@ -180,7 +180,11 @@ test('a macro is named after the sign-in it makes or the screen its steps reach,
   const toHome = [...login, { verb: 'app.wait', value: { what: 'Home.Main' } }] as Step[];
   const cases = ['a', 'b', 'c'].map((id) => make(id, [], toHome));
   assert.equal(repeatedOpening(cases)?.macro, 'app.signIn');
-  const browse = [{ verb: 'app.press', value: '#tab-home' }, { verb: 'app.press', value: '#see-all' }, { verb: 'app.wait', value: { what: 'Home.List' } }] as Step[];
+  const browse = [
+    { verb: 'app.press', value: '#tab-home' },
+    { verb: 'app.press', value: '#see-all' },
+    { verb: 'app.wait', value: { what: 'Home.List' } },
+  ] as Step[];
   assert.equal(repeatedOpening(['a', 'b', 'c'].map((id) => make(id, [], browse)))?.macro, 'app.goToHomeList');
   const declared = repeatedOpening(cases, { 'app.login': toHome.map((s) => ({ [s.verb]: s.value })) });
   assert.equal(declared?.declared, 'app.login');

@@ -522,7 +522,10 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
 
   /** Closes what promptInFront found: its deny button when listed, else a relaunch, which takes an app's prompt away. */
   async function closePrompt(prompt: { deny?: string }): Promise<string | undefined> {
-    const gone = async () => (await sleep(300), (await promptInFront()) === undefined);
+    const gone = async () => {
+      await sleep(300);
+      return (await promptInFront()) === undefined;
+    };
     if (prompt.deny) {
       await device.press({ text: prompt.deny }).catch(() => undefined);
       if (await gone()) return `pressed "${prompt.deny}"`;

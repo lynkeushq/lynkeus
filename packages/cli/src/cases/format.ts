@@ -345,9 +345,18 @@ const emptyAt = (scope: Scope, name: string, path: string): string => {
   return '';
 };
 
-/** `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. */
+/**
+ * `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. `{{alias}}` alone is the
+ * whole answer; a name no step kept stays as written, since a command may use braces of its own (`{{end}}`).
+ */
 export const interpolate = <T>(value: T, scope: Scope): T => {
   if (typeof value === 'string') {
+    const wholeAnswer = /^\{\{\s*([\w-]+)\s*\}\}$/.exec(value)?.[1];
+    if (wholeAnswer !== undefined && wholeAnswer in scope) {
+      const found = scope[wholeAnswer];
+      if (found === undefined || found === null) throw new Error(`${value} is empty`);
+      return found as T;
+    }
     const whole = /^\{\{\s*([\w-]+)\.([\w.*-]+)\s*\}\}$/.exec(value);
     const lookup = (name: string, path: string): unknown => {
       if (name === 'random') return random(path, scope);
@@ -362,9 +371,10 @@ export const interpolate = <T>(value: T, scope: Scope): T => {
       if (found === undefined || found === null) throw new Error(`${value} is empty${emptyAt(scope, whole[1]!, whole[2]!)}`);
       return found as T;
     }
-    return value.replace(/\{\{\s*([\w-]+)\.([\w.*-]+)\s*\}\}/g, (ref, name: string, path: string) => {
-      const found = lookup(name, path);
-      if (found === undefined || found === null) throw new Error(`${ref} is empty${emptyAt(scope, name, path)}`);
+    return value.replace(/\{\{\s*([\w-]+)(?:\.([\w.*-]+))?\s*\}\}/g, (ref, name: string, path?: string) => {
+      if (path === undefined && !(name in scope)) return ref;
+      const found = path === undefined ? scope[name] : lookup(name, path);
+      if (found === undefined || found === null) throw new Error(`${ref} is empty${path === undefined ? '' : emptyAt(scope, name, path)}`);
       return typeof found === 'object' ? JSON.stringify(found) : String(found);
     }) as T;
   }

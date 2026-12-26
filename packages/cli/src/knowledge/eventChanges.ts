@@ -114,10 +114,10 @@ export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): Event
 
 /**
  * `knownThirdParty`: third-party failures already said, met in each pass since: not new again while they last.
- * `ever`: events seen in any pass of the case. `flapping`: events that went missing and came back, or changed in two
- * passes in a row; an SDK call that only happens on some passes would otherwise be reported as lost and as added again
- * and again. `changed`: the events lost or added at the last comparison. All are absent in entries kept before they
- * existed.
+ * `ever`: events seen in any pass of the case. `flapping`: events that went missing and came back, or changed twice
+ * within a few passes; an SDK call that only happens on some passes would otherwise be reported as lost and as added
+ * again and again. `changedAgo`: the events lost or added lately, with how many comparisons ago (`changed`, in entries
+ * kept before it: those of the last one). All are absent in entries kept before they existed.
  */
 export type Baseline = EventKeys & {
   at: string;
@@ -126,6 +126,21 @@ export type Baseline = EventKeys & {
   ever?: string[];
   flapping?: string[];
   changed?: string[];
+  changedAgo?: Record<string, number>;
+};
+
+// How many comparisons an event's change is remembered: a second one within them is an event that comes and goes.
+const REMEMBERED = 5;
+// An event that comes and goes in this many cases does so by itself: its first flip in one more case is no news.
+const ELSEWHERE = 3;
+
+const changedLately = (b: Baseline): Record<string, number> => b.changedAgo ?? Object.fromEntries((b.changed ?? []).map((e) => [e, 1]));
+
+/** The events that come and go in several cases of a target. */
+const flappingElsewhere = (cases: Record<string, Baseline>): Set<string> => {
+  const count = new Map<string, number>();
+  for (const b of Object.values(cases)) for (const e of b.flapping ?? []) count.set(e, (count.get(e) ?? 0) + 1);
+  return new Set([...count].filter(([, n]) => n >= ELSEWHERE).map(([e]) => e));
 };
 
 const differing = (before: EventKeys, now: EventKeys): string[] => [
@@ -135,13 +150,15 @@ const differing = (before: EventKeys, now: EventKeys): string[] => [
 
 /**
  * The first change of an event (lost, or new) is a change; once it has flipped twice (come back after a loss, or gone
- * again right after it was new) it is flapping, and neither its loss nor its return is one again. `quiet`: the flapping
- * events that differ between the two passes, left out of the change.
+ * again soon after it was new) it is flapping, and neither its loss nor its return is one again. One that already does
+ * so in several other cases (`elsewhere`) is flapping here from its first flip. `quiet`: the flapping events that
+ * differ between the two passes, left out of the change.
  */
-export const flappingOf = (before: Baseline, now: EventKeys): { flapping: string[]; quiet: string[]; differs: string[] } => {
+export const flappingOf = (before: Baseline, now: EventKeys, elsewhere?: ReadonlySet<string>): { flapping: string[]; quiet: string[]; differs: string[] } => {
   const differs = differing(before, now);
   const back = now.events.filter((e) => !before.events.includes(e) && before.ever?.includes(e));
-  const again = differs.filter((e) => before.changed?.includes(e));
+  const lately = changedLately(before);
+  const again = differs.filter((e) => e in lately || elsewhere?.has(e));
   const flapping = [...new Set([...(before.flapping ?? []), ...back, ...again])].sort().slice(0, MAX_KEYS);
   return { flapping, quiet: differs.filter((e) => flapping.includes(e)), differs };
 };
@@ -152,8 +169,8 @@ export const THIRD_PARTY = 'third-party: ';
  * What changed from a case's last pass to this one; undefined when nothing did. A third-party failure is new when the
  * last pass met it too and it was not already known; its key starts with `third-party: `.
  */
-export const changesFrom = (id: string, before: Baseline, now: EventKeys): RunEventChange | undefined => {
-  const { flapping } = flappingOf(before, now);
+export const changesFrom = (id: string, before: Baseline, now: EventKeys, elsewhere?: ReadonlySet<string>): RunEventChange | undefined => {
+  const { flapping } = flappingOf(before, now, elsewhere);
   const lost = before.events.filter((e) => !now.events.includes(e) && !flapping.includes(e));
   const added = now.events.filter((e) => !before.events.includes(e) && !flapping.includes(e));
   const twice = (now.thirdParty ?? []).filter((e) => before.thirdParty?.includes(e) && !before.knownThirdParty?.includes(e));
@@ -184,16 +201,21 @@ export const compareWithLastPass = (
   } catch {}
   ledger[target] ??= {};
   const kept = ledger[target];
+  const elsewhere = flappingElsewhere(kept);
   const out: RunEventChange[] = [];
   for (const c of cases) {
     if (c.result !== 'passed') continue;
     const now = keysOf(c, hosts);
     const before = kept[c.id];
-    const change = before && changesFrom(c.id, before, now);
+    const change = before && changesFrom(c.id, before, now, elsewhere);
     if (change) out.push(change);
-    const { flapping, quiet, differs } = before ? flappingOf(before, now) : { flapping: [], quiet: [], differs: [] };
+    const { flapping, quiet, differs } = before ? flappingOf(before, now, elsewhere) : { flapping: [], quiet: [], differs: [] };
     for (const e of quiet) flapped?.set(e, (flapped.get(e) ?? 0) + 1);
     const ever = [...new Set([...(before?.ever ?? before?.events ?? []), ...now.events])].sort().slice(0, MAX_KEYS);
+    const changedAgo = Object.fromEntries([
+      ...Object.entries(before ? changedLately(before) : {}).flatMap(([e, ago]): [string, number][] => (ago < REMEMBERED ? [[e, ago + 1]] : [])),
+      ...differs.slice(0, MAX_KEYS).map((e): [string, number] => [e, 1]),
+    ]);
     const known = (now.thirdParty ?? []).filter((e) => before?.thirdParty?.includes(e));
     kept[c.id] = {
       ...now,
@@ -202,7 +224,7 @@ export const compareWithLastPass = (
       ...(known.length ? { knownThirdParty: known } : {}),
       ever,
       ...(flapping.length ? { flapping } : {}),
-      ...(differs.length ? { changed: differs.slice(0, MAX_KEYS) } : {}),
+      ...(Object.keys(changedAgo).length ? { changedAgo } : {}),
     };
   }
   if (cases.some((c) => c.result === 'passed')) {
