@@ -3190,7 +3190,67 @@ test('an assert whose matcher Lynkeus does not know is refused before the run, i
   );
   assert.match(problems('  - assert: { path: balance, gte: 1, timeoutMs: soon }\n')[0]!, /timeoutMs is milliseconds .* not "soon"/);
   assert.match(problems('  - check: {}\n', { check: [{ assert: { path: 'balance', above: 1 } }] })[0]!, /assert needs .* \(it has above\)/);
-  assert.deepEqual(problems('  - assert: { user: u, path: balance, gte: 1 }\n  - check: { t: 5 }\n', { check: [{ assert: { path: 'x', present: true, timeoutMs: '{{param.t}}' } }] }), []);
+  assert.deepEqual(
+    problems('  - assert: { user: u, path: balance, gte: 1 }\n  - check: { t: 5 }\n', {
+      check: [{ assert: { path: 'x', present: true, timeoutMs: '{{param.t}}' } }],
+    }),
+    [],
+  );
+});
+
+test('app.see above and below check the order on screen of two elements, both in view', async () => {
+  const el = (i: number, testId: string | undefined, text: string, y: number) => ({
+    i,
+    kind: 'text',
+    ...(testId ? { testId } : {}),
+    text,
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y, w: 200, h: 20 },
+  });
+  const extra = [el(20, 'row-new', 'Coffee today', 300), el(21, undefined, 'Rent last week', 340), el(22, undefined, '1,200', 400)];
+  const run = async (step: string) => {
+    const { base } = fakeApp();
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ elements: unknown[] }>;
+    };
+    const listed = device.screen;
+    const call = device.server.call;
+    device.screen = async () => {
+      const screen = await listed();
+      return { ...screen, elements: [...screen.elements, ...extra] };
+    };
+    device.server.call = async (method, params) => {
+      const asked = params as { testId?: string; text?: string };
+      const own = method === 'find' && extra.find((e) => (asked.testId ? e.testId === asked.testId : e.text === asked.text));
+      if (own) return own;
+      return method === 'find' && asked.text === 'Nowhere' ? null : call(method, params);
+    };
+    return (await runCase(parseCase(`---\nid: o\n---\nsteps:\n  - ${step}\n`, 'o.md'), { base, config, fixtures })).steps[0]!;
+  };
+  const passes = [
+    '{ testId: row-new, above: "Rent last week" }',
+    '{ text: "Rent last week", below: "#row-new", above: "1,200" }',
+    '{ target: "#row-new", above: "1,200" }',
+  ];
+  for (const value of passes) assert.equal((await run(`app.see: ${value}`)).error, undefined, value);
+  assert.equal(
+    (await run('app.see: { text: "Rent last week", above: "#row-new", timeoutMs: 50 }')).error,
+    '"Rent last week" (y 340 to 360) is not above #row-new (y 300 to 320)',
+  );
+  assert.match(
+    (await run('app.see: { testId: row-new, below: "Nowhere", timeoutMs: 50 }')).error!,
+    /^not on screen: \{"text":"Nowhere"\}, which #row-new should be below: both have to be in view/,
+  );
+});
+
+test('app.see refuses before the run an order it cannot check', () => {
+  const problem = (value: string) => shapeProblems(parseCase(`---\nid: o\n---\nsteps:\n  - app.see: ${value}\n`, 'o.md'), config)[0];
+  assert.match(problem('{ testId: a, above: 3 }')!, /app\.see above is the other element, "#testId" or the text it shows, not 3$/);
+  assert.match(problem('{ route: Home, below: "#b" }')!, /app\.see below compares two elements: name the first/);
+  assert.match(problem('{ testId: a, above: "#b", absent: true }')!, /does not go with absent/);
+  assert.equal(problem('{ testId: a, above: "#b" }'), undefined);
 });
 
 test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
@@ -3692,7 +3752,7 @@ test('a case calling a command the app never registers fails in a dry run at tha
   }
 });
 
-test('app.call stores that expects a store field runs: the agent\'s list of names says how to read one, an app\'s own stores answers', async () => {
+test("app.call stores that expects a store field runs: the agent's list of names says how to read one, an app's own stores answers", async () => {
   const { base } = fakeApp();
   const c = parseCase(
     '---\nid: s\n---\nsteps:\n  - app.call: { command: stores, expect: { session.loggedIn: false } }\n  - app.call: { command: stores, params: { name: session }, expect: { loggedIn: false } }\n',
@@ -3843,7 +3903,10 @@ test('assert takes contains as app.see does, for includes, and names every match
     ['passed', 'passed', 'failed', 'failed'],
   );
   assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
-  assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent \(it has user, has\)$/);
+  assert.match(
+    report.steps[3]!.error!,
+    /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent \(it has user, has\)$/,
+  );
 });
 
 test('assert with timeoutMs reads the backend again until the value holds, and says how often it read when it never does', async () => {

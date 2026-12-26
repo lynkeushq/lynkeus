@@ -1247,7 +1247,10 @@ const SEE_KEYS = [
   'browser',
   'value',
   'enabled',
+  'above',
+  'below',
 ];
+const ORDER_KEYS = ['above', 'below'] as const;
 // Read only with `event`: on their own they check nothing (`props: { disabled: true }` passed whatever the control was).
 const EVENT_ONLY_KEYS = ['props', 'properties', 'sdk'];
 const EVENT_KEYS = ['name', 'props', 'properties', 'sdk', 'absent', 'timeoutMs', 'timeout'];
@@ -1267,6 +1270,14 @@ export const lookProblem = (verb: 'app.see' | 'app.event' | 'app.wait', value: S
     const v = value as Record<string, unknown>;
     if (verb === 'app.see' && 'enabled' in v && typeof v.target !== 'string' && v.testId === undefined)
       return 'app.see enabled checks one control: name it with target or testId (app.see: { testId: submit, enabled: false })';
+    const order = ORDER_KEYS.filter((k) => k in v);
+    if (order.length) {
+      const bad = order.find((k) => typeof v[k] !== 'string' || !(v[k] as string).trim());
+      if (bad) return `app.see ${bad} is the other element, "#testId" or the text it shows, not ${JSON.stringify(v[bad])}`;
+      if (typeof v.target !== 'string' && v.testId === undefined && v.text === undefined)
+        return `app.see ${order[0]} compares two elements: name the first with target, testId or text (app.see: { text: "Newest", ${order[0]}: "Oldest" })`;
+      if (v.absent === true) return `app.see ${order[0]} needs both elements on screen, so it does not go with absent: check the order the other way round`;
+    }
     const loose = verb === 'app.see' && !('event' in value) ? keys.filter((k) => EVENT_ONLY_KEYS.includes(k)) : [];
     if (!loose.length) return undefined;
     const props = v.props ?? v.properties;
@@ -2107,6 +2118,32 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       : '';
   };
 
+  /** `above` and `below`: whether `el` stands over or under the other element, both seen; what is wrong, or nothing. */
+  const outOfOrder = async (
+    d: Device,
+    el: Element,
+    elements: Element[],
+    unseen: (e: Element) => string | undefined,
+    params: Record<string, unknown>,
+  ): Promise<string | undefined> => {
+    const name = (e: Element) => (e.testId ? `#${e.testId}` : JSON.stringify(textOf(e)));
+    const span = (e: Element) => `y ${Math.round(e.frame.y)} to ${Math.round(e.frame.y + e.frame.h)}`;
+    for (const side of ORDER_KEYS) {
+      if (typeof params[side] !== 'string') continue;
+      const parsed = parseTarget(params[side]);
+      // A price or a count is a text here, never the point or the index it would be elsewhere.
+      const target: Target = 'testId' in parsed || 'text' in parsed ? parsed : { text: params[side] };
+      const answered = (await d.server.call('find', target)) as Element | null;
+      const other = answered && (elements.find((e) => (answered.tag !== undefined ? e.tag === answered.tag : e.i === answered.i)) ?? answered);
+      const hidden = other ? ((other.hidden && other.hidden !== 'inert' ? other.hidden : undefined) ?? unseen(other)) : undefined;
+      if (!other || hidden)
+        return `not on screen: ${JSON.stringify(target)}${hidden ? ` (${hidden})` : ''}, which ${name(el)} should be ${side}: both have to be in view`;
+      const [upper, lower] = side === 'above' ? [el, other] : [other, el];
+      if (upper.frame.y + upper.frame.h > lower.frame.y + 1) return `${name(el)} (${span(el)}) is not ${side} ${name(other)} (${span(other)})`;
+    }
+    return undefined;
+  };
+
   /** Every condition a `see` names, read off one screen and the trace since the mark; what is missing, or nothing. */
   // The testIDs several elements carry that a check was warned about: once a case.
   const saidShared = new Set<string>();
@@ -2123,6 +2160,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!ok) return wanted === false ? 'a layer is open' : `no layer${wanted === true ? '' : ` ${String(wanted)}`} is open`;
     }
     let target = targetIn(params);
+    let at: Element | undefined;
     // `{ testId, contains: true }`: the element whose testID holds it, then checked by its whole testID.
     if (target && params.contains === true && 'testId' in target) {
       const part = target.testId;
@@ -2149,6 +2187,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (!found) return `not on screen: ${JSON.stringify(target)} (inside any text)${testIdHint(screen.elements, target.text)}`;
       const why = unseen(found);
       if (why) return `not on screen: ${JSON.stringify(target)} (${why})`;
+      at = found;
       if (params.absent !== true && found.covered && found.coveredBy !== undefined) coveredSeen(target, found, screen.elements);
       if (typeof params.enabled === 'boolean' && params.absent !== true && found.enabled !== params.enabled)
         return `${JSON.stringify(target)} is ${found.enabled ? 'enabled' : 'disabled'}, not ${params.enabled ? 'enabled' : 'disabled'}`;
@@ -2178,6 +2217,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const saying = shared > 1 && params.absent !== true && text !== undefined ? carriers.find((e) => !unseen(e) && textIn(e)) : undefined;
       const found =
         shared > 1 && params.absent !== true ? (saying ?? carriers.find((e) => !unseen(e) && !e.covered) ?? carriers.find((e) => !unseen(e)) ?? first) : first;
+      at = found;
       const place = Math.max(
         0,
         carriers.findIndex((e) => e.i === found.i),
@@ -2225,7 +2265,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const why = said.length ? unseen(said[0]!) : undefined;
       if (!said.length || (why && said.every((e) => unseen(e))))
         return `not on screen: ${JSON.stringify(text)}${why ? ` (${why})` : ''}${said.length ? '' : testIdHint(screen.elements, text)}`;
+      at = said.find((e) => !unseen(e));
     }
+    const misplaced = at && (await outOfOrder(d, at, elements, unseen, params));
+    if (misplaced) return misplaced;
     if (typeof params.request === 'string') {
       const status = typeof params.status === 'number' ? params.status : undefined;
       const made = (await requestsSinceMark()).filter((e) => requestMatches(e, params.request as string, status));
