@@ -7,7 +7,7 @@ Reports follow your plan (https://lynkeus.io/pricing); Lynkeus enables FastSim p
 | Write e2e cases | `case_new`, `case_here`, `case_init` | |
 | Run them, read failures | `case_run`, `why` | |
 | Explore the app | `screen`, `press`, `type`, `crawl`, `map_plan` | |
-| Smoke screens; record taps as a case | `smoke`, `record` | record: Simulator or emulator |
+| Open every screen; record taps | `smoke`, `record` | |
 | Evidence, offline report | `evidence`, `report_html` | film: device or FastSim |
 | Share reports, history, flaky; trends | `reports`, `cloud` | a key; kept per plan |
 | CI on pull requests, with a comment | `ci_setup` | GitHub Actions; others are told how |

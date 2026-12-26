@@ -135,6 +135,7 @@
 
 ### Changed
 
+- The guide the MCP server and the skill serve has two new sections, `troubleshooting` `app-clock` (which of the app's own deadlines keep to real time on Lynkeus FastSim, with a kit that lists `backend-deadlines`) and `host-gaps` (`cases.nativeViews`, `cases.nativeHttp`), and says `remove:` in `app.mock`, `fresh_hosts` for state that outlives a reset, and that a `build.env` change bundles every target again.
 - `why` quotes what a refused request said. A 4xx whose body the run kept is quoted from its message fields (`message`, `error`, `errors`, `detail`, `title`…), else as the body up to 300 characters; without the body, from the error the app logged once it was answered (from its JSON on, not cut at 80 characters). Such a refusal comes before any guess, and an error logged after it is no longer read as a 2xx body of the wrong shape: a payout provider's sandbox error that a backend passed through as a 422 was blamed on the body shape of an earlier answer. A 5xx says what its body said too, and so do the refusals the target rules name.
 - `case run --on … brief` keeps each case's `app.dump` to one line that names the steps and the file its listing was written to (under the run's `--out` folder, else `.lynkeus/dumps/`), instead of printing the whole screen and its requests. Without `brief` the dump prints in full, as before.
 
