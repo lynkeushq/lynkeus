@@ -33,6 +33,10 @@ Every step a case writes that is not Lynkeus's own (`app.*`, `assert`, `exec`, a
 - `case`: the id of the case the step belongs to. One connection serves case after case (with `--jobs`, one per job),
   so a server that derives values from what it was asked before (the third user made, a seed from the step) can start
   each case afresh when `case` changes, and give a case the same values whether it runs alone or after others.
+- `request`: a name for this request (`lk-12`). Repeat it in the answer (`"request": "lk-12"`) and Lynkeus passes over
+  an answer to another request; a server that ignores it works as before, its answers paired with requests by order.
+- An answer that does not come within `timeoutMs` fails the step, and the next request goes on a new connection (the
+  command is started again), so a late answer never reaches another step.
 - The answer is any JSON object. `as: u` in the case keeps it, and later steps read `{{u.user_id}}`.
 - A failure answers `"ok": false` and an `error`; the step and the case fail with that error. One with no reason (no `error`, or one that ends at a colon) is asked once more, with a warning: a command that died before it printed.
 - `inspect` is the command `assert` calls (`cases.inspect` renames it): it answers the state an assertion reads.
