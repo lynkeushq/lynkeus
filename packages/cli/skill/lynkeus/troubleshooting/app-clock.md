@@ -1,4 +1,4 @@
-# The app gives up too early on FastSim, or a toast is gone
+# The app gives up early on FastSim, a toast is gone
 
 FastSim skips the time an app spends on its own timers, so no case waits out animations or idle screens. It keeps to real time while the app waits on a real backend: while a request is out and, with a kit that lists `backend-deadlines` in `share/capabilities`, while a timer of 1 to 20 s the app armed on the answer to a write (POST, PUT, PATCH, DELETE), or to the status polls after it, is pending.
 

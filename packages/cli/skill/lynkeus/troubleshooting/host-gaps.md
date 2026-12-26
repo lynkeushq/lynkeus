@@ -1,4 +1,4 @@
-# A native view draws empty, or a native client's requests are not seen
+# An empty native view, a native HTTP client
 
 Each has an entry under `cases` in `lynkeus.config.json`; a run names the view or module when it meets one.
 
