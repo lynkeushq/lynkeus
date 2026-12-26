@@ -258,8 +258,7 @@ export const moduleNameMappings = (config: string): [string, string][] => {
  * file of the app's source is it.
  */
 export type NativeMockShadow =
-  | { module: string; kind: 'package'; name: string; mock: string }
-  | { module: string; kind: 'mapper'; pattern: string; mock: string; real?: string };
+  { module: string; kind: 'package'; name: string; mock: string } | { module: string; kind: 'mapper'; pattern: string; mock: string; real?: string };
 
 export const nativeMockShadows = (root: string, config: string, nativeMocks: Record<string, unknown> | undefined): NativeMockShadow[] => {
   const modules = [...new Set(Object.keys(nativeMocks ?? {}).map((k) => k.split('.')[0]!))].filter(Boolean);
