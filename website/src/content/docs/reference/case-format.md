@@ -196,11 +196,13 @@ Presses an element. It waits for the control to be listed, in the window, enable
 - app.press: { target: "#message", hold: 600 }
 - app.press: { testId: next-button }
 - app.press: { text: "Continue" }
+- app.press: { x: 370, y: 437 }
 ```
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `target` | target | required, unless `testId` or `text` is given | What to press. A plain string value is the target. |
+| `target` | target | required, unless `testId`, `text`, or `x` and `y` are given | What to press. A plain string value is the target. |
+| `x`, `y` | number (points) | | In place of `target`: a point in the window, the same as `target: "370,437"`. `target: { x: 370, y: 437 }` works too. Fractions are rounded to whole points. |
 | `testId` | string | | In place of `target`: the element with that `testID`. Since 0.3.0. |
 | `text` | string | | In place of `target`: the element with that text. With `target` or `testId`: the element with that text inside that target, as `within` reads it, so `{ target: "#card-0", text: "Pay" }` presses the Pay button of the first card. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
@@ -221,7 +223,7 @@ A target still covered once the wait for it to clear has run out fails the step 
 
 A point (`app.press: "390,450"`) is pressed where it is: the step does not look for it, scroll or wait for anything to clear, whatever covers the point (a drawer's overlay, say). A step that spends more than 3 s finding its target, passed or not, is named in the case's warnings with the time, so a slow target shows up before it slows the whole suite.
 
-A step that names nothing to press fails with `app.press needs a target`.
+A step that names nothing to press fails with `app.press needs a target`, in a run and in `--dry-run`. Before 0.7.7 the object form `{ x, y }` passed `--dry-run` and then failed this way when the case ran.
 
 While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first. Any other press the app did not answer at all, with no render and no request in the second after it, is a warning too (`app.press #withdraw changed nothing: …`): the app may have ignored a touch that came mid-transition, or the control does nothing yet. The step still passes, since a press whose effect is native only (a haptic, a share sheet) renders nothing either, but a failure in the next step names that press first.
 
@@ -246,6 +248,8 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 | `clear` | boolean | `false` | Clear the field first. |
 | `paste` | boolean | `false` | Insert the whole text at once instead of key by key. |
 | `timeoutMs` | number (ms) | `5000` | With a target: how long the field may take to arrive. A field that mounts a moment after its screen, such as a code input, takes what is typed only once it is there. Since 0.3.0; before, the step refused it with `type has no timeoutMs`. |
+
+A target field that is in the tree but takes no touch yet (listed as `~inert`), such as a code input on a screen still sliding in, is waited for within `timeoutMs` until it takes a tap or holds the focus, as `app.press` waits for its target. On a Simulator, emulator, phone or FastSim the keys reach only the focused field, so a field that stays inert and never takes the focus fails the step once the wait runs out, with `#code-input stayed inert (a view over it takes no touches) for 5 s and never took the focus`. Before 0.7.7 the step typed at once and failed with `No focused text input`. A field kept under views of its own by design (a one-time-code input behind its digit boxes) that holds the focus is typed into without the wait, and the headless host types into such a field even without the focus.
 
 The target must be a text field, or hold one. A PIN or amount keypad the app draws as buttons is not a field: typing on it fails, naming what was found, and nothing is typed. Press its keys instead (`app.press: "1"`, then `"2"`, …).
 

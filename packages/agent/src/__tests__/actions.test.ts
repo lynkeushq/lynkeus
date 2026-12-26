@@ -217,6 +217,23 @@ describe('waiting for an enabled control', () => {
     await expect(dispatch(handlers, 'waitFor', { target: { testId: 'balance' }, timeoutMs: 100 })).resolves.toBeDefined();
   });
 
+  it('an inert input counts as there, enabled too: a one-time-code field under its digit boxes takes no touches by design, and type fills it', async () => {
+    const otp = element({ kind: 'input', testId: 'otp-input', hidden: 'inert' });
+    const { backend } = fakeBackend([otp]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'otp-input' }, timeoutMs: 100 })).resolves.toBeDefined();
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'otp-input' }, enabled: true, timeoutMs: 100 })).resolves.toBeDefined();
+    await expect(dispatch(handlers, 'waitFor', { anyOf: [{ testId: 'otp-input' }], timeoutMs: 100 })).resolves.toMatchObject({
+      matched: { testId: 'otp-input' },
+    });
+  });
+
+  it('an inert input that cannot be edited is still not enabled', async () => {
+    const { backend } = fakeBackend([element({ kind: 'input', testId: 'otp-input', enabled: false, hidden: 'inert' })]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'otp-input' }, enabled: true, timeoutMs: 100 })).rejects.toThrow(/Timed out/);
+  });
+
   it('a gone wait for a route ends once that route is no longer the focused one, and runs out while it still is', async () => {
     const { backend } = fakeBackend([]);
     let path = ['Cash.Tabs', 'Error.Main'];

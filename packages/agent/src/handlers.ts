@@ -145,8 +145,10 @@ const describeTarget = (target: Target): string => JSON.stringify(target);
  * A wait for what can be touched is a wait to act on it: an inert one (under a view that takes no touches, on a pager
  * page that has not landed) is not there yet, as a press or a swipe would refuse it. That is anything but a text or an
  * image, which are read: a slider drawn by a gesture handler is a plain view, and a swipe on it is refused all the same.
+ * An input is typed into, and `type` fills an inert one without a touch: a one-time-code field kept under its digit
+ * boxes with `pointerEvents="none"` is inert by design, and is there as `app.see` finds it.
  */
-const actsOn = (element: Element): boolean => element.kind !== 'text' && element.kind !== 'image';
+const actsOn = (element: Element): boolean => element.kind !== 'text' && element.kind !== 'image' && element.kind !== 'input';
 
 /**
  * A target that was there while a press waited for it to hold still, and then was not: the list it is in kept
@@ -711,7 +713,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // not landed) reads as enabled but inert, and a swipe or press on it would be refused.
       const stateOk = (element: Element | undefined) =>
         element !== undefined &&
-        (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.hidden !== 'inert'))) &&
+        (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.kind === 'input' || element.hidden !== 'inert'))) &&
         (params.gone || params.enabled === false || !actsOn(element) || element.hidden !== 'inert');
       // A scroll wait is for a press: the target must be in the window and not under a bar or a sheet.
       const present = params.target ? stateOk(found) && !(params.scroll && (!inWindow(found!) || found!.covered)) : true;

@@ -17,6 +17,7 @@ import {
   argvFor,
   expandSteps,
   fetchFilm,
+  fieldHeldBy,
   hoistTarget,
   missingFixtures,
   newSince,
@@ -2700,6 +2701,116 @@ test('app.type does not wait on a field drawn under views of its own (inert), wh
   assert.equal(report.warnings, undefined);
 });
 
+test('app.type at a point types there at once: it does not look for a field the point cannot name', async () => {
+  const c = parseCase('---\nid: point\n---\nsteps:\n  - app.type: { text: "Lucia", target: "201,229" }\n', 'point.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  let finds = 0;
+  device.server.call = (async (method: string) => {
+    if (method === 'find') finds += 1;
+    return null;
+  }) as never;
+  (device as unknown as { type: () => Promise<unknown> }).type = async () => ({});
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.equal(finds, 0);
+  assert.ok((report.steps[0]?.phases?.target ?? 0) < 500, `target phase ${report.steps[0]?.phases?.target} ms`);
+});
+
+test('app.type on a device waits for a field still inert as its screen slides in, then types into it', async () => {
+  const c = parseCase('---\nid: otp\n---\nsteps:\n  - app.type: { text: "123456", target: "#otp-code-input" }\n', 'otp.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: [] };
+  let looks = 0;
+  let typedWhileInert = false;
+  // Inert for its first three looks, as a field on a screen that has not landed reads on a Simulator.
+  const input = () => ({
+    i: 2,
+    kind: 'input',
+    testId: 'otp-code-input',
+    enabled: true,
+    depth: 0,
+    frame: { x: 0, y: 90, w: 100, h: 40 },
+    ...(looks <= 3 ? { hidden: 'inert' } : {}),
+  });
+  const call = device.server.call.bind(device.server);
+  device.server.call = (async (method: string, params: never) => {
+    if (method === 'find') {
+      looks += 1;
+      return input();
+    }
+    if (method === 'type') {
+      if (looks <= 3) typedWhileInert = true;
+      return { typed: '123456' };
+    }
+    return call(method, params);
+  }) as never;
+  (device as unknown as { type: (p: never) => Promise<unknown> }).type = (p) => device.server.call('type', p);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.equal(typedWhileInert, false);
+  assert.ok(looks >= 4, `${looks} looks`);
+});
+
+test('app.type on a device fails once its wait runs out on a field that stayed inert and took no focus, naming it', async () => {
+  const c = parseCase('---\nid: otp\n---\nsteps:\n  - app.type: { text: "123456", target: "#otp-code-input", timeoutMs: 400 }\n', 'otp.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: [] };
+  let typed = false;
+  const input = { i: 2, kind: 'input', testId: 'otp-code-input', enabled: true, hidden: 'inert', depth: 0, frame: { x: 0, y: 90, w: 100, h: 40 } };
+  const call = device.server.call.bind(device.server);
+  device.server.call = (async (method: string, params: never) => {
+    if (method === 'find') return input;
+    if (method === 'type') typed = true;
+    return call(method, params);
+  }) as never;
+  (device as unknown as { type: (p: never) => Promise<unknown> }).type = (p) => device.server.call('type', p);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps[0]?.error ?? '', /#otp-code-input stayed inert \(a view over it takes no touches\) for 0\.4 s and never took the focus/);
+  assert.equal(typed, false);
+});
+
+test('a typed field takes keys once focused or uncovered; inert holds it on a device, and covered only while it moves', () => {
+  const field = { i: 2, kind: 'input', enabled: true, depth: 0, frame: { x: 0, y: 0, w: 10, h: 10 } } as Element;
+  const device = { native: true, moving: false };
+  const host = { native: false, moving: false };
+  assert.equal(fieldHeldBy(null, host), 'was never listed');
+  assert.equal(fieldHeldBy(field, device), undefined);
+  assert.equal(fieldHeldBy({ ...field, hidden: 'inert' }, host), undefined);
+  assert.equal(fieldHeldBy({ ...field, hidden: 'inert' }, device), 'stayed inert (a view over it takes no touches)');
+  assert.equal(fieldHeldBy({ ...field, hidden: 'inert', focused: true }, device), undefined);
+  assert.equal(fieldHeldBy({ ...field, kind: 'view', hidden: 'inert' }, host), 'stayed inert (a view over it takes no touches)');
+  assert.equal(fieldHeldBy({ ...field, kind: 'view', hidden: 'behind-modal' }, host), 'stayed hidden (behind-modal)');
+  assert.equal(fieldHeldBy({ ...field, covered: true }, device), undefined);
+  assert.match(fieldHeldBy({ ...field, covered: true }, { native: true, moving: true }) ?? '', /^stayed covered while it moved/);
+});
+
+test('app.press takes a point written as an object, on the step or as its target, and a dry run refuses a press with no target', async () => {
+  assert.deepEqual(hoistTarget('press', { x: 370, y: 437 }), { target: '370,437' });
+  assert.deepEqual(hoistTarget('press', { x: 370.4, y: 436.6, hold: 600 }), { hold: 600, target: '370,437' });
+  assert.deepEqual(hoistTarget('press', { target: { x: 370, y: 437 }, covered: true }), { target: '370,437', covered: true });
+  assert.deepEqual(hoistTarget('see', { x: 370, y: 437 }), { x: 370, y: 437 });
+  const c = parseCase(
+    '---\nid: point\n---\nsteps:\n  - app.press: { x: 370, y: 437 }\n  - app.press: { target: { x: 10, y: 20 } }\n  - app.press: { hold: 600 }\n',
+    'point.md',
+  );
+  const { base, calls } = fakeApp();
+  const dry = await runCase(c, { base, config, fixtures, dry: true, continue: true });
+  assert.deepEqual(
+    dry.steps.map((s) => s.error),
+    [undefined, undefined, 'app.press needs a target: "#testId", a text, or "x,y" for a point, or an object with target, testId, text, or x and y'],
+  );
+  const run = await runCase(parseCase('---\nid: point\n---\nsteps:\n  - app.press: { x: 370, y: 437 }\n', 'point.md'), { base, config, fixtures });
+  assert.equal(run.result, 'passed', run.steps[0]?.error);
+  assert.deepEqual(
+    calls.filter((x) => x.method === 'press').map((x) => [(x.params as { x: number }).x, (x.params as { y: number }).y]),
+    [[370, 437]],
+  );
+});
+
 test('a run that asked for frames says which steps the host left without one', async () => {
   const c = parseCase(
     '---\nid: gaps\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n',
@@ -2829,6 +2940,39 @@ test('a case keeps its mocks across app.relaunch: a new process is given them ag
   const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined });
   assert.equal(report.result, 'passed', JSON.stringify(report.steps));
   assert.deepEqual(added, ['/v1/api.json', '/v1/api.json']);
+});
+
+test("app.mock: clear drops the case's rules: none is added for a route named clear, and a relaunch is given none", async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const sent: string[] = [];
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; path?: string; sticky?: boolean }) => {
+      if (name === 'netmock' && params.action === 'add') sent.push(`add ${params.path}${params.sticky ? ' sticky' : ''}`);
+      if (name === 'netmock' && params.action === 'clear') sent.push('clear');
+      return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+    },
+  });
+  const relaunched: Record<string, string>[] = [];
+  const c = parseCase('---\nid: cleared\n---\nsteps:\n  - app.mock: "GET /v1/api.json"\n  - app.mock: clear\n  - app.relaunch\n', 'cleared.md');
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async (env?: Record<string, string>) => {
+      relaunched.push(env ?? {});
+    },
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  const added = sent.indexOf('add /v1/api.json sticky');
+  assert.ok(added >= 0, sent.join(', '));
+  assert.ok(sent.indexOf('clear', added) > added, sent.join(', '));
+  assert.deepEqual(
+    sent.filter((s) => s.startsWith('add')),
+    ['add /v1/api.json sticky'],
+  );
+  assert.equal(relaunched.length, 1);
+  assert.equal(relaunched[0]!.LYNKEUS_NET_MOCKS, undefined);
 });
 
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
