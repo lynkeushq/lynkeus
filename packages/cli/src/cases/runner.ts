@@ -1689,7 +1689,7 @@ class StayedDisabled extends Error {
     readonly seconds: string,
   ) {
     super(
-      `${named} stayed disabled for ${seconds} s: a touch on it does nothing, and nothing would be pressed. Do first what enables it, or give the step a longer timeoutMs`,
+      `${named} stayed disabled for ${seconds} s: a touch on it does nothing, and nothing would be pressed. Do first what enables it, or give the step a longer timeoutMs (to check that it is off: app.see with enabled: false)`,
     );
   }
 }
@@ -2742,7 +2742,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * the agent, whose wait runs out in no real time on a host with a virtual clock. One that keeps moving, or that
    * something covers for good (a slider under its own label), is swiped as it is.
    */
-  const landedForSwipe = async (d: Device, target: Target): Promise<Element | undefined> => {
+  const landedForSwipe = async (d: Device, target: Target, absentMs = SWIPE_ABSENT_MS): Promise<Element | undefined> => {
     const native = !!helloOf(d)?.native;
     const started = Date.now();
     let was: string | undefined;
@@ -2757,7 +2757,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (spent > SWIPE_MOVING_MS) return found;
         was = at;
       } else was = undefined;
-      if (spent > SWIPE_ABSENT_MS) return found;
+      if (spent > absentMs) return found;
       await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => undefined);
     }
   };
@@ -3017,6 +3017,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * Until the target is listed, in the window, clear of what covers it and enabled, and (by testId) still. A control
    * still disabled when the wait runs out fails the step: a touch on it does nothing, and the step would pass.
    */
+  /** Whether a disabled control sits inside one that is on: React Native hands the touch up to that one. */
+  const insideEnabled = async (d: Device, e: Element): Promise<boolean> => {
+    if (e.tag === undefined) return false;
+    const { elements } = await d.screen();
+    let at = elements.find((x) => x.tag === e.tag);
+    while (at?.parent !== undefined) {
+      const parent = at.parent;
+      at = elements.find((x) => x.i === parent);
+      if (at?.kind === 'button' && at.enabled) return true;
+    }
+    return false;
+  };
+
   const pressable = async (d: Device, target: Target, params: Record<string, unknown>): Promise<void> => {
     // A point is where the case asked to press, whatever covers it: there is nothing to find, scroll to or wait for.
     if ('x' in target) return;
@@ -3069,9 +3082,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const hard = given ?? started + 15_000;
     let was: string | undefined;
     const underKeyboard = async (e: Element) => e.kind !== 'input' && (await d.screen()).elements.some((x) => x.focused);
-    // A field reads as disabled when it is read-only (`editable={false}`), and such a field often sits inside a
-    // pressable that opens a picker: the touch reaches that, so it is pressed as before rather than failed.
-    const disabled = (e: Element | null) => !!e && !e.enabled && e.kind !== 'input';
+    // Only a button or a switch turns a touch away by being disabled. A read-only field (`editable={false}`) or a label
+    // with `disabled` often sits inside a pressable that opens a picker: the touch reaches that, so it is pressed.
+    const disabled = (e: Element | null) => !!e && !e.enabled && (e.kind === 'button' || e.kind === 'switch');
     while (Date.now() < hard && ('testId' in target || (seen as Element | null)?.covered || disabled(seen))) {
       const found = (await d.server.call('find', target)) as Element | null;
       seen = found;
@@ -3100,7 +3113,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         );
       }
     }
-    if (disabled(last)) {
+    if (last && disabled(last) && !(await insideEnabled(d, last))) {
       const named =
         'testId' in target ? `#${target.testId}` : 'text' in target ? JSON.stringify(target.text) : last?.testId ? `#${last.testId}` : `element ${last?.i}`;
       throw new StayedDisabled(named, ((Date.now() - started) / 1000).toFixed(1));
@@ -3439,7 +3452,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const swiped = name === 'swipe' && params ? targetIn(params) : undefined;
         const before = swipeScreen;
         swipeScreen = undefined;
-        const lookup = swiped && !('x' in swiped) ? await timed('target', () => landedForSwipe(d, swiped)) : undefined;
+        const lookup =
+          swiped && !('x' in swiped)
+            ? await timed('target', () => landedForSwipe(d, swiped, typeof params?.timeoutMs === 'number' ? params.timeoutMs : undefined))
+            : undefined;
         const { timeoutMs: _timeout, ...typed } = params ?? {};
         const act = () => timed('action', () => cli(argvFor(find(name)!, name === 'type' && params ? (typed as StepValue) : value, isKnownRoute)));
         await act();

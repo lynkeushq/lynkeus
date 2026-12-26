@@ -1700,6 +1700,22 @@ test('a swipe on a target waits for it to hold still and be uncovered, and one a
   assert.equal((await slidingSlider({ covered: 60_000 })).swipedAt.length, 1);
 });
 
+test('a swipe waits for a target that is not there as long as its timeoutMs says', async () => {
+  const { base } = fakeApp();
+  const device = (await base.device()) as unknown as { server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> } };
+  device.server.hello = { native: true, commands: ['clock'] };
+  const call = device.server.call;
+  const started = Date.now();
+  device.server.call = async (method, params) => {
+    if (method === 'find') return null;
+    return call(method, params);
+  };
+  const c = parseCase('---\nid: s\n---\nsteps:\n  - app.swipe: { target: "#nowhere", direction: right, timeoutMs: 200 }\n', 's.md');
+  await runCase(c, { base, config, fixtures });
+  const took = Date.now() - started;
+  assert.ok(took >= 200 && took < 3000, `took ${took} ms`);
+});
+
 test('a swipe whose target slid away under it and that did nothing is made once more; one that did anything is not', async () => {
   const missed = await slidingSlider({ slides: 200, late: true });
   assert.deepEqual(missed.swipedAt, [800, 600]);
@@ -2043,7 +2059,7 @@ test('a step that passes keeps no listing', async () => {
 });
 
 // A "Continue" button the app lists as disabled until `enabledAfter` ms have passed (never, when undefined).
-const disabledButton = async (enabledAfter?: number) => {
+const disabledButton = async (enabledAfter?: number, element: Record<string, unknown> = {}) => {
   const { base, calls } = fakeApp();
   const device = (await base.device()) as unknown as {
     server: { call: (method: string, params: { testId?: string; text?: string }) => Promise<unknown> };
@@ -2055,7 +2071,7 @@ const disabledButton = async (enabledAfter?: number) => {
   device.server.call = async (method, params) => {
     if (method !== 'find' || params.text !== 'Continue') return call(method, params);
     calls.push({ method, params });
-    return { i: 2, kind: 'button', text: 'Continue', enabled: enabled(), depth: 0, frame: { x: 0, y: 100, w: 200, h: 44 } };
+    return { i: 2, kind: 'button', text: 'Continue', enabled: enabled(), depth: 0, frame: { x: 0, y: 100, w: 200, h: 44 }, ...element };
   };
   // Whether the button was enabled when each press reached it.
   const pressedEnabled: boolean[] = [];
@@ -2076,6 +2092,32 @@ test('a press by text on a control that stays disabled fails after its wait, nam
   assert.match(report.steps[0]!.error!, /^"Continue" stayed disabled for 0\.\d s: a touch on it does nothing/);
   assert.ok(Date.now() - started >= 300, `waited ${Date.now() - started} ms`);
   assert.ok(!calls.some((call) => call.method === 'press'));
+});
+
+test('a press on a disabled label, or on a disabled control inside one that is on, goes through: the touch reaches what holds it', async () => {
+  const c = parseCase('---\nid: label\n---\nsteps:\n  - app.press: { text: "Continue", timeoutMs: 300 }\n', 'label.md');
+  const label = await disabledButton(undefined, { kind: 'text' });
+  const started = Date.now();
+  assert.equal((await runCase(c, { base: label.base, config, fixtures })).result, 'passed');
+  assert.ok(Date.now() - started < 300, `waited ${Date.now() - started} ms`);
+
+  const nested = async (outer: boolean) => {
+    const app = await disabledButton(undefined, { tag: 7 });
+    const device = (await app.base.device()) as unknown as { screen: () => Promise<{ elements: unknown[] }> };
+    const screen = device.screen;
+    const frame = { x: 0, y: 100, w: 200, h: 44 };
+    device.screen = async () => ({
+      ...(await screen()),
+      elements: [
+        { i: 0, tag: 5, kind: 'button', enabled: outer, depth: 0, frame },
+        { i: 1, tag: 6, kind: 'view', testId: 'row', enabled: true, depth: 1, parent: 0, frame },
+        { i: 2, tag: 7, kind: 'button', text: 'Continue', enabled: false, depth: 2, parent: 1, frame },
+      ],
+    });
+    return (await runCase(c, { base: app.base, config, fixtures })).steps[0]!.status;
+  };
+  assert.equal(await nested(true), 'passed');
+  assert.equal(await nested(false), 'failed');
 });
 
 test('a press by text waits for a disabled control to be enabled, then presses it', async () => {
