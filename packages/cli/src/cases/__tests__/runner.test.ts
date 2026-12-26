@@ -4278,7 +4278,7 @@ test('app.see, app.wait and app.press read the same row for a testID and a text'
     calls.push({ method, params });
     // As the app resolves it: a bare testID several rows carry is the last of them.
     const { testId, nth } = params as { testId?: string; nth?: number };
-    const twins = rows.filter((r) => r.testId === testId);
+    const twins = rows.filter((r) => 'testId' in r && r.testId === testId);
     return method === 'find' ? (twins.at(nth ?? -1) ?? rows[1]) : null;
   };
   const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
