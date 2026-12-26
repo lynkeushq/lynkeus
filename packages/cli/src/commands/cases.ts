@@ -73,6 +73,8 @@ import {
   declaredTargets,
   dumpHint,
   dumpLines,
+  dumpsKeptNote,
+  keepDumps,
   skippedEverywhere,
   skippedOn,
   onRetry,
@@ -827,6 +829,10 @@ const backendHosts = (apiUrl: string | undefined): string[] => {
  * One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on`
  * runs it beside others, and `as.turns` is the turns those runs share, so an exclusive case runs alone on every target.
  */
+/** Where the listings of `app.dump` are kept: with the run's own files when it was given a folder. */
+const dumpsDirOf = (ctx: Ctx): string =>
+  typeof ctx.flags.out === 'string' ? path.join(path.resolve(ctx.flags.out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps');
+
 const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {}): Promise<SuiteResult> => {
   const config = ctx.config.cases ?? {};
   const home = config.base ?? ctx.root;
@@ -1946,6 +1952,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Reasons said in full once in this process (an MCP session) are said in a line after, run after run. This answer's
   // own copy: what it says counts for the session only if it reaches the caller (a target of `on` is cut to a line).
   const saidWhy = new Set(saidThisSession());
+  const dumpsDir = dumpsDirOf(ctx);
   const summary = [
     ...reports.map((r) => {
       const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
@@ -1958,7 +1965,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
             : '') +
         (dry ? dryLines(r.id) : '') +
-        (r.dumps?.length ? `\n${dumpLines(r, '  ').join('\n')}` : '')
+        (r.dumps?.length ? `\n${dumpLines(r, '  ', as.target ? undefined : keepDumps(r, ranOn ?? 'app', dumpsDir)).join('\n')}` : '')
       );
     }),
     ...(warnedAgain.size
@@ -1972,6 +1979,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     // The deliberate failure (a check for text no screen has) was how authors printed a screen mid-case.
     ...(ctx.attached && !as.target && !dry ? [dumpHint(reports)].flatMap((h) => (h ? [`· ${h}`] : [])) : []),
+    ...(as.target ? [] : dumpsKeptNote(reports, dumpsDir)),
     ...notes,
     ...uploadedUnder,
   ].join('\n');
@@ -2424,7 +2432,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
-    dumpsDir: out ? path.join(path.resolve(out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps'),
+    dumpsDir: dumpsDirOf(ctx),
     progressFile: out ? path.join(path.resolve(out), PROGRESS_FILE) : path.join(ctx.root, '.lynkeus', `last-run.${PROGRESS_FILE}`),
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),

@@ -118,13 +118,33 @@ const screenRows = (report: CaseReport): string[] => {
   return [...shown, ...(left > 0 && rows.length > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
 };
 
-/** What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since. */
-export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    '): string[] =>
+/**
+ * What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since.
+ * `file`: where the listing is kept, named first since whoever shows a long answer may cut it.
+ */
+export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string): string[] =>
   (report.dumps ?? []).flatMap((d) => [
-    `${by}📋 app.dump at step ${d.step}/${d.of}:`,
+    `${by}📋 app.dump at step ${d.step}/${d.of}${file ? ` (kept in ${file})` : ''}:`,
     ...d.screen.split('\n').map((l) => `${by}  ${l}`),
     ...(d.requests?.length ? [`${by}  requests:`, ...d.requests.map((r) => `${by}    ${r}`)] : []),
   ]);
+
+/** Writes a case's dumps to `dir`, one file per case and target; the file, or undefined when there is nothing to keep or no way to. */
+export const keepDumps = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: string, dir: string | undefined): string | undefined => {
+  if (!dir || !report.dumps?.length) return undefined;
+  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
+    return file;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Said at the end of an answer that printed listings: the folder that has them whole. */
+export const dumpsKeptNote = (reports: Pick<CaseReport, 'dumps'>[], dir: string): string[] =>
+  reports.some((r) => r.dumps?.length) ? [`· each app.dump listing is kept whole in ${dir}`] : [];
 
 /**
  * `brief`: each `app.dump` of a case as one line, its listing written to `dir` (one file per case and target) for
@@ -135,15 +155,8 @@ export const briefDumpLine = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: st
   if (!dumps.length) return [];
   const steps = dumps.map((d) => d.step).join(', ');
   const head = `${by}📋 ${dumps.length === 1 ? 'app.dump' : `${dumps.length} app.dump`} at step${dumps.length === 1 ? '' : 's'} ${steps}/${dumps[0]!.of}`;
-  if (!dir) return [`${head}: left out by brief (a run without it prints the screen)`];
-  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
-  } catch {
-    return [`${head}: left out by brief (a run without it prints the screen)`];
-  }
-  return [`${head}: left out by brief, the screen is in ${file}`];
+  const file = keepDumps(report, lane, dir);
+  return [`${head}: left out by brief${file ? `, the screen is in ${file}` : ' (a run without it prints the screen)'}`];
 };
 
 let saidDumpHint = false;
@@ -514,7 +527,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
       }
-      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report)));
+      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report, '    ', keepDumps(report, lane.label, o.dumpsDir))));
     }
   if (warned.length)
     lines.push(
@@ -561,6 +574,13 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       results.length > 1
         ? "a failure's whole screen and requests: run that target again alone, or with verbose"
         : "a failure's whole screen and requests: run it again with verbose",
+    );
+  if (!o.brief && o.dumpsDir)
+    lines.push(
+      ...dumpsKeptNote(
+        results.flatMap(({ result }) => result.reports ?? []),
+        o.dumpsDir,
+      ),
     );
   const hint = dumpHint(results.flatMap(({ result }) => result.reports ?? []));
   if (hint) lines.push(hint);

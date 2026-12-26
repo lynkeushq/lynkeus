@@ -135,6 +135,7 @@
 
 ### Changed
 
+- Every `app.dump` listing is kept in a file (`dumps/` under `--out`, else `.lynkeus/dumps/`), in every run, and the answer names it beside the listing and once at the end; it was kept only with `--on` and `brief`, and lost when a client cut a long answer.
 - Notes of events a case `no longer sends` or `now also sends` leave out more of those that come and go by themselves: one that is new, stays a few passes and goes again (within five), and one that already comes and goes in three other cases on that target. They are in the line of events that come and go, as before.
 - `why` (and the reason under a failed case) quotes the body a refused request sent, beside what the server answered, when the run kept it: up to 300 characters, with the secrets the agent masks already masked.
 - `why` quotes what a refused request said. A 4xx whose body the run kept is quoted from its message fields (`message`, `error`, `errors`, `detail`, `title`…), else as the body up to 300 characters; without the body, from the error the app logged once it was answered (from its JSON on, not cut at 80 characters). Such a refusal comes before any guess, and an error logged after it is no longer read as a 2xx body of the wrong shape: a payout provider's sandbox error that a backend passed through as a 422 was blamed on the body shape of an earlier answer. A 5xx says what its body said too, and so do the refusals the target rules name.
