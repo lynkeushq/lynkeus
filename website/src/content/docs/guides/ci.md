@@ -33,7 +33,7 @@ Whatever the host, a job that runs cases needs five things.
 4. **A backend to talk to.** The app under test makes real requests. Run the backend the job tests, with its database and cache, seeded for tests. No shared environment is needed, and no production data is involved.
 5. **A fixtures command, if your cases use fixtures.** It is started by `case run` from `cases.fixtures` in `lynkeus.config.json`, so it must be runnable in the job. See [Fixtures](/guides/fixtures/).
 
-The job's result is the exit code of `case run`: 0 when no case failed, 1 otherwise. A case that cannot run on the chosen host is reported as `unsupported` and does not fail the job.
+The job's result is the exit code of `case run`: 0 when no case failed, 1 otherwise. A case that cannot run on the chosen host is reported as `unsupported` and does not fail the job, and neither does a case marked as a [known bug](/reference/case-format/#a-known-bug) while it fails.
 
 ## Choose a host
 

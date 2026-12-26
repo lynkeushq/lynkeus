@@ -43,6 +43,7 @@ import { parseFor } from '../registry.js';
 import { coverName, isLocal } from '../knowledge/why.js';
 import { execute, laneLabel, markLogs, noteCaseEnd, notePrinted, onPhone, platformOf, scopeWhy, targetOf, unreachable, whyFor } from '../runtime.js';
 import * as screens from '../knowledge/screens.js';
+import { knownBugProblem } from './knownBug.js';
 import { type Expected, isRoute, parseTarget, routeOf, scopedTarget } from '../targets.js';
 import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
@@ -211,6 +212,8 @@ export type CaseReport = {
   version?: string;
   /** `unsupported`: a step could not be done on this host, so the case proved nothing here; it did not fail. */
   result: 'passed' | 'failed' | 'unsupported';
+  /** The reason of a case marked as a known bug, when this run speaks of it (`knownBugOf`). */
+  knownBug?: string;
   ms: number;
   steps: StepReport[];
   /**
@@ -1607,8 +1610,9 @@ const aliasProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, config: Ca
  * What a case has that no run of it could get past, found before any host starts: a step Lynkeus has not, a key a
  * step does not read, a condition it does not know, an alias no step creates. One line per problem, each with where.
  */
-export const shapeProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, config: CasesConfig): string[] => {
-  const problems: string[] = [];
+export const shapeProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'> & Partial<Pick<Case, 'meta'>>, config: CasesConfig): string[] => {
+  const marked = knownBugProblem(c.meta ?? {});
+  const problems: string[] = marked ? [marked] : [];
   const sections = [
     ['setup', c.setup],
     ['steps', c.steps],

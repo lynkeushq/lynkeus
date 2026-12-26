@@ -48,12 +48,30 @@ The file must start with `---` on its first line. A file without frontmatter is 
 | `why` | string | none | What breaks for people if it fails. Shown in a report. Since 0.5.0. |
 | `given` | string | none | What is true when it starts: who the user is, what is installed. Shown in a report. Since 0.5.0. |
 | `ticket` | string | none | The ticket the case covers. Shown in a report. Since 0.5.0. |
+| `knownBug` | string | none | Why the case fails today, for a bug in the app that is not fixed yet. See [A known bug](#a-known-bug). |
 | `matrix` | object of lists | none | Inputs to run the case over. See [Matrix](#matrix). |
 | `exclusive` | boolean | `false` | `true` runs the case with no other case at the same time under `case run --jobs`: it waits for the cases in flight to end, and no other starts until it has ended. For a case that changes state every case shares, such as a global feature flag. Its setup is never made ahead. |
 | `launch` | object | the run's | The case's own clock, for a case that depends on the time of day. `{ time: "12:00" }` starts the app's clock at that time on the date the case starts, in UTC unless the time ends in an offset (`"09:30-03:00"`); `{ epoch: "2026-03-01T09:00:00Z" }` starts it at that instant, date included. Every other case keeps the run's clock (`launch.epoch`, `--epoch`). See [A case's own clock](#a-cases-own-clock). |
 | `targets` | list of strings | `cases.targets` | Where this case must pass, replacing the project's list for this case: `[ios, android]` for a case that needs a feature only a device has. Same names as `cases.targets`. `case run --on targets` and `lynkeus ci` read it, and so does a run on one host (`--host`, or a `--host-command` that starts headless or FastSim hosts, with or without `--jobs`): a case that leaves that host out is skipped and said. |
 
 Other keys are allowed and ignored by the runner.
+
+### A known bug
+
+A case that checks the right behavior fails for as long as the app has the bug. Mark it with the reason, and it stops turning every run red without being skipped:
+
+```yaml
+---
+id: transfer-total
+knownBug: "the total leaves out the fee, #123"
+---
+```
+
+- While it fails, the run lists it apart as a known bug (`🐞`), with its evidence, and it does not change the exit code. It is not tried a second time.
+- Once it passes, the run fails and says to remove `knownBug`, so the case goes back to guarding the behavior.
+- A failure that says nothing about the bug is an ordinary failure: one in `setup`, a host that exits, a fixtures command that does not answer, no app attached.
+
+The reason must be a text that is not empty: anything else is refused before the run starts, and by `--dry-run`. In `cases.jsonl` the case keeps its real `result` and carries `knownBug`; `totals.knownBugs` in `run.json` counts them, and `totals.failed` does not.
 
 ### A case's own clock
 

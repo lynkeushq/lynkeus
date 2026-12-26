@@ -61,6 +61,7 @@ setup's changes as it starts.
 | \`why\` | optional | what breaks for people if it fails |
 | \`given\` | optional | what is true when it starts |
 | \`ticket\` | optional | the ticket it covers |
+| \`knownBug\` | optional | why the case fails today, for a bug in the app nobody has fixed yet: while it fails the run stays green and lists it apart; once it passes the run fails until the key is removed |
 | \`exclusive\` | optional | \`true\`: under \`case run --jobs\` it runs with no other case at once, for a case that changes state every case shares (a global flag) |
 | \`launch\` | optional | the case's own clock: \`{ time: "12:00" }\` (today's date, UTC unless the time ends in an offset) or \`{ epoch: "<instant>" }\`, for a case that depends on the time of day; FastSim and headless apply it, a device keeps its own clock and the case warns |
 | \`targets\` | optional | where this case must pass, replacing the project's \`cases.targets\` (\`[ios, android]\` for a device-only feature); \`case run --on targets\` checks them |

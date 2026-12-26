@@ -55,6 +55,7 @@ import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
+import { knownBugOf, knownBugProblem, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
 import { keepSeen, pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
@@ -367,13 +368,19 @@ const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mo
 export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: boolean; saidWhy?: Set<string>; noise?: readonly string[] } = {}): string => {
   const counts = { passed: 0, failed: 0, skipped: 0, unsupported: 0 };
   for (const s of report.steps) counts[s.status] += 1;
-  const headline = { passed: '✅ PASSED', failed: '❌ FAILED', unsupported: '🚫 NOT ON THIS HOST' }[report.result];
+  const headline = {
+    passed: '✅ PASSED',
+    failed: report.knownBug ? '❌ PASSES NOW' : '❌ FAILED',
+    unsupported: '🚫 NOT ON THIS HOST',
+    knownBug: '🐞 KNOWN BUG',
+  }[outcomeOf(report)];
   const lines =
     o.headline === false
       ? []
       : [
           `${headline}  ✅ ${counts.passed}${counts.failed ? `  ❌ ${counts.failed}` : ''}${counts.unsupported ? `  🚫 ${counts.unsupported}` : ''}${counts.skipped ? `  ⏭️ ${counts.skipped}` : ''}  — ${(report.ms / 1000).toFixed(1)}s`,
         ];
+  if (report.knownBug && o.headline !== false) lines.push(report.result === 'passed' ? markOutOfDate(report.knownBug) : `known bug: ${report.knownBug}`);
   // The step's own error first: the evidence after it is read from the app, and may say nothing about it.
   for (const [i, s] of report.steps.entries())
     if (s.status === 'failed' || s.status === 'unsupported') {
@@ -843,6 +850,13 @@ export const keptHostsNote = (failed: string[], ran: number): string[] =>
         `⚠ run again with --fresh-hosts (fresh_hosts over MCP), a host for each case, to rule out state left by another case: ${failed.length} of ${ran} case${ran === 1 ? '' : 's'} failed on a headless host another case ran on first. It is reset between cases, but what the app keeps in module scope (a store, a cache, a flag set at import) carries over. Failed there: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`,
       ];
 
+// A known bug in a run's summary: its reason, and where it shows today.
+const knownBugLine = (r: CaseReport): string => {
+  const at = r.steps.findIndex((s) => s.status === 'failed');
+  const step = r.steps[at];
+  return `known bug: ${r.knownBug}${step ? ` (failed at step ${at + 1}/${r.steps.length} ${step.step}: ${(step.error ?? 'no error given').split('\n')[0]!.slice(0, 160)})` : ''}`;
+};
+
 /** Where the listings of `app.dump` are kept: with the run's own files when it was given a folder. */
 const dumpsDirOf = (ctx: Ctx): string =>
   typeof ctx.flags.out === 'string' ? path.join(path.resolve(ctx.flags.out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps');
@@ -872,6 +886,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   if (shared) return { text: shared, code: 2 };
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
   if (clockProblem) return { text: clockProblem, code: 2 };
+  const badMarks = read.flatMap((c) => {
+    const problem = knownBugProblem(c.meta);
+    return problem ? [`${path.relative(ctx.root, c.file)}: ${problem}`] : [];
+  });
+  if (badMarks.length) return { text: badMarks.join('\n'), code: 2 };
   const cases = read.filter((c) => {
     const skip = target && skippedOn(c.meta, target);
     if (skip) {
@@ -1652,6 +1671,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                     why: [report.evidence?.why, `  • during this case the host ${lost}`].filter(Boolean).join('\n'),
                   };
                 }
+                const marked = dry ? undefined : knownBugOf(c, report);
+                if (marked) report.knownBug = marked;
                 // A failing case is kept too, with the step it failed at: coverage counts only what it reached before it.
                 const failedAt = report.result === 'failed' ? report.steps.findIndex((s) => s.status === 'failed') : -1;
                 const answered = (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined;
@@ -1691,7 +1712,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             let { report, startedAt, hello }: { report: SuiteReport; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } =
               firstTry;
             seen ??= hello;
-            const retry = report.result === 'failed' && !ctx.flags.once && !dry;
+            // A known bug is expected to fail: a second try would only take longer to say so.
+            const retry = report.result === 'failed' && !report.knownBug && !ctx.flags.once && !dry;
             emit({
               type: 'case-end',
               at: now(),
@@ -1699,6 +1721,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               job: index,
               attempt: 1,
               result: report.result,
+              ...(report.knownBug ? { knownBug: report.knownBug } : {}),
               ms: report.ms,
               ...(retry ? { retrying: true } : {}),
             });
@@ -1724,7 +1747,16 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               report = { ...again.report, retried: true, version, ...(firstTry ? { firstTry } : {}) };
               if (edited && report.result === 'failed') report.diagnosis = [edited, ...(report.diagnosis ?? [])];
               startedAt = again.startedAt;
-              emit({ type: 'case-end', at: now(), id: c.id, job: index, attempt: 2, result: report.result, ms: report.ms });
+              emit({
+                type: 'case-end',
+                at: now(),
+                id: c.id,
+                job: index,
+                attempt: 2,
+                result: report.result,
+                ...(report.knownBug ? { knownBug: report.knownBug } : {}),
+                ms: report.ms,
+              });
               log(describe(report, { verbose }));
               compare(report, 2);
               const second = out?.add(c, { report, attempt: 2, startedAt });
@@ -1735,7 +1767,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             }
             if (jobs > 1) ctx.err(lines.join('\n'));
             // A case whose app never attached did not run: its failure says nothing about the case.
-            if (hello)
+            // Nor is a known bug that fails news of whether it is flaky.
+            if (hello && outcomeOf(report) !== 'knownBug')
               ledger?.note(report, new Date(), version, {
                 where: whereOf(hello),
                 app: stamp,
@@ -1805,7 +1838,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     settle();
   }
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : undefined;
-  const count = (result: CaseReport['result']) => reports.filter((r) => r.result === result).length;
+  const count = (outcome: Outcome) => reports.filter((r) => outcomeOf(r) === outcome).length;
   const unsupported = count('unsupported');
   // A stopped run's report is finished with what ran; one that was to be uploaded at the end is not.
   const runDir = out ? path.resolve(ctx.flags.out as string) : '';
@@ -1831,6 +1864,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     passed: count('passed'),
     failed: count('failed'),
     unsupported,
+    ...(count('knownBug') ? { knownBugs: count('knownBug') } : {}),
     ms: state.status().elapsedMs,
     ...(uploaded?.url ? { report: uploaded.url } : {}),
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
@@ -1978,9 +2012,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     ...reports.map((r) => {
       const warned = ctx.attached && r.result !== 'passed' ? [] : ownWarnings(r);
       return (
-        `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫' }[r.result]} ${r.id}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
+        `${dry ? (r.result === 'passed' ? '·' : '✗') : { passed: '✅', failed: '❌', unsupported: '🚫', knownBug: '🐞' }[outcomeOf(r)]} ${r.id}${r.knownBug ? ` — ${r.result === 'passed' ? markOutOfDate(r.knownBug) : knownBugLine(r)}` : ''}${r.retried && r.result === 'passed' ? `  ⚠ passed on retry${r.firstTry ? ` (${r.firstTry})` : ''}` : ''}` +
         // In a session or over MCP the caller reads this answer and nothing else: a case that did not pass brings its steps.
-        (ctx.attached && r.result !== 'passed'
+        (ctx.attached && r.result !== 'passed' && (verbose || !r.knownBug)
           ? `\n${describe(r, { verbose, headline: false, saidWhy, noise: config.knownNoise })}`
           : warned.length
             ? `\n${warned.map((w) => `  ⚠ ${w}`).join('\n')}`
@@ -1998,7 +2032,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     ...left,
     dry
       ? `${reports.length} case${reports.length === 1 ? '' : 's'} parsed, nothing run${count('failed') ? `; ${count('failed')} cannot run as written` : ''}`
-      : `${count('passed')}/${reports.length} passed${onRetry(reports)}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
+      : `${count('passed')}/${reports.length} passed${onRetry(reports)}${knownBugsNote(count('knownBug'))}${unsupported ? `, ${unsupported} cannot run on this host` : ''}${left.length ? `, ${left.length} skipped` : ''}${uploaded ? (uploaded.url ? ` · report: ${uploaded.url}` : ' · ⚠ report not uploaded') : ''}`,
     // The deliberate failure (a check for text no screen has) was how authors printed a screen mid-case.
     ...(ctx.attached && !as.target && !dry ? [dumpHint(reports)].flatMap((h) => (h ? [`· ${h}`] : [])) : []),
     ...(as.target ? [] : dumpsKeptNote(reports, dumpsDir)),

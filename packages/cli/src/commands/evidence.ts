@@ -23,6 +23,7 @@ import {
   NO_FILM,
   SHORT_FILM,
 } from '../cases/runner.js';
+import { outcomeOf } from '../cases/knownBug.js';
 import { type SuiteReport, targetSlug, type TargetName } from '../cases/onTargets.js';
 import type { RunCase } from 'lynkeus-protocol';
 import { define } from '../registry.js';
@@ -226,7 +227,12 @@ export const caseResults = (runs: TargetRun[]): string[] => {
       return c ? [{ label: r.label, c }] : [];
     });
     // A pass on the second attempt is not a clean pass: the first try failed, and said so.
-    const marks = on.map(({ label, c }) => `${label} ${MARK[c.result]}${c.result === 'passed' && c.retried ? ' (2nd attempt)' : ''}`).join(' · ');
+    const marks = on
+      .map(
+        ({ label, c }) =>
+          `${label} ${outcomeOf(c) === 'knownBug' ? '🐞 known bug' : c.knownBug ? '❌ passes now, remove knownBug' : MARK[c.result]}${c.result === 'passed' && c.retried ? ' (2nd attempt)' : ''}`,
+      )
+      .join(' · ');
     const retried = on.find(({ c }) => c.result === 'passed' && c.firstTry);
     const failed = on.find(({ c }) => c.result === 'failed');
     const at = failed ? failed.c.steps.findIndex((s) => s.status === 'failed') : -1;

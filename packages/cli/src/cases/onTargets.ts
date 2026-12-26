@@ -12,6 +12,7 @@ import type { FlagValues } from '../args.js';
 import type { Base, Ctx, Result } from '../registry.js';
 import type { ProgressEvent } from './progress.js';
 import { writeLastRun } from './progress.js';
+import { knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from './knownBug.js';
 import type { CaseReport } from './runner.js';
 import { screenGist } from './screenGist.js';
 
@@ -230,6 +231,7 @@ export const budgetAdvice = (left: string[]): string =>
     ? `not run: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}; run them in another call (name their files), or give budget more seconds`
     : 'every case ran; give budget more seconds if its last one was cut short';
 
+const MARK_KNOWN = '🐞';
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 // From this many cases failing alike on a target, they are said on one line.
 const GROUP_FAILED = 3;
@@ -277,7 +279,9 @@ export const onRetry = (reports: SuiteReport[]): string => {
 
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
-  const head = `${MARK[report.result]} ${label}  ${report.id}`;
+  const outcome = outcomeOf(report);
+  const head = `${outcome === 'knownBug' ? MARK_KNOWN : MARK[outcome]} ${label}  ${report.id}`;
+  if (report.knownBug && outcome === 'failed') return `${head} — ${markOutOfDate(report.knownBug)}`;
   if (report.result === 'passed') return `${head}${report.retried ? `  ⚠ passed on retry${report.firstTry ? ` (${report.firstTry})` : ''}` : ''}`;
   const at = report.steps.findIndex((s) => s.status === report.result);
   const step = report.steps[at];
@@ -286,7 +290,8 @@ export const caseLine = (report: SuiteReport, label: string): string => {
   const why = report.result === 'unsupported' ? 'not on this host' : (step?.error?.split('\n')[0] ?? report.diagnosis?.[0] ?? 'failed, with no error given');
   const where = step ? `step ${at + 1}/${report.steps.length} ${clip(step.step, STEP_CHARS)}: ` : '';
   // An error's first line can carry its whole advice (a navigation error is 500 characters); the line keeps its start.
-  return `${head} — ${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
+  const known = outcome === 'knownBug' ? `known bug (${clip(report.knownBug!, STEP_CHARS)}): ` : '';
+  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
 };
 
 const indent = (text: string, by: string) =>
@@ -471,7 +476,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   for (const c of o.cases)
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
-      if (report?.result !== 'failed') continue;
+      if (report?.result !== 'failed' || report.knownBug) continue;
       const line = caseLine(report, lane.label.padEnd(width));
       const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
       failedAlike.set(key, [...(failedAlike.get(key) ?? []), report.id]);
@@ -493,7 +498,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       }
       const line = caseLine(report, lane.label.padEnd(width));
       const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
-      const alike = report.result === 'failed' ? (failedAlike.get(key) ?? []) : [];
+      const alike = report.result === 'failed' && !report.knownBug ? (failedAlike.get(key) ?? []) : [];
       if (alike.length >= GROUP_FAILED) {
         if (grouped.has(key)) continue;
         grouped.add(key);
@@ -527,7 +532,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         continue;
       }
       lines.push(line);
-      if (o.brief && report.result === 'passed' && !report.retried) {
+      if (outcomeOf(report) === 'knownBug' && !o.verbose) {
+        // Expected: its line says it all.
+      } else if (o.brief && report.result === 'passed' && !report.retried) {
         lines.push(...telling.filter((w) => UNDONE.test(w)).map((w) => `    ⚠ ${w}`));
         if (telling.some((w) => !UNDONE.test(w))) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
       } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
@@ -565,12 +572,12 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     if (notes.length === 1) lines.push(`${lane.label}: ${notes[0]}`);
     else if (notes.length > 1) lines.push(`${lane.label}:`, ...notes.map((n) => `  ${n}`));
   }
-  const count = (reports: SuiteReport[] | undefined, result: CaseReport['result']) => (reports ?? []).filter((r) => r.result === result).length;
+  const count = (reports: SuiteReport[] | undefined, outcome: Outcome) => (reports ?? []).filter((r) => outcomeOf(r) === outcome).length;
   lines.push(
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${knownBugsNote(count(result.reports, 'knownBug'))}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),
@@ -578,7 +585,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   );
   if (incomplete) lines.push(incomplete);
   const failed = results.some(({ result }) => (result.code ?? 0) !== 0 || !result.reports) || incomplete !== undefined;
-  if (failed && !o.verbose && results.some(({ result }) => count(result.reports, 'failed') > 0))
+  if (failed && !o.verbose && results.some(({ result }) => result.reports?.some((r) => r.result === 'failed' && !r.knownBug)))
     lines.push(
       results.length > 1
         ? "a failure's whole screen and requests: run that target again alone, or with verbose"
@@ -595,6 +602,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   if (hint) lines.push(hint);
 
   // `case stop` in this process stops each target's run itself, not this one.
+  const known = results.reduce((n, { result }) => n + count(result.reports, 'knownBug'), 0);
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : results.some(({ result }) => result.code === 130) ? 'stopped with case stop' : undefined;
   emit({
     type: 'run-end',
@@ -602,6 +610,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     passed: results.reduce((n, { result }) => n + count(result.reports, 'passed'), 0),
     failed: results.reduce((n, { result }) => n + count(result.reports, 'failed'), 0),
     unsupported: results.reduce((n, { result }) => n + count(result.reports, 'unsupported'), 0),
+    ...(known ? { knownBugs: known } : {}),
     ms: Date.now() - startedAt,
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });

@@ -155,6 +155,19 @@ ahead (`--ahead`), since that may be what changes the shared state.
 exclusive: true
 ```
 
+A case that fails because of a bug in the app nobody has fixed yet says why in
+its frontmatter:
+
+```yaml
+knownBug: "the total leaves out the fee, #123"
+```
+
+It still runs, once. While it fails, the run lists it apart (`🐞`) with its
+evidence and does not fail because of it; when it passes, the run fails and says
+to remove the key. A failure before the case reaches the bug (its `setup`) or of
+what the run stands on (a host, the fixtures command, no app attached) is an
+ordinary failure. An empty reason is refused before the run and by `--dry-run`.
+
 A case that depends on the time of day (a service the app offers only in some
 hours, by the device's clock) sets its own clock in its frontmatter, and every
 other case keeps the run's:

@@ -3,6 +3,7 @@
  * what lynkeus-protocol's run.ts describes (run.json and cases.jsonl), so it shows any engine's run, and links the
  * frames and films by their paths in the folder (or carries them inside with `embed`).
  */
+import { markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
 import { describeEventChanges } from '../knowledge/eventChanges.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -164,10 +165,13 @@ const caseSection = (dir: string, attempts: RunCase[], embed: { frames: boolean;
     })
     .join('\n');
   const earlier = attempts.slice(0, -1);
-  return `<section class="case ${esc(c.result)}" id="${id}" data-result="${esc(c.result)}">
-<h2><span class="badge ${esc(c.result)}">${esc(c.result)}</span> ${esc(c.title ?? c.id)}</h2>
+  const outcome = outcomeOf(c);
+  const badge = outcome === 'knownBug' ? 'known bug' : c.knownBug ? 'passes now' : c.result;
+  return `<section class="case ${esc(outcome)}" id="${id}" data-result="${esc(outcome)}">
+<h2><span class="badge ${esc(outcome)}">${esc(badge)}</span> ${esc(c.title ?? c.id)}</h2>
 <p class="meta"><code>${esc(c.id)}</code> · ${esc(c.file)} · ${seconds(c.ms)}${c.attempt > 1 ? ` · attempt ${c.attempt}` : ''}${earlier.length ? ` · earlier: ${earlier.map((a) => `attempt ${a.attempt} ${esc(a.result)}`).join(', ')}` : ''}</p>
 ${about ? `<dl class="about">${(['description', 'why', 'given', 'expected', 'ticket'] as const).map((k) => (about[k] ? `<dt>${k}</dt><dd>${esc(about[k])}</dd>` : '')).join('')}</dl>` : ''}
+${c.knownBug ? `<p class="known">${esc(c.result === 'passed' ? markOutOfDate(c.knownBug) : `Known bug: ${c.knownBug}`)}</p>` : ''}
 ${c.diagnosis?.length ? `<div class="diag"><b>Why it failed</b><ul>${c.diagnosis.map((d) => `<li>${esc(d)}</li>`).join('')}</ul></div>` : ''}
 ${c.evidence?.why ? `<div class="diag"><b>Evidence</b><pre>${esc(c.evidence.why)}</pre></div>` : ''}
 ${c.evidence?.screen ? `<details class="more"><summary>screen at the failure</summary><pre>${esc(c.evidence.screen)}</pre></details>` : ''}
@@ -193,7 +197,7 @@ pre{background:var(--code);padding:8px;border-radius:6px;overflow:auto;white-spa
 .summary button[aria-pressed=true]{border-color:var(--fg)}
 .toc{columns:2 280px;padding-left:18px}.toc a{color:inherit}
 .case{border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0;background:var(--card)}
-.badge{font-size:12px;border-radius:4px;padding:1px 6px;color:#fff;vertical-align:2px}.badge.passed{background:var(--ok)}.badge.failed{background:var(--bad)}.badge.unsupported{background:var(--warn)}
+.badge{font-size:12px;border-radius:4px;padding:1px 6px;color:#fff;vertical-align:2px}.badge.passed{background:var(--ok)}.badge.failed{background:var(--bad)}.badge.unsupported,.badge.knownBug{background:var(--warn)}.known{margin:8px 0;border-left:3px solid var(--warn);padding:4px 10px}
 .about{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0}.about dt{color:var(--muted)}.about dd{margin:0}
 .diag{border-left:3px solid var(--bad);padding:4px 10px;margin:8px 0}.diag ul{margin:4px 0;padding-left:18px}
 .film{position:relative;width:max-content;max-width:100%;margin:8px 0}.film video{display:block;max-width:100%;max-height:480px;border-radius:8px;background:var(--line)}.film.loading::after{content:'Loading the film…';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
@@ -243,8 +247,8 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
   for (const c of run.cases) byId.set(c.id, [...(byId.get(c.id) ?? []), c]);
   const groups = [...byId.values()];
   const last = groups.map((g) => g.at(-1)!);
-  const count = (r: RunCase['result']) => last.filter((c) => c.result === r).length;
-  const totals = { passed: count('passed'), failed: count('failed'), unsupported: count('unsupported') };
+  const count = (r: Outcome) => last.filter((c) => outcomeOf(c) === r).length;
+  const totals = { passed: count('passed'), failed: count('failed'), unsupported: count('unsupported'), knownBug: count('knownBug') };
   const git = manifest.git;
   const commit = git?.commit
     ? git.remote && git.pushed?.commit
@@ -290,10 +294,11 @@ export const renderRunReport = (dir: string, run: RunRead, o: { project?: string
 <button data-show="passed" aria-pressed="false">passed ${totals.passed}</button>
 <button data-show="failed" aria-pressed="false">failed ${totals.failed}</button>
 ${totals.unsupported ? `<button data-show="unsupported" aria-pressed="false">cannot run here ${totals.unsupported}</button>` : ''}
+${totals.knownBug ? `<button data-show="knownBug" aria-pressed="false">known bugs ${totals.knownBug}</button>` : ''}
 </div>
 ${events}
 ${native}
-<ul class="toc">${last.map((c, i) => `<li><a href="#case-${i}">${status(c.result)} ${esc(c.title ?? c.id)}</a></li>`).join('')}</ul>
+<ul class="toc">${last.map((c, i) => `<li><a href="#case-${i}">${outcomeOf(c) === 'knownBug' ? '🐞' : status(outcomeOf(c))} ${esc(c.title ?? c.id)}</a></li>`).join('')}</ul>
 ${((carried) => groups.map((g, i) => caseSection(dir, g, { frames: !!o.embed || !!o.embedFilm, film: !!o.embedFilm }, i, carried)).join('\n'))(new Map<string, string>())}
 <dialog><img alt=""></dialog>
 </main><script>${SCRIPT}</script></body></html>
