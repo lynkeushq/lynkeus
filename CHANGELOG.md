@@ -34,6 +34,7 @@
 
 ### Added
 
+- A failed case that mocks a route says when a WebSocket brought the app messages naming the same data (`cashback_campaigns`), which can undo the mocked answer, with the `app.mock: { socket, message, drop }` that keeps them out. It needs the lynkeus-agent of this version.
 - `cases.nativeMocks` answers native methods in callback style: `result` calls the app's callback with `(null, result)`, and `callback: [...]` with exactly those arguments. A run names each callback that nothing answered (FastSim needs a kit with `callback-mocks`).
 - A case can be marked as a known bug of the app: `knownBug: { reason, fails }` in its frontmatter, `fails` being the step, or part of the error, it fails with. It runs once; while it fails there, the run lists it apart (`🐞`, in the output, `report.html`, the CI summary and the pull request comment) and stays green; when it passes, the run fails and says to remove the mark. A failure anywhere else, the setup, the host and the fixtures command included, is an ordinary failure that says it is not the known bug, so the mark hides no new one; with a reason alone the failure counts too, and the run gives the line to write. `run.json` counts them in `totals.knownBugs`, `cases.jsonl` carries the reason, and a mark without a reason is refused before the run and by `--dry-run`.
 - `lynkeus crawl --read-only` (`read_only` over MCP) answers every POST, PUT, PATCH and DELETE with a 403 before it leaves the app, so no press changes the user or the backend; `crawl.login` still signs in.
@@ -205,6 +206,7 @@
 
 ### Fixed
 
+- `why` with `run` explains the failure that is not a known bug when the case failed on several targets.
 - `case coverage` names the macro that already says the steps several cases open with when it takes the alias as a parameter, and how to call it (`- app.login: { as: p.user }`). It proposed a new macro with the same steps.
 - A fixture step or an `assert` that names an alias under a parameter `cases.refs` does not map (`user: u` with no `refs`) fails with the line to add. It was sent as the text "u", and a server that ignored it acted on another case's user.
 - A FastSim bundle made by another version of FastSim than the one that runs it is bundled again first, and the run says so. Such a bundle carries the native modules of the FastSim that made it, and the app could crash as it started.

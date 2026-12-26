@@ -30,6 +30,10 @@ const CLOSED = 3;
 
 let rules: SocketRule[] = [];
 let held: HeldMessage[] = [];
+// Words of the routes a case mocks (`cashback_campaigns`), and the messages the app read that name one: a push that
+// brings what a mocked answer left out undoes it, and nothing over HTTP shows it.
+let watched = new Map<string, RegExp>();
+let named: { word: string; socket: string; messages: number }[] = [];
 const own = new WeakSet<object>();
 const wrapped = new WeakSet<object>();
 
@@ -42,10 +46,25 @@ const fits = (pattern: string, text: string) => (pattern.startsWith('^') ? new R
 const names = (rule: Pick<SocketRule, 'socket' | 'message'>, url: string, text: string | undefined) =>
   fits(rule.socket, url) && (rule.message === undefined || (text !== undefined && fits(rule.message, text)));
 
+const noteNamed = (url: string, text: string | undefined): void => {
+  if (text === undefined) return;
+  for (const [word, pattern] of watched) {
+    if (!pattern.test(text)) continue;
+    const socket = url.replace(/^\w+:\/\/[^/]*/, '').split('?')[0] || url;
+    const seen = named.find((n) => n.word === word && n.socket === socket);
+    if (seen) seen.messages += 1;
+    else named.push({ word, socket, messages: 1 });
+  }
+};
+
 /** Takes a message from the app or changes it; `deliver` gives it the text to read, or the message as it came. */
-const receive = (socket: AnySocket, text: string | undefined, deliver: (changed?: string) => boolean): boolean => {
-  if (rules.length === 0 || own.has(socket)) return deliver();
+const receive = (socket: AnySocket, text: string | undefined, hand: (changed?: string) => boolean): boolean => {
+  if ((rules.length === 0 && watched.size === 0) || own.has(socket)) return hand();
   const url = socket.url ?? '';
+  const deliver = (changed?: string): boolean => {
+    noteNamed(url, changed ?? text);
+    return hand(changed);
+  };
   for (const rule of rules) if (fits(rule.socket, url)) rule.arrived += 1;
   const ruleFor = (hold: boolean) => rules.find((r) => (r.does === 'hold') === hold && (r.times === undefined || r.hits < r.times) && names(r, url, text));
   const settle = (): boolean => {
@@ -148,16 +167,22 @@ export const installSocketmock = (): void => {
         });
         return { sockets: rules.length };
       }
+      case 'watch':
+        installOnGlobal();
+        for (const word of (p as { words?: string[] }).words ?? []) watched.set(word, new RegExp(`(?<![\\w-])${word.replace(/[^\w-]/g, '')}(?![\\w-])`));
+        return { watched: watched.size };
       case 'release':
         return { released: release(p.socket ? { socket: p.socket, message: p.message } : undefined), held: held.length };
       case 'clear':
         rules = [];
+        watched = new Map();
+        named = [];
         release();
         return { sockets: 0 };
       case 'list':
-        return { sockets: rules, heldMessages: held.map((h) => ({ socket: h.socket.split('?')[0], heldMs: Date.now() - h.since })) };
+        return { sockets: rules, named, heldMessages: held.map((h) => ({ socket: h.socket.split('?')[0], heldMs: Date.now() - h.since })) };
       default:
-        throw new Error(`socketmock: "${p.action}" is not an action; add, release, clear and list are`);
+        throw new Error(`socketmock: "${p.action}" is not an action; add, watch, release, clear and list are`);
     }
   });
 };

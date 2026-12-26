@@ -3347,6 +3347,37 @@ test("a case's rule on a WebSocket's messages is set again after a relaunch, cle
   );
 });
 
+test('a failed case that mocks a route names the WebSocket that brought messages about the same data', async () => {
+  const { routeWord } = await import('../mockMisses.js');
+  assert.deepEqual(['GET /api/v3/cashback_campaigns?eligible=true', '^GET .+/loans/.+$', '/users/*', '/me'].map(routeWord), [
+    'cashback_campaigns',
+    'loans',
+    'users',
+    undefined,
+  ]);
+  const { base } = fakeApp();
+  const d = await base.device();
+  Object.assign(d.server, { connected: true, hello: { native: true, commands: ['socketmock'] } });
+  const watched: string[] = [];
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; words?: string[] }) => {
+      if (name !== 'socketmock') return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+      if (params.action === 'watch') watched.push(...params.words!);
+      return { sockets: [], named: [{ word: 'campaigns', socket: '/cable', messages: 2 }] };
+    },
+  });
+  const c = parseCase(
+    '---\nid: pushed\n---\nsteps:\n  - app.mock: { route: "GET /v1/campaigns", body: [] }\n  - app.see: { text: Nowhere, timeoutMs: 50 }\n',
+    'pushed.md',
+  );
+  const report = await runCase(c, { base, config, fixtures });
+  assert.deepEqual(watched, ['campaigns']);
+  assert.ok(
+    report.diagnosis?.some((w) => w.includes('the WebSocket /cable brought the app 2 messages naming campaigns') && w.includes('drop: true }')),
+    `${report.diagnosis}`,
+  );
+});
+
 test('a request held past the time the app waits for it is said, and is not counted as sent to the network', async () => {
   const { base } = fakeApp();
   const d = await base.device();

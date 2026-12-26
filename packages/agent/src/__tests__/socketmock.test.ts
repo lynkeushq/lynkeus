@@ -47,6 +47,20 @@ describe('socketmock', () => {
     jest.resetModules();
   });
 
+  it('counts the messages the app read that name a watched word whole, and none it was kept from', () => {
+    const { open, command } = app();
+    command({ action: 'watch', words: ['campaigns'] });
+    const cable = open(CABLE);
+    cable.push('{"model":"campaigns","id":1}');
+    cable.push('{"model":"old_campaigns"}');
+    command({ socket: '/cable', message: 'campaigns', does: 'drop' });
+    cable.push('{"model":"campaigns","id":2}');
+    expect(cable.read).toHaveLength(2);
+    expect(command({ action: 'list' })).toMatchObject({ named: [{ word: 'campaigns', socket: '/cable', messages: 1 }] });
+    command({ action: 'clear' });
+    expect(command({ action: 'list' })).toMatchObject({ named: [] });
+  });
+
   it('drops the messages that match and leaves the others, on the sockets it names', () => {
     const { open, command } = app();
     const cable = open(CABLE);

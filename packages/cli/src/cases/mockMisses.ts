@@ -28,6 +28,23 @@ export type SocketRule = { socket: string; message?: string; does: string; hits:
 export const socketRuleName = (r: Pick<SocketRule, 'socket' | 'message' | 'does'>): string =>
   `mock ${r.does} socket ${r.socket}${r.message ? ` message ${r.message}` : ''}`;
 
+/** What a route's data is called where a push names it: the last fixed part of its path (`cashback_campaigns`). */
+export const routeWord = (route: string): string | undefined =>
+  route
+    .replace(/^[A-Z|*]+\s+/, '')
+    .split('?')[0]!
+    .split('/')
+    .map((part) => part.replace(/[\^$\\]/g, ''))
+    .filter((part) => /^[A-Za-z][\w-]{3,}$/.test(part))
+    .at(-1);
+
+/** Why a mocked answer may not be what the screen shows: a WebSocket brought the app messages about the same data. */
+export const describePushes = (named: { word: string; socket: string; messages: number }[]): string[] =>
+  named.map(
+    (n) =>
+      `the WebSocket ${n.socket} brought the app ${n.messages} message${n.messages === 1 ? '' : 's'} naming ${n.word}, whose route this case mocks: a push may have undone the mocked answer. If the screen shows the server's data, keep it out: app.mock: { socket: "${n.socket}", message: "${n.word}", drop: true }`,
+  );
+
 /** The warning for a rule on a socket's messages that did nothing; undefined for one that did. */
 export const describeSocketMiss = (r: SocketRule): string | undefined => {
   const messages = (n: number) => `${n} message${n === 1 ? '' : 's'}`;

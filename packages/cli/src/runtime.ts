@@ -254,6 +254,7 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
   type Line = {
     id: string;
     result: string;
+    knownBug?: string;
     startedAt?: string;
     steps?: { step: string; status: string; error?: string }[];
     evidence?: { screen?: string; requests?: string[]; why?: string };
@@ -272,7 +273,12 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
         }
       }),
   );
-  const last = failed.reduce<(typeof failed)[number] | undefined>((a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a), undefined);
+  // A known bug failing as its mark says is no news: the failure asked about is the other one, on whichever target.
+  const news = failed.filter((f) => !f.c.knownBug);
+  const last = (news.length ? news : failed).reduce<(typeof failed)[number] | undefined>(
+    (a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a),
+    undefined,
+  );
   if (!last) return `${id ? `${id} did not fail` : 'no case failed'} in ${dir}${on ? ` on ${on}` : ''}: there is no failure there to explain`;
   const { c, target } = last;
   const rel = path.relative(root, dir);

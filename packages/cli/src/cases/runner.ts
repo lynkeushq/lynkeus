@@ -60,6 +60,8 @@ import {
   ruleKeyOf,
   type SocketRule,
   socketRuleName,
+  describePushes,
+  routeWord,
 } from './mockMisses.js';
 import { netMocksEnv, rulesOf } from './netPresets.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
@@ -1906,6 +1908,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let requestsAfter: number | undefined;
   let markedByHand = false;
   let why: string | undefined;
+  let pushes: string[] = [];
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
   let noEffect: { n: number; step: string } | undefined;
@@ -1977,6 +1980,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         : undefined,
     ]);
     return listed || patches || sockets ? { ...listed, patches: patches?.patches, sockets: sockets?.sockets } : undefined;
+  };
+  // Told the routes the case mocks, the agent counts the messages a WebSocket brings about the same data.
+  const watchPushes = async (d: Device, argv: string[]): Promise<void> => {
+    if (['--socket', '--clear', '--list', '--release'].some((flag) => argv.includes(flag)) || !d.server.hello?.commands?.includes('socketmock')) return;
+    const word = routeWord(argv[argv.indexOf('mock') + 1] ?? '');
+    if (word) await d.command('socketmock', { action: 'watch', words: [word] }).catch(() => undefined);
+  };
+  const pushesOverMocks = async (d: Device | undefined): Promise<string[]> => {
+    if (!mocksSet || !d?.server.connected || !d.server.hello?.commands?.includes('socketmock')) return [];
+    const got = (await d.command('socketmock', { action: 'list' }).catch(() => undefined)) as { named?: Parameters<typeof describePushes>[0] } | undefined;
+    return describePushes(got?.named ?? []);
   };
   // How the app's native HTTP clients answer, for the case's mocks to answer in their shape (an agent that knows them).
   const speaksNativeHttp = (d: Device | undefined) => !!d?.server.hello?.commands?.includes('nativeHttp');
@@ -3796,6 +3810,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (name === 'mock' && (argv.includes('--release') || argv.includes('--clear'))) await noteGivenUp();
         await timed('action', () => cli(argv));
         if (name === 'mock') {
+          await watchPushes(d, argv);
           caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
           if (argv.includes('--clear')) ruleSetAt.clear();
           const key = ruleKeyOf(argv);
@@ -3900,6 +3915,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         await cli(argv).catch((error: unknown) =>
           warn(`the case's ${argv.join(' ')} could not be set again after the relaunch: ${(error as Error).message.split('\n')[0]}`),
         );
+        await watchPushes(d, argv);
         const key = ruleKeyOf(argv);
         if (key) ruleSetAt.set(key, { from, again: true });
       }
@@ -5088,6 +5104,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   }
   if (mocksSet) {
     for (const line of await unmatchedMocks()) warn(line);
+    // Read before the rules go: clearing them forgets what the sockets brought.
+    if (steps.some((s) => s.status === 'failed')) pushes = await pushesOverMocks(await device().catch(() => undefined));
     await clearMocks();
   }
   if (requestsSeen !== undefined) {
@@ -5279,6 +5297,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const failure = steps.find((st) => st.status === 'failed')?.error;
     const devOnly = answersNative === 'fastsim' && failure ? devOnlyReason(base.root, failure) : undefined;
     if (devOnly) why = [`  • ${devOnly}`, why].filter(Boolean).join('\n');
+    if (pushes.length) why = [why, ...pushes.map((p) => `  • ${p}`)].filter(Boolean).join('\n');
     if (d?.server.connected && !away) {
       const events = await d.trace(mark).catch(() => undefined);
       const made = events?.events.flatMap((e) => (e.kind === 'request' ? [e] : [])) ?? [];
