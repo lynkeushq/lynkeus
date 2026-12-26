@@ -128,6 +128,49 @@ test('an event that is new and then gone again is said once, then it flaps and i
   );
 });
 
+test('an event that is new, stays a few passes and goes again comes and goes; long after, its loss is said', () => {
+  const chat: [string, string] = ['chat', 'updateUser'];
+  const other: [string, string] = ['mp', 'Home'];
+  const passes = (steady: number) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-few-'));
+    const run = (...events: [string, string][]) =>
+      compareWithLastPass(root, 'ios', [{ ...line(events), id: 'home', result: 'passed' } as RunCase], { at: '2026-12-26T10:00:00Z' });
+    run(other);
+    assert.equal(run(other, chat).length, 1);
+    for (let i = 0; i < steady; i++) assert.deepEqual(run(other, chat), []);
+    return run(other).map((c) => c.lost);
+  };
+  assert.deepEqual(passes(2), []);
+  assert.deepEqual(passes(8), [['chat: updateUser']]);
+});
+
+test('an event that comes and goes in three cases is no change the first time it does in a fourth', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-cases-'));
+  const ids = ['a', 'b', 'c'];
+  const flapped = new Map<string, number>();
+  const run = (cases: string[], ...events: [string, string][]) =>
+    compareWithLastPass(
+      root,
+      'ios',
+      cases.map((id) => ({ ...line(events), id, result: 'passed' }) as RunCase),
+      { at: '2026-12-26T10:00:00Z' },
+      {},
+      flapped,
+    );
+  const chat: [string, string] = ['chat', 'updateUser'];
+  const other: [string, string] = ['mp', 'Home'];
+  run([...ids, 'd'], other, chat);
+  assert.equal(run(ids, other).length, 3);
+  assert.deepEqual(run(ids, other, chat), []);
+  flapped.clear();
+  assert.deepEqual(run(['d'], other), []);
+  assert.equal(flapped.get('chat: updateUser'), 1);
+  assert.deepEqual(
+    run(['d'], chat).map((c) => c.lost),
+    [['mp: Home']],
+  );
+});
+
 test('a baseline kept before ever and flapping existed still compares', () => {
   const old = { events: ['a: x', 'a: y'], errors: [], at: '2026-11-01T10:00:00Z' };
   assert.deepEqual(changesFrom('c', old, { events: ['a: x'], errors: [] })?.lost, ['a: y']);
