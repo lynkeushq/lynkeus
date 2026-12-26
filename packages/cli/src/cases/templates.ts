@@ -33,6 +33,9 @@ expected: |
   The points on screen and the points the backend holds are both 25.
 `;
 
+/** The reference of the format, for cases kept in `dir`. */
+export const formatFor = (dir: string): string => FORMAT.replace('case run cases/example.md', `case run ${dir}/example.md`);
+
 export const FORMAT = `# Cases
 
 A case is a markdown file: frontmatter that names it, then \`setup\`, \`steps\`

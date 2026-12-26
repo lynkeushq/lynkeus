@@ -43,7 +43,7 @@ import {
 } from '../cases/runner.js';
 import { netMocksEnv, rulesOf } from '../cases/netPresets.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
-import { CONFIG, EXAMPLE_CASE, FIXTURES, FORMAT } from '../cases/templates.js';
+import { CONFIG, EXAMPLE_CASE, FIXTURES, formatFor } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
 import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../config.js';
@@ -2761,6 +2761,7 @@ export const caseCommands = [
     mcp: 'core',
     run: async (ctx) => {
       const dir = path.resolve(ctx.root, ctx.config.cases?.dir ?? 'cases');
+      const shown = path.relative(ctx.root, dir).split(path.sep).join('/') || '.';
       fs.mkdirSync(dir, { recursive: true });
       const notes: string[] = [];
       const write = (file: string, content: string) => {
@@ -2769,19 +2770,22 @@ export const caseCommands = [
         notes.push(`wrote ${path.relative(ctx.root, file)}`);
       };
       write(path.join(dir, 'example.md'), EXAMPLE_CASE);
-      write(path.join(dir, 'README.md'), FORMAT);
+      write(path.join(dir, 'README.md'), formatFor(shown));
       write(path.join(dir, 'fixtures.mjs'), FIXTURES);
       const file = configFile(ctx.root);
-      // `lynkeus init` may have written `cases.targets` alone: that is not a cases setup to keep.
-      const setUp = Object.keys(ctx.config.cases ?? {}).some((k) => k !== 'targets' && k !== 'base');
+      // `lynkeus init` may have written `cases.targets` alone, or the person only the folder: not a cases setup to keep.
+      const setUp = Object.keys(ctx.config.cases ?? {}).some((k) => !['targets', 'base', 'dir'].includes(k));
       if (setUp && !ctx.flags.force) notes.push('kept cases in lynkeus.config.json');
       else {
         const current = fs.existsSync(file) ? readJson<Record<string, unknown>>(file) : {};
         const targets = (current.cases as { targets?: unknown } | undefined)?.targets;
-        writeJson(file, { ...current, cases: { ...CONFIG, dir: path.relative(ctx.root, dir), ...(targets !== undefined ? { targets } : {}) } });
+        writeJson(file, {
+          ...current,
+          cases: { ...CONFIG, dir: shown, fixtures: { command: `node ${shown}/fixtures.mjs` }, ...(targets !== undefined ? { targets } : {}) },
+        });
         notes.push('added cases to lynkeus.config.json');
       }
-      notes.push('next: `lynkeus case run cases/example.md --dry-run`, then make fixtures.mjs talk to your backend');
+      notes.push(`next: \`lynkeus case run ${shown}/example.md --dry-run\`, then make fixtures.mjs talk to your backend`);
       return { text: notes.join('\n'), json: { dir } };
     },
   }),
