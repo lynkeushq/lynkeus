@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -100,4 +101,18 @@ test('doctor --fix puts Lynkeus in the allow-list of the app’s transformIgnore
   assert.doesNotMatch(doctor(root, 'qa/headless.tsx').join('\n'), /without lynkeus/);
   // A list with no lookahead is not guessed at.
   assert.equal(allowLynkeus("module.exports = { transformIgnorePatterns: ['/node_modules/'], moduleNameMapper: { '(?!x)': 'y' } }"), undefined);
+});
+
+test('doctor names the app’s own native version constants nativeMocks does not set, with the entry to paste', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-doctor-const-'));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'demo' }));
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src/api.ts'), "export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n");
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  const out = doctor(root, 'qa/headless.tsx').join('\n');
+  assert.match(out, /⚠ AppUpdater\.BUNDLE_VERSION/);
+  assert.match(out, /"nativeMocks"/);
+  const set = doctor(root, 'qa/headless.tsx', { nativeMocks: { 'AppUpdater.BUNDLE_VERSION': { value: '1' } } }).join('\n');
+  assert.doesNotMatch(set, /Native constants of the app's own modules/);
 });

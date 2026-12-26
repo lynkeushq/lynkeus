@@ -211,6 +211,8 @@ installDefaultMocks({
 
 A native module that nobody provides is answered empty: each of its methods resolves `undefined`. Each run and `lynkeus headless doctor` list those modules and how to give a real answer, which is a `jest.mock` in the entry or `cases.nativeMocks`. SDK screens that cannot run under Jest, such as identity verification or a messenger, stand in only when `cases.nativeMocks` lists them.
 
+Before any run, `doctor` also lists the version-like constants the app's own native modules hold (a bundle version read from `NativeModules.<Module>`), which no host provides. A backend that refuses an app whose version header reads `undefined` would otherwise show up only as failed requests. `doctor` prints a `nativeMocks` entry with a placeholder value; the real value comes from the app's native code or from you, and nothing is written to your config.
+
 `XMLHttpRequest`, the Expo app config and Metro's script URL are provided, so axios, Reactotron and expo-linking work. Jest runs from `.lynkeus/host/`, never in the app's own Jest. The host takes back the unit-test mocks of the app's Jest setup, unless that setup reads `LYNKEUS_HEADLESS`. React Native Testing Library 12, 13 and 14 are supported, and `headless doctor` checks the version.
 
 Its options:
