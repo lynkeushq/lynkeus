@@ -109,3 +109,11 @@ test('a screen a crawl stood on is not told as never opened', async () => {
   assert.doesNotMatch(shown, /never opened/);
   assert.match(shown, /seen 1x/);
 });
+
+test('map show answers several screens at once, and names the ones it does not know', async () => {
+  const { base } = project();
+  const both = await execute(['map', 'show', 'Home.Main', 'Nowhere'], base);
+  assert.match(both.text ?? '', /^Home\.Main {2}\(.*\n[\s\S]*\n\nUnknown route Nowhere$/);
+  assert.equal(both.code, 1);
+  assert.equal(((await execute(['map', 'show', 'Home.Main'], base)).json as { route: string }).route, 'Home.Main');
+});

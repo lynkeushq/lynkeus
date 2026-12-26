@@ -683,6 +683,14 @@ test('case run --on targets takes cases.targets, a case may override them, and n
     assert.match(lines.at(-1) ?? '', /^⚠ check incomplete: fastsim:ios \(1 case\(s\)\) declared but not available here/);
     assert.equal(outcome.code, 1);
 
+    // Asked for by one case only, a target this machine lacks is said and does not fail the project's check.
+    p.base.config.cases = { dir: 'cases', targets: ['simulator'] };
+    fs.writeFileSync(path.join(p.root, 'cases', 'three.md'), '---\nid: three\ntargets: [fastsim:ios]\n---\nsteps:\n  - app.wait: "#go"\n');
+    const own = await withDevices(1, 0, () => execute(['case', 'run', '--on', 'targets', '--once'], p.base));
+    assert.match(own.text ?? '', /⚠ not checked here: three, whose own targets \(fastsim:ios\) this machine does not have/);
+    assert.doesNotMatch(own.text ?? '', /check incomplete/);
+    assert.equal(own.code ?? 0, 0, own.text);
+
     p.base.config.cases = { dir: 'cases', targets: ['simulator', 'web'] };
     const wrong = await execute(['case', 'run', '--on', 'targets'], p.base);
     assert.equal(wrong.code, 2);
@@ -998,7 +1006,7 @@ test('a device condition that held on no target of a run with a host of its plat
     { label: 'fastsim:android', reports: [{ id: 'card', onSkipped: { ios: 2 }, onHeld: ['android'] }] },
   ];
   assert.deepEqual(skippedEverywhere(ran), [
-    'ℹ on: ios held on no target of this run (fastsim:ios, fastsim:android), so its 5 steps in card, pay never ran: ios means a Simulator, emulator or phone. Write on: platform:ios for any iOS target, or fastsim:ios for FastSim alone',
+    '⚠ on: ios held on no target of this run (fastsim:ios, fastsim:android), so its 5 steps in card, pay never ran: ios means a Simulator, emulator or phone. Write on: platform:ios for any iOS target, or fastsim:ios for FastSim alone',
   ]);
   // On a device run the same block is meant to be skipped on the other platform: nothing to say.
   assert.deepEqual(skippedEverywhere([{ label: 'ios', reports: [{ id: 'card', onSkipped: { android: 2 } }] }]), []);

@@ -12,7 +12,7 @@ import type { FlagValues } from '../args.js';
 import type { Base, Ctx, Result } from '../registry.js';
 import type { ProgressEvent } from './progress.js';
 import { writeLastRun } from './progress.js';
-import { knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from './knownBug.js';
+import { isAnotherFailure, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from './knownBug.js';
 import type { CaseReport } from './runner.js';
 import { screenGist } from './screenGist.js';
 
@@ -205,6 +205,11 @@ export type OnTargetsOptions = {
    * incomplete, and the run fails, instead of being named and passed over.
    */
   declared?: boolean;
+  /**
+   * The project's own list (`cases.targets`). A target only some cases ask for in their frontmatter and this machine
+   * lacks is said, and leaves the rest of the check complete. Without it, every declared target counts.
+   */
+  project?: readonly TargetName[];
   plan: (target: TargetName) => Promise<TargetPlan>;
   run: (ctx: Ctx, target: TargetName) => Promise<SuiteResult>;
   /** A failed case in full, for verbose. */
@@ -291,7 +296,8 @@ export const caseLine = (report: SuiteReport, label: string): string => {
   const where = step ? `step ${at + 1}/${report.steps.length} ${clip(step.step, STEP_CHARS)}: ` : '';
   // An error's first line can carry its whole advice (a navigation error is 500 characters); the line keeps its start.
   const known = outcome === 'knownBug' ? `known bug (${clip(report.knownBug!, STEP_CHARS)}): ` : '';
-  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
+  const another = report.diagnosis?.find(isAnotherFailure);
+  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}${another ? ` — ${another}` : ''}`;
 };
 
 const indent = (text: string, by: string) =>
@@ -326,7 +332,7 @@ export const skippedEverywhere = (ran: { label: string; reports: Pick<CaseReport
     const named = [...cases];
     const where =
       on === 'device' ? 'on: host, or fastsim' : `on: platform:${on} for any ${on === 'ios' ? 'iOS' : 'Android'} target, or fastsim:${on} for FastSim alone`;
-    return `ℹ on: ${on} held on no target of this run (${labels.join(', ')}), so its ${steps} step${steps === 1 ? '' : 's'} in ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''} never ran: ${on} means a Simulator, emulator or phone. Write ${where}`;
+    return `⚠ on: ${on} held on no target of this run (${labels.join(', ')}), so its ${steps} step${steps === 1 ? '' : 's'} in ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''} never ran: ${on} means a Simulator, emulator or phone. Write ${where}`;
   });
 };
 
@@ -340,7 +346,8 @@ const BRIEF_NOTE = 160;
 /** A note in `brief`: its first line, and of a long one its first clause, the rest left for a run without brief. */
 export const briefNote = (note: string): string => {
   if (note.length <= BRIEF_NOTE) return note;
-  const clause = note.indexOf(': ');
+  // A colon in the first words belongs to them (`on: ios`), not to the clause's end.
+  const clause = note.indexOf(': ', 40);
   return `${clause > 0 && clause < BRIEF_NOTE ? note.slice(0, clause) : `${note.slice(0, BRIEF_NOTE).replace(/\s+\S*$/, '')}`} … (in full without brief)`;
 };
 
@@ -362,7 +369,22 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   const missing = planned.flatMap(({ target, plan }) =>
     'unavailable' in plan ? [`${o.declared ? '✖' : '○'} ${target} not available: ${plan.unavailable}`] : [],
   );
-  const unchecked = planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} (${casesOn(target).length} case(s))`] : []));
+  const absent = planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [target] : []));
+  const ownOnly = o.declared && o.project ? absent.filter((t) => !o.project!.includes(t)) : [];
+  const unchecked = absent.filter((t) => !ownOnly.includes(t)).map((t) => `${t} (${casesOn(t).length} case(s))`);
+  // A case with another target that did run was checked there.
+  const nowhere = o.cases.filter(
+    (c) => c.targets?.some((t) => ownOnly.includes(t)) && !planned.some(({ target, plan }) => !('unavailable' in plan) && wants(c, target)),
+  );
+  if (nowhere.length)
+    missing.push(
+      `⚠ not checked here: ${nowhere
+        .slice(0, 5)
+        .map((c) => c.id)
+        .join(
+          ', ',
+        )}${nowhere.length > 5 ? ` and ${nowhere.length - 5} more` : ''}, whose own targets (${ownOnly.join(', ')}) this machine does not have. The rest of the check stands`,
+    );
   const incomplete =
     o.declared && unchecked.length > 0
       ? `⚠ check incomplete: ${unchecked.join(', ')} declared but not available here, so not checked there; run on a machine that has ${unchecked.length === 1 ? 'it' : 'them'}, or change the declared targets`

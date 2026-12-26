@@ -25,7 +25,7 @@ import {
 import type { RunCase, RunEventChange, RunLaunch, RunManifest } from 'lynkeus-protocol';
 import { attachBaseFrame, keepFrames } from '../cases/baseFrames.js';
 import { COMPACT, screenGist } from '../cases/screenGist.js';
-import { caseArtifactId, duplicateIds, readCases } from '../cases/format.js';
+import { caseArtifactId, configKeyProblem, duplicateIds, readCases } from '../cases/format.js';
 import type { Case } from '../cases/format.js';
 import {
   type CasesConfig,
@@ -55,7 +55,7 @@ import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
-import { knownBugOf, knownBugProblem, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
+import { isAnotherFailure, knownBugOf, knownBugProblem, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
 import { keepSeen, pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
@@ -381,6 +381,7 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
           `${headline}  ✅ ${counts.passed}${counts.failed ? `  ❌ ${counts.failed}` : ''}${counts.unsupported ? `  🚫 ${counts.unsupported}` : ''}${counts.skipped ? `  ⏭️ ${counts.skipped}` : ''}  — ${(report.ms / 1000).toFixed(1)}s`,
         ];
   if (report.knownBug && o.headline !== false) lines.push(report.result === 'passed' ? markOutOfDate(report.knownBug) : `known bug: ${report.knownBug}`);
+  lines.push(...(report.diagnosis ?? []).filter(isAnotherFailure));
   // The step's own error first: the evidence after it is read from the app, and may say nothing about it.
   for (const [i, s] of report.steps.entries())
     if (s.status === 'failed' || s.status === 'unsupported') {
@@ -887,8 +888,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
   if (clockProblem) return { text: clockProblem, code: 2 };
   const badMarks = read.flatMap((c) => {
-    const problem = knownBugProblem(c.meta);
-    return problem ? [`${path.relative(ctx.root, c.file)}: ${problem}`] : [];
+    return [knownBugProblem(c.meta), configKeyProblem(c.meta)].flatMap((problem) => (problem ? [`${path.relative(ctx.root, c.file)}: ${problem}`] : []));
   });
   if (badMarks.length) return { text: badMarks.join('\n'), code: 2 };
   const cases = read.filter((c) => {
@@ -1672,7 +1672,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                   };
                 }
                 const marked = dry ? undefined : knownBugOf(c, report);
-                if (marked) report.knownBug = marked;
+                if (marked?.is === 'known') report.knownBug = marked.reason;
+                else if (marked) report.diagnosis = [marked.note, ...(report.diagnosis ?? [])];
                 // A failing case is kept too, with the step it failed at: coverage counts only what it reached before it.
                 const failedAt = report.result === 'failed' ? report.steps.findIndex((s) => s.status === 'failed') : -1;
                 const answered = (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined;
@@ -2481,7 +2482,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const result = await runOnTargets(ctx, {
     targets,
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
-    ...(declared ? { declared: true } : {}),
+    ...(declared ? { declared: true, ...(config.targets ? { project: config.targets as TargetName[] } : {}) } : {}),
     plan,
     // The targets share one backend: a case that changes what every case sees runs with no other case on any of them.
     run: (sub, target) => runSuite(sub, { target, turns }),

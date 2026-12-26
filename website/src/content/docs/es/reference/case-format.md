@@ -44,7 +44,7 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 | `why` | texto | ninguno | Qué se rompe para la gente si falla. Aparece en el reporte. Desde 0.5.0. |
 | `given` | texto | ninguno | Qué es cierto cuando empieza: quién es el usuario, qué está instalado. Aparece en el reporte. Desde 0.5.0. |
 | `ticket` | texto | ninguno | El ticket que cubre. Aparece en el reporte. Desde 0.5.0. |
-| `knownBug` | texto | ninguno | El motivo por el que el caso falla hoy, cuando es un error de la app que todavía no se corrigió. Ver [Errores conocidos](#errores-conocidos). |
+| `knownBug` | objeto | ninguno | `{ reason, fails }`: el motivo por el que el caso falla hoy, cuando es un error de la app que todavía no se corrigió, y en qué paso. Ver [Errores conocidos](#errores-conocidos). |
 | `matrix` | objeto | ninguno | Ejecuta el caso una vez por cada combinación de valores. Ver [Matrices](#matrices). |
 | `exclusive` | booleano | `false` | Con `true`, `case run --jobs` lo ejecuta sin ningún otro caso al mismo tiempo: espera a que terminen los que están en curso y no empieza ninguno hasta que termina. Para un caso que cambia algo que comparten todos, como un flag global. Su preparación nunca se hace por adelantado. |
 | `launch` | objeto | el de la corrida | Un reloj propio para el caso, cuando lo que muestra la app depende de la hora. Con `{ time: "12:00" }` el reloj de la app arranca a esa hora en la fecha del día en que corre el caso; la hora es UTC salvo que termine con un desfase (`"09:30-03:00"`). Con `{ epoch: "2026-03-01T09:00:00Z" }` arranca en ese instante exacto, fecha incluida. Los demás casos siguen con el reloj de la corrida (`launch.epoch`, `--epoch`). Más detalles en [El reloj de un caso](#el-reloj-de-un-caso). |
@@ -52,24 +52,28 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 
 ### Errores conocidos
 
-A veces el caso está bien y la que está mal es la app. Para no borrarlo ni tener todas las corridas en rojo hasta que alguien lo arregle, anota el motivo en el encabezado:
+A veces el caso está bien y la que está mal es la app. Para no borrarlo ni tener todas las corridas en rojo hasta que alguien lo arregle, anota en el encabezado el motivo (`reason`) y el lugar donde falla (`fails`):
 
 ```yaml
 ---
 id: transfer-total
-knownBug: "el total no incluye la comisión, #123"
+knownBug:
+  reason: "el total no incluye la comisión, #123"
+  fails: "Total $12"
 ---
 ```
+
+En `fails` va el paso tal como lo muestra la corrida, una parte de él o una parte del mensaje de error.
 
 El caso se sigue ejecutando, una sola vez por corrida, y lo que pasa depende del resultado:
 
 | Resultado | Qué hace la corrida |
 |---|---|
-| Falla | Lo muestra aparte con `🐞` y guarda su evidencia. No afecta el código de salida. |
+| Falla donde dice `fails` | Lo muestra aparte con `🐞` y guarda su evidencia. No afecta el código de salida. |
 | Pasa | Falla y pide quitar `knownBug`: el error ya no está y el caso tiene que volver a proteger ese comportamiento. |
-| Falla sin llegar al error | Cuenta como cualquier otra falla. Es lo que ocurre si se rompe algo de `setup`, si el host se cierra, si el comando de fixtures no responde o si no hay una app conectada. |
+| Falla en otro lado | Cuenta como cualquier otra falla y avisa que no es el error conocido, para que la marca no tape un problema nuevo. También ocurre si se rompe algo de `setup`, si el host se cierra, si el comando de fixtures no responde o si no hay una app conectada. |
 
-Hay que escribir un motivo: un valor vacío o que no sea texto se rechaza antes de empezar, también con `--dry-run`. Para leerlo desde otra herramienta, `cases.jsonl` conserva el `result` real junto con `knownBug`, y `run.json` los cuenta en `totals.knownBugs`, fuera de `totals.failed`.
+Si solo se escribe el motivo, el caso cuenta como fallido y la corrida muestra la línea que hay que poner. Sin motivo, se rechaza antes de empezar, también con `--dry-run`. Para leerlo desde otra herramienta, `cases.jsonl` conserva el `result` real junto con `knownBug`, y `run.json` los cuenta en `totals.knownBugs`, fuera de `totals.failed`.
 
 ### El reloj de un caso
 

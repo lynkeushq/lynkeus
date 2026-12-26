@@ -138,16 +138,26 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 // 403 rather than a 2xx or a network error: the app sees a server that refused, which every screen already has a path
 // for, where a fake success would let it show state that was never saved and a lost request reads as an outage.
-const READ_ONLY_BODY = JSON.stringify({ error: 'blocked: smoke runs read-only' });
+const READ_ONLY_BODY = JSON.stringify({ error: 'blocked: Lynkeus runs read-only' });
 
 /** Rules that answer each write method before the network; clearing first keeps a rule a reset did not drop from doubling. */
-const blockWrites = async (device: Device): Promise<void> => {
+export const blockWrites = async (device: Device): Promise<void> => {
   try {
     await device.command('netmock', { action: 'clear' });
     // `^` is a regex that matches every path.
     for (const method of WRITE_METHODS) await device.command('netmock', { action: 'add', method, path: '^', status: 403, body: READ_ONLY_BODY });
   } catch (error) {
     throw new Error(`--read-only needs the network layer (netmock), and this host did not take it: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+/** Runs what has to write (a sign-in) with the write methods let through, and blocks them again after it. */
+export const letWrite = async <T>(device: Device, run: () => Promise<T>): Promise<T> => {
+  await device.command('netmock', { action: 'clear' });
+  try {
+    return await run();
+  } finally {
+    await blockWrites(device);
   }
 };
 

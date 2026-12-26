@@ -259,6 +259,46 @@ export const reachOfChanges = async (
   };
 };
 
+type Observed = NonNullable<ReturnType<ReturnType<typeof screens.observed>['get']>>;
+
+const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Observed | undefined, passed: string[]) => {
+  if (!v && !seen && !passed.length) return { text: `Unknown route ${route}` };
+  // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
+  const observedIds = seen?.testIds ?? [];
+  const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
+  const sourceOnly = [...fromSource].filter((id) => !observedIds.includes(id));
+  const leads = new Map<string, Set<string>>();
+  for (const e of v?.navigatesTo ?? []) {
+    const by = leads.get(e.to) ?? new Set<string>();
+    if (e.via.kind === 'testId') by.add(`#${e.via.testId}`);
+    leads.set(e.to, by);
+  }
+  const ids = (list: string[]) => list.map((id) => `#${id}`).join(' ');
+  const lines = [
+    `${route}  (${v?.file ?? 'not in the source graph'})`,
+    seen
+      ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}`
+      : passed.length
+        ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
+        : 'never opened by a run',
+    ...(observedIds.length ? [`testIDs seen: ${ids(observedIds)}`] : []),
+    ...(sourceOnly.length ? [`testIDs in its source, not seen: ${ids(sourceOnly)}`] : []),
+    ...(observedIds.length + sourceOnly.length ? [] : ['testIDs: none']),
+    ...(leads.size
+      ? ['navigates to:', ...[...leads].map(([to, by]) => `  ${to}${by.size ? `  via ${[...by].join(', ')}` : ''}`)]
+      : ['navigates to: nothing found']),
+  ];
+  return {
+    text: lines.join('\n'),
+    json: {
+      ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
+      observed: seen ?? null,
+      passedBy: passed,
+      observedOnly: observedIds.filter((id) => !fromSource.has(id)),
+    },
+  };
+};
+
 export const mapCommands = [
   define({
     name: 'map build',
@@ -328,44 +368,18 @@ export const mapCommands = [
     summary: 'testIDs and navigations a screen is likely to have, from source',
     details:
       'Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
-    positionals: [{ name: 'route', help: 'e.g. Settings.Main', required: true }],
+    mcpDetails:
+      'Ask it before reading the app’s source for a control: the testIDs of one or several screens (those seen in the running app first), and the screen each control leads to. A testID from source may be shown only in some states.',
+    positionals: [{ name: 'route', help: 'one or several, e.g. Settings.Main', required: true, rest: true }],
     needs: 'graph',
     run: async (ctx) => {
-      const route = ctx.args[0]!;
-      const v = vocabularyOf(ctx.graph(), route);
-      const seen = screens.observed(lynkeusDir(ctx.root)).get(route);
-      const passed = casesThrough(ctx.root).get(route) ?? [];
-      if (!v && !seen && !passed.length) return { text: `Unknown route ${route}`, code: 1 };
-      // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
-      const observedIds = seen?.testIds ?? [];
-      const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
-      const sourceOnly = (v?.selectors ?? []).filter((s) => !observedIds.includes(s.id));
-      const navigatesTo = v?.navigatesTo ?? [];
-      const lines = [
-        `${route}  (${v?.file ?? 'not in the source graph'})`,
-        seen
-          ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}`
-          : passed.length
-            ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
-            : 'never opened by a run',
-        '',
-        'selectors:',
-        ...observedIds.map((id) => `  #${id}${fromSource.has(id) ? '' : '  (observed)'}`),
-        ...sourceOnly.map((s) => `  #${s.id}  (source only, not seen)`),
-        ...(observedIds.length + sourceOnly.length === 0 ? ['  (none)'] : []),
-        '',
-        'navigates to:',
-        ...navigatesTo.map((e) => `  ${e.to}  ${e.via.kind === 'testId' ? `via #${e.via.testId}` : `(${e.via.kind})`}`),
-        ...(navigatesTo.length === 0 ? ['  (none)'] : []),
-      ];
+      const observed = screens.observed(lynkeusDir(ctx.root));
+      const through = casesThrough(ctx.root);
+      const shown = ctx.args.map((route) => showScreen(route, vocabularyOf(ctx.graph(), route), observed.get(route), through.get(route) ?? []));
       return {
-        text: lines.join('\n'),
-        json: {
-          ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
-          observed: seen ?? null,
-          passedBy: passed,
-          observedOnly: observedIds.filter((id) => !fromSource.has(id)),
-        },
+        text: shown.map((s) => s.text).join('\n\n'),
+        json: shown.length === 1 ? shown[0]!.json : shown.map((s) => s.json),
+        ...(shown.every((s) => s.json) ? {} : { code: 1 }),
       };
     },
   }),

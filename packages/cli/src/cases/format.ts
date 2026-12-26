@@ -434,3 +434,13 @@ export const matches = (got: unknown, m: Matcher): boolean => {
   if ('matches' in m) return new RegExp(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
   return false;
 };
+
+const CONFIG_ONLY = ['nativeMocks', 'nativeViews', 'nativeHttp', 'macros', 'interruptions'];
+
+/** A key of `cases` in lynkeus.config.json written in a case, where nothing reads it. */
+export const configKeyProblem = (meta: Record<string, unknown>): string | undefined => {
+  const found = CONFIG_ONLY.filter((k) => k in meta);
+  return found.length
+    ? `${found.join(', ')} in a case's frontmatter does nothing: a host starts with what cases.${found[0]} in lynkeus.config.json says, the same for every case. Write it there`
+    : undefined;
+};

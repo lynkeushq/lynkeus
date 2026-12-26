@@ -845,14 +845,14 @@ Lists every route in the graph, and every route a run has actually opened.
 ### `lynkeus map show`
 
 ```bash
-lynkeus map show <route>
+lynkeus map show <route>...
 ```
 
 Lists the `testID`s and navigations a screen is likely to have, as read from source. It also says how often the screen was read on a running app, or, when it was not, which cases went through it on their last passing run. A screen that `crawl` stood on counts as read, with the `testID`s it found there.
 
 | Argument | Meaning |
 |---|---|
-| `route` | The route, such as `Settings.Main`. |
+| `route` | One or several routes, such as `Settings.Main Settings.Security`. |
 
 ### `lynkeus map paths`
 
@@ -1079,7 +1079,7 @@ Opens every route not known to require params (or only the routes under the pref
 ### `lynkeus crawl`
 
 ```bash
-lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]
+lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--read-only] [--press-anything] [--toggles] [--verbose]
 ```
 
 Presses every control it finds and learns where each one leads. What it learns feeds `map paths` and `map plan`.
@@ -1127,6 +1127,7 @@ Over MCP, `crawl` is one of the default tools. A call there stops after one leve
 | `--login-flow <a.json,b.json>` | | Flows that log in again after a reset, comma-separated. |
 | `--var <k=v>` | | A flow variable. Repeatable. |
 | `--var-cmd <name='cmd'>` | | A variable produced by a shell command when it is needed. Repeatable. |
+| `--read-only` | | Answer every `POST`, `PUT`, `PATCH` and `DELETE` with a 403 before it leaves the app, so no press changes anything on the backend. `crawl.login` still signs in. |
 | `--press-anything` | | Keep exploring past a press that wrote. For a disposable environment only. |
 | `--toggles` | | Press switches, checkboxes and other toggles too, each flipped back right after. Same as `crawl.toggles: true`. |
 | `--verbose` | | Print every recovery and decision. |

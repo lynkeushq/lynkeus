@@ -54,7 +54,7 @@ const project = (cases: Record<string, string>) => {
   return { root, base };
 };
 
-const kase = (id: string, sees: string, mark = `knownBug: "${REASON}"\n`) =>
+const kase = (id: string, sees: string, mark = `knownBug: { reason: "${REASON}", fails: "Total $12" }\n`) =>
   `---\nid: ${id}\n${mark}---\nsteps:\n  - app.see: { text: "${sees}", timeoutMs: 50 }\n`;
 
 test('a case marked as a known bug that fails is told apart, once, and does not fail the run', async () => {
@@ -100,12 +100,12 @@ test('a case marked as a known bug that passes fails the run and says to remove 
 });
 
 test('a knownBug that gives no reason is refused before anything runs, and in a dry run', async () => {
-  for (const mark of ['knownBug: true\n', 'knownBug: "  "\n', 'knownBug:\n']) {
+  for (const mark of ['knownBug: true\n', 'knownBug: "  "\n', 'knownBug:\n', 'knownBug: { reason: x, step: 3 }\n']) {
     const { base } = project({ fee: kase('fee', 'Total $10', mark) });
     for (const flags of [[], ['--dry-run']]) {
       const run = await execute(['case', 'run', ...flags], base);
       assert.equal(run.code, 2, `${mark} ${flags}: ${run.text}`);
-      assert.match(run.text ?? '', /cases\/fee\.md.*knownBug is the reason the case fails, in words/);
+      assert.match(run.text ?? '', /cases\/fee\.md.*knownBug is why the case fails, in words, and the step or error it fails with/);
     }
   }
   assert.deepEqual(shapeProblems(parseCase(kase('fee', 'x'), 'fee.md'), {}), []);
@@ -116,16 +116,40 @@ test('a knownBug that gives no reason is refused before anything runs, and in a 
 });
 
 test('a failure of the setup, the host or the fixtures command is not the known bug', () => {
-  const c = parseCase(`---\nid: fee\nknownBug: "${REASON}"\n---\nsetup:\n  - create_user\nsteps:\n  - app.see: x\n`, 'fee.md');
+  const c = parseCase(
+    `---\nid: fee\nknownBug: { reason: "${REASON}", fails: 'on screen: "x"' }\n---\nsetup:\n  - create_user\nsteps:\n  - app.see: x\n`,
+    'fee.md',
+  );
   const step = (status: StepReport['status'], error?: string): StepReport => ({ step: 's', status, ms: 1, ...(error ? { error } : {}) });
   const failed = (steps: StepReport[], diagnosis?: string[]) => knownBugOf(c, { result: 'failed', steps, ...(diagnosis ? { diagnosis } : {}) });
-  assert.equal(failed([step('passed'), step('failed', 'not on screen: "x"')]), REASON);
+  assert.deepEqual(failed([step('passed'), step('failed', 'not on screen: "x"')]), { is: 'known', reason: REASON });
   assert.equal(failed([step('failed', 'no such user'), step('skipped')]), undefined);
   assert.equal(failed([step('passed'), step('failed', 'the fixtures command ended (exit 1)')]), undefined);
   assert.equal(failed([step('passed'), step('failed', 'No app attached on port 8099')]), undefined);
   assert.equal(failed([step('passed'), step('failed', 'x')], ['during this case the host exited with code 1']), undefined);
   assert.equal(knownBugOf(c, { result: 'unsupported', steps: [] }), undefined);
   assert.equal(outcomeOf({ result: 'failed' }), 'failed');
+});
+
+test('a marked case that fails elsewhere, or does not say where it fails, fails the run and says why', async () => {
+  const { root, base } = project({
+    moved: kase('moved', 'Total $11'),
+    vague: kase('vague', 'Total $12', `knownBug: "${REASON}"\n`),
+  });
+  const run = await execute(['case', 'run', '--once', '--out', path.join(root, 'out')], base);
+  assert.equal(run.code, 1, run.text);
+  assert.match(run.text ?? '', /❌ moved[\s\S]*not its known bug \(the total leaves out the fee, #123\), which fails at "Total \$12": this is another failure/);
+  assert.match(run.text ?? '', /❌ vague[\s\S]*write knownBug: \{ reason: "the total leaves out the fee, #123", fails: "app\.see .*Total \$12/);
+  assert.match(run.text ?? '', /0\/2 passed/);
+});
+
+test('a setting of cases written in a case is refused, as nothing there reads it', async () => {
+  const { base } = project({ fee: kase('fee', 'Total $10', 'nativeMocks: { "Sdk.version": { "result": "1" } }\n') });
+  for (const flags of [[], ['--dry-run']]) {
+    const run = await execute(['case', 'run', ...flags], base);
+    assert.equal(run.code, 2, run.text);
+    assert.match(run.text ?? '', /cases\/fee\.md(:| \(fee\)) nativeMocks in a case's frontmatter does nothing.*cases\.nativeMocks in lynkeus\.config\.json/);
+  }
 });
 
 const line = (id: string, result: RunCase['result'], knownBug?: string): RunCase => ({

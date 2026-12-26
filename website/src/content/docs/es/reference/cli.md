@@ -800,14 +800,14 @@ Lista todas las rutas del grafo y todas las que alguna ejecución abrió de verd
 ### `lynkeus map show`
 
 ```bash
-lynkeus map show <route>
+lynkeus map show <route>...
 ```
 
 Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente. También dice cuántas veces se leyó la pantalla con la app corriendo o, si nunca se leyó, qué casos pasaron por ella en su última ejecución aprobada. Una pantalla por la que pasó `crawl` cuenta como leída, con los `testID` que encontró ahí.
 
 | Argumento | Qué es |
 |---|---|
-| `route` | Por ejemplo `Settings.Main`. |
+| `route` | Una pantalla o varias a la vez, por ejemplo `Settings.Main Settings.Security`. |
 
 ### `lynkeus map paths`
 
@@ -1030,7 +1030,7 @@ Abre todas las rutas de las que no consta que exijan parámetros, o solo las que
 ### `lynkeus crawl`
 
 ```bash
-lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]
+lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--read-only] [--press-anything] [--toggles] [--verbose]
 ```
 
 Pulsa todos los controles que encuentra y aprende adónde lleva cada uno. Lo que aprende alimenta a `map paths` y `map plan`.
@@ -1080,6 +1080,7 @@ Por defecto, el recorrido es de solo lectura. En cuanto una pulsación hace que 
 | `--login-flow <a.json,b.json>` | Los flows que vuelven a iniciar sesión después de un reinicio, separados por comas. |
 | `--var <k=v>` | Una variable de flow. Se puede repetir. |
 | `--var-cmd <name='cmd'>` | Una variable que se obtiene ejecutando un comando de shell cuando hace falta. Se puede repetir. |
+| `--read-only` | Responde con un 403 a cada `POST`, `PUT`, `PATCH` y `DELETE` antes de que salga de la app: ninguna pulsación cambia nada en el backend. `crawl.login` puede iniciar sesión igual. |
 | `--press-anything` | Sigue explorando después de una pulsación que escribió. Solo para un entorno descartable. |
 | `--toggles` | Pulsa también interruptores, casillas y demás toggles, y deshace cada cambio enseguida. Equivale a `crawl.toggles: true`. |
 | `--verbose` | Imprime cada recuperación y cada decisión. |

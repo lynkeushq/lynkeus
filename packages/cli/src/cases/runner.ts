@@ -56,7 +56,20 @@ import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
 import { liveCommands } from './liveCommands.js';
 import { devOnlyReason } from './devOnly.js';
-import { type Case, dig, fillParams, interpolate, matcherOf, matches, type Scope, seeded, type Step, stepOf, type StepValue } from './format.js';
+import {
+  type Case,
+  configKeyProblem,
+  dig,
+  fillParams,
+  interpolate,
+  matcherOf,
+  matches,
+  type Scope,
+  seeded,
+  type Step,
+  stepOf,
+  type StepValue,
+} from './format.js';
 
 export type NativeMock = {
   result?: unknown;
@@ -1622,8 +1635,7 @@ const aliasProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, config: Ca
  * step does not read, a condition it does not know, an alias no step creates. One line per problem, each with where.
  */
 export const shapeProblems = (c: Pick<Case, 'setup' | 'steps' | 'teardown'> & Partial<Pick<Case, 'meta'>>, config: CasesConfig): string[] => {
-  const marked = knownBugProblem(c.meta ?? {});
-  const problems: string[] = marked ? [marked] : [];
+  const problems = [knownBugProblem(c.meta ?? {}), configKeyProblem(c.meta ?? {})].filter((p) => p !== undefined);
   const sections = [
     ['setup', c.setup],
     ['steps', c.steps],
