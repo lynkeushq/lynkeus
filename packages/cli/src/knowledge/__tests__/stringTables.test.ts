@@ -244,12 +244,33 @@ test('code, a new file, an unchanged file and a file that was code at the base a
   assert.deepEqual(narrowed.notes, ['app/i18n/was-code.ts: a string table now, but not at the base, so every importer counts']);
 });
 
-test('a step names a text when it is that text or part of it, placeholders aside', () => {
+test('a step names a text when it is that text, holds it, or asks for part of it, placeholders aside', () => {
   assert.ok(mentionsText('Community', 'Community'));
-  assert.ok(mentionsText('community', 'Meet the community'));
-  assert.ok(mentionsText('Welcome back', 'Welcome back, {{name}}!'));
+  assert.ok(mentionsText('Welcome back, Ana!', 'Welcome back, {{name}}!'));
+  assert.ok(mentionsText('community', 'Meet the community', true));
+  assert.ok(mentionsText('Welcome back', 'Welcome back, {{name}}!', true));
+  // The runner compares whole texts unless a step asks for part of one.
+  assert.ok(!mentionsText('community', 'Meet the community'));
+  assert.ok(!mentionsText('Reward', 'Rewards earned'));
   assert.ok(!mentionsText('Articles', 'Community'));
   assert.ok(!mentionsText('a', 'a'));
+});
+
+test('only what a step looks for on screen names a text: a push title, a mock or what is typed does not', () => {
+  const texts = [{ text: 'Rewards earned', file: 'assets/i18n/en.json' }];
+  const cases = [
+    kase('push', [{ verb: 'app.notification', value: { title: 'Rewards earned', body: 'You earned $5' } }]),
+    kase('typed', [{ verb: 'app.type', value: { target: '#note', text: 'Rewards earned' } }]),
+    kase('mocked', [{ verb: 'app.mock', value: { 'GET /api/rewards': { body: { title: 'Rewards earned' } } } }]),
+    kase('seen', [{ verb: 'app.see', value: 'Rewards earned' }]),
+    kase('part', [{ verb: 'app.see', value: { text: 'Rewards', contains: true } }]),
+    kase('whole-only', [{ verb: 'app.see', value: 'Rewards' }]),
+    kase('typed-into', [{ verb: 'app.type', value: { target: 'Rewards earned', text: 'x' } }]),
+  ];
+  assert.deepEqual(
+    casesNamingText(cases, texts).map((h) => h.case.id),
+    ['seen', 'part', 'typed-into'],
+  );
 });
 
 const kase = (id: string, steps: Case['steps']): Case => ({ file: `cases/${id}.md`, id, meta: {}, setup: [], teardown: [], steps });

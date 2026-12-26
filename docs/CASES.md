@@ -439,8 +439,10 @@ A change to a string table is narrowed to what it changes. A file whose top leve
 (nested or not, with imports, types and spreads of other tables allowed) is read as one by its shape, whatever its name;
 its strings at the base are compared with its strings now. It then reaches the files that name a changed key
 (`tx="settings:title"`, `t('settings.title')`, a key path, `strings.settings.title`, or a key built from a literal
-prefix such as `` t(`settings.${name}`) ``) and the cases whose steps name the changed string's old or new text,
-not every screen that imports it. When a changed key is named nowhere by its whole key (a hook bound to a prefix, a
+prefix such as `` t(`settings.${name}`) ``) and the cases whose steps look for the changed string's old or new text,
+not every screen that imports it. A step looks for a text when it is `app.see`, `app.wait`, `app.press` or `app.swipe`,
+or the `target` of `app.type`, and it names the whole text, holds it in a longer one, or asks for part of it with
+`contains: true`; a push's `title`, a mock's body or what `app.type` types is data handed to the app, not a check. When a changed key is named nowhere by its whole key (a hook bound to a prefix, a
 key built at runtime), every importer counts as before and a line names the key. A JSON file of strings
 (`assets/i18n/en.json`) is a string table as well, imported or not: any file that names a changed key counts, and the
 cases naming its old or new text. An ICU message is named by each arm of its plurals and selects (a step checking
