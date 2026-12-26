@@ -829,6 +829,17 @@ const backendHosts = (apiUrl: string | undefined): string[] => {
  * One run of `case run` on one place: the attached app, or the hosts its flags start. `as.target` names it when `--on`
  * runs it beside others, and `as.turns` is the turns those runs share, so an exclusive case runs alone on every target.
  */
+/**
+ * The cases that failed on a host another case had used, told with what to do first: a brief answer keeps only what
+ * comes before the first colon.
+ */
+export const keptHostsNote = (failed: string[], ran: number): string[] =>
+  failed.length === 0
+    ? []
+    : [
+        `⚠ run again with --fresh-hosts (fresh_hosts over MCP), a host for each case, to rule out state left by another case: ${failed.length} of ${ran} case${ran === 1 ? '' : 's'} failed on a headless host another case ran on first. It is reset between cases, but what the app keeps in module scope (a store, a cache, a flag set at import) carries over. Failed there: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`,
+      ];
+
 /** Where the listings of `app.dump` are kept: with the run's own files when it was given a folder. */
 const dumpsDirOf = (ctx: Ctx): string =>
   typeof ctx.flags.out === 'string' ? path.join(path.resolve(ctx.flags.out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps');
@@ -1107,7 +1118,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   let loadNote: string | undefined;
   // Cases that failed on a kept headless host after another case ran on it: what the app keeps in module scope outlives
   // the reset between cases, and may be why.
-  const afterAnother: string[] = [];
+  const afterAnother = new Set<string>();
   // An app on a device relaunched to load newer source, said again with the summary.
   let staleJs: string | undefined;
   let freshJs: Promise<boolean> | undefined;
@@ -1363,8 +1374,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         : undefined;
     let next = 0;
     const turns = as.turns ?? new Turns();
-    // The shared hosts that have served a case: the next case on one starts with a reset.
-    const served = new WeakSet<ChildProcess>();
+    // The shared hosts that have served a case, and which ones: the next case on one starts with a reset.
+    const served = new WeakMap<ChildProcess, Set<string>>();
     // The shared hosts whose launch clock a case moved: the next case without a clock of its own moves it back.
     const clocked = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
@@ -1539,7 +1550,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                 // A host started for this case launched with the clock in its environment; an attached app keeps its own.
                 const clockApplied = !!host || (reclocked && reset);
                 if (clock && clockApplied) log(`  🕐 ${clockSaid(clock)}: the app's clock started at ${caseLaunch(launch, c.id, n, clock)?.epoch}`);
-                if (shared) served.add(shared);
+                const servedBefore = shared ? (served.get(shared) ?? new Set<string>()) : undefined;
+                const afterOther = !!reset && [...(servedBefore ?? [])].some((id) => id !== c.id);
+                if (shared && servedBefore) served.set(shared, servedBefore.add(c.id));
                 const report = await runCase(c, {
                   base: scoped.base,
                   config,
@@ -1624,7 +1637,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                       ? `${clockSaid(clock)} not applied: this headless host cannot move its launch clock for one case (update lynkeus-headless, or run with host_command, a host per case); the case ran on the run's clock`
                       : `${clockSaid(clock)} not applied: the app was not started by this run (a Simulator, emulator or phone keeps the device's own clock, which Lynkeus does not move), so the case ran on the device's time; run it on FastSim or headless, or mock the answer that depends on the time`,
                   ];
-                if (reset && report.result === 'failed') afterAnother.push(c.id);
+                if (afterOther && report.result === 'failed') afterAnother.add(c.id);
                 // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
                 if (hostCommand && port !== undefined) for (const hint of nativeViewHints(fastsimHostLog(hostCommand, port, ctx.root))) viewHints.add(hint);
                 const mine = keepHosts ? kept[index] : host;
@@ -1851,11 +1864,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
     ...(loadNote ? [loadNote] : []),
-    ...(afterAnother.length
-      ? [
-          `⚠ ${afterAnother.join(', ')} failed on a headless host another case ran on first: it is reset between cases, but what the app keeps in module scope (a store, a cache, a flag set at import) carries over. If ${afterAnother.length === 1 ? 'it passes' : 'they pass'} alone, run with --fresh-hosts (a host for each case)`,
-        ]
-      : []),
+    ...keptHostsNote(
+      reports.filter((r) => r.result === 'failed' && afterAnother.has(r.id)).map((r) => r.id),
+      reports.length,
+    ),
     ...(copiesNote ? [copiesNote] : []),
     // Beside other targets, `--on` says it once for all of them.
     ...(!as.target && !dry ? skippedEverywhere([{ label: ranOn ?? 'this run', reports }]) : []),

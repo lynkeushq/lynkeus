@@ -189,6 +189,7 @@
 
 ### Fixed
 
+- The note about cases that failed on a kept headless host starts with what to do (`run again with --fresh-hosts (fresh_hosts over MCP)`), counts them and names at most five; `brief` cut it before the advice. It no longer counts a case that only followed its own first attempt, or one that passed on retry.
 - `case init` names the folder of `cases.dir` in its next step, in the reference it writes and in the fixtures command it adds to the config; it said `cases/` whatever the folder. A config that only names the folder gets the rest of the cases setup, as one with only `targets` did.
 - `{{alias}}` with no path is the whole answer the step kept (`exec: "echo '{{c}}'"` after `app.call: { …, as: c }`), as JSON inside a longer text. It went out as the literal braces, with no error. A name no step kept still stays as written.
 - An `assert` without a matcher Lynkeus knows (`between`, a typo) or without `path`, in a case or in a macro it calls, is refused before the run and in `--dry-run`, naming the keys it has. It failed only when its step ran, after the whole setup.
