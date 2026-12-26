@@ -25,7 +25,7 @@ import { REPORT_FILE } from './localReport.js';
 import { changedCases } from '../cases/changedCases.js';
 import { pushes } from '../reportsConfig.js';
 import { COMMENT_FILE, commentOf, type CommentChange } from './ciComment.js';
-import { changedSources, DiffError, reachOfChanges } from './map.js';
+import { changedSources, DiffError, reachOfChanges, setupOnlyNote } from './map.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -318,9 +318,10 @@ export const ciCommands = [
       if (onDiffError !== 'fail' && onDiffError !== 'all') return { text: `--on-diff-error takes fail or all, not ${onDiffError}`, code: 2 };
       // A diff git could not make is no change: picking no case from it would pass the branch untested.
       let changed: string[] | undefined;
+      const setupOnly: string[] = [];
       if (ctx.flags.affected && !blind) {
         try {
-          changed = changedSources(ctx.root, String(ctx.flags.base), (await runtimeAt(ctx.root)).sources);
+          changed = changedSources(ctx.root, String(ctx.flags.base), (await runtimeAt(ctx.root)).sources, setupOnly);
         } catch (error) {
           if (!(error instanceof DiffError)) throw error;
           if (onDiffError === 'fail') {
@@ -356,6 +357,7 @@ export const ciCommands = [
         picked = impact.reason
           ? `All ${files.length} case files: ${impact.reason}.`
           : `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach${own.cases.length ? `, and ${own.cases.length} the diff edits (case files or macros)` : ''}.`;
+        if (setupOnly.length) picked += ` ${setupOnlyNote(setupOnly)}.`;
         if (!impact.reason && impact.unrecorded.length) picked += ` ${unrecordedNote(impact.unrecorded.length)}.`;
         const running = new Set(impact.cases.map((c) => c.id));
         change = {
