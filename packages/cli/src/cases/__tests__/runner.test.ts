@@ -1856,6 +1856,66 @@ test('a target in a sheet still loading is waited for before any scroll, and the
   assert.doesNotMatch(report.steps[0]!.error!, /closed the/);
 });
 
+test('a sheet the app opens during a scroll search stops the scrolling, and its content is waited for', async () => {
+  const button = { i: 9, kind: 'button', testId: 'how-it-works-button', enabled: true, depth: 0, frame: { x: 0, y: 300, w: 100, h: 40 } };
+  // `arrives`: ms from the sheet opening to its content; `over`: a sheet already open, which the new one stands on.
+  const opening = async (step: string, arrives: number | undefined, over = false) => {
+    const { base, swipes } = await longPage(undefined, 'moves');
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ elements: unknown[] }>;
+      waitFor: (p: { timeoutMs: number }) => Promise<unknown>;
+    };
+    const listed = device.screen;
+    const call = device.server.call;
+    let opened: number | undefined;
+    const arrived = () => opened !== undefined && arrives !== undefined && Date.now() - opened >= arrives;
+    device.server.call = async (method, params) => {
+      const answer = await call(method, params);
+      if (method === 'swipe' && swipes() === 2) opened = Date.now();
+      return method === 'find' && (params as { testId?: string }).testId === 'how-it-works-button' && arrived() ? button : answer;
+    };
+    device.waitFor = async ({ timeoutMs }) => {
+      // Before the search the app is given its time to show the target; nothing arrives then.
+      const until = Date.now() + (opened === undefined ? 0 : timeoutMs);
+      while (Date.now() < until && !arrived()) await new Promise((r) => setTimeout(r, 10));
+      if (!arrived()) throw new Error('Timed out');
+      return button;
+    };
+    const layer = (testId: string) => ({ i: 0, kind: 'view', testId, enabled: true, depth: 0, frame: { x: 0, y: 0, w: 400, h: 800 } });
+    device.screen = async () => {
+      const screen = await listed();
+      const under = over ? [layer('first-sheet')] : [];
+      if (opened === undefined)
+        return { ...screen, elements: [...screen.elements, ...under], ...(over ? { presenting: { i: 0, modal: false, testId: 'first-sheet' } } : {}) };
+      return {
+        ...screen,
+        elements: [...screen.elements, ...under, layer('own-sheet'), ...(arrived() ? [button] : [])],
+        presenting: { i: 0, modal: false, testId: 'own-sheet' },
+      };
+    };
+    const started = Date.now();
+    const report = await runCase(parseCase(`---\nid: s\n---\nsteps:\n  - ${step}\n`, 's.md'), { base, config, fixtures });
+    return { step: report.steps[0]!, swipes: swipes(), ms: Date.now() - started };
+  };
+  for (const step of [
+    'app.see: { testId: how-it-works-button, timeoutMs: 4000 }',
+    'app.press: { testId: how-it-works-button, timeoutMs: 4000 }',
+    'app.press: "#how-it-works-button"',
+  ])
+    for (const over of [false, true]) {
+      const ran = await opening(step, 400, over);
+      assert.equal(ran.step.error, undefined, step);
+      assert.equal(ran.swipes, 2, step);
+    }
+  // Content that never arrives fails when the step's own time is up, and nothing is said to have been left or closed.
+  const never = await opening('app.see: { testId: how-it-works-button, timeoutMs: 800 }', undefined);
+  assert.match(never.step.error!, /^not on screen/);
+  assert.doesNotMatch(never.step.error!, /scrolling to look for it/);
+  assert.equal(never.swipes, 2);
+  assert.ok(never.ms >= 750, `gave up after ${never.ms} ms`);
+});
+
 test('a failed see whose target is hidden says so, as why does, not that it was never in the tree', async () => {
   // The agent's find passes over what the platform hides (a closed drawer's row); the screen still lists it.
   const c = parseCase('---\nid: hidden-row\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 'hidden-row.md');

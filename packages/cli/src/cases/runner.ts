@@ -1015,6 +1015,13 @@ const layerOf = (screen: Screen): string => {
   // Its index moves when the screen behind it renders again; the native tag stays with the view.
   return `${screen.route ?? ''}|${layer ? (layer.testId ?? `layer${screen.elements[layer.i]?.tag ?? ''}`) : ''}`;
 };
+/** Whether the layer open on `before`, if any, is still in the tree of `after`: one more opened over it, none closed. */
+const layerStands = (before: Screen, after: Screen): boolean => {
+  const layer = before.presenting;
+  if (!layer) return true;
+  const tag = before.elements[layer.i]?.tag;
+  return after.elements.some((e) => (layer.testId ? e.testId === layer.testId : tag !== undefined && e.tag === tag));
+};
 const fingerprint = (screen: Screen): string => JSON.stringify(presented(screen).map((e) => [e.testId, textOf(e), Math.round(e.frame.y)]));
 
 // With a sheet or modal open, how long a missing target may take to arrive before the search scrolls: its content often
@@ -1855,6 +1862,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   let slowBecause: string | undefined;
   // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
   let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; commit?: number; retried?: boolean } | undefined;
+  // Whether the app opened a sheet or modal by itself during the last scroll search: the target may be arriving in it.
+  let layerOpened = false;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
@@ -2351,6 +2360,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device();
     if (!d.server.hello?.native) return false;
     searchClosed = undefined;
+    layerOpened = false;
     let start = await d.screen();
     const { h } = start.window;
     let layer = layerOf(start);
@@ -2376,8 +2386,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             layer = layerOf(shown);
             continue;
           }
-          // A sheet the app opened over the page searched: nothing was closed, and the page behind is out of reach.
-          if (!start.presenting && shown.presenting && shown.route === start.route) return false;
+          // A sheet the app opened over what was searched: nothing was closed, and what is behind it is out of reach.
+          if (shown.presenting && shown.route === start.route && layerStands(start, shown)) {
+            layerOpened = true;
+            return false;
+          }
           searchClosed = { screen: start, now: shown };
           return false;
         }
@@ -2417,7 +2430,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       return there();
     };
     if (!upward && (await pull(searchSwipe, 12, 'down'))) return true;
-    if (searchClosed || (until !== undefined && Date.now() > until)) return there();
+    if (searchClosed || layerOpened || (until !== undefined && Date.now() > until)) return there();
     const middle = Math.round(h * 0.5);
     const UP = 110;
     // A sheet or modal pulled down at its top closes: in one, scroll back up no further than the search went down.
@@ -2958,7 +2971,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!(await listed())) {
       const arrives = (await d.screen()).presenting ? LAYER_ARRIVES_MS : 500;
       await d.waitFor({ target, timeoutMs: Math.min(arrives, asked ?? arrives) }).catch(() => undefined);
-      if (!(await listed()) && scrolls) await scrollTo(listed, false, given);
+      if (!(await listed()) && scrolls && !(await scrollTo(listed, false, given)) && layerOpened) {
+        const left = given === undefined ? LAYER_ARRIVES_MS : Math.max(0, given - Date.now());
+        await d.waitFor({ target, timeoutMs: left }).catch(() => undefined);
+        await listed();
+      }
       if (searchClosed && !seen) throw new Error(`No element matches ${JSON.stringify(target)}: ${searchLeft(searchClosed)}`);
     }
     // Listed, but scrolled out of the window, cut by its edge or under the header or tab bar (a page left

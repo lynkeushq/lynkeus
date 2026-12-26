@@ -193,6 +193,7 @@
 
 ### Fixed
 
+- A sheet or modal the app opens by itself while `app.see` or `app.press` scrolls to look for its target no longer counts as leaving the screen: the scrolling stops and the step keeps looking, the new sheet included, until its `timeoutMs` (a press with none waits 3 s).
 - A scroll search with a sheet or modal open no longer closes it: a target not there yet gets up to 3 seconds to arrive before anything scrolls (content that loads after the sheet opens), a swipe starts on the sheet and never on the backdrop around it, and there is none when no such point exists. A layer with no testID is recognized when the screen behind it renders again; the search stopped and said it had closed the sheet when it had not.
 - `case coverage` counts only runs on the targets a case must pass on (`cases.targets`, or its own `targets:`). A headless run in a project that declares only FastSim or devices replaced the record of the last run that mattered, and one that failed there took its screens out of the figure. A pass off the targets still tells `case impact` which screens the case goes through, when nothing better does.
 - The note about cases that failed on a kept headless host starts with what to do (`run again with --fresh-hosts (fresh_hosts over MCP)`), counts them and names at most five; `brief` cut it before the advice. It no longer counts a case that only followed its own first attempt, or one that passed on retry.
