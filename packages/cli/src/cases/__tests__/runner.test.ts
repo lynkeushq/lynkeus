@@ -3315,6 +3315,91 @@ test("app.mock: clear drops the case's rules: none is added for a route named cl
   assert.equal(relaunched[0]!.LYNKEUS_NET_MOCKS, undefined);
 });
 
+test("a case's rule on a WebSocket's messages is set again after a relaunch, cleared at the end, and said when it did nothing", async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  const sent: string[] = [];
+  Object.assign(d.server, { hello: { native: true, commands: ['socketmock'] } });
+  Object.assign(d, {
+    command: async (name: string, params: { action?: string; socket?: string; does?: string; message?: string }) => {
+      if (name !== 'socketmock') return name === 'netmock' && params.action === 'list' ? { rules: [] } : {};
+      if (params.action !== 'list') sent.push(`${params.action} ${params.does ?? ''} ${params.socket ?? ''}`.trim());
+      return { sockets: [{ socket: '/cable', message: 'balance', does: 'drop', hits: 0, arrived: 2 }] };
+    },
+  });
+  const c = parseCase('---\nid: cable\n---\nsteps:\n  - app.mock: { socket: "/cable", message: balance, drop: true }\n  - app.relaunch\n', 'cable.md');
+  const report = await runCase(c, { base, config, fixtures, relaunch: async () => undefined });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(sent, ['clear', 'add drop /cable', 'add drop /cable', 'clear']);
+  assert.ok(
+    report.warnings?.some((w) => /^mock drop socket \/cable message balance never matched: 2 messages came on that socket/.test(w)),
+    `${report.warnings}`,
+  );
+});
+
+test('a request held past the time the app waits for it is said, and is not counted as sent to the network', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  let requests: object[] = [];
+  let set = 0;
+  Object.assign(d, {
+    requests: async (since = 0) => ({ inFlight: 0, requests: requests.filter((r) => (r as { id: number }).id > since) }),
+    command: async (name: string, params: { action?: string }) => {
+      if (name !== 'netmock') return {};
+      if (params.action === 'hold') set += 1;
+      const held = requests.length ? [{ method: 'POST', path: '/v1/sessions', heldMs: 28_000 }] : [];
+      if (params.action === 'list')
+        return { rules: [{ method: 'GET', path: '/v1/banners', hits: 0 }], holds: [{ method: 'POST', path: '/v1/sessions', hits: 1 }], held };
+      return {};
+    },
+  });
+  const c = parseCase(
+    '---\nid: held\n---\nsteps:\n  - app.mock: { route: "GET /v1/banners", body: {} }\n  - app.mock: { route: "POST /v1/sessions", hold: true }\n  - app.relaunch\n  - app.mock: { release: true }\n',
+    'held.md',
+  );
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async () => {
+      requests = [{ id: 1, method: 'POST', url: 'http://x/v1/sessions', startedAt: 0, status: 0, ms: 20_004 }];
+    },
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(set, 2);
+  const warnings = report.warnings ?? [];
+  assert.equal(
+    warnings.filter((w) => /POST \/v1\/sessions was held by the case's mock when the app gave up on it after 20\.0 s/.test(w)).length,
+    1,
+    warnings.join('\n'),
+  );
+  assert.ok(!warnings.some((w) => /sessions.*went to the network/.test(w)), warnings.join('\n'));
+});
+
+test('a request that left before the mocks were in force again after a relaunch is said', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  let requests: object[] = [];
+  Object.assign(d, {
+    requests: async (since = 0) => ({ inFlight: 0, requests: requests.filter((r) => (r as { id: number }).id > since) }),
+    command: async (name: string, params: { action?: string }) =>
+      name === 'netmock' && params.action === 'list' ? { rules: [], holds: [{ method: 'POST', path: '/v1/sessions', hits: 1 }], held: [] } : {},
+  });
+  const c = parseCase('---\nid: early\n---\nsteps:\n  - app.mock: { route: "POST /v1/sessions", hold: true }\n  - app.relaunch\n', 'early.md');
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async () => {
+      requests = [{ id: 1, method: 'POST', url: 'http://x/v1/sessions', startedAt: 0, status: 200, ms: 80 }];
+    },
+  });
+  assert.ok(
+    report.warnings?.some((w) => /^POST \/v1\/sessions went to the network as the app started again, before the case's mocks were in force/.test(w)),
+    `${report.warnings}`,
+  );
+});
+
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');
@@ -4114,6 +4199,49 @@ test('app.press with a target and a text presses that text inside the target', a
   assert.equal(report.result, 'passed', report.steps[0]!.error);
   const { text, within } = calls.find((x) => x.method === 'press')!.params as { text?: string; within?: unknown };
   assert.deepEqual({ text, within }, { text: 'Refresh', within: { testId: 'refresh' } });
+});
+
+test('app.see, app.wait and app.press read the same row for a testID and a text', async () => {
+  const at = (i: number) => ({ enabled: true, depth: 0, frame: { x: 0, y: i * 40, w: 300, h: 40 } });
+  const rows = [
+    { i: 0, kind: 'button', testId: 'token-1', text: 'Apple', ...at(0) },
+    { i: 1, kind: 'button', testId: 'token-2', ...at(1) },
+    { i: 2, kind: 'text', text: 'Invesco QQQ', parent: 1, ...at(1) },
+    { i: 3, kind: 'button', testId: 'row', text: 'Rent', ...at(3) },
+    { i: 4, kind: 'button', testId: 'row', text: 'Coffee', ...at(4) },
+  ];
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  const screen = device.screen.bind(device);
+  device.screen = async () => ({ ...(await screen()), elements: rows }) as never;
+  (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
+    calls.push({ method, params });
+    return method === 'find' ? rows[1] : null;
+  };
+  const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
+  const pressed = () => (calls.findLast((x) => x.method === 'press')!.params as { within?: unknown }).within;
+
+  for (const verb of ['see', 'wait', 'press']) {
+    for (const [target, within] of [
+      ['{ testId: "token-", text: "Invesco QQQ", contains: true, timeoutMs: 300 }', { testId: 'token-2' }],
+      ['{ testId: "token-", text: "invesco", contains: true, timeoutMs: 300 }', { testId: 'token-2' }],
+      ['{ testId: row, text: Coffee, timeoutMs: 300 }', { testId: 'row', nth: 1 }],
+    ] as const) {
+      const report = await run(`app.${verb}: ${target}`);
+      assert.equal(report.result, 'passed', `app.${verb} ${target}: ${report.steps[0]!.error}`);
+      if (verb === 'press') assert.deepEqual(pressed(), within);
+    }
+    const absent = await run(`app.${verb}: { testId: "token-", text: "Tesla", contains: true, timeoutMs: 100 }`);
+    assert.equal(absent.result, 'failed', verb);
+  }
+  assert.match(
+    (await run('app.press: { testId: "token-", text: Tesla, contains: true, timeoutMs: 100 }')).steps[0]!.error ?? '',
+    /No element whose testID holds "token-" says "Tesla"/,
+  );
+  assert.match(
+    (await run('app.press: { testId: "coin-", text: Tesla, contains: true, timeoutMs: 100 }')).steps[0]!.error ?? '',
+    /No element's testID holds "coin-"/,
+  );
 });
 
 test('a search swipe starts beside the controls, and a see whose search left the screen stops there and says so', async () => {

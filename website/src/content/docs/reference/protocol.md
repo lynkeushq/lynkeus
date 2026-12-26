@@ -150,7 +150,7 @@ The app remembers its last 64 answers per session. A resent request it had alrea
 A **target** names one element. Methods that touch or look for an element take one.
 
 ```ts
-type Scope = { testId: string } | { text: string };
+type Scope = { testId: string; nth?: number } | { text: string; nth?: number };
 
 type Target =
   | { testId: string; nth?: number; within?: Scope }

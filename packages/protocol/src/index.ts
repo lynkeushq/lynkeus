@@ -104,7 +104,7 @@ export type LogBoxEntry = { level: 'warn' | 'error' | 'fatal' | 'syntax'; messag
 export type LogBoxShown = LogBoxEntry & { shown: 'inspector' | 'notification'; logs: number };
 
 /** Where to look for a target: the element this names, then each container up from it, nearest first. */
-export type Scope = { testId: string } | { text: string };
+export type Scope = { testId: string; nth?: number } | { text: string; nth?: number };
 export type Target =
   { testId: string; nth?: number; within?: Scope } | { text: string; nth?: number; within?: Scope } | { i: number } | { x: number; y: number };
 

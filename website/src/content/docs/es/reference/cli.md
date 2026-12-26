@@ -666,7 +666,7 @@ En el host sin pantalla y en Lynkeus FastSim. Define qué responde el próximo s
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--socket <url part>] [--message <text>] [--drop] [--clear] [--list]
 ```
 
 Responde una petición antes de que llegue a la red. Con esto, un estado de error, una espera larga o una lista vacía se consiguen con una línea, sin preparar nada en el backend.
@@ -691,6 +691,9 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--remove <rutas>` | Con o sin `--patch`: la petición llega al servidor y se quitan de su JSON las claves nombradas, como rutas con puntos separadas por comas o en una lista JSON (`user,data.items.0`). Un `null` en `--patch` deja el valor en `null`, no lo quita. Pide un agente que lo conozca; uno anterior hace fallar el comando. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
 | `--release` | Deja seguir a las peticiones retenidas: todas, o las que coinciden con la ruta. Siguen hacia una regla o hacia la red, de la más antigua a la más nueva. El filtro se mantiene, así que la próxima petición que coincida se retiene de nuevo. |
+| `--socket <parte de la URL>` | En lugar de una ruta: actúa sobre los mensajes que llegan por un WebSocket cuya URL contiene este texto (con `^` al principio, una expresión regular). Va con `--drop`, `--hold`, `--release`, o `--patch` y `--remove`. |
+| `--message <texto>` | Con `--socket`: solo los mensajes que contienen este texto, tal como lo mandó el servidor (con `^` al principio, una expresión regular). |
+| `--drop` | Con `--socket`: la app nunca recibe esos mensajes. |
 | `--clear` | Borra todas las reglas y filtros, y deja seguir a lo que estuviera retenido. |
 | `--list` | Muestra las reglas y los filtros vigentes, y qué hay retenido y desde hace cuánto. |
 

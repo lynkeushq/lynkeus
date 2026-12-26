@@ -573,3 +573,34 @@ test('a bundle lock left by a process that is gone is taken over, and the wait s
   assert.ok(waitedMs < 1000);
   assert.equal(fs.existsSync(lock), false);
 });
+
+test('a bundle another FastSim made is bundled again once, by its shims or by what Lynkeus recorded', async () => {
+  const root = project();
+  const k = kit();
+  const dir = path.join(root, '.lynkeus', 'fastsim-ios');
+  const command = `${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`;
+  const script = path.join(k, 'share', 'lynkeus-controls.js');
+  at(script, 500, 'controls of one\n');
+  let made = 0;
+  const bundle: Bundle = async () => {
+    made += 1;
+    // A FastSim that rewrites its script on the way into the bundle: the record tells, not the text.
+    at(path.join(dir, 'shims.js'), 2000, '/* minified */');
+    return { code: 0, output: '' };
+  };
+  const run = () => freshBundle(command, root, { bundle });
+
+  assert.deepEqual(await run(), { ok: true }, 'a bundle with no shims to read is left alone');
+  at(path.join(dir, 'shims.js'), 2000, 'modules\ncontrols of one\n');
+  assert.deepEqual(await run(), { ok: true });
+
+  fs.writeFileSync(script, 'controls of two\n');
+  const fresh = await run();
+  assert.match(fresh.ok ? (fresh.note ?? '') : fresh.text, /bundled .*fastsim-ios again in .* s: another FastSim had made it/);
+  assert.deepEqual(await run(), { ok: true });
+  assert.equal(made, 1);
+
+  fs.writeFileSync(script, 'controls of three\n');
+  await run();
+  assert.equal(made, 2);
+});

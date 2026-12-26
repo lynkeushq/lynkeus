@@ -216,7 +216,7 @@ test('mock --patch takes a JSON object and nothing that answers in place of the 
   assert.deepEqual((cleared as { json: unknown }).json, { rules: 0 });
   assert.deepEqual(
     sent.map((s) => (s as [string])[0]),
-    ['netmock', 'netpatch'],
+    ['netmock', 'netpatch', 'socketmock'],
   );
   const listed = await mock.run(
     ctx({ list: true }, (method) => (method === 'netpatch' ? { patches: [{ path: '/api/user', hits: 1 }] } : { rules: [], holds: [] })),
@@ -294,4 +294,56 @@ test('mock --remove deletes paths from the real answer, alone or with --patch, a
     '--remove',
     '["user","data.items.0"]',
   ]);
+});
+
+test('mock --socket asks the agent to drop, hold, release or change the messages of a WebSocket', async () => {
+  const mock = osCommands.find((c) => c.name === 'mock')!;
+  const sent: unknown[] = [];
+  const run = async (flags: Record<string, unknown>, args: string[] = [], answer: () => unknown = () => ({ sockets: 1 })) =>
+    (await mock.run({
+      args,
+      flags: { status: 200, ...flags },
+      device: async () => ({
+        command: async (method: string, params: unknown) => {
+          sent.push([method, JSON.parse(JSON.stringify(params))]);
+          return answer();
+        },
+      }),
+    } as unknown as Parameters<typeof mock.run>[0])) as { code?: number; text?: string; json?: unknown };
+
+  for (const [flags, said, args] of [
+    [{ drop: true }, /--drop is about a WebSocket's messages: name the socket/],
+    [{ message: 'a' }, /--message is about/],
+    [{ socket: '/cable' }, /takes one of --drop, --hold, --release, or --patch and --remove$/],
+    [{ socket: '/cable', drop: true, hold: true }, /not 2 of them/],
+    [{ socket: '/cable', drop: true, patch: '{}' }, /not 2 of them/],
+    [{ socket: '/cable', drop: true, status: 500 }, /--status cannot go with --socket/],
+    [{ socket: '/cable', drop: true, times: 0 }, /whole number from 1/],
+    [{ socket: '', drop: true }, /--socket is empty/],
+    [{ socket: '/cable', message: '^(', drop: true }, /--message starts with \^/],
+    [{ socket: '/cable', patch: '[1]' }, /takes a JSON object/],
+    [{ socket: '/cable', drop: true }, /a route names HTTP requests/, ['GET /a']],
+  ] as [Record<string, unknown>, RegExp, string[]?][]) {
+    const refused = await run(flags, args);
+    assert.equal(refused.code, 2, JSON.stringify(flags));
+    assert.match(refused.text ?? '', said);
+  }
+  assert.deepEqual(sent, []);
+
+  await run({ socket: '/cable', message: 'balance', drop: true, times: 2 });
+  await run({ socket: '/cable', patch: '{"a":1}', remove: 'b.c' });
+  await run({ socket: '/cable', hold: true });
+  await run({ socket: '/cable', release: true });
+  assert.deepEqual(sent, [
+    ['socketmock', { action: 'add', socket: '/cable', message: 'balance', does: 'drop', times: 2 }],
+    ['socketmock', { action: 'add', socket: '/cable', does: 'patch', patch: { a: 1 }, remove: ['b.c'] }],
+    ['socketmock', { action: 'add', socket: '/cable', does: 'hold' }],
+    ['socketmock', { action: 'release', socket: '/cable' }],
+  ]);
+  await assert.rejects(
+    run({ socket: '/cable', drop: true }, [], () => {
+      throw new Error('Unknown method socketmock');
+    }),
+    /predates mock --socket: update lynkeus-agent/,
+  );
 });

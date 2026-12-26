@@ -73,10 +73,10 @@ who never opened the file knows what they are looking at.
 
 | Step | Value | |
 |---|---|---|
-| \`app.press\` | target, or \`{ target, within?, nth?, optional?, hold?, timeoutMs? }\` | Waits for the control to be there and enabled. \`optional\` presses only if it is on screen. |
+| \`app.press\` | target, or \`{ target, within?, nth?, optional?, hold?, timeoutMs? }\` | Waits for the control to be there and enabled. \`optional\` presses only if it is on screen. \`{ testId, text, contains? }\` names the same row in \`app.press\`, \`app.see\` and \`app.wait\`: the one with that testID that says the text. |
 | \`app.type\` | \`{ text, target?, submit?, clear?, timeoutMs? }\` | \`target\` is tapped first, once it is there (\`timeoutMs\` is how long that may take); \`submit\` ends with the return key. |
 | \`app.swipe\` | \`{ direction, target?, distance? }\` or \`{ from, to, duration? }\` | A swipe after which the screen is the same warns. \`app.dump: { points: true }\` gives each element's center for \`from\` and \`to\`. |
-| \`app.wait\` | route, target, ms, \`{ target, scroll?, contains?, nth?, within? }\` (a target may be \`{ text }\` or \`{ testId }\`), \`{ anyOf: [target, ...] }\` or \`{ request, status? }\` | \`scroll\` swipes until the target is in the window, and turns a sideways pager to a target on another of its pages; it does not turn on a control the app keeps inert (a button that takes touches only once a pager reaches its last page): swipe there first. \`anyOf\` accepts the first target present, each written as a single wait takes it (\`{ testId, text }\`, \`contains\`, \`nth\`, \`within\`); a dotted name (\`Welcome.Main\`) in it is a route. A \`request\` is \`METHOD /path\` (\`*\`, \`**\` or a \`^regex\` path; a whole line as one regex, \`^GET .+/cards$\`, is a method and a path regex), and is waited for until it answers 2xx unless \`status\` names another (\`status: 500\`); a \`?k=v\` part names query parameters it must hold (\`*\` in a value is any text, \`**\` asks nothing more). A match sent in time and still on its way when the wait runs out is waited for. \`gone: true\` with a route waits until that route is no longer the screen in front. Only requests started after the step before it began count: one answered before that does not, and the failure says so; when no request the app made matches, it names the closest ones. |
+| \`app.wait\` | route, target, ms, \`{ target, scroll?, contains?, nth?, within? }\` (a target may be \`{ text }\`, \`{ testId }\` or both), \`{ anyOf: [target, ...] }\` or \`{ request, status? }\` | \`scroll\` swipes until the target is in the window, and turns a sideways pager to a target on another of its pages; it does not turn on a control the app keeps inert (a button that takes touches only once a pager reaches its last page): swipe there first. \`anyOf\` accepts the first target present, each written as a single wait takes it (\`{ testId, text }\`, \`contains\`, \`nth\`, \`within\`); a dotted name (\`Welcome.Main\`) in it is a route. A \`request\` is \`METHOD /path\` (\`*\`, \`**\` or a \`^regex\` path; a whole line as one regex, \`^GET .+/cards$\`, is a method and a path regex), and is waited for until it answers 2xx unless \`status\` names another (\`status: 500\`); a \`?k=v\` part names query parameters it must hold (\`*\` in a value is any text, \`**\` asks nothing more). A match sent in time and still on its way when the wait runs out is waited for. \`gone: true\` with a route waits until that route is no longer the screen in front. Only requests started after the step before it began count: one answered before that does not, and the failure says so; when no request the app made matches, it names the closest ones. |
 | \`app.see\` | target, or \`{ testId?, text?, contains?, value?, route?, request?, event?, layer?, absent?, timeoutMs? }\` | An assertion on what the app shows or did. Everything named must hold. Letter case never matters, so a text drawn in capitals (\`textTransform\`) is found by the words the source writes, and spaces around a text do not count. A target that is a text matches an element's whole text (a button's label also matches a part of it); \`contains: true\` finds it inside a longer text, a paragraph say, and with \`testId\` an element whose testID holds it (\`{ testId: "-account-0", contains: true }\`); a text never matches a testID. \`{ text }\` on its own finds it inside any text. \`above: "#other"\` and \`below:\` check the order of two elements on screen. \`value\` is what a text field holds (the target's, or any field's). |
 | \`app.dump\` | nothing, or \`{ points: true }\` | Prints the screen and the requests since the last dump, then the case goes on. The way to look at a screen mid-case: a check made to fail costs a run each time. |
 | \`app.nav\` | route, or \`{ route, params }\` | A teleport, for getting to where the case starts. |
@@ -107,12 +107,22 @@ number, as in \`app.wait\`; a route that starts with \`^\` is a regular expressi
 lost, as a dropped connection would. \`patch: { "can_serve": "no" }\` lets the
 request reach the server and merges that object into the JSON body of its
 answer; \`remove: [user, data.items.0]\` deletes those paths from it (a
-null in a patch sets null). Mocks answer HTTP only, never a WebSocket. \`times\` (1 or more) limits how many requests
+null in a patch sets null). \`times\` (1 or more) limits how many requests
 it answers; leave it out for no limit. A request a mock answered is marked
 \`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result
 with what the app asked the network for instead
 (\`mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network\`).
+
+Routes name HTTP requests. For the messages a WebSocket brings the app (Action
+Cable, Socket.IO, a GraphQL subscription), name the socket by a part of its URL
+and the message by a part of its text (each may be a \`^regex\`):
+\`app.mock: { socket: "/cable", message: "balance", drop: true }\` keeps them from
+the app, \`hold: true\` keeps them until \`release: true\`, and \`patch\` or \`remove\`
+change the JSON of one; \`times\` works as above, and without \`message\` every one
+matches. Use it beside a mocked answer the server's next push would undo. After
+an \`app.relaunch\` the rule is given again once the app attaches, so the first
+messages of a socket opened at start can come before it.
 
 Every case starts with no mocks: Lynkeus clears the app's rules and holds before
 the first step and again after the last, so a mock never answers for another case
@@ -215,7 +225,8 @@ fails says which ran during it or was left alone and why.
 
 Cases and fixtures often live in a repository of their own: \`LYNKEUS_CONFIG\`
 names a second configuration file, read over the app's, and the paths under
-its \`cases\` are relative to it.
+its \`cases\` are relative to it. Each top-level key it has replaces the app's
+whole: write all of \`cases\` there, macros and fixtures included.
 `;
 
 export const FIXTURES = `#!/usr/bin/env node

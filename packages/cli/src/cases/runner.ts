@@ -49,7 +49,18 @@ import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote, websocketClients } from '../knowledge/nativeHttp.js';
-import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
+import {
+  describeEscapes,
+  describeGivenUp,
+  describeMockMiss,
+  describeSocketMiss,
+  givenUpWhileHeld,
+  type HeldRequest,
+  type RuleSetAt,
+  ruleKeyOf,
+  type SocketRule,
+  socketRuleName,
+} from './mockMisses.js';
 import { netMocksEnv, rulesOf } from './netPresets.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
@@ -908,6 +919,21 @@ const says = (e: Element, text: string) => textOf(e).toLowerCase().includes(text
 const saysAll = (e: Element, text: string) =>
   [textOf(e), e.accessibilityLabel].some((v) => typeof v === 'string' && v.trim().toLowerCase() === text.trim().toLowerCase());
 
+/**
+ * The element `{ testId, text }` names: the first with that testID (or, with `part`, one that holds it) that says the
+ * text itself or in something inside it. Rows of a list often share a testID, or the start of one, and the first of
+ * them need not be the one meant.
+ */
+const rowSaying = (elements: Element[], testId: string, text: string, part: boolean): Element | undefined => {
+  const parents = new Map(elements.map((e) => [e.i, e.parent]));
+  const saying = elements.filter((e) => (part ? says(e, text) : saysAll(e, text) || (e.kind === 'button' && says(e, text))));
+  const within = (e: Element, row: Element) => {
+    for (let at: number | undefined = e.i; at !== undefined; at = parents.get(at)) if (at === row.i) return true;
+    return false;
+  };
+  return elements.find((row) => (part ? row.testId?.includes(testId) : row.testId === testId) && saying.some((e) => within(e, row)));
+};
+
 const MAX_SCROLLS_KEPT = 20;
 const MAX_SIGHTINGS_KEPT = 8;
 
@@ -1422,13 +1448,15 @@ export const hoistTarget = (name: string, value: StepValue): StepValue => {
 };
 
 /**
- * An `app.wait` for part of a text or testID (`contains: true`, as `app.see` takes it), which the agent's own wait has
- * not: waited for by that check. A whole `text` or `testId` is the agent's wait, as before.
+ * An `app.wait` for part of a text or testID (`contains: true`), or for an element and what it says (`testId` with
+ * `text`), as `app.see` takes them, which the agent's own wait has not: waited for by that check. A whole `text` or
+ * `testId` alone is the agent's wait, as before.
  */
 export const waitsLikeSee = (value: StepValue): boolean => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
-  return v.request === undefined && v.anyOf === undefined && v.contains === true;
+  const both = v.text !== undefined && (v.testId !== undefined || v.target !== undefined || v.what !== undefined);
+  return v.request === undefined && v.anyOf === undefined && (v.contains === true || both);
 };
 
 /** What `app.dump` would not read: it takes nothing, or `points: true` for where each element sits. */
@@ -1674,7 +1702,7 @@ export const lacking = (message: string): string | undefined =>
 
 // What Lynkeus's own agent and hosts answer: a host without one is a limit of the host. Any other name is the app's.
 const LYNKEUS_COMMANDS = new Set(
-  'analytics biometrics clock events exit heap keychain logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot still stores traceContext'.split(
+  'analytics biometrics clock events exit heap keychain logs memory nativeHttp nativeMocks nativeValues netmock netpatch networkBodies profile record screenshot socketmock still stores traceContext'.split(
     ' ',
   ),
 );
@@ -1934,16 +1962,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     rules?: { method?: string; path?: string; hits?: number; times?: number }[];
     holds?: { method?: string; path?: string; hits?: number; times?: number }[];
     patches?: { method?: string; path?: string; hits?: number; times?: number; patched?: number; unchanged?: string }[];
+    held?: HeldRequest[];
+    sockets?: SocketRule[];
   };
   // The case's rules as the app lists them, its patches (`app.mock` with `patch`, kept by the agent) among them.
   const listMocks = async (d: Device | undefined): Promise<NetList | undefined> => {
-    const [listed, patches] = await Promise.all([
+    const [listed, patches, sockets] = await Promise.all([
       d?.command('netmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>,
       caseMocks.some((argv) => argv.includes('--patch') || argv.includes('--remove'))
         ? (d?.command('netpatch', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
         : undefined,
+      caseMocks.some((argv) => argv.includes('--socket'))
+        ? (d?.command('socketmock', { action: 'list' }).catch(() => undefined) as Promise<NetList | undefined>)
+        : undefined,
     ]);
-    return listed || patches ? { ...listed, patches: patches?.patches } : undefined;
+    return listed || patches || sockets ? { ...listed, patches: patches?.patches, sockets: sockets?.sockets } : undefined;
   };
   // How the app's native HTTP clients answer, for the case's mocks to answer in their shape (an agent that knows them).
   const speaksNativeHttp = (d: Device | undefined) => !!d?.server.hello?.commands?.includes('nativeHttp');
@@ -1960,11 +1993,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const got = (await d!.command('nativeHttp', { take: true }).catch(() => undefined)) as { unshaped?: { said: string }[] } | undefined;
     if (got?.unshaped?.length) throw new Error(got.unshaped[0]!.said);
   };
+  // Requests the app stopped waiting for while a hold kept them, by id: none of them went to the network.
+  const givenUp = new Set<number>();
+  const noteGivenUp = async (): Promise<void> => {
+    if (!caseMocks.some((argv) => argv.includes('--hold') && !argv.includes('--socket'))) return;
+    const d = await device().catch(() => undefined);
+    const [listed, sent] = await Promise.all([listMocks(d), d?.requests().catch(() => undefined)]);
+    for (const r of givenUpWhileHeld(listed?.held ?? [], sent?.requests ?? [])) {
+      if (givenUp.has(r.id)) continue;
+      givenUp.add(r.id);
+      warn(describeGivenUp(r));
+    }
+  };
   const noteAnswered = async (): Promise<void> => {
     if (!caseMocks.length) return;
+    await noteGivenUp();
     const d = await device().catch(() => undefined);
     const listed = await listMocks(d);
     for (const r of [...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])]) if (r.hits) matchedBefore.add(ruleKey(r));
+    for (const r of listed?.sockets ?? []) if (r.hits) matchedBefore.add(socketRuleName(r));
   };
   // The app's last request when the case set its first mock: what it asked for after that is what the mocks were for.
   let mockedFrom: number | undefined;
@@ -2237,7 +2284,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // `{ testId, contains: true }`: the element whose testID holds it, then checked by its whole testID.
     if (target && params.contains === true && 'testId' in target) {
       const part = target.testId;
-      const whole = elements.find((e) => e.testId?.includes(part))?.testId;
+      const saying = typeof params.text === 'string' ? rowSaying(elements, part, params.text, true) : undefined;
+      const whole = (saying ?? elements.find((e) => e.testId?.includes(part)))?.testId;
       if (!whole) return `not on screen: no testID holds ${JSON.stringify(part)}`;
       target = { ...target, testId: whole };
     }
@@ -2822,13 +2870,43 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // A target and a text: the text inside that target (a row's button), as `within` reads it.
     const scoped = typeof asked.text === 'string' && (typeof asked.target === 'string' || typeof asked.testId === 'string') && asked.within === undefined;
     const { target: scope, testId: scopeId, ...unscoped } = asked;
-    const given = scoped ? { ...unscoped, within: typeof scope === 'string' ? scope : `#${String(scopeId)}` } : asked;
+    const given: Record<string, unknown> = scoped ? { ...unscoped, within: typeof scope === 'string' ? scope : `#${String(scopeId)}` } : asked;
+    const d = await device();
+    const row = scoped ? parseTarget(String(given.within)) : undefined;
+    // The row `app.see` and `app.wait` read for the same target: the one that says the text, among those that share the
+    // testID or, with `contains`, a part of it.
+    if (row && 'testId' in row && row.nth === undefined) {
+      const part = asked.contains === true;
+      const said = String(asked.text);
+      const until = Date.now() + (typeof asked.timeoutMs === 'number' ? asked.timeoutMs : 5000);
+      const look = async () => {
+        const elements = presented(await d.screen());
+        const found = rowSaying(elements, row.testId, said, part);
+        const place = found ? elements.filter((e) => e.testId === found.testId).indexOf(found) : 0;
+        return found && `#${found.testId}${place > 0 ? `[${place}]` : ''}`;
+      };
+      let name = await timed('target', look);
+      // A whole testID is found by the press's own wait, which also scrolls to it; a part of one has to be known first.
+      while (!name && part && Date.now() < until) {
+        await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+        name = await timed('target', look);
+      }
+      if (name) given.within = name;
+      else if (part) {
+        if (asked.optional === true) return 'skipped';
+        const held = presented(await d.screen()).some((e) => e.testId?.includes(row.testId));
+        throw new Error(
+          held
+            ? `No element whose testID holds ${JSON.stringify(row.testId)} says ${JSON.stringify(said)}`
+            : `No element's testID holds ${JSON.stringify(row.testId)}`,
+        );
+      }
+    }
     const { text, ...named } = given;
     // A `text:` is always text: quoted, "33" is not the element at index 33. Only a bare number (`app.press: 2`) is one.
     const params: Record<string, unknown> = 'target' in given || 'testId' in given || typeof text !== 'string' ? given : { ...named, target: asText(text) };
     let target = targetIn(params);
     if (!target) throw new Error(PRESS_NEEDS_TARGET);
-    const d = await device();
     // `{ testId, contains: true }`: the first element whose testID holds it, pressed by its whole testID.
     if (params.contains === true && 'testId' in target) {
       const part = target.testId;
@@ -3704,6 +3782,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // (otherwise a sign-in macro drops the case's mock and the request goes to the network).
         const kept = name !== 'mock' ? value : stickyMock(command, value);
         const argv = argvFor(command, kept, isKnownRoute);
+        if (name === 'mock' && (argv.includes('--release') || argv.includes('--clear'))) await noteGivenUp();
         await timed('action', () => cli(argv));
         if (name === 'mock') {
           caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
@@ -3798,13 +3877,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (how === 'relaunched the app' || how === 'started the host again') {
       // The new process asked for what it needs at start before the rules were back: a miss told for those is no
       // mismatch of the rule's path.
-      const from = caseMocks.length ? await lastRequest(d).catch(() => undefined) : undefined;
+      givenUp.clear();
+      const early = caseMocks.length
+        ? await d.requests().then(
+            (r) => r.requests,
+            () => undefined,
+          )
+        : undefined;
+      const from = early && Math.max(0, ...early.map((r) => r.id));
       for (const argv of caseMocks) {
         await cli(argv).catch((error: unknown) =>
           warn(`the case's ${argv.join(' ')} could not be set again after the relaunch: ${(error as Error).message.split('\n')[0]}`),
         );
         const key = ruleKeyOf(argv);
         if (key) ruleSetAt.set(key, { from, again: true });
+      }
+      if (early?.length) {
+        const listed = await listMocks(d);
+        const escaped = describeEscapes([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])], early, listed?.held ?? []);
+        if (escaped) warn(escaped);
       }
     }
     // A remount in a kept host is the reset between cases, and takes its quiet: modules, fonts and i18n are loaded already.
@@ -4642,6 +4733,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (options.dry || away) return [];
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || unreachable(d.server)) return [];
+    await noteGivenUp();
     const listed = await listMocks(d);
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
     const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])].filter((r) => r.hits).map(ruleKey));
@@ -4657,12 +4749,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const unchanged = (listed?.patches ?? [])
       .filter((r) => r.hits && !r.patched)
       .map((r) => `${named('patch', r)} matched ${r.hits} request${r.hits === 1 ? '' : 's'} and changed none: ${r.unchanged ?? 'no answer came back'}`);
+    for (const r of listed?.sockets ?? []) {
+      const missed = matchedBefore.has(socketRuleName(r)) ? undefined : describeSocketMiss(r);
+      if (missed) unchanged.push(missed);
+    }
     if (idle.length === 0) return unchanged;
     const asked =
       mockedFrom === undefined
         ? []
         : await d.requests(mockedFrom).then(
-            (r) => r.requests,
+            (r) => r.requests.filter((e) => !givenUp.has(e.id)),
             () => [],
           );
     const sockets = websocketClients(base.root);
@@ -4683,6 +4779,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       d.command('netmock', { action: 'clear', ...(keepPresets ? { keep: 'preset' } : {}) }).catch(() => undefined),
       // Patches are the agent's (an agent older than them lists no netpatch).
       d.server.hello?.commands?.includes('netpatch') ? d.command('netpatch', { action: 'clear' }).catch(() => undefined) : undefined,
+      d.server.hello?.commands?.includes('socketmock') ? d.command('socketmock', { action: 'clear' }).catch(() => undefined) : undefined,
     ]);
   };
   await clearMocks(!!options.presetMocks);

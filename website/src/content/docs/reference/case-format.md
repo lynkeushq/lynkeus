@@ -614,9 +614,20 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 ### Mocked answers
 
-`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`, `remove`.
+`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`, `remove`, and `socket`, `message` and `drop` for a WebSocket.
 
-It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so. To test what a socket would push, mock the HTTP requests the screen makes, or put the state in the backend.
+It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so.
+
+To control what a socket brings the app, name the socket instead of a route. `socket` is a part of its URL and `message` a part of the message's text, as the server sent it; each is a regular expression when it starts with `^`. Without `message`, every message of that socket matches.
+
+```yaml
+- app.mock: { route: "GET /api/user", patch: { plan: "free" } }
+- app.mock: { socket: "/cable", message: "user_updated", drop: true }   # the push that would undo it
+- app.mock: { socket: "/cable", message: "order", hold: true }          # until app.mock: { release: true }
+- app.mock: { socket: "/cable", patch: { message: { status: "paid" } } }
+```
+
+`drop` keeps matching messages from the app, `hold` keeps them until `release` (with `socket`, only that socket's), and `patch` and `remove` change the JSON of a message as they do an answer's; a message that is no JSON object arrives unchanged. `times` limits how many it takes. What the app sends is left alone, and no message is made up: to push one, have the backend send it. After `app.relaunch` the rules are given again once the app attaches, so the first messages of a socket opened at start can arrive before them. A rule that took nothing is named after the run, with how many messages came on its socket.
 
 A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). Wildcards work as in [`app.wait`](#appwait): `*` stands for one path segment or part of one and `**` for any number of segments, so `POST /api/steps/*/complete` matches whatever id sits in the middle. A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
 

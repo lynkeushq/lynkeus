@@ -570,7 +570,20 @@ Algunas opciones tienen un nombre alternativo, más claro dentro de un caso:
 
 `app.mock` responde una petición antes de que llegue a la red. La ruta se escribe `MÉTODO /ruta`; sin método coincide con cualquiera, y se compara por contenido (con `^` al principio, como expresión regular).
 
-`app.mock` responde peticiones HTTP, las que la app manda con `fetch` o `XMLHttpRequest`. Un WebSocket no es una de ellas, así que una regla para el endpoint de un socket (el `/cable` de Action Cable, la URL de Socket.IO o de una suscripción GraphQL) nunca coincide. En un dispositivo y en FastSim el socket llega a su servidor; el host headless deja todos los sockets en silencio, abiertos y sin mensajes. Si una regla no coincide nunca y la app depende de un cliente de WebSocket, la advertencia lo dice. Para probar lo que un socket mandaría, mockea las peticiones HTTP de la pantalla o deja ese estado en el backend.
+`app.mock` responde peticiones HTTP, las que la app manda con `fetch` o `XMLHttpRequest`. Un WebSocket no es una de ellas, así que una regla para el endpoint de un socket (el `/cable` de Action Cable, la URL de Socket.IO o de una suscripción GraphQL) nunca coincide. En un dispositivo y en FastSim el socket llega a su servidor; el host headless deja todos los sockets en silencio, abiertos y sin mensajes. Si una regla no coincide nunca y la app depende de un cliente de WebSocket, la advertencia lo dice.
+
+Para los mensajes que llegan por un WebSocket, en lugar de `route` se usa `socket`, con una parte de su URL, y si hace falta `message`, con una parte del texto del mensaje. Los dos aceptan una expresión regular si empiezan con `^`. El caso típico es un usuario simulado que el siguiente aviso del servidor vuelve a pisar:
+
+```yaml
+- app.mock: { route: "GET /api/user", patch: { plan: "free" } }
+- app.mock: { socket: "/cable", message: "user_updated", drop: true }
+```
+
+- `drop: true` descarta los mensajes: la app nunca los recibe.
+- `hold: true` los retiene hasta `app.mock: { release: true }`, y entonces llegan en orden.
+- `patch` y `remove` cambian el JSON del mensaje. Si el mensaje no es un objeto JSON, llega como vino.
+
+`times` limita a cuántos mensajes se aplica la regla. Lynkeus no toca lo que la app envía ni inventa mensajes: si necesitas que llegue uno, tiene que mandarlo el backend. Después de `app.relaunch` las reglas se vuelven a poner cuando la app se conecta, así que los primeros mensajes de un socket que se abre al arrancar pueden llegar antes. Si una regla no se aplicó a ningún mensaje, el resultado lo dice, junto con cuántos llegaron por ese socket.
 
 Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con el JSON que respondió antes de que la app lo lea. Sirve para cambiar un campo de una respuesta real sin escribirla entera:
 
