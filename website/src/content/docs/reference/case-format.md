@@ -811,6 +811,7 @@ A value can refer to something that is only known when the case runs, written be
 | Reference | Value |
 |---|---|
 | `{{alias.path}}` | A path into what the step with `as: alias` answered. `{{u.user_id}}`, `{{order.items.0.sku}}`. |
+| `{{alias}}` | The whole answer, as JSON inside a longer text. A name no step kept stays as written. |
 | `{{random.letters}}` | Six random lowercase letters. |
 | `{{random.digits}}` | Six random digits. |
 | `{{random.letters.name}}`, `{{random.digits.name}}` | The same, drawn once per case under `name`: every use in the case gives the same value. |

@@ -79,6 +79,10 @@ test('a reference alone keeps its type; inside text it is text; a missing one sa
   assert.deepEqual(interpolate({ id: '{{u.user_id}}', hi: 'hi {{u.name}}', n: 3 }, scope), { id: 7, hi: 'hi Ana', n: 3 });
   assert.match(interpolate('x{{random.letters}}', scope), /^x[a-z]{6}$/);
   assert.throws(() => interpolate('{{v.user_id}}', scope), /no alias 'v'/);
+  assert.deepEqual(interpolate({ body: '{{u}}' }, scope), { body: scope.u });
+  assert.equal(interpolate("echo '{{u}}'", scope), `echo '${JSON.stringify(scope.u)}'`);
+  assert.equal(interpolate('{{range .}}{{end}}', scope), '{{range .}}{{end}}');
+  assert.throws(() => interpolate('{{gone}}', { gone: null }), /\{\{gone\}\} is empty/);
   assert.throws(() => interpolate('{{u.phone}}', scope), /\{\{u\.phone\}\} is empty/);
 });
 

@@ -186,6 +186,7 @@
 
 ### Fixed
 
+- `{{alias}}` with no path is the whole answer the step kept (`exec: "echo '{{c}}'"` after `app.call: { …, as: c }`), as JSON inside a longer text. It went out as the literal braces, with no error. A name no step kept still stays as written.
 - An `assert` without a matcher Lynkeus knows (`between`, a typo) or without `path`, in a case or in a macro it calls, is refused before the run and in `--dry-run`, naming the keys it has. It failed only when its step ran, after the whole setup.
 - `case_impact` and `case coverage --base` no longer list a case for a changed text it only hands the app: a push it sends (`app.notification: { title: "Reward" }`), a mock's body or what `app.type` types. A case counts where a step looks for the text on screen (`app.see`, `app.wait`, `app.press`, `app.swipe`, `app.type`'s target), and part of a text counts only with `contains: true`, as the runner compares whole texts otherwise ("Reward" no longer reaches "Rewards earned").
 - A run whose app had not attached relaunched the app on the first booted Simulator that had it open, even when the project names another device (`--device`, `LYNKEUS_DEVICE`, the config's `device`). It could restart a teammate's app on a Simulator the run was never asked to use. The relaunch now touches only the named device, where an exact id or name wins over a name containing it. On Android it touches only the devices Lynkeus may use.

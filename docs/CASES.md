@@ -191,7 +191,8 @@ Any other step name is a **fixture**: Lynkeus sends it to the command in
 ← {"ok": true, "user_id": "u_1", "name": "Ana"}
 ```
 
-`as: u` keeps the answer; `{{u.user_id}}` reads it later. `assert` calls
+`as: u` keeps the answer; `{{u.user_id}}` reads it later, and `{{u}}` is the
+whole of it (JSON inside a longer text). `assert` calls
 the `inspect` fixture and checks one path of its answer with `equals`,
 `includes` (or `contains`, as `app.see` says it), `gte`, `lte`, `near`, `matches`, `present` or `absent`. A path
 ending in `length` reads a list's length; `matches` reads a list or an object as

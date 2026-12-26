@@ -743,6 +743,7 @@ En cualquier valor de un paso puedes escribir una referencia entre llaves dobles
 | Referencia | Qué vale |
 |---|---|
 | `{{alias.campo}}` | Un campo de lo que respondió un paso anterior con `as: alias`. La ruta admite puntos, posiciones y `*`, igual que en `assert`. |
+| `{{alias}}` | La respuesta completa; dentro de un texto más largo, en JSON. Si ningún paso guardó ese nombre, queda escrito tal cual. |
 | `{{random.letters}}` | Seis letras minúsculas al azar. |
 | `{{random.digits}}` | Seis dígitos al azar. |
 | `{{random.letters.nombre}}`, `{{random.digits.nombre}}` | Lo mismo, pero sorteado una sola vez por caso: todas las veces que aparece `nombre` en el caso vale lo mismo. |
