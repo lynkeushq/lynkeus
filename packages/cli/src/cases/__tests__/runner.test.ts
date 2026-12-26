@@ -3308,6 +3308,69 @@ test("app.mock: clear drops the case's rules: none is added for a route named cl
   assert.equal(relaunched[0]!.LYNKEUS_NET_MOCKS, undefined);
 });
 
+test('a request held past the time the app waits for it is said, and is not counted as sent to the network', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  let requests: object[] = [];
+  let set = 0;
+  Object.assign(d, {
+    requests: async (since = 0) => ({ inFlight: 0, requests: requests.filter((r) => (r as { id: number }).id > since) }),
+    command: async (name: string, params: { action?: string }) => {
+      if (name !== 'netmock') return {};
+      if (params.action === 'hold') set += 1;
+      const held = requests.length ? [{ method: 'POST', path: '/v1/sessions', heldMs: 28_000 }] : [];
+      if (params.action === 'list')
+        return { rules: [{ method: 'GET', path: '/v1/banners', hits: 0 }], holds: [{ method: 'POST', path: '/v1/sessions', hits: 1 }], held };
+      return {};
+    },
+  });
+  const c = parseCase(
+    '---\nid: held\n---\nsteps:\n  - app.mock: { route: "GET /v1/banners", body: {} }\n  - app.mock: { route: "POST /v1/sessions", hold: true }\n  - app.relaunch\n  - app.mock: { release: true }\n',
+    'held.md',
+  );
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async () => {
+      requests = [{ id: 1, method: 'POST', url: 'http://x/v1/sessions', startedAt: 0, status: 0, ms: 20_004 }];
+    },
+  });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.equal(set, 2);
+  const warnings = report.warnings ?? [];
+  assert.equal(
+    warnings.filter((w) => /POST \/v1\/sessions was held by the case's mock when the app gave up on it after 20\.0 s/.test(w)).length,
+    1,
+    warnings.join('\n'),
+  );
+  assert.ok(!warnings.some((w) => /sessions.*went to the network/.test(w)), warnings.join('\n'));
+});
+
+test('a request that left before the mocks were in force again after a relaunch is said', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  let requests: object[] = [];
+  Object.assign(d, {
+    requests: async (since = 0) => ({ inFlight: 0, requests: requests.filter((r) => (r as { id: number }).id > since) }),
+    command: async (name: string, params: { action?: string }) =>
+      name === 'netmock' && params.action === 'list' ? { rules: [], holds: [{ method: 'POST', path: '/v1/sessions', hits: 1 }], held: [] } : {},
+  });
+  const c = parseCase('---\nid: early\n---\nsteps:\n  - app.mock: { route: "POST /v1/sessions", hold: true }\n  - app.relaunch\n', 'early.md');
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    relaunch: async () => {
+      requests = [{ id: 1, method: 'POST', url: 'http://x/v1/sessions', startedAt: 0, status: 200, ms: 80 }];
+    },
+  });
+  assert.ok(
+    report.warnings?.some((w) => /^POST \/v1\/sessions went to the network as the app started again, before the case's mocks were in force/.test(w)),
+    `${report.warnings}`,
+  );
+});
+
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');

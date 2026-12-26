@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { RequestRecord } from 'lynkeus-protocol';
 
-import { describeMockMiss, ruleKeyOf } from '../mockMisses.js';
+import { describeEscapes, describeMockMiss, givenUpWhileHeld, ruleKeyOf } from '../mockMisses.js';
 
 const sent = (id: number, method: string, url: string, mocked = false): RequestRecord => ({ id, method, url, startedAt: 0, ...(mocked ? { mocked } : {}) });
 
@@ -91,4 +91,24 @@ test('a rule no HTTP request fits, in an app that keeps a WebSocket, says app.mo
     /WebSocket/,
   );
   assert.doesNotMatch(describeMockMiss('mock rule GET /api/cable', rule, requests, { from: 1 }), /WebSocket/);
+});
+
+test('a held request the app gave up on is told from one it still waits for', () => {
+  const failed = { ...sent(4, 'POST', 'http://x/api/sessions?v=1'), status: 0, ms: 20_004 };
+  const held = [{ method: 'POST', path: '/api/sessions?v=1' }];
+  assert.deepEqual(givenUpWhileHeld(held, [failed]), [failed]);
+  // One held, one waited for: the failed one went before the hold.
+  assert.deepEqual(givenUpWhileHeld(held, [failed, sent(5, 'POST', 'http://x/api/sessions?v=1')]), []);
+  assert.deepEqual(givenUpWhileHeld([...held, ...held], [failed, sent(5, 'POST', 'http://x/api/sessions?v=1')]), [failed]);
+  assert.deepEqual(givenUpWhileHeld(held, [{ ...sent(4, 'GET', 'http://x/api/sessions'), status: 0 }]), []);
+});
+
+test('a request sent before the mocks were in force again is said, one held, mocked or past a counted rule is not', () => {
+  const rules = [
+    { method: 'GET', path: '/a' },
+    { method: '*', path: '/b', times: 1 },
+  ];
+  assert.match(describeEscapes(rules, [sent(1, 'GET', 'http://x/a')], []) ?? '', /^GET \/a went to the network as the app started again/);
+  assert.equal(describeEscapes(rules, [sent(1, 'GET', 'http://x/a', true), sent(2, 'GET', 'http://x/b'), sent(3, 'GET', 'http://x/c')], []), undefined);
+  assert.equal(describeEscapes(rules, [sent(1, 'GET', 'http://x/a')], [{ method: 'GET', path: '/a' }]), undefined);
 });

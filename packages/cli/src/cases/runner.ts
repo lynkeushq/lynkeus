@@ -49,7 +49,7 @@ import type { Fixtures, FixturesConfig } from './fixtures.js';
 import { compactFrame } from './frames.js';
 import { alikeOutside, type Content, contentParts, elementAt, movedOnlyByItself, movedPlaces, saidDiffers, ticking } from './stillness.js';
 import { nativeHttpClients, nativeHttpNote, websocketClients } from '../knowledge/nativeHttp.js';
-import { describeMockMiss, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
+import { describeEscapes, describeGivenUp, describeMockMiss, givenUpWhileHeld, type HeldRequest, type RuleSetAt, ruleKeyOf } from './mockMisses.js';
 import { netMocksEnv, rulesOf } from './netPresets.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
@@ -1934,6 +1934,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     rules?: { method?: string; path?: string; hits?: number; times?: number }[];
     holds?: { method?: string; path?: string; hits?: number; times?: number }[];
     patches?: { method?: string; path?: string; hits?: number; times?: number; patched?: number; unchanged?: string }[];
+    held?: HeldRequest[];
   };
   // The case's rules as the app lists them, its patches (`app.mock` with `patch`, kept by the agent) among them.
   const listMocks = async (d: Device | undefined): Promise<NetList | undefined> => {
@@ -1960,8 +1961,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const got = (await d!.command('nativeHttp', { take: true }).catch(() => undefined)) as { unshaped?: { said: string }[] } | undefined;
     if (got?.unshaped?.length) throw new Error(got.unshaped[0]!.said);
   };
+  // Requests the app stopped waiting for while a hold kept them, by id: none of them went to the network.
+  const givenUp = new Set<number>();
+  const noteGivenUp = async (): Promise<void> => {
+    if (!caseMocks.some((argv) => argv.includes('--hold'))) return;
+    const d = await device().catch(() => undefined);
+    const [listed, sent] = await Promise.all([listMocks(d), d?.requests().catch(() => undefined)]);
+    for (const r of givenUpWhileHeld(listed?.held ?? [], sent?.requests ?? [])) {
+      if (givenUp.has(r.id)) continue;
+      givenUp.add(r.id);
+      warn(describeGivenUp(r));
+    }
+  };
   const noteAnswered = async (): Promise<void> => {
     if (!caseMocks.length) return;
+    await noteGivenUp();
     const d = await device().catch(() => undefined);
     const listed = await listMocks(d);
     for (const r of [...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])]) if (r.hits) matchedBefore.add(ruleKey(r));
@@ -3730,6 +3744,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // (otherwise a sign-in macro drops the case's mock and the request goes to the network).
         const kept = name !== 'mock' ? value : stickyMock(command, value);
         const argv = argvFor(command, kept, isKnownRoute);
+        if (name === 'mock' && (argv.includes('--release') || argv.includes('--clear'))) await noteGivenUp();
         await timed('action', () => cli(argv));
         if (name === 'mock') {
           caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
@@ -3824,13 +3839,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (how === 'relaunched the app' || how === 'started the host again') {
       // The new process asked for what it needs at start before the rules were back: a miss told for those is no
       // mismatch of the rule's path.
-      const from = caseMocks.length ? await lastRequest(d).catch(() => undefined) : undefined;
+      givenUp.clear();
+      const early = caseMocks.length
+        ? await d.requests().then(
+            (r) => r.requests,
+            () => undefined,
+          )
+        : undefined;
+      const from = early && Math.max(0, ...early.map((r) => r.id));
       for (const argv of caseMocks) {
         await cli(argv).catch((error: unknown) =>
           warn(`the case's ${argv.join(' ')} could not be set again after the relaunch: ${(error as Error).message.split('\n')[0]}`),
         );
         const key = ruleKeyOf(argv);
         if (key) ruleSetAt.set(key, { from, again: true });
+      }
+      if (early?.length) {
+        const listed = await listMocks(d);
+        const escaped = describeEscapes([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])], early, listed?.held ?? []);
+        if (escaped) warn(escaped);
       }
     }
     // A remount in a kept host is the reset between cases, and takes its quiet: modules, fonts and i18n are loaded already.
@@ -4668,6 +4695,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (options.dry || away) return [];
     const d = await device().catch(() => undefined);
     if (!d?.server.connected || unreachable(d.server)) return [];
+    await noteGivenUp();
     const listed = await listMocks(d);
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
     const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])].filter((r) => r.hits).map(ruleKey));
@@ -4688,7 +4716,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       mockedFrom === undefined
         ? []
         : await d.requests(mockedFrom).then(
-            (r) => r.requests,
+            (r) => r.requests.filter((e) => !givenUp.has(e.id)),
             () => [],
           );
     const sockets = websocketClients(base.root);

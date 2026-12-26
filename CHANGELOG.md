@@ -194,6 +194,7 @@
 
 ### Fixed
 
+- A request a case's hold kept until the app gave up on it (its own timeout) is said as such, with how long the app waited: it was listed among the requests that `went to the network`, though nothing was sent. And a request the app sends after `app.relaunch` before the case's mocks are in force again (on a device, or for a `patch`) is a warning of its own, where it could go unsaid.
 - A fixture that times out no longer shifts the answers of the ones after it: the late answer was taken for the next fixture's, and so on for the rest of the run, so cases got another case's user. The next fixture now asks on a new connection. Each request also carries `request`, and a server that repeats it has answers to other requests passed over ([docs/FIXTURES.md](docs/FIXTURES.md)).
 - `app.press`, `app.see` and `app.wait` read `{ testId, text }` the same way, with or without `contains`: the element with that testID (or whose testID holds it) that says the text. `app.press` failed with `No element matches … inside any text` on a target `app.wait` had just found, only the first of several rows was looked at, and `app.wait` refused a `testId` with a `text`.
 - `app.swipe` on a target waits, as `app.press` does, until the target holds still and nothing covers it: right after the press that opens a sheet, a slider in it was dragged while the sheet still slid in, and nothing happened. A swipe whose target slid away across its direction and that did nothing at all (no render, request or new screen) is made once more, with a warning.

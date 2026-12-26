@@ -56,6 +56,45 @@ const list = (requests: RequestRecord[]) => {
   return `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 };
 
+/** Whether a rule names this request: its method, and a path its own contains or matches. */
+export const ruleFits = (rule: MockRule, r: RequestRecord): boolean => methodFits(rule, r.method) && pathFits(rule, r.url);
+
+export type HeldRequest = { method: string; path: string; heldMs?: number };
+
+const samePath = (h: HeldRequest, r: RequestRecord) => h.method.toUpperCase() === r.method.toUpperCase() && h.path.split('?')[0] === shown(r.url);
+
+/**
+ * The requests a hold still keeps that the app no longer waits for: its own timeout ran out, so they failed in the app
+ * with nothing sent. The host lists what it holds and the app what it still waits for; of more held than waited for,
+ * the rest are the last ones that failed.
+ */
+export const givenUpWhileHeld = (held: HeldRequest[], requests: RequestRecord[]): RequestRecord[] => {
+  const routes = new Map(held.map((h) => [`${h.method.toUpperCase()} ${h.path.split('?')[0]}`, h]));
+  return [...routes.values()].flatMap((route) => {
+    const asked = requests.filter((r) => !r.mocked && samePath(route, r));
+    const kept = held.filter((h) => asked.length > 0 && samePath(h, asked[0]!)).length;
+    const waiting = asked.filter((r) => r.status === undefined && r.error === undefined).length;
+    const failed = asked.filter((r) => r.status === 0 || (r.status === undefined && r.error !== undefined));
+    return kept > waiting ? failed.slice(waiting - kept) : [];
+  });
+};
+
+export const describeGivenUp = (r: RequestRecord): string =>
+  `${r.method.toUpperCase()} ${shown(r.url)} was held by the case's mock when the app gave up on it${r.ms === undefined ? '' : ` after ${(r.ms / 1000).toFixed(1)} s`} (the app's own timeout): it failed in the app and never reached the network, and a release after that answers nobody. Release it sooner: fewer steps between the hold and the release`;
+
+/**
+ * What the app sent before the case's mocks were given again after a relaunch, that one of them names: answered by the
+ * server, whatever the case says. `held` are the requests a hold already kept.
+ */
+export const describeEscapes = (rules: MockRule[], requests: RequestRecord[], held: HeldRequest[]): string | undefined => {
+  // A rule with `times` may have been spent by then, so a request it let by is no escape.
+  const escaped = requests.filter(
+    (r) => !r.mocked && !r.patched && !r.via && rules.some((rule) => rule.times === undefined && ruleFits(rule, r)) && !held.some((h) => samePath(h, r)),
+  );
+  if (!escaped.length) return undefined;
+  return `${list(escaped)} went to the network as the app started again, before the case's mocks were in force: they answer from the first request only on a host the run starts for the case, and a patch only once the app's agent answers. What the case checks about it is the server's answer`;
+};
+
 /**
  * The warning for a rule nothing matched. `requests` are what the app sent since the case's first mock; `setAt` is when
  * this rule was set (undefined: not known, every request counts as after it).
@@ -73,7 +112,7 @@ const describe = (label: string, rule: MockRule, requests: RequestRecord[], setA
   const from = setAt?.from;
   const after = from === undefined ? network : network.filter((r) => r.id > from);
   const before = from === undefined ? [] : network.filter((r) => r.id <= from);
-  const fits = (r: RequestRecord) => methodFits(rule, r.method) && pathFits(rule, r.url);
+  const fits = (r: RequestRecord) => ruleFits(rule, r);
   const head = `${label} never matched`;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(rule.path ?? '')) {
     return `${head}: its path names a scheme and host (${rule.path}), and a rule matches the path and query of a request only, whatever its host: write it from the path on`;
