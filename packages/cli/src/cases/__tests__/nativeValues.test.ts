@@ -366,6 +366,23 @@ test("the app's own native version constants are read from the files that name o
   }
 });
 
+test('a method in callback style is answered by result or by its exact arguments, and one nothing answered is named', () => {
+  assert.deepEqual(JSON.parse(nativeValuesEnv({ 'Files.exists': { callback: [true] }, 'Files.stat': { result: { size: 1 } } }) ?? ''), {
+    'Files.exists': { callback: [true] },
+    'Files.stat': { result: { size: 1 } },
+  });
+  assert.throws(() => nativeValuesEnv({ 'Files.exists': { callback: true } }), /callback is the list of arguments the app's callback gets, not true/);
+  assert.throws(() => nativeValuesEnv({ 'Files.exists': { callback: [true], sync: true } }), /callback does not go with sync/);
+  const reads = mergeNativeValues([
+    [fastsim('exists', { module: 'Files', called: true })],
+    [fastsim('exists', { module: 'Files', called: true, callback: true })],
+  ]);
+  const lines = describeNativeValues(reads);
+  assert.match(lines.join('\n'), /^callbacks nothing answered \(1\):\n {2}• Files\.exists\n/);
+  assert.match(shortNotice(lines)[0]!, /^callbacks nothing answered \(1\): Files\.exists/);
+  assert.deepEqual(describeNativeValues(reads, { nativeMocks: { 'Files.exists': { callback: [true] } } }), []);
+});
+
 test("a call to an app's own restart that FastSim answered with nothing says to mark it restart in nativeMocks", () => {
   const reads = [
     fastsim('restart', { module: 'AppUpdater', called: true }),

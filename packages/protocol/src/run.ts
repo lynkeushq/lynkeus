@@ -203,6 +203,8 @@ export type RunNativeValue = {
   host: 'fastsim' | 'headless';
   readAs: 'function' | 'undefined' | 'empty';
   called?: boolean;
+  /** The app passed the call a callback that nothing called: it waits for it. */
+  callback?: boolean;
   package?: string;
 };
 

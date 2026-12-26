@@ -23,6 +23,7 @@ export type NativeValueRead = {
   host: 'headless';
   readAs: 'undefined' | 'function' | 'empty';
   called?: boolean;
+  callback?: boolean;
   package?: string;
 };
 
@@ -87,9 +88,10 @@ const noop = (module: string, property: string, platform: Platform) => {
   const known = noops.get(key);
   if (known) return known;
   note({ module, property, platform, host: 'headless', readAs: 'function', called: false });
-  const fn = (..._args: unknown[]) => {
+  const fn = (...args: unknown[]) => {
     const read = reads.get(key);
     if (read) read.called = true;
+    if (read && typeof args.at(-1) === 'function') read.callback = true;
     return Promise.resolve(undefined);
   };
   noops.set(key, fn);

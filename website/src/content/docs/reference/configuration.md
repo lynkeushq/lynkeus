@@ -398,6 +398,7 @@ Each key is `Module.method`: the native module's name as `NativeModules` has it,
 | `screen.subtitle` | string | Optional. A second line. |
 | `screen.image` | string | Optional. An image URI. |
 | `screen.buttons` | object | Buttons, as label to result. Each one can be pressed as `#native-mock-<label>`. |
+| `callback` | array | For a method that answers through a callback instead of a Promise: the exact arguments the app's callback gets, such as `[true]`. With `result` alone it gets `(null, result)`, or `(result)` when a failure callback comes right before it. Not with `sync` or `screen`. |
 | `restart` | boolean | On Lynkeus FastSim, `true` makes the call restart the app's JavaScript in the same host, keeping its storage, as the app's own restart module does on a device. `result` may go with it, for what the call answers. |
 
 #### An app's own restart module

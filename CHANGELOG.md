@@ -34,6 +34,7 @@
 
 ### Added
 
+- `cases.nativeMocks` answers native methods in callback style: `result` calls the app's callback with `(null, result)`, and `callback: [...]` with exactly those arguments. A run names each callback that nothing answered (FastSim needs a kit with `callback-mocks`).
 - A case can be marked as a known bug of the app: `knownBug: { reason, fails }` in its frontmatter, `fails` being the step, or part of the error, it fails with. It runs once; while it fails there, the run lists it apart (`🐞`, in the output, `report.html`, the CI summary and the pull request comment) and stays green; when it passes, the run fails and says to remove the mark. A failure anywhere else, the setup, the host and the fixtures command included, is an ordinary failure that says it is not the known bug, so the mark hides no new one; with a reason alone the failure counts too, and the run gives the line to write. `run.json` counts them in `totals.knownBugs`, `cases.jsonl` carries the reason, and a mark without a reason is refused before the run and by `--dry-run`.
 - `lynkeus crawl --read-only` (`read_only` over MCP) answers every POST, PUT, PATCH and DELETE with a 403 before it leaves the app, so no press changes the user or the backend; `crawl.login` still signs in.
 - A case whose frontmatter has `nativeMocks`, `nativeViews`, `nativeHttp`, `macros` or `interruptions` is refused, in a run and in `--dry-run`: those belong to `cases` in `lynkeus.config.json`, and in a case they did nothing without a word.

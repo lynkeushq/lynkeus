@@ -87,6 +87,11 @@ export type NativeMock = {
    */
   sync?: boolean;
   /**
+   * For a method that answers through a callback: the exact arguments the app's callback gets. With `result` alone it
+   * gets `(null, result)`, or `(result)` when a failure callback comes right before it.
+   */
+  callback?: unknown[];
+  /**
    * A call that restarts the app (its own updater's or restart module's `restart`): on Lynkeus FastSim the call starts
    * the app's JavaScript over in the same host, keeping its storage, and answers `result` when one is given. FastSim
    * does this by itself for React Native's DevSettings.reload, react-native-restart and expo-updates' reloadAsync.

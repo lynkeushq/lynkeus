@@ -10,7 +10,7 @@ import { log, onReset } from '../runtime.js';
 import { applyNativeValues, type NativeValueEntry } from './nativeValues.js';
 
 type Screen = { title?: string; subtitle?: string; image?: string; buttons?: Record<string, unknown> };
-type NativeMock = { result?: unknown; sync?: boolean; screen?: Screen } & NativeValueEntry;
+type NativeMock = { result?: unknown; callback?: unknown[]; sync?: boolean; screen?: Screen } & NativeValueEntry;
 type Shown = { key: string; screen: Screen; resolve: (result: unknown) => void };
 
 /**
@@ -26,7 +26,9 @@ const fromEnv = (): Record<string, NativeMock> => {
   const env = process.env;
   try {
     const parsed = JSON.parse(env.LYNKEUS_NATIVE_VALUES ?? '{}') as Record<string, NativeMock>;
-    return Object.fromEntries(Object.entries(parsed).filter(([key, entry]) => key.includes('.') && entry && typeof entry === 'object' && 'result' in entry));
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([key, entry]) => key.includes('.') && entry && typeof entry === 'object' && ('result' in entry || 'callback' in entry)),
+    );
   } catch {
     return {};
   }
@@ -92,6 +94,18 @@ export const configureNativeMocks = (params: { replace?: Record<string, NativeMo
   return { mocked: Object.keys(mocks).sort() };
 };
 
+/**
+ * A method in callback style answers through the function its caller passed last: `(null, result)`, or `(result)` when a
+ * failure callback comes right before it, as React Native's own promise wrapper has them. `callback` gives the exact
+ * arguments. The same rule as FastSim's.
+ */
+const callBack = (args: unknown[], mock: NativeMock | undefined): void => {
+  const last = args.at(-1);
+  if (typeof last !== 'function' || !mock || mock.sync || mock.screen || (mock.callback === undefined && mock.result === undefined)) return;
+  const given = mock.callback ?? (typeof args.at(-2) === 'function' ? [mock.result] : [null, mock.result]);
+  setTimeout(() => (last as (...a: unknown[]) => void)(...given), 0);
+};
+
 type RN = { NativeModules: Record<string, Record<string, unknown> | undefined> };
 
 // A module the app has no native side for gets one whose mocked methods answer here. It is read when the
@@ -101,7 +115,7 @@ const standIn = () => {
   const table = { ...launch, ...mocks };
   for (const key of Object.keys(table)) {
     // An entry that sets a constant (`value`, `ios`, `android`, `absent`) is nativeValues.ts's, not a call.
-    if (!('result' in table[key]!) && !table[key]!.screen) continue;
+    if (!('result' in table[key]!) && !('callback' in table[key]!) && !table[key]!.screen) continue;
     const [module, method] = key.split('.') as [string, string];
     // NativeEventEmitter asks a module for these before it listens.
     // `in` first: reading a missing module would make the fallback answer it as if the app had asked.
@@ -111,7 +125,8 @@ const standIn = () => {
     const own = Object.hasOwn(target, method) ? target[method] : undefined;
     if (typeof own !== 'function' || (own as { nativeMock?: boolean }).nativeMock) {
       const call = Object.assign(
-        (..._args: unknown[]) => {
+        (...args: unknown[]) => {
+          callBack(args, mocks[key] ?? launch[key]);
           const answer = callNative(module, method);
           return answer !== undefined || isSync(key, mocks[key] ?? launch[key] ?? {}) ? answer : Promise.resolve(undefined);
         },
