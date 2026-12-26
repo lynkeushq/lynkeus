@@ -129,7 +129,7 @@ test('against a base that holds the uncommitted setup, only what differs from th
   assert.match(p.of().everything ?? '', /changed, which the cases run with \(it is not committed: commit the Lynkeus setup/);
   git('add', '-A');
   const tree = git('write-tree');
-  const snapshot = git('commit-tree', tree, '-p', 'HEAD', '-m', 'snapshot');
+  const snapshot = git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit-tree', tree, '-p', 'HEAD', '-m', 'snapshot');
   git('reset', '-q');
   const config = loadConfig(p.root);
   const cases = ['sign-out', 'about'].map((id) => path.join(p.root, 'cases', `${id}.md`)).flatMap(readCases);

@@ -268,68 +268,68 @@
     "now": "8af1c859266a8dc5"
   },
   "detect/empty/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "d235220793f6fca0"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "aeddd3ecc2f316bd"
   },
   "detect/expo app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "266ff49a2eedd988"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "9e53692b7288dcfb"
   },
   "detect/node package, no react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "d86feec29fb68581"
   },
   "detect/pubspec.yaml app beside a broken package.json/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "2496c2540ebcf399"
   },
   "detect/pubspec.yaml app beside a package.json without react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "2496c2540ebcf399"
   },
   "detect/pubspec.yaml app with a tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "45e17ea20eb62bf1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "eeb6097676092bf4"
   },
   "detect/pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "8744727d4f506fb2"
   },
   "detect/pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "8744727d4f506fb2"
   },
   "detect/pubspec.yaml package without an sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "8744727d4f506fb2"
   },
   "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "8744727d4f506fb2"
   },
   "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "2496c2540ebcf399"
   },
   "detect/react-native beside a pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "2496c2540ebcf399"
   },
   "detect/react-native dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "d86feec29fb68581"
   },
   "detect/react-native dev dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "d86feec29fb68581"
   },
   "detect/react-native peer dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "d86feec29fb68581"
   },
   "detect/react-native with tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "db57b156f56361e9"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md.",
+    "now": "622f9bee6beab417"
   },
   "wire/compare-run-frames": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
