@@ -188,6 +188,25 @@ test('a macro is named after the sign-in it makes or the screen its steps reach,
   assert.equal(repeatedOpening(['a', 'b', 'c'].map((id) => make(id, [], browse)))?.macro, 'app.goToHomeList');
   const declared = repeatedOpening(cases, { 'app.login': toHome.map((s) => ({ [s.verb]: s.value })) });
   assert.equal(declared?.declared, 'app.login');
+  assert.equal(declared?.call, '- app.login');
+  // One that takes the user as a parameter is the same steps with the case's own alias, dotted or not.
+  const link = (id: string) =>
+    [
+      { verb: 'app.deeplink', value: `app://login?id=${id}` },
+      { verb: 'app.wait', value: { target: 'Home.Main', timeoutMs: 20000 } },
+    ] as Step[];
+  const byParam = { 'app.login': link('{{param.as.user_id}}').map((s) => ({ [s.verb]: s.value })) };
+  const made = [{ verb: 'create_pair', value: { as: 'p' } }] as Step[];
+  const same = repeatedOpening(
+    ['a', 'b', 'c'].map((id) => make(id, made, link('{{p.user.user_id}}'))),
+    byParam,
+  );
+  assert.equal(same?.call, '- app.login: { as: p.user }');
+  const another = repeatedOpening(
+    ['a', 'b', 'c'].map((id) => make(id, made, link('{{p.user.id}}'))),
+    byParam,
+  );
+  assert.equal(another?.declared, undefined);
 });
 
 test('a macro that presses on after the route it waits for does not land there, and the way that does is taken', () => {

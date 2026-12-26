@@ -152,9 +152,10 @@ const MIN_STEPS = 2;
 /**
  * Steps several cases open with, the same in each, and the macro that would say them once. `params` are the aliases
  * the cases make themselves (`as: p`) that the steps read: the macro takes each as a parameter of the same name, and
- * `body` is the steps reading `{{param.p.…}}` instead.
+ * `body` is the steps reading `{{param.p.…}}` instead. `declared` is the macro that already says them, `call` the step
+ * that calls it.
  */
-export type Repeated = { cases: string[]; steps: Step[]; macro: string; declared?: string; params?: string[]; body?: Step[] };
+export type Repeated = { cases: string[]; steps: Step[]; macro: string; declared?: string; call?: string; params?: string[]; body?: Step[] };
 
 // Template names a case does not make itself.
 const BUILT_IN = new Set(['param', 'random', 'env', 'todo']);
@@ -250,6 +251,39 @@ const keyOf = (step: Step): string => {
   return `${step.verb}\u0000${JSON.stringify(sorted(value))}`;
 };
 
+/**
+ * What a case would pass a declared macro for its body to be these steps: `{{param.as.user_id}}` against
+ * `{{p.user.user_id}}` is `{ as: 'p.user' }`. Undefined when they are not the same steps.
+ */
+const asCallOf = (items: unknown[], steps: Step[]): Record<string, string> | undefined => {
+  if (items.length !== steps.length) return undefined;
+  const passed: Record<string, string> = {};
+  try {
+    for (const [n, item] of items.entries()) {
+      const names: string[] = [];
+      const pattern = keyOf(stepOf(item))
+        .split(/(\{\{\s*param\.[\w-]+(?:\.[\w.*-]+)?\s*\}\})/)
+        .map((part, i) => {
+          if (i % 2 === 0) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const [, name = '', rest = ''] = /param\.([\w-]+)((?:\.[\w.*-]+)?)/.exec(part) ?? [];
+          names.push(name);
+          return `\\{\\{\\s*([\\w-]+(?:\\.[\\w-]+)*)${rest.replace(/[.*]/g, '\\$&')}\\s*\\}\\}`;
+        })
+        .join('');
+      const match = new RegExp(`^${pattern}$`).exec(keyOf(steps[n]!));
+      if (!match) return undefined;
+      for (const [i, name] of names.entries()) {
+        const alias = match[i + 1]!;
+        if ((passed[name] ?? alias) !== alias || BUILT_IN.has(alias.split('.')[0]!)) return undefined;
+        passed[name] = alias;
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return passed;
+};
+
 // The app steps a section opens with: from its first app step to the first one that is not (a fixture, an assert).
 const openingOf = (section: Step[], drives: (s: Step) => boolean): Step[] => {
   const start = section.findIndex(drives);
@@ -302,19 +336,20 @@ export const repeatedOpening = (cases: Case[], macros: Record<string, unknown[]>
   const used = new Set<string>();
   // `as` given to a macro passes an alias on; given to an app step it makes one.
   const body = found.steps.map((s) => ({ ...s, value: asParams(s.value, aliases, used, !(s.verb in macros)) as Step['value'] }));
-  const wanted = best.steps.map(keyOf).join('\n');
+  let call: string | undefined;
   const declared = Object.entries(macros).find(([, items]) => {
-    try {
-      return items.map((item) => keyOf(stepOf(item))).join('\n') === wanted;
-    } catch {
-      return false;
-    }
+    const passed = asCallOf(items, found.steps);
+    if (passed && Object.keys(passed).length)
+      call = `{ ${Object.entries(passed)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(', ')} }`;
+    return passed !== undefined;
   })?.[0];
   return {
     cases: [...best.node.files.values()],
     steps: best.steps,
     macro,
-    ...(declared ? { declared } : {}),
+    ...(declared ? { declared, call: `- ${declared}${call ? `: ${call}` : ''}` } : {}),
     ...(used.size ? { params: [...used].sort(), body } : {}),
   };
 };

@@ -205,6 +205,7 @@
 
 ### Fixed
 
+- `case coverage` names the macro that already says the steps several cases open with when it takes the alias as a parameter, and how to call it (`- app.login: { as: p.user }`). It proposed a new macro with the same steps.
 - A fixture step or an `assert` that names an alias under a parameter `cases.refs` does not map (`user: u` with no `refs`) fails with the line to add. It was sent as the text "u", and a server that ignored it acted on another case's user.
 - A FastSim bundle made by another version of FastSim than the one that runs it is bundled again first, and the run says so. Such a bundle carries the native modules of the FastSim that made it, and the app could crash as it started.
 - A request a case's hold kept until the app gave up on it (its own timeout) is said as such, with how long the app waited: it was listed among the requests that `went to the network`, though nothing was sent. And a request the app sends after `app.relaunch` before the case's mocks are in force again (on a device, or for a `patch`) is a warning of its own, where it could go unsaid.

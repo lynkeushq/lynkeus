@@ -384,7 +384,7 @@ export const coverageCommands = [
       if (repeated)
         lines.push(
           repeated.declared
-            ? `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the ${repeated.steps.length} steps of the macro ${repeated.declared}: call it instead`
+            ? `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the ${repeated.steps.length} steps of the macro ${repeated.declared}: call \`${repeated.call}\` instead`
             : `hint: ${repeated.cases.length} cases (${repeated.cases.join(', ')}) open with the same ${repeated.steps.length} steps; declare them once under cases.macros in lynkeus.config.json and call \`${macroCall(repeated)}\` instead${repeated.params ? ` (each case passes the alias${repeated.params.length === 1 ? '' : 'es'} it makes, ${repeated.params.join(', ')}, which the steps read)` : ''}:\n  ${macroSnippet(repeated)}`,
         );
       if (next) lines.push(...describeNext(next, jumped));
