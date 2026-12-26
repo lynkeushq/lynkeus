@@ -55,7 +55,7 @@ import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
-import { pruneSeen, SEEN_DIR } from '../cases/coverage.js';
+import { keepSeen, pruneSeen, SEEN_DIR } from '../cases/coverage.js';
 import { readNativeSpecs } from '../cases/nativeSpecs.js';
 import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nativeValuesEnv, shortNotice } from '../cases/nativeValues.js';
 import { RunFile } from '../cases/runfile.js';
@@ -73,6 +73,7 @@ import {
   budgetAdvice,
   DEVICE_TARGETS,
   declaredTargets,
+  isDeclared,
   dumpHint,
   dumpLines,
   dumpsKeptNote,
@@ -1653,15 +1654,17 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
                 }
                 // A failing case is kept too, with the step it failed at: coverage counts only what it reached before it.
                 const failedAt = report.result === 'failed' ? report.steps.findIndex((s) => s.status === 'failed') : -1;
+                const answered = (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined;
                 if (seenDir && (report.result === 'passed' || failedAt >= 0) && report.routes) {
-                  fs.mkdirSync(seenDir, { recursive: true });
                   const walked = report.steps.map((s) => (s.route ? { step: s.step, route: s.route } : { step: s.step }));
                   // A case that never navigates still passed on a screen, and a record says where it was.
                   const routes = [...new Set([...report.routes, ...report.steps.flatMap((s) => s.route ?? [])])].sort();
-                  const record = { id: c.id, routes, steps: walked, ...(failedAt >= 0 ? { failedAt } : {}) };
-                  fs.writeFileSync(path.join(seenDir, `${caseArtifactId(c.id)}.json`), `${JSON.stringify(record, null, 2)}\n`);
+                  const ran = runTargetOf(answered);
+                  const must = declaredTargets(c.meta, config.targets);
+                  const off = ran && Array.isArray(must) && !isDeclared(ran, must) ? { offTarget: ran } : {};
+                  keepSeen(seenDir, c.id, { routes, steps: walked, ...(failedAt >= 0 ? { failedAt } : {}), ...off });
                 }
-                return { report, startedAt, hello: (await scoped.base.device().catch(() => undefined))?.server.hello ?? undefined };
+                return { report, startedAt, hello: answered };
               } finally {
                 if (host) {
                   await stopHost(host);

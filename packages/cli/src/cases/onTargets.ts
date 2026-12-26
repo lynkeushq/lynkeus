@@ -88,6 +88,15 @@ export const declaredTargets = (meta: Record<string, unknown>, project: readonly
   return targetList(project, 'cases.targets in lynkeus.config.json');
 };
 
+/**
+ * Whether a run on `ran` (as run.json names it: `fastsim-ios`) is one of the targets a case must pass on. True when
+ * none is declared, or the app did not say where it ran.
+ */
+export const isDeclared = (ran: string | undefined, declared: readonly TargetName[] | undefined): boolean =>
+  !ran ||
+  !declared ||
+  declared.some((t) => targetSlug(t) === ran || (t === 'simulator' && (ran === 'ios' || ran === 'android')) || (t === 'fastsim' && ran.startsWith('fastsim')));
+
 /** One line for a case its own `targets:` leave out of `target`, or undefined when it runs there. */
 export const skippedOn = (meta: Record<string, unknown>, target: TargetName, label: string = target): string | undefined => {
   const own = declaredTargets(meta, undefined);

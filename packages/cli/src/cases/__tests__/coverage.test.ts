@@ -7,8 +7,10 @@ import { test } from 'node:test';
 import {
   coverageOf,
   impactOf,
+  keepSeen,
   pruneSeen,
   readSeen,
+  readSeenRuns,
   routesNamed,
   UNRECORDED,
   walkedAndJumped,
@@ -16,6 +18,7 @@ import {
   withTextScreens,
   withUnrecorded,
 } from '../coverage.js';
+import { isDeclared } from '../onTargets.js';
 import { parseCase } from '../format.js';
 import type { Case } from '../format.js';
 
@@ -308,4 +311,29 @@ test('a case whose last run failed counts only what it reached before the failin
   );
   assert.ok(passed.walked.includes('Membership.Main'));
   assert.deepEqual(passed.failing, {});
+});
+
+test('a run off the targets a case must pass on never replaces one on them, and a failure there is not kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-seen-off-'));
+  const kept = () => readSeenRuns(dir).pay;
+  keepSeen(dir, 'pay', { routes: ['Login'], failedAt: 1, offTarget: 'headless' });
+  assert.equal(kept(), undefined);
+  keepSeen(dir, 'pay', { routes: ['Login', 'Pay'], offTarget: 'headless' });
+  assert.deepEqual(kept(), { routes: ['Login', 'Pay'], offTarget: 'headless' });
+  keepSeen(dir, 'pay', { routes: ['Login', 'Pay', 'Done'] });
+  assert.deepEqual(kept(), { routes: ['Login', 'Pay', 'Done'] });
+  keepSeen(dir, 'pay', { routes: ['Login'], offTarget: 'headless' });
+  assert.deepEqual(kept(), { routes: ['Login', 'Pay', 'Done'] });
+  keepSeen(dir, 'pay', { routes: ['Login'], failedAt: 2 });
+  assert.deepEqual(kept(), { routes: ['Login'], failedAt: 2 });
+});
+
+test('a target as a run names it is matched against the declared ones, generic names included', () => {
+  assert.ok(isDeclared('headless', undefined));
+  assert.ok(isDeclared(undefined, ['ios']));
+  assert.ok(isDeclared('fastsim-ios', ['fastsim:ios']));
+  assert.ok(isDeclared('fastsim-android', ['fastsim']));
+  assert.ok(isDeclared('android', ['simulator']));
+  assert.ok(!isDeclared('headless', ['fastsim:ios', 'ios']));
+  assert.ok(!isDeclared('fastsim-ios', ['ios', 'fastsim:android']));
 });
