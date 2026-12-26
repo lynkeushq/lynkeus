@@ -173,7 +173,7 @@
 - `init` adds a Metro `blockList` for `.lynkeus/`, runs the project's `eslint --fix` or `prettier --write` on what it changed, and says what to commit; `lynkeus mcp` rereads `lynkeus.config.json` when it changes.
 - `fastsim_start` gives its host its own port and drives only it until `fastsim_stop`; each answer names its lane (`[FastSim iOS]`, `[iOS Simulator]`…).
 - Report media is smaller: frames at most 804 px wide, films re-encoded when smaller, and `report html --embed` embeds each picture once.
-- `lynkeus-agent`'s Android module compiles on React Native 0.76 to 0.88.
+- `lynkeus-agent`'s Android module compiles on React Native 0.76 to 0.89.
 - `login` and `fastsim install` use lynkeus.io or the service you signed in to, not `LYNKEUS_REPORTS_URL`; `--cloud` names another.
 - A call that times out while the app is busy waits half its timeout more (10 s at most) for the answer, and its message says what happened: the app's JavaScript thread was blocked (no heartbeat came) or the command was still waiting (heartbeats came), and that a press may have landed. The agent sends a `heartbeat` every second while it runs a command and names the interval in `hello` (`heartbeatMs`).
 - `ci setup`'s time estimate says it assumes the backend keeps up with every host and suggests timing `--jobs 1` against `--jobs N`; `case status` stretches the time left when this run's cases take longer than their past runs, and says by how much. The guides say how many hosts a development backend usually takes.
