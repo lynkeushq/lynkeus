@@ -206,6 +206,8 @@
 
 ### Fixed
 
+- `app.press: { testId, text }` presses the first of several rows that share the testID; it read that row and pressed the last one, or failed with "No element matches".
+- A step that fails after a press was repeated says what the repeated press sent and how the server answered, instead of always saying it sent nothing.
 - Optional presses of one absent target in a row (a passcode key pressed four times) wait for it once, not once each. A sign-in macro that ends so took about 6 s on every case of a screen that keeps changing.
 - `why` with `run` explains the failure that is not a known bug when the case failed on several targets.
 - `case coverage` names the macro that already says the steps several cases open with when it takes the alias as a parameter, and how to call it (`- app.login: { as: p.user }`). It proposed a new macro with the same steps.

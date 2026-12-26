@@ -4276,7 +4276,10 @@ test('app.see, app.wait and app.press read the same row for a testID and a text'
   device.screen = async () => ({ ...(await screen()), elements: rows }) as never;
   (device.server as unknown as { call: (m: string, p: unknown) => Promise<unknown> }).call = async (method, params) => {
     calls.push({ method, params });
-    return method === 'find' ? rows[1] : null;
+    // As the app resolves it: a bare testID several rows carry is the last of them.
+    const { testId, nth } = params as { testId?: string; nth?: number };
+    const twins = rows.filter((r) => r.testId === testId);
+    return method === 'find' ? (twins.at(nth ?? -1) ?? rows[1]) : null;
   };
   const run = (step: string) => runCase(parseCase(`---\nid: rows\n---\nsteps:\n  - ${step}\n`, 'rows.md'), { base, config, fixtures });
   const pressed = () => (calls.findLast((x) => x.method === 'press')!.params as { within?: unknown }).within;
@@ -4286,6 +4289,9 @@ test('app.see, app.wait and app.press read the same row for a testID and a text'
       ['{ testId: "token-", text: "Invesco QQQ", contains: true, timeoutMs: 300 }', { testId: 'token-2' }],
       ['{ testId: "token-", text: "invesco", contains: true, timeoutMs: 300 }', { testId: 'token-2' }],
       ['{ testId: row, text: Coffee, timeoutMs: 300 }', { testId: 'row', nth: 1 }],
+      // Numbered too: a bare `#row` is the last of them to the app.
+      ['{ testId: row, text: Rent, timeoutMs: 300 }', { testId: 'row', nth: 0 }],
+      ['{ testId: ro, text: Rent, contains: true, timeoutMs: 300 }', { testId: 'row', nth: 0 }],
     ] as const) {
       const report = await run(`app.${verb}: ${target}`);
       assert.equal(report.result, 'passed', `app.${verb} ${target}: ${report.steps[0]!.error}`);
@@ -4488,6 +4494,28 @@ test('a press that did nothing before a route wait that times out is pressed onc
   const moved = await runCase(c, { base: other.base, config, fixtures });
   assert.equal(moved.result, 'failed');
   assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
+});
+
+test('a press sent again that the server refused is said so, not that it sent nothing either', async () => {
+  const c = parseCase('---\nid: refused\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Intro\n', 'refused.md');
+  const { base, calls, requests } = fakeApp();
+  const device = await base.device();
+  device.trace = (async () => ({ last: 0, events: [] })) as never;
+  device.press = (async (params: never) => {
+    calls.push({ method: 'press', params });
+    if (calls.filter((x) => x.method === 'press').length === 2)
+      requests.push({ id: requests.length + 1, method: 'POST', url: 'http://x/api/loans', status: 422, startedAt: Date.now() });
+    return { x: 0, y: 0, mode: 'native' };
+  }) as never;
+  device.waitFor = (async (p: { route?: string }) => {
+    if (p.route) throw new Error('Timed out waiting for Card.Intro  (on Home.Main)');
+    return { waitedMs: 0 };
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  const error = report.steps[1]!.error ?? '';
+  assert.match(error, /was lost .*pressed once more it sent POST http:\/\/x\/api\/loans, answered 422, without leading to Card\.Intro/);
+  assert.doesNotMatch(error, /did not either/);
 });
 
 test('a press that sent nothing before a request wait that runs out is pressed once more; one that sent the request is not', async () => {

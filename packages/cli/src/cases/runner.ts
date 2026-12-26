@@ -2910,8 +2910,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const look = async () => {
         const elements = presented(await d.screen());
         const found = rowSaying(elements, row.testId, said, part);
-        const place = found ? elements.filter((e) => e.testId === found.testId).indexOf(found) : 0;
-        return found && `#${found.testId}${place > 0 ? `[${place}]` : ''}`;
+        if (!found) return undefined;
+        // The app takes a bare testID several elements carry as the last of them, so the first is numbered as well.
+        const twins = elements.filter((e) => e.testId === found.testId);
+        return `#${found.testId}${twins.length > 1 ? `[${twins.indexOf(found)}]` : ''}`;
       };
       let name = await timed('target', look);
       // A whole testID is found by the press's own wait, which also scrolls to it; a part of one has to be known first.
@@ -3454,12 +3456,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!lost) throw error;
     const said = label({ verb: 'app.press', value: lost.value });
     lost.retried = true;
+    const before = Math.max(0, ...((await d.requests().catch(() => undefined))?.requests ?? []).map((r) => r.id));
     try {
       await interrupted(lost.value);
       await press(lost.value);
       await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
       await again();
     } catch {
+      const since = await d.requests(before).catch(() => undefined);
+      const wrote = since?.requests.find((r) => !['GET', 'HEAD'].includes(r.method.toUpperCase()));
+      if (wrote)
+        throw new Error(
+          `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) was lost (it changed no screen and sent no request that changes data), and pressed once more it sent ${wrote.method.toUpperCase()} ${wrote.url}, answered ${wrote.status ?? 'nothing yet'}, without leading to ${words.wants}`,
+        );
       throw new Error(
         `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${words.wants}`,
       );
