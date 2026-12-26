@@ -820,6 +820,10 @@ const ACTING_STEP = /^app\.(press|type|swipe|back|nav|deeplink|notification)\b/;
 const EFFECT_WAIT_MS = 1000;
 // How long a press is given to make the app render or send a request before it is said to have changed nothing.
 const IGNORED_PRESS_MS = 1000;
+// How long a swipe waits for its target to be there and take touches, to stop moving, and to come out from under what covers it.
+const SWIPE_ABSENT_MS = 5000;
+const SWIPE_MOVING_MS = 3000;
+const SWIPE_COVERED_MS = 1000;
 const METRO_PORT = Number(process.env.RCT_METRO_PORT ?? 8081);
 const EFFECT_POLL_MS = 100;
 // How often an assert with timeoutMs reads the backend again: each read is a fixture call.
@@ -1801,6 +1805,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // come and go while that step's frame settles or a wait for a request runs, and a wait for it still counts it.
   // Waits and looks change nothing, so they keep the mark of the action before them.
   let actedFrom: number | undefined;
+  // The screen as a swipe step found it, read once for all that compare with it.
+  let swipeScreen: Screen | undefined;
   // A route wait passes on a screen reached since the last action, even one the app has already left (a screen that
   // opens and bounces back). Until the next action, each step checks it is still there, and says once when it is not.
   // Read off the trace since the action before the wait, so a check costs no look at the screen: once at the next step,
@@ -2730,6 +2736,65 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (screen?.busy) stayedBusy.add(route);
     return true;
   };
+  /**
+   * A swipe's target once it is listed, takes touches and holds still, as a press waits for its own: a sheet the press
+   * before opened is still sliding in, and a drag on it lands where the target was. Looked at from here as well as by
+   * the agent, whose wait runs out in no real time on a host with a virtual clock. One that keeps moving, or that
+   * something covers for good (a slider under its own label), is swiped as it is.
+   */
+  const landedForSwipe = async (d: Device, target: Target): Promise<Element | undefined> => {
+    const native = !!helloOf(d)?.native;
+    const started = Date.now();
+    let was: string | undefined;
+    let found: Element | undefined;
+    for (;;) {
+      found = ((await d.server.call('find', target).catch(() => null)) as Element | null) ?? undefined;
+      const spent = Date.now() - started;
+      if (found && found.hidden !== 'inert') {
+        const at = JSON.stringify(found.frame);
+        const still = at === was || !native;
+        if (still && (!native || !found.covered || spent > SWIPE_COVERED_MS)) return found;
+        if (spent > SWIPE_MOVING_MS) return found;
+        was = at;
+      } else was = undefined;
+      if (spent > SWIPE_ABSENT_MS) return found;
+      await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => undefined);
+    }
+  };
+  /**
+   * Whether a swipe missed a target that was sliding across its direction (a sheet coming up under a swipe to the
+   * side) and did nothing: nothing on screen moved but with that slide, no text changed, the app rendered nothing, sent
+   * no request and left no route in the second after it. Movement along the swipe is its own effect, so never a miss.
+   */
+  const sweptPast = async (d: Device, target: Target, lookup: Element, before: Screen, direction: string): Promise<boolean> => {
+    const sideways = direction === 'left' || direction === 'right';
+    const now = (await d.server.call('find', target).catch(() => null)) as Element | null;
+    if (!now || lookup.tag === undefined || now.tag !== lookup.tag) return false;
+    const slid = (from: Element, to: Element) => {
+      const [x, y] = [Math.abs(to.frame.x - from.frame.x), Math.abs(to.frame.y - from.frame.y)];
+      return { along: sideways ? x : y, across: sideways ? y : x };
+    };
+    const moved = slid(lookup, now);
+    if (moved.along >= 1 || moved.across < 1 || actedFrom === undefined) return false;
+    const until = Date.now() + IGNORED_PRESS_MS;
+    for (;;) {
+      await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+      const [after, sent, trace] = await Promise.all([
+        d.screen().catch(() => undefined),
+        d.requests().catch(() => undefined),
+        d.trace(actedFrom).catch(() => undefined),
+      ]);
+      if (!after || !sent || !trace || after.commit !== before.commit || after.route !== before.route || after.system || d.inBackground) return false;
+      if (sent.inFlight > 0 || trace.events.some((e) => e.kind === 'request' || e.kind === 'route')) return false;
+      const earlier = new Map(before.elements.map((e) => [e.tag, e]));
+      const answered = after.elements.some((e) => {
+        const from = e.tag === undefined ? undefined : earlier.get(e.tag);
+        return from && (slid(from, e).along >= 1 || textOf(from) !== textOf(e) || from.value !== e.value || from.enabled !== e.enabled);
+      });
+      if (answered) return false;
+      if (Date.now() >= until) return true;
+    }
+  };
   const press = async (value: StepValue): Promise<'skipped' | undefined> => {
     const asked = targetParams(value);
     // A target and a text: the text inside that target (a row's button), as `within` reads it.
@@ -3371,21 +3436,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             // A device's field may still be sliding in with its screen; a host's is where it will be once it is listed.
             if (native) await d.idle({ quietMs: 100, timeoutMs: 800 }).catch(() => undefined);
           });
-        // A swipe's target still landing (a pager's page arriving, a sheet sliding in) reads as inert for a moment. The
-        // agent waits for it too, but on a host with a virtual clock its wait runs out in no real time, so the wait
-        // for the target to be presented happens here, on the wall clock, with the app moving on between looks.
         const swiped = name === 'swipe' && params ? targetIn(params) : undefined;
-        if (swiped && 'testId' in swiped)
-          await timed('target', async () => {
-            const until = Date.now() + (typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000);
-            while (Date.now() < until) {
-              const found = (await d.server.call('find', swiped).catch(() => null)) as Element | null;
-              if (found && found.hidden !== 'inert') break;
-              await d.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => undefined);
-            }
-          });
+        const before = swipeScreen;
+        swipeScreen = undefined;
+        const lookup = swiped && !('x' in swiped) ? await timed('target', () => landedForSwipe(d, swiped)) : undefined;
         const { timeoutMs: _timeout, ...typed } = params ?? {};
-        await timed('action', () => cli(argvFor(find(name)!, name === 'type' && params ? (typed as StepValue) : value, isKnownRoute)));
+        const act = () => timed('action', () => cli(argvFor(find(name)!, name === 'type' && params ? (typed as StepValue) : value, isKnownRoute)));
+        await act();
+        if (swiped && lookup && before && helloOf(d)?.native && (await sweptPast(d, swiped, lookup, before, String(params?.direction)))) {
+          await timed('target', () => landedForSwipe(d, swiped));
+          await act();
+          warn(`${label({ verb: 'app.swipe', value })} was made twice: its target was still sliding into place under the first, which did nothing`);
+        }
         // A pager on a device keeps moving after the finger lifts, and swallows a swipe sent into that momentum.
         if (name === 'swipe' && onWallClock(d)) await timed('settle', () => settleOnWallClock(d, SWIPE_SETTLE_MS));
         return undefined;
@@ -4719,11 +4781,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       tracing.steps.set(spanId, { index: steps.length, startedMs: t0 });
       await (await device()).command('traceContext', { traceparent: traceparent(tracing.traceId, spanId) }).catch(() => undefined);
     }
+    swipeScreen = undefined;
     const acts = ACTING.test(step.verb) || !!config.macros?.[step.verb];
     let commitBefore: Before | undefined =
       evidence?.screenshots && acts && !away
         ? await (await device().catch(() => undefined))?.screen().then(
-            (sc) => ({ commit: sc.commit, content: contentParts(sc) }),
+            (sc) => {
+              if (step.verb === 'app.swipe') swipeScreen = sc;
+              return { commit: sc.commit, content: contentParts(sc) };
+            },
             () => undefined,
           )
         : undefined;
@@ -4737,7 +4803,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const swipeBefore =
       swiping && helloOf(swiping)?.native
         ? await swiping.screen().then(
-            (sc) => ({ content: contentOf(sc), commit: sc.commit }),
+            (sc) => {
+              swipeScreen = sc;
+              return { content: contentOf(sc), commit: sc.commit };
+            },
             () => undefined,
           )
         : undefined;

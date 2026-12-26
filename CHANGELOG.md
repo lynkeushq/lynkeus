@@ -194,6 +194,7 @@
 
 ### Fixed
 
+- `app.swipe` on a target waits, as `app.press` does, until the target holds still and nothing covers it: right after the press that opens a sheet, a slider in it was dragged while the sheet still slid in, and nothing happened. A swipe whose target slid away across its direction and that did nothing at all (no render, request or new screen) is made once more, with a warning.
 - A sheet or modal the app opens by itself while `app.see` or `app.press` scrolls to look for its target no longer counts as leaving the screen: the scrolling stops and the step keeps looking, the new sheet included, until its `timeoutMs` (a press with none waits 3 s).
 - A scroll search with a sheet or modal open no longer closes it: a target not there yet gets up to 3 seconds to arrive before anything scrolls (content that loads after the sheet opens), a swipe starts on the sheet and never on the backdrop around it, and there is none when no such point exists. A layer with no testID is recognized when the screen behind it renders again; the search stopped and said it had closed the sheet when it had not.
 - `case coverage` counts only runs on the targets a case must pass on (`cases.targets`, or its own `targets:`). A headless run in a project that declares only FastSim or devices replaced the record of the last run that mattered, and one that failed there took its screens out of the figure. A pass off the targets still tells `case impact` which screens the case goes through, when nothing better does.

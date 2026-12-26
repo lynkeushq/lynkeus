@@ -287,7 +287,9 @@ Arrastra el dedo.
 | `from`, `to` | `"x,y"` | ninguno | Los dos extremos del arrastre, en lugar de una dirección. |
 | `durationMs` | número (ms) | `250` | Cuánto dura el arrastre. |
 
-`app.swipe` no recibe `timeoutMs`: con esa clave el paso falla con `swipe has no timeoutMs`.
+`app.swipe` no recibe `timeoutMs`: con esa clave el paso falla con `swipe has no timeoutMs`. La espera es automática cuando hay un objetivo: hasta 5 s para que aparezca y reciba toques, hasta 3 s para que se quede quieto y hasta 1 s para que nada lo tape. Así, un control deslizante dentro de una hoja que todavía se está abriendo se arrastra recién cuando llegó a su lugar.
+
+Puede pasar que la hoja se mueva justo durante el gesto. Si se desplazó en sentido perpendicular al arrastre y la app no reaccionó (no dibujó nada, no envió ninguna petición y sigue en la misma pantalla), Lynkeus repite el gesto una única vez y deja una advertencia.
 
 En un dispositivo, después de un `app.swipe` el caso espera a que la pantalla deje de moverse. Un paginador sigue en movimiento después de que el dedo se levanta, y se tragaría un arrastre enviado durante esa inercia.
 

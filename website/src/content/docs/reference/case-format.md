@@ -295,7 +295,7 @@ Drags a finger, across the window or on an element.
 | `from`, `to` | `"x,y"` | | Both ends of the drag, in points, instead of a direction. |
 | `durationMs` | number (ms) | | How long the drag takes. |
 
-`app.swipe` does not take `timeoutMs`: it does not wait for its target the way `app.press` and `app.type` do.
+`app.swipe` does not take `timeoutMs`. With a target, it waits by itself until the target is on screen and takes touches (up to 5 s), holds still (up to 3 s) and has nothing over it (up to 1 s), so a slider in a sheet that is still opening is dragged where it lands. If the target slid across the direction of the swipe while the finger moved and the app did nothing with it (no render, no request, no new screen), the swipe is made once more, with a warning.
 
 On a device, a swipe is followed by a wait for the screen to stop moving. A pager keeps going after the finger lifts, and would swallow a swipe sent into that momentum.
 

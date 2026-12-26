@@ -1620,6 +1620,96 @@ steps:
   assert.ok(looks >= 4);
 });
 
+// A slider in a sheet that slides up as real time passes, on a host that draws. `slides`: when, in ms from the first look
+// or, with `late`, from the first swipe. `effect`: what a swipe that finds the slider still does.
+const slidingSlider = async (o: {
+  slides?: number;
+  late?: boolean;
+  covered?: number;
+  effect?: (swipes: number) => 'request' | 'along' | 'commit' | undefined;
+}) => {
+  const { base } = fakeApp();
+  const device = (await base.device()) as unknown as Record<string, unknown> & {
+    server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> };
+    screen: () => Promise<{ commit: number; elements: unknown[] }>;
+  };
+  device.server.hello = { native: true, commands: ['clock'] };
+  const listed = device.screen;
+  const call = device.server.call;
+  let from: number | undefined;
+  let finds = 0;
+  const swipedAt: number[] = [];
+  let effect: string | undefined;
+  const y = () => {
+    if (!o.slides || from === undefined) return o.slides ? 800 : 600;
+    return 600 + Math.round(200 * Math.max(0, 1 - (Date.now() - from) / o.slides));
+  };
+  const started = Date.now();
+  const slider = () => ({
+    i: 5,
+    tag: 50,
+    kind: 'view',
+    testId: 'slide-to-confirm',
+    enabled: true,
+    depth: 1,
+    frame: { x: effect === 'along' ? 40 : 0, y: y(), w: 300, h: 60 },
+    ...(o.covered !== undefined && Date.now() - started < o.covered ? { covered: true } : {}),
+  });
+  device.server.call = async (method, params) => {
+    if (method === 'find' && (params as { testId?: string }).testId === 'slide-to-confirm') {
+      finds += 1;
+      if (!o.late) from ??= Date.now();
+      return slider();
+    }
+    if (method === 'swipe') {
+      swipedAt.push(y());
+      effect = o.effect?.(swipedAt.length);
+      if (o.late) from ??= Date.now();
+      // The drag takes its time, and the sheet moves on under it.
+      await new Promise((r) => setTimeout(r, 40));
+      return {};
+    }
+    return call(method, params);
+  };
+  device.idle = async () => {
+    await new Promise((r) => setTimeout(r, 10));
+    return { idle: true };
+  };
+  device.screen = async () => {
+    const screen = await listed();
+    return { ...screen, commit: effect === 'commit' ? 2 : 1, elements: [...screen.elements, slider()] };
+  };
+  device.trace = async () => ({ last: 1, events: effect === 'request' ? [{ seq: 1, t: 0, kind: 'request', method: 'POST', url: 'http://x/api/pay' }] : [] });
+  const c = parseCase('---\nid: s\n---\nsteps:\n  - app.swipe: { target: "#slide-to-confirm", direction: right, distance: 330 }\n', 's.md');
+  const report = await runCase(c, { base, config, fixtures });
+  return { report, swipedAt, finds: () => finds, ms: Date.now() - started };
+};
+
+test('a swipe on a target waits for it to hold still and be uncovered, and one already still costs one more look', async () => {
+  const sliding = await slidingSlider({ slides: 300 });
+  assert.equal(sliding.report.result, 'passed');
+  assert.deepEqual(sliding.swipedAt, [600], 'swiped once, where the sheet stopped');
+  const covered = await slidingSlider({ covered: 200 });
+  assert.equal(covered.swipedAt.length, 1);
+  assert.ok(covered.ms >= 200, `swiped after ${covered.ms} ms`);
+  const still = await slidingSlider({});
+  assert.deepEqual(still.swipedAt, [600]);
+  // Two looks before the swipe, one after it.
+  assert.equal(still.finds(), 3);
+  // Covered for good (a slider under its own label): swiped as it is.
+  assert.equal((await slidingSlider({ covered: 60_000 })).swipedAt.length, 1);
+});
+
+test('a swipe whose target slid away under it and that did nothing is made once more; one that did anything is not', async () => {
+  const missed = await slidingSlider({ slides: 200, late: true });
+  assert.deepEqual(missed.swipedAt, [800, 600]);
+  assert.match(missed.report.warnings?.join('\n') ?? '', /app\.swipe .* was made twice: its target was still sliding into place under the first/);
+  for (const effect of ['request', 'commit', 'along'] as const) {
+    const ran = await slidingSlider({ slides: 200, late: true, effect: () => effect });
+    assert.equal(ran.swipedAt.length, 1, effect);
+  }
+});
+
 test('a swipe that changes nothing on a host that draws is warned about; one that moves the screen, or on headless, is not', async () => {
   const c = parseCase('---\nid: slider\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n', 'slider.md');
   const run = async (native: boolean, moves: boolean) => {
