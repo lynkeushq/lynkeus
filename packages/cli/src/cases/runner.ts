@@ -1332,8 +1332,25 @@ export const objectTargetProblem = (verb: string, value: StepValue): string | un
   return `${verb} ${key} is a string, not an object (${JSON.stringify(given)}): write ${key}: ${meant}`;
 };
 
+/** What is wrong with an `assert` as written. A value a reference stands for is only known at run time. */
+const assertProblem = (value: StepValue): string | undefined => {
+  if (typeof value === 'string' && value.includes('{{')) return undefined;
+  const params = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  if (!matcherOf(params) || typeof params.path !== 'string') {
+    const given = Object.keys(params).filter((k) => k !== 'path' && k !== 'timeoutMs');
+    return `assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent${given.length ? ` (it has ${given.join(', ')})` : ''}`;
+  }
+  const { timeoutMs } = params;
+  const later = typeof timeoutMs === 'string' && timeoutMs.includes('{{');
+  if (timeoutMs !== undefined && !later && (typeof timeoutMs !== 'number' || timeoutMs < 0))
+    return `assert's timeoutMs is milliseconds to keep reading the backend until the value holds, not ${JSON.stringify(timeoutMs)}`;
+  return undefined;
+};
+
 const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
-  if (config.macros?.[step.verb] || !step.verb.startsWith('app.')) return undefined;
+  if (config.macros?.[step.verb]) return undefined;
+  if (step.verb === 'assert') return assertProblem(step.value);
+  if (!step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
   const targeted = ['press', 'wait', 'see', 'type', 'swipe'].includes(name);
   const value = targeted ? hoistTarget(name, step.value) : step.value;
@@ -1957,13 +1974,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const inspected = new Map<string, Record<string, unknown>>();
 
   const assert = async (value: StepValue): Promise<void> => {
-    const params = (value ?? {}) as Record<string, unknown>;
-    const matcher = matcherOf(params);
-    if (!matcher || typeof params.path !== 'string')
-      throw new Error('assert needs a path and a matcher: equals, includes (or contains), gte, lte, near, matches, present or absent');
+    const problem = assertProblem(value);
+    if (problem) throw new Error(problem);
+    const params = value as Record<string, unknown> & { path: string };
+    const matcher = matcherOf(params)!;
     if (!options.fixtures) throw new Error('assert reads the backend through fixtures, and the project declares none');
-    if (params.timeoutMs !== undefined && (typeof params.timeoutMs !== 'number' || params.timeoutMs < 0))
-      throw new Error(`assert's timeoutMs is milliseconds to keep reading the backend until the value holds, not ${JSON.stringify(params.timeoutMs)}`);
     const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 0;
     const rest = Object.fromEntries(
       Object.entries(params).filter(([k]) => k !== 'path' && k !== 'timeoutMs' && !(k in matcher) && !(k === 'contains' && 'includes' in matcher)),
@@ -1979,7 +1994,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         answer = await options.fixtures!.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
         inspected.set(key, answer);
       }
-      return dig(answer, params.path as string);
+      return dig(answer, params.path);
     };
     // A backend that settles a moment after the screen says so (a credit a job books): read again until it holds.
     const until = Date.now() + timeoutMs;

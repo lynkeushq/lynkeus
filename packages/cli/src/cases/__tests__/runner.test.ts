@@ -3181,6 +3181,18 @@ test('a case is checked whole before any host starts: every step it cannot run a
   );
 });
 
+test('an assert whose matcher Lynkeus does not know is refused before the run, in a case and in a macro it calls', () => {
+  const problems = (steps: string, macros = {}) =>
+    shapeProblems(parseCase(`---\nid: a\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n${steps}`, 'a.md'), { ...config, macros });
+  assert.match(
+    problems('  - assert: { user: u, path: balance, between: [1, 2] }\n')[0]!,
+    /^step 2 assert .*: assert needs a path and a matcher: .* \(it has user, between\)$/,
+  );
+  assert.match(problems('  - assert: { path: balance, gte: 1, timeoutMs: soon }\n')[0]!, /timeoutMs is milliseconds .* not "soon"/);
+  assert.match(problems('  - check: {}\n', { check: [{ assert: { path: 'balance', above: 1 } }] })[0]!, /assert needs .* \(it has above\)/);
+  assert.deepEqual(problems('  - assert: { user: u, path: balance, gte: 1 }\n  - check: { t: 5 }\n', { check: [{ assert: { path: 'x', present: true, timeoutMs: '{{param.t}}' } }] }), []);
+});
+
 test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
   const error = { i: 0, kind: 'text', testId: 'email-error', text: 'Enter your email', enabled: true, depth: 0, frame: { x: 0, y: 50, w: 200, h: 20 } };
   const screen = { route: 'SignIn', path: ['SignIn'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements: [error] };
@@ -3831,7 +3843,7 @@ test('assert takes contains as app.see does, for includes, and names every match
     ['passed', 'passed', 'failed', 'failed'],
   );
   assert.equal(report.steps[2]!.error, 'name is "Ana Lima"');
-  assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent$/);
+  assert.match(report.steps[3]!.error!, /^assert needs a path and a matcher: equals, includes \(or contains\), gte, lte, near, matches, present or absent \(it has user, has\)$/);
 });
 
 test('assert with timeoutMs reads the backend again until the value holds, and says how often it read when it never does', async () => {
