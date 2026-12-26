@@ -194,6 +194,7 @@
 
 ### Fixed
 
+- A FastSim bundle made by another version of FastSim than the one that runs it is bundled again first, and the run says so. Such a bundle carries the native modules of the FastSim that made it, and the app could crash as it started.
 - A request a case's hold kept until the app gave up on it (its own timeout) is said as such, with how long the app waited: it was listed among the requests that `went to the network`, though nothing was sent. And a request the app sends after `app.relaunch` before the case's mocks are in force again (on a device, or for a `patch`) is a warning of its own, where it could go unsaid.
 - A fixture that times out no longer shifts the answers of the ones after it: the late answer was taken for the next fixture's, and so on for the rest of the run, so cases got another case's user. The next fixture now asks on a new connection. Each request also carries `request`, and a server that repeats it has answers to other requests passed over ([docs/FIXTURES.md](docs/FIXTURES.md)).
 - `app.press`, `app.see` and `app.wait` read `{ testId, text }` the same way, with or without `contains`: the element with that testID (or whose testID holds it) that says the text. `app.press` failed with `No element matches … inside any text` on a target `app.wait` had just found, only the first of several rows was looked at, and `app.wait` refused a `testId` with a `text`.

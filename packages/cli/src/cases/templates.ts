@@ -215,7 +215,8 @@ fails says which ran during it or was left alone and why.
 
 Cases and fixtures often live in a repository of their own: \`LYNKEUS_CONFIG\`
 names a second configuration file, read over the app's, and the paths under
-its \`cases\` are relative to it.
+its \`cases\` are relative to it. Each top-level key it has replaces the app's
+whole: write all of \`cases\` there, macros and fixtures included.
 `;
 
 export const FIXTURES = `#!/usr/bin/env node

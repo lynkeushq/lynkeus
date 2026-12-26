@@ -282,7 +282,9 @@ screen and left alone, and why.
 
 Cases and fixtures often live in a repository of their own: `LYNKEUS_CONFIG`
 names a second configuration file, read over the app's, and the paths under
-its `cases` are relative to it.
+its `cases` are relative to it. Each top-level key it has replaces the app's
+whole: a second file with only `cases.nativeMocks` leaves the run without the
+app's macros and fixtures, so write all of `cases` there.
 
 `{{random.letters}}` and `{{random.digits}}` are new on every run. With
 `LYNKEUS_SEED` set to anything, each case draws the same ones every time, and
