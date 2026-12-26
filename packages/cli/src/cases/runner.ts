@@ -870,7 +870,7 @@ const contentOf = (screen: Screen): string =>
     )
     .join(';')}`;
 
-/** What each control and text on screen says, by a name it keeps while its words change: its testID, or its kind, and its turn among those alike. */
+/** What each control and text on screen says and where it stands, by a name it keeps while its words change: its testID, or its kind, and its turn among those alike. */
 const wordsOf = (screen: Screen): Map<string, string> => {
   const turns = new Map<string, number>();
   const words = new Map<string, string>();
@@ -879,7 +879,7 @@ const wordsOf = (screen: Screen): Map<string, string> => {
     const name = e.testId ?? e.kind;
     const turn = turns.get(name) ?? 0;
     turns.set(name, turn + 1);
-    words.set(`${name}[${turn}]`, `${e.text ?? ''}|${e.value ?? ''}|${e.enabled ? 1 : 0}`);
+    words.set(`${name}[${turn}]`, `${e.text ?? ''}|${e.value ?? ''}|${e.enabled ? 1 : 0}|${Math.round(e.frame.x)},${Math.round(e.frame.y)}`);
   }
   return words;
 };
@@ -3090,9 +3090,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         outcome = await pressNow();
         why = undefined;
       }
-      const { part, moved, commit, sheet, at } = (outcome.json ?? {}) as {
+      const { part, moved, taken, commit, sheet, at } = (outcome.json ?? {}) as {
         part?: unknown;
         moved?: Parameters<typeof movedNote>[0];
+        taken?: unknown;
         commit?: unknown;
         sheet?: unknown;
         at?: unknown;
@@ -3103,6 +3104,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         pressSheet.kind = sheet;
         warn(sheetNote(pressSheet.said, sheet));
       }
+      if (typeof taken === 'number')
+        warn(
+          `app.press ${shownAs}: a view that scrolls by itself (an autoplaying carousel) moved while the finger was down, and React Native took the touch from ${shownAs} without calling its onPress; ${taken < 3 ? 'pressed again after it' : 'so it did with the next two presses'}. A person's tap can be lost the same way`,
+        );
       if (typeof part === 'string') warn(`app.press ${part}: if that is not the one, write its whole label or its testID`);
       // Said with the step after it if that one fails: the press is what went wrong, the next step only notices.
       pressMoved = moved ? { at: steps.length, note: movedNote(moved) } : undefined;

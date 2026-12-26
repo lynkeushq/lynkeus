@@ -214,6 +214,8 @@ export type CoreMethods = {
       /** When the touch went out, by the app's clock: a sheet the app opened after it (`Screen.sheet`) came from it or later. */
       at?: number;
       moved?: { from: Frame; to: Frame };
+      /** Touches the app never heard, because a view that scrolled by itself took them; the press was sent again after each, three times at most. */
+      taken?: number;
       commit?: number;
     };
   };

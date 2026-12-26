@@ -619,6 +619,29 @@ describe('a press on a screen whose content above is still loading', () => {
     expect(result.moved).toBeUndefined();
   });
 
+  it('presses again when a scroll took the touch, and only then', async () => {
+    const run = async (outcomes: ('released' | 'taken' | undefined)[]) => {
+      const { backend } = fakeBackend([element({ testId: 'buy' })]);
+      let presses = 0;
+      let stopped = 0;
+      Object.assign(backend, {
+        native: true,
+        press: async () => {
+          presses++;
+        },
+        followPress: () => ({ outcome: () => outcomes[presses - 1], stop: () => stopped++ }),
+      });
+      const result = (await dispatch(createHandlers(noNavigation, backend), 'press', { testId: 'buy' })) as { taken?: number };
+      expect(stopped).toBe(presses);
+      return { presses, taken: result.taken };
+    };
+    expect(await run(['released'])).toEqual({ presses: 1, taken: undefined });
+    expect(await run(['taken', 'released'])).toEqual({ presses: 2, taken: 1 });
+    // Neither released nor taken by a scroll: a gesture may have answered it, so it is not sent twice.
+    expect(await run([undefined])).toEqual({ presses: 1, taken: undefined });
+    expect(await run(['taken', 'taken', 'taken'])).toEqual({ presses: 3, taken: 3 });
+  });
+
   it('says the target moved out from under the finger when it does so during the tap', async () => {
     const shown = [element({ testId: 'buy', frame: { x: 0, y: 100, w: 100, h: 40 } })];
     const { backend } = fakeBackend(shown);

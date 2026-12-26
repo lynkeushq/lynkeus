@@ -13,6 +13,9 @@ import { host } from './registry';
 import { forgetRequests, recentRequests, requestsHeld, requestsInFlight } from './requests';
 import { lastSeq, traceSince } from './trace';
 
+/** How many touches a scroll may take from a control before the press is left as it is, and how long an animated scroll lasts. */
+const TAKEN_PRESSES = 3;
+const SCROLL_OVER_MS = 400;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 // 30 looks 40 ms apart: 1.2 s on a real clock, inside settle's 3 s deadline.
 const MIN_SETTLE_LOOKS = 30;
@@ -389,6 +392,19 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     return inside ? undefined : { from: point.element.frame, to: frame };
   };
 
+  // Sends the touch, and says whether a scroll took it from the control before the finger lifted.
+  const touchTaken = async (element: Element, holdMs: number): Promise<boolean> => {
+    const followed = backend.followPress?.(element);
+    try {
+      await backend.press(element, holdMs);
+      // A device's touch up reaches JavaScript a moment after the tap answered.
+      for (let looks = 0; looks < 3 && followed?.outcome() === 'down'; looks++) await sleep(stillLookMs);
+      return followed?.outcome() === 'taken';
+    } finally {
+      followed?.stop();
+    }
+  };
+
   const pressNative = async (target: Target, holdMs: number) => {
     const commitsBefore = backend.commitCount();
     let point = await coasted(target, await laidOut(target, await settled(target), commitsBefore));
@@ -403,8 +419,17 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     if (point.element) underSystemView(target, point.element);
     const pressedAt = Date.now();
     const commit = backend.commitCount();
-    if (point.element) await backend.press(point.element, holdMs);
-    else await backend.pressPoint(point.x, point.y, holdMs);
+    let taken = 0;
+    if (point.element) {
+      // The app never heard a touch a scroll took: sent again once that scroll is over, as a person taps again.
+      let element: Element | undefined = point.element;
+      while (element && (await touchTaken(element, holdMs)) && ++taken < TAKEN_PRESSES) {
+        await sleep(SCROLL_OVER_MS);
+        const again = await settled(target);
+        element = again.element;
+        if (element) point = again;
+      }
+    } else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
     const sheet = sheetSince(pressedAt);
     const moved = movedUnder(target, point);
@@ -416,6 +441,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       ...(opened ? { opened } : {}),
       ...(sheet ? { sheet } : {}),
       ...(moved ? { moved } : {}),
+      ...(taken ? { taken } : {}),
     };
   };
 

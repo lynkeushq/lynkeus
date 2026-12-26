@@ -24,6 +24,8 @@ export type Backend = {
   window(): { w: number; h: number };
   press(element: Element, holdMs: number): Promise<void>;
   pressPoint(x: number, y: number, holdMs: number): Promise<void>;
+  /** Follows what the app's press recognizer makes of the next touch on this element, until `stop`. */
+  followPress?(element: Element): { outcome: () => 'down' | 'released' | 'taken' | undefined; stop: () => void } | undefined;
   /** Straight to the element's onPress. */
   pressJs(element: Element): Promise<void>;
   /** Into the focused input; `target` was tapped just before when given. */

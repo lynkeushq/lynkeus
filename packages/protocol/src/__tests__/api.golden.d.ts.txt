@@ -271,6 +271,7 @@ export type CoreMethods = {
                 from: Frame;
                 to: Frame;
             };
+            taken?: number;
             commit?: number;
         };
     };

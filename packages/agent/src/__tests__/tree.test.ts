@@ -657,3 +657,48 @@ describe('the open drawer back closes', () => {
     expect(outer).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('what React Native makes of a touch', () => {
+  afterEach(() => {
+    delete g.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+  });
+
+  // The recognizer itself, so a React Native that renames what followPress reads fails here.
+  it('tells a press the control heard from one a scroll took, and leaves the recognizer as it was', async () => {
+    const { followPress } = await import('../tree');
+    const Pressability = (jest.requireActual('react-native/Libraries/Pressability/Pressability') as { default: new (config: object) => PressabilityLike })
+      .default;
+    type PressabilityLike = { getEventHandlers: () => Record<string, (event: object) => void>; reset: () => void };
+    const onPress = jest.fn();
+    const recognizer = new Pressability({ onPress });
+    const view = host('RCTView', { testID: 'buy' }, [0, 0, 100, 40]);
+    const pressable = Object.assign(composite([view]), {
+      memoizedState: { memoizedState: null, next: { memoizedState: { current: recognizer }, next: null } },
+    });
+    g.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      renderers: new Map([[1, {}]]),
+      getFiberRoots: () => new Set([{ current: { tag: 3, child: pressable, sibling: null } }]),
+      onCommitFiberRoot: () => undefined,
+    };
+    const tag = (view.stateNode as { canonical: { nativeTag: number } }).canonical.nativeTag;
+    const event = (nativeEvent: object) => ({ persist: () => undefined, currentTarget: 1, nativeEvent });
+    const send = (end: 'onResponderRelease' | 'onResponderTerminate', nativeEvent: object) => {
+      const followed = followPress(tag)!;
+      const handlers = recognizer.getEventHandlers();
+      handlers.onStartShouldSetResponder?.({});
+      handlers.onResponderGrant?.(event({ pageX: 5, pageY: 5 }));
+      const down = followed.outcome();
+      handlers[end]?.(event(nativeEvent));
+      followed.stop();
+      recognizer.reset();
+      return [down, followed.outcome()];
+    };
+    expect(send('onResponderRelease', { pageX: 5, pageY: 5 })).toEqual(['down', 'released']);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(send('onResponderTerminate', { contentOffset: { x: 355, y: 0 } })).toEqual(['down', 'taken']);
+    expect(send('onResponderTerminate', { pageX: 5, pageY: 5 })).toEqual(['down', undefined]);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(Object.keys(recognizer)).not.toContain('_receiveSignal');
+    expect(followPress(tag + 1000)).toBeUndefined();
+  });
+});

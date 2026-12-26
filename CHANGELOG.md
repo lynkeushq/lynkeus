@@ -206,6 +206,7 @@
 
 ### Fixed
 
+- A press that lands while something scrolls by itself (an autoplaying carousel) is pressed again: React Native hands the touch to the scroll view and the control never hears it. The case says so in a warning, since a person's tap can be lost the same way.
 - A press the app dropped while its screen loaded is pressed once more also when the screen has something that changes on its own (a counter, a carousel).
 - A `brief` failure keeps the line that says a WebSocket push may have undone a mocked answer, with the `app.mock` that keeps it out.
 - `app.press: { testId, text }` presses the first of several rows that share the testID; it read that row and pressed the last one, or failed with "No element matches".
