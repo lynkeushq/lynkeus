@@ -667,6 +667,12 @@ test('a refusal whose body says why is quoted in full, not blamed on the shape o
     found[0]?.message,
     `POST /api/v1/cards answered 422 and said: ${JSON.stringify(reason)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`,
   );
+  // With the body the request sent, both sides are there to compare: cut, and as the agent masked it.
+  const sending = (sent: string) => requests.map((r) => (r.status === 422 ? { ...r, request: { body: sent } } : r));
+  const both = explain({ screen: s, requests: sending('{"number":"[redacted]","country":"AR"}'), inFlight: 0, logs, inCase: true });
+  assert.match(both[0]!.message, /before the screen or the case's steps\. The request sent \{"number":"\[redacted\]","country":"AR"\}$/);
+  const long = explain({ screen: s, requests: sending('x'.repeat(5000)), inFlight: 0, logs, inCase: true });
+  assert.ok(long[0]!.message.length < 1200);
   // Without the body (a run that kept none), the error the app logged after the refusal is quoted from its JSON on.
   const unkept = explain({ screen: s, requests: requests.map((r) => ({ ...r, response: undefined })), inFlight: 0, logs, inCase: true });
   assert.equal(unkept[0]?.rule, 'refused-said');
