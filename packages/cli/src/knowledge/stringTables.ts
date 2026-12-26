@@ -423,7 +423,9 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
     const exact = texts
       .map((t) => ({ t, by: named.find(({ string }) => !twinOf(t, string) && icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
       .find((h) => h.by);
-    const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string, partial }) => !twinOf(t, string) && mentionsText(string, t.text, partial)) })).find((h) => h.by);
+    const hit =
+      exact ??
+      texts.map((t) => ({ t, by: named.find(({ string, partial }) => !twinOf(t, string) && mentionsText(string, t.text, partial)) })).find((h) => h.by);
     if (hit?.by)
       out.push({
         case: c,

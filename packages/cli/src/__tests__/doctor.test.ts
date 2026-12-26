@@ -107,7 +107,7 @@ test('doctor names the app’s own native version constants nativeMocks does not
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-doctor-const-'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'demo' }));
   fs.mkdirSync(path.join(root, 'src'));
-  fs.writeFileSync(path.join(root, 'src/api.ts'), "export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n");
+  fs.writeFileSync(path.join(root, 'src/api.ts'), 'export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n');
   execFileSync('git', ['init', '-q'], { cwd: root });
   execFileSync('git', ['add', '.'], { cwd: root });
   const out = doctor(root, 'qa/headless.tsx').join('\n');

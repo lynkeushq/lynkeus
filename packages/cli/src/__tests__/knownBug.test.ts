@@ -91,7 +91,10 @@ test('a case marked as a known bug that passes fails the run and says to remove 
   const out = path.join(root, 'out');
   const run = await execute(['case', 'run', '--out', out], base);
   assert.equal(run.code, 1);
-  assert.match(run.text ?? '', /❌ fee — passes now, but is marked as a known bug \(the total leaves out the fee, #123\): remove knownBug from its frontmatter/);
+  assert.match(
+    run.text ?? '',
+    /❌ fee — passes now, but is marked as a known bug \(the total leaves out the fee, #123\): remove knownBug from its frontmatter/,
+  );
   const { totals } = JSON.parse(fs.readFileSync(path.join(out, 'run.json'), 'utf8'));
   assert.deepEqual([totals.passed, totals.failed, totals.knownBugs], [0, 1, undefined]);
 });
@@ -159,7 +162,14 @@ test('the CI summary, the pull request comment, the report and a target line tel
   const html = renderRunReport('.', { manifest: { schema: 1, startedAt: '2026-12-26T10:00:00Z' } as never, cases: gone });
   assert.match(html, /data-result="failed">\n<h2><span class="badge failed">passes now<\/span>/);
 
-  const report = (c: RunCase): SuiteReport => ({ id: c.id, file: c.file, result: c.result, ms: c.ms, steps: c.steps as StepReport[], ...(c.knownBug ? { knownBug: c.knownBug } : {}) });
+  const report = (c: RunCase): SuiteReport => ({
+    id: c.id,
+    file: c.file,
+    result: c.result,
+    ms: c.ms,
+    steps: c.steps as StepReport[],
+    ...(c.knownBug ? { knownBug: c.knownBug } : {}),
+  });
   assert.equal(caseLine(report(still[1]!), 'ios'), '🐞 ios  fee — known bug (the total leaves out the fee, #123): step 1/1 app.see x: not on screen: "x"');
   assert.match(caseLine(report(gone[1]!), 'ios'), /^❌ ios {2}fee — passes now, but is marked as a known bug/);
 });

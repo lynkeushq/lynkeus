@@ -71,11 +71,7 @@ const agent =
  * The URI the image picker hands the app. A host that draws (FastSim: native, with its own clock) loads it, so a file on
  * this machine named by its path goes as a `file://` URI; headless hands the app the path as given.
  */
-export const pickedUri = (
-  given: string | undefined,
-  hello: { native?: boolean; commands?: string[] } | null | undefined,
-  root: string,
-): string | undefined => {
+export const pickedUri = (given: string | undefined, hello: { native?: boolean; commands?: string[] } | null | undefined, root: string): string | undefined => {
   if (!given || /^[a-z][a-z0-9+.-]*:/i.test(given) || !hello?.native || !hello.commands?.includes('clock')) return given;
   const file = [path.resolve(given), path.resolve(root, given)].find((f) => fs.existsSync(f));
   return file ? pathToFileURL(file).href : given;
@@ -273,7 +269,9 @@ export const osCommands = [
     run: async (ctx) => {
       const device = await ctx.device();
       if (ctx.flags.cancel) return { json: await device.command('gallery', { cancel: true }) };
-      return { json: await device.command('gallery', { uri: pickedUri(ctx.args[0], device.server.hello, ctx.root), fileName: ctx.flags.name, type: ctx.flags.mime }) };
+      return {
+        json: await device.command('gallery', { uri: pickedUri(ctx.args[0], device.server.hello, ctx.root), fileName: ctx.flags.name, type: ctx.flags.mime }),
+      };
     },
   }),
   define({

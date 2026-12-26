@@ -8,7 +8,16 @@ import type { RunNativeValue } from 'lynkeus-protocol';
 
 import { execFileSync } from 'node:child_process';
 
-import { describeNativeValues, mergeNativeValues, nativeValuesEnv, ownNativeConstantsNote, ownVersionConstants, readsOf, shortNotice, versionGateNote } from '../nativeValues.js';
+import {
+  describeNativeValues,
+  mergeNativeValues,
+  nativeValuesEnv,
+  ownNativeConstantsNote,
+  ownVersionConstants,
+  readsOf,
+  shortNotice,
+  versionGateNote,
+} from '../nativeValues.js';
 import { RunFile } from '../runfile.js';
 
 const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativeValue => ({
@@ -374,7 +383,7 @@ test("a call to an app's own restart that FastSim answered with nothing says to 
 test('before a run, the own native constants nativeMocks does not set come with a placeholder entry, and none once set', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-own-note-'));
   try {
-    fs.writeFileSync(path.join(root, 'updater.ts'), "export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n");
+    fs.writeFileSync(path.join(root, 'updater.ts'), 'export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n');
     execFileSync('git', ['init', '-q'], { cwd: root });
     execFileSync('git', ['add', '.'], { cwd: root });
     const text = (ownNativeConstantsNote(root) ?? []).join('\n');
