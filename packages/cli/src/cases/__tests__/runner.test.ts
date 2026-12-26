@@ -28,6 +28,7 @@ import {
   type Prepared,
   preparable,
   setupBeforeApp,
+  searchSwipe,
   shapeProblems,
   runCase,
   type StepReport,
@@ -1780,6 +1781,79 @@ test('a scroll search that closed the sheet it searched says so and shows the sc
   );
   assert.match(report.evidence?.screen ?? '', /filters-sheet/);
   assert.match(report.evidence?.screen ?? '', /Profile\.Main/);
+});
+
+test('a search in a sheet starts its swipes on the sheet, never on the backdrop whose press closes it', () => {
+  const window = { w: 400, h: 800 };
+  const el = (kind: 'button' | 'text' | 'view', y: number, h: number, x = 0, w = 400) => ({ i: 0, kind, enabled: true, depth: 0, frame: { x, y, w, h } });
+  const backdrop = el('button', 0, 800);
+  const presenting = { i: 0, modal: false };
+  assert.deepEqual(searchSwipe({ window, elements: [backdrop] }), { x: 200, from: 600, to: 240 }, 'a page with no sheet is searched as before');
+  // A tall sheet: its empty parts are the sheet's too, and its own buttons are kept clear of.
+  assert.deepEqual(searchSwipe({ window, presenting, elements: [backdrop, el('text', 200, 20), el('button', 590, 40, 150, 100), el('text', 760, 20)] }), {
+    x: 368,
+    from: 600,
+    to: 240,
+  });
+  // A short sheet at the bottom: low enough to be on it.
+  assert.equal(searchSwipe({ window, presenting, elements: [backdrop, el('text', 660, 20), el('text', 760, 20)] })?.from, 680);
+  // A card in the middle, over nothing the search could push: left alone.
+  assert.equal(searchSwipe({ window, presenting, elements: [backdrop, el('text', 300, 100)] }), undefined);
+  assert.equal(searchSwipe({ window, presenting, elements: [backdrop] }), undefined);
+});
+
+test('a target in a sheet still loading is waited for before any scroll, and the index of the sheet is not what it is', async () => {
+  const steps = ['app.press: "#how-it-works-button"', 'app.see: "#how-it-works-button"'];
+  for (const step of steps) {
+    const { base, swipes } = await longPage(undefined, 'stuck');
+    const device = (await base.device()) as unknown as {
+      server: { call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<{ elements: { tag?: number }[] }>;
+      waitFor: (p: { timeoutMs: number }) => Promise<unknown>;
+    };
+    const listed = device.screen;
+    const call = device.server.call;
+    let reads = 0;
+    let waited = 0;
+    const button = { i: 9, tag: 90, kind: 'button', testId: 'how-it-works-button', enabled: true, depth: 0, frame: { x: 0, y: 300, w: 100, h: 40 } };
+    device.waitFor = async ({ timeoutMs }) => {
+      waited = Math.max(waited, timeoutMs);
+      if (timeoutMs < 2000) throw new Error('Timed out');
+      return button;
+    };
+    device.server.call = async (method, params) =>
+      method === 'find' && (params as { testId?: string }).testId === 'how-it-works-button' ? (waited >= 2000 ? button : null) : call(method, params);
+    device.screen = async () => {
+      const screen = await listed();
+      // The screen behind renders again: the same layer, listed one place further.
+      const i = reads++ % 2;
+      for (const [n, e] of screen.elements.entries()) e.tag = n === i ? 77 : 100 + n;
+      return { ...screen, elements: waited >= 2000 ? [...screen.elements, button] : screen.elements, presenting: { i, modal: true } };
+    };
+    const report = await runCase(parseCase(`---\nid: s\n---\nsteps:\n  - ${step}\n`, 's.md'), { base, config, fixtures });
+    assert.equal(report.steps[0]!.error, undefined, step);
+    assert.equal(swipes(), 0, step);
+  }
+  const report = await (async () => {
+    const { base, swipes } = await longPage(undefined, 'stuck');
+    const device = (await base.device()) as unknown as { screen: () => Promise<{ elements: { tag?: number }[] }> };
+    const listed = device.screen;
+    let reads = 0;
+    device.screen = async () => {
+      const screen = await listed();
+      const i = reads++ % 2;
+      for (const [n, e] of screen.elements.entries()) e.tag = n === i ? 77 : 100 + n;
+      return { ...screen, presenting: { i, modal: true } };
+    };
+    const r = await runCase(parseCase('---\nid: s\n---\nsteps:\n  - app.see: { testId: how-it-works-button, timeoutMs: 100 }\n', 's.md'), {
+      base,
+      config,
+      fixtures,
+    });
+    assert.ok(swipes() > 0);
+    return r;
+  })();
+  assert.doesNotMatch(report.steps[0]!.error!, /closed the/);
 });
 
 test('a failed see whose target is hidden says so, as why does, not that it was never in the tree', async () => {

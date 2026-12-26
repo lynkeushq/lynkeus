@@ -1007,8 +1007,16 @@ const readBytes = (file: string): Buffer | undefined => {
 const SELF_MOTION_MS = 300;
 
 /** The route and the layer over it: a scroll that changes them closed something or left. */
-const layerOf = (screen: Screen): string => `${screen.route ?? ''}|${screen.presenting ? (screen.presenting.testId ?? `layer${screen.presenting.i}`) : ''}`;
+const layerOf = (screen: Screen): string => {
+  const layer = screen.presenting;
+  // Its index moves when the screen behind it renders again; the native tag stays with the view.
+  return `${screen.route ?? ''}|${layer ? (layer.testId ?? `layer${screen.elements[layer.i]?.tag ?? ''}`) : ''}`;
+};
 const fingerprint = (screen: Screen): string => JSON.stringify(presented(screen).map((e) => [e.testId, textOf(e), Math.round(e.frame.y)]));
+
+// With a sheet or modal open, how long a missing target may take to arrive before the search scrolls: its content often
+// loads after it opens, and a swipe on a sheet can close it.
+const LAYER_ARRIVES_MS = 3000;
 
 // Swipes in a row that move nothing before a scroll search gives up: one may land on a control that swallows it.
 const UNMOVED_SCROLLS = 2;
@@ -1028,6 +1036,35 @@ export const clearColumn = (screen: Pick<Screen, 'elements' | 'window'>, from: n
     });
   const columns = [0.5, 0.92, 0.08, 0.75, 0.25].map((p) => Math.round(w * p));
   return columns.find((x) => !on(x, from) && !on(x, to)) ?? columns.find((x) => !on(x, from)) ?? columns[0]!;
+};
+
+// A button this much of the window is the backdrop of a sheet: letting go of a drag on it closes the sheet.
+const BACKDROP_SHARE = 0.4;
+
+/**
+ * Where a search pushes a page up: from low in the window, and with a sheet or modal open from a point within what
+ * stands on its backdrop, never on the backdrop itself. Undefined when there is no such point: the sheet is left as is.
+ */
+export const searchSwipe = (screen: Pick<Screen, 'elements' | 'window' | 'presenting'>): { x: number; from: number; to: number } | undefined => {
+  const { w, h } = screen.window;
+  const at = (share: number, elements = screen.elements) => {
+    const from = Math.round(h * share);
+    const to = Math.round(h * Math.max(share - 0.45, 0.05));
+    return { x: clearColumn({ elements, window: screen.window }, from, to), from, to };
+  };
+  const shown = screen.elements.filter((e) => !e.hidden);
+  const backdrop = screen.presenting ? shown.findLastIndex((e) => e.kind === 'button' && e.frame.w * e.frame.h >= w * h * BACKDROP_SHARE) : -1;
+  if (backdrop < 0) return at(0.75);
+  const onSheet = shown.slice(backdrop + 1).map((e) => e.frame);
+  const left = Math.min(...onSheet.map((f) => f.x));
+  const right = Math.max(...onSheet.map((f) => f.x + f.w));
+  const top = Math.min(...onSheet.map((f) => f.y));
+  const bottom = Math.max(...onSheet.map((f) => f.y + f.h));
+  // The backdrop is under every column, so it would leave none clear.
+  const others = screen.elements.filter((e) => e !== shown[backdrop]);
+  return [0.75, 0.8, 0.85, 0.9, 0.7, 0.65, 0.6]
+    .map((share) => at(share, others))
+    .find(({ x, from }) => x >= left && x <= right && from >= top && from <= bottom);
 };
 
 /** Whether a swipe moved the page: an element listed on both screens stands elsewhere, or none of them stayed. */
@@ -2310,11 +2347,16 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device();
     if (!d.server.hello?.native) return false;
     searchClosed = undefined;
-    const start = await d.screen();
+    let start = await d.screen();
     const { h } = start.window;
-    const layer = layerOf(start);
+    let layer = layerOf(start);
     let moves = 0;
-    const pull = async (from: number, to: number, times: number, direction: RunScroll['direction']): Promise<boolean> => {
+    let swiped = false;
+    const pull = async (
+      swipe: (shown: Screen) => { x: number; from: number; to: number } | undefined,
+      times: number,
+      direction: RunScroll['direction'],
+    ): Promise<boolean> => {
       let before: Screen | undefined;
       let unmoved = 0;
       for (let i = 0; i < times; i++) {
@@ -2324,6 +2366,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // A swipe closed what it searched (a sheet pulled down at its top) or left the route: what is on screen now
         // is not where the target was looked for.
         if (layerOf(shown) !== layer) {
+          // Before any swipe, the app itself moved on (a sheet that was still opening): the search is of what is there now.
+          if (!swiped) {
+            start = shown;
+            layer = layerOf(shown);
+            continue;
+          }
+          // A sheet the app opened over the page searched: nothing was closed, and the page behind is out of reach.
+          if (!start.presenting && shown.presenting && shown.route === start.route) return false;
           searchClosed = { screen: start, now: shown };
           return false;
         }
@@ -2339,7 +2389,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         }
         before = shown;
         const edges = trail ? edgesOf(shown) : undefined;
-        const x = clearColumn(shown, from, to);
+        const path = swipe(shown);
+        if (!path) return false;
+        const { x, from, to } = path;
+        swiped = true;
         await execute(['swipe', '--from', `${x},${from}`, '--to', `${x},${to}`], base);
         await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
         if (trail && edges) {
@@ -2359,14 +2412,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       return there();
     };
-    const down = { from: Math.round(h * 0.75), to: Math.round(h * 0.3) };
-    if (!upward && (await pull(down.from, down.to, 12, 'down'))) return true;
+    if (!upward && (await pull(searchSwipe, 12, 'down'))) return true;
     if (searchClosed || (until !== undefined && Date.now() > until)) return there();
     const middle = Math.round(h * 0.5);
     const UP = 110;
     // A sheet or modal pulled down at its top closes: in one, scroll back up no further than the search went down.
-    const ups = start.presenting ? Math.floor((moves * (down.from - down.to)) / UP) : 30;
-    return ups > 0 ? pull(middle, middle + UP, ups, 'up') : there();
+    const ups = start.presenting ? Math.floor((moves * h * 0.45) / UP) : 30;
+    const up = (shown: Screen) => ({ x: clearColumn(shown, middle, middle + UP), from: middle, to: middle + UP });
+    return ups > 0 ? pull(up, ups, 'up') : there();
   };
 
   /** On a headless host, whether what an `absent` check names is still in the tree inside a list or scroll view. */
@@ -2472,8 +2525,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           const until = Date.now() + timeoutMs;
           while (Date.now() < until && (await seen(params)) !== undefined) await d.idle({ quietMs: 100, timeoutMs: 300 }).catch(() => sleep(150));
         };
-        if (looks === 1) await arriving(given ? Math.min(1500, Math.max(0, deadline - Date.now())) : 1500);
-        else if (looks === 2) {
+        if (looks === 1) {
+          const first = (await d.screen()).presenting ? LAYER_ARRIVES_MS : 1500;
+          await arriving(given ? Math.min(first, Math.max(0, deadline - Date.now())) : first);
+        } else if (looks === 2) {
           if (params.scroll !== false && (await scrollTo(async () => (await seen(params)) === undefined, false, given ? deadline : undefined))) return;
           // The search left the screen it looked on: what it finds or misses from here is another screen's.
           if (searchClosed && !absent) throw new Error(`${missing}: ${searchLeft(searchClosed)}`);
@@ -2897,7 +2952,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // `scroll: false` presses only what is already there; by default (or `scroll: true`) it searches as app.see does.
     const scrolls = params.scroll !== false;
     if (!(await listed())) {
-      await d.waitFor({ target, timeoutMs: Math.min(500, asked ?? 500) }).catch(() => undefined);
+      const arrives = (await d.screen()).presenting ? LAYER_ARRIVES_MS : 500;
+      await d.waitFor({ target, timeoutMs: Math.min(arrives, asked ?? arrives) }).catch(() => undefined);
       if (!(await listed()) && scrolls) await scrollTo(listed, false, given);
       if (searchClosed && !seen) throw new Error(`No element matches ${JSON.stringify(target)}: ${searchLeft(searchClosed)}`);
     }
