@@ -870,6 +870,25 @@ const contentOf = (screen: Screen): string =>
     )
     .join(';')}`;
 
+/** What each control and text on screen says, by a name it keeps while its words change: its testID, or its kind, and its turn among those alike. */
+const wordsOf = (screen: Screen): Map<string, string> => {
+  const turns = new Map<string, number>();
+  const words = new Map<string, string>();
+  for (const e of screen.elements) {
+    if (e.hidden && e.hidden !== 'inert') continue;
+    const name = e.testId ?? e.kind;
+    const turn = turns.get(name) ?? 0;
+    turns.set(name, turn + 1);
+    words.set(`${name}[${turn}]`, `${e.text ?? ''}|${e.value ?? ''}|${e.enabled ? 1 : 0}`);
+  }
+  return words;
+};
+/** The names whose words differ between two reads; undefined when something came or went. */
+const reworded = (a: Map<string, string>, b: Map<string, string>): string[] | undefined =>
+  a.size === b.size && [...a.keys()].every((k) => b.has(k)) ? [...a].flatMap(([k, words]) => (b.get(k) === words ? [] : [k])) : undefined;
+// Between two reads that tell what a screen changes on its own (a counter that grows, a carousel) with nobody touching it.
+const OWN_CHANGE_MS = 600;
+
 // A native screen transition (a stack push: about 350 ms on iOS, up to 425 ms on Android) moves nothing React renders,
 // so it is waited for as a quiet spell after the route arrives.
 const ROUTE_SETTLE_MS = 500;
@@ -1918,7 +1937,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // What a step's target was still short of when the step's own wait for it ran out (`stayed inert`), for its slow note.
   let slowBecause: string | undefined;
   // The last press, while no other action followed it: a route wait after it that times out asks whether it did anything.
-  let lastPress: { value: StepValue; n: number; from?: number; requestFrom?: number; commit?: number; retried?: boolean } | undefined;
+  let lastPress:
+    | { value: StepValue; n: number; from?: number; requestFrom?: number; commit?: number; shown?: Map<string, string>; retried?: boolean }
+    | undefined;
+  let pressShown: Map<string, string> | undefined;
   // Whether the app opened a sheet or modal by itself during the last scroll search: the target may be arriving in it.
   let layerOpened = false;
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
@@ -3046,6 +3068,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         inFlight: sent?.inFlight ?? 0,
       };
     }
+    const beforePress = atPress ?? (await d.screen().catch(() => undefined));
+    pressShown = beforePress && wordsOf(beforePress);
     const { optional: _optional, timeoutMs: _timeout, scroll: _scroll, ...rest } = params;
     const pressNow = () => timed('action', () => cli(argvFor(find('press')!, rest as StepValue, isKnownRoute), true));
     try {
@@ -3415,6 +3439,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
   };
 
+  /** Whether all that changed since `before` keeps changing with nobody touching the screen. */
+  const changedAlone = async (d: Device, before: Map<string, string> | undefined, now: Screen): Promise<boolean> => {
+    const since = before && reworded(before, wordsOf(now));
+    if (!since) return false;
+    await sleep(OWN_CHANGE_MS);
+    const later = await d.screen().catch(() => undefined);
+    // No word changed, yet it rendered: a highlight the press left, unless it goes on rendering untouched.
+    if (!since.length) return !!later && later.commit !== now.commit;
+    const own = later && reworded(wordsOf(now), wordsOf(later));
+    return !!own && since.every((name) => own.includes(name));
+  };
   /**
    * The last press, when it was not pressed again yet and the app did nothing after it: no screen, no request that
    * changes data. `still`: its own target must also be on screen still, uncovered and taking touches, for a step that
@@ -3431,10 +3466,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // Before a request wait, a press that sent anything at all did something: only one that sent nothing is lost.
     if (also.request && sent.requests.length) return undefined;
     if (also.still) {
-      // Without a new screen, only a press after which nothing rendered at all is known to be lost: one that changed a
-      // count or a highlight did its work, and a second press would do it twice.
+      // Without a new screen, only a press after which nothing rendered, or only what renders on its own, is known to
+      // be lost: one that changed a count or a highlight did its work, and a second press would do it twice.
       const now = last.commit === undefined ? undefined : await d.screen().catch(() => undefined);
-      if (!now || now.commit !== last.commit) return undefined;
+      if (!now || (now.commit !== last.commit && !(await changedAlone(d, last.shown, now)))) return undefined;
       const target = targetIn(targetParams(last.value));
       const there = target && !('x' in target) ? ((await d.server.call('find', target).catch(() => null)) as Element | null) : null;
       if (!there || there.hidden || there.covered) return undefined;
@@ -3533,7 +3568,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
           return pressed;
         });
-        lastPress = outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress, commit: pressedCommit };
+        lastPress =
+          outcome === 'skipped' ? undefined : { value, n: steps.length + 1, from, requestFrom: requestBeforePress, commit: pressedCommit, shown: pressShown };
         // One touch, one render: the next step reads what this one caused.
         await timed('settle', () => d.idle({ quietMs: 50, timeoutMs: 400 }).catch(() => undefined));
         if (outcome !== 'skipped' && pressedBusy && !away) {

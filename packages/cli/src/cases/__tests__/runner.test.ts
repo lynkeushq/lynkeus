@@ -4575,6 +4575,43 @@ test('a press whose target never came after a press that did nothing presses tha
   assert.equal(other.calls.filter((x) => x.method === 'press' && (x.params as { testId?: string }).testId === 'refresh').length, 1);
 });
 
+test('a press is lost though the screen kept rendering, when all that changed is a counter that moves on its own', async () => {
+  const c = parseCase('---\nid: ticking\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#sheet-button"\n', 'ticking.md');
+  const run = async (words: (presses: number, reads: number) => string) => {
+    const { base, calls } = fakeApp();
+    const device = await base.device();
+    const presses = () => calls.filter((x) => x.method === 'press' && (x.params as { testId?: string }).testId === 'refresh').length;
+    let reads = 0;
+    const screenOf = device.screen;
+    device.screen = async () => {
+      const s = await screenOf();
+      const counter: Element = {
+        i: 9,
+        kind: 'text',
+        testId: 'counter',
+        text: words(presses(), ++reads),
+        enabled: true,
+        depth: 1,
+        frame: { x: 0, y: 700, w: 90, h: 20 },
+      };
+      return { ...s, commit: 100 + reads, elements: [...s.elements, counter] };
+    };
+    device.press = (async (params: { testId?: string }) => {
+      calls.push({ method: 'press', params });
+      if (params.testId === 'sheet-button' && presses() < 2) throw new Error('No element matches {"testId":"sheet-button"}');
+      return { x: 0, y: 0, mode: 'native', commit: 1 };
+    }) as never;
+    return { report: await runCase(c, { base, config, fixtures }), pressed: presses() };
+  };
+  const ticking = await run((_, reads) => `0.${reads}`);
+  assert.equal(ticking.report.result, 'passed', JSON.stringify(ticking.report.steps.map((s) => s.error)));
+  assert.match((ticking.report.warnings ?? []).join('\n'), /app\.press #refresh \(step 1\) was lost/);
+  // A count the press itself changed stands still after it: the press did its work.
+  const counted = await run((presses) => String(presses));
+  assert.equal(counted.report.result, 'failed');
+  assert.equal(counted.pressed, 1);
+});
+
 test('a request check that it was not made passes, and says when the app made it earlier, before the action it counts from', async () => {
   const c = parseCase('---\nid: cached\n---\nsteps:\n  - app.press: "#refresh"\n  - app.see: { request: "GET /api/membership", absent: true }\n', 'cached.md');
   const { base, requests } = fakeApp();

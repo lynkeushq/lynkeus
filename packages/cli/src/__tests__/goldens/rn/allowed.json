@@ -84,20 +84,20 @@
     "now": "46fce3f0b4e173ca"
   },
   "wire/screenshots-each-step": {
-    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
-    "now": "0e70ed4a390a11aa"
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "5afeaa6c7796c610"
   },
   "report/answer": {
-    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it.",
-    "now": "3d2f1ba73e0aa213"
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "93e6775eeae20750"
   },
   "report/file/cases.jsonl": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it.",
-    "now": "37c1d3f872536555"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "70c6d18eb01d4c31"
   },
   "report/file/progress.ndjson": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it.",
-    "now": "92495bd4b367842b"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "ba9c4b3d26e6ff78"
   },
   "surface/help/case coverage": {
     "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked. A run on a target the case need not pass on (cases.targets, or its own targets) does not count.",
@@ -120,8 +120,8 @@
     "now": "37255c9ad7ea7d6b"
   },
   "wire/native-window-scrolls": {
-    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A scroll search swipes in a column clear of controls and sideways lists, here the right edge (x 359, not the middle). A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it.",
-    "now": "70c53c048f7b1051"
+    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A scroll search swipes in a column clear of controls and sideways lists, here the right edge (x 359, not the middle). A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "988bb77537c205fa"
   },
   "surface/help/ci setup": {
     "why": "The time estimate counts only cases whose targets include a CI target, and the help says so.",
@@ -132,16 +132,16 @@
     "now": "70b6d84155aba6b3"
   },
   "wire/retries-until-enabled-and-listed": {
-    "why": "An optional press whose target did not show reads the screen once more, to tell a target that is moving (waited for, as a plain press waits) from one that is absent (skipped at once). A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it.",
-    "now": "e7b96708ece3fb9f"
+    "why": "An optional press whose target did not show reads the screen once more, to tell a target that is moving (waited for, as a plain press waits) from one that is absent (skipped at once). A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "eb230c50d00333a0"
   },
   "surface/help/record": {
     "why": "The help says touches are named after the control the native hit test reached (a sheet before what it covers), a touch past 10 points is a drag, a tool's target swipe becomes app.swipe, a press just before start is kept, and the drafted way only goes through pressable controls.",
     "now": "84ef32e9c6a51b37"
   },
   "wire/interruptions": {
-    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
-    "now": "baacdd9e2daaba73"
+    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "8697d5e675bae565"
   },
   "surface/help/os language": {
     "why": "os language says that a language the app stores itself wins over it.",
@@ -168,8 +168,8 @@
     "now": "f4c1e8c699c4a901"
   },
   "wire/macros-blocks-and-commands": {
-    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. The case report counts each on: condition that held nowhere (onSkipped) and names those that held (onHeld), so a run can say once that an on: ios block never ran on any of its targets.",
-    "now": "bd6681157982ee16"
+    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. The case report counts each on: condition that held nowhere (onSkipped) and names those that held (onHeld), so a run can say once that an on: ios block never ran on any of its targets. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "96612d14c5addbed"
   },
   "surface/help/fastsim install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
@@ -208,12 +208,12 @@
     "now": "02857fa92d3aac5d"
   },
   "wire/every-wait": {
-    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next).",
-    "now": "89dc80e95477d4d7"
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "f3e6d0c0eff0be07"
   },
   "wire/failure-stops-and-tears-down": {
-    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it.",
-    "now": "3575a8889902b29f"
+    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "f5cc715105519378"
   },
   "devices/reverse/phones only": {
     "why": "adb reverse runs only on the device named (--device, LYNKEUS_DEVICE, device in the config), else on the emulators: Lynkeus leaves alone a phone nobody asked it to use",
@@ -332,28 +332,28 @@
     "now": "4f561681ae108d4b"
   },
   "wire/compare-run-frames": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
-    "now": "79e68b5894f7a814"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "d30b2f253a8ffe57"
   },
   "wire/counter-name-and-countdown": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
-    "now": "53b0a47f1b69fd88"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "58b790261a50bcde"
   },
   "wire/events": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
-    "now": "94c0d7e3b88df270"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "964bc2076bdb4d3c"
   },
   "wire/failure-evidence-and-continue": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
-    "now": "b2e0d8dcde289017"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "bb4b7edab549033d"
   },
   "wire/list-back-and-dialog": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "504cc8e59ae01329"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "32c900b19a43c0fe"
   },
   "wire/press-by-number": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "46c852f43c4ca427"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "7e363187c7a4a85a"
   },
   "surface/help/guide": {
     "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
