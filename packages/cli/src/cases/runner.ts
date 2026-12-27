@@ -1348,7 +1348,9 @@ const targetParams = (value: StepValue): Record<string, unknown> => {
   if (typeof value === 'string' || typeof value === 'number') return { target: String(value) };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const { timeout, ...rest } = value as Record<string, unknown>;
-  return typeof timeout === 'number' && rest.timeoutMs === undefined ? { ...rest, timeoutMs: timeout } : (value as Record<string, unknown>);
+  const read = typeof timeout === 'number' && rest.timeoutMs === undefined ? { ...rest, timeoutMs: timeout } : (value as Record<string, unknown>);
+  // `testId: "#save"`, as a target is written: the # is the sign for a testID, not part of it.
+  return typeof read.testId === 'string' && /^#./.test(read.testId) ? { ...read, testId: read.testId.slice(1) } : read;
 };
 
 // Every key `app.see` reads (`app.event` hands its own to it): one it does not read was a check that passed whatever

@@ -253,6 +253,20 @@ test('a press names its control by testId, and a type takes a deadline for its f
   assert.equal(calls.filter((x) => x.method === 'press' && (x.params as { testId?: string }).testId === 'refresh').length, 1);
 });
 
+test('a testId written with the # of a target names the same control', async () => {
+  const c = parseCase(
+    '---\nid: hash\n---\nsteps:\n  - app.see: { testId: "#refresh" }\n  - app.press: { testId: "#refresh", contains: true }\n  - app.press: { testId: "#refresh" }\n',
+    'hash.md',
+  );
+  const { base, calls } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(
+    calls.filter((x) => x.method === 'press').map((x) => (x.params as { testId?: string }).testId),
+    ['refresh', 'refresh'],
+  );
+});
+
 test('the first step that fails stops the case and leaves the evidence', async () => {
   const c = parseCase('---\nid: red\n---\nsteps:\n  - app.see: { text: "Goodbye", timeoutMs: 200 }\n  - app.press: "#refresh"\n', 'red.md');
   const { base, calls } = fakeApp();
