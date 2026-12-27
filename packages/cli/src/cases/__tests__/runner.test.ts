@@ -147,7 +147,7 @@ test('cases.refs: a step naming no user gets the latest one, marked implied; use
   const echo = path.join(dir, 'echo.mjs');
   fs.writeFileSync(
     echo,
-    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: true, user_id: r.command === 'create_user' ? 'u_1' : undefined, got: r })); }\n",
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) { const r = JSON.parse(line); console.log(JSON.stringify({ ok: true, user_id: r.command === 'create_user' ? 'u_' + (globalThis.n = (globalThis.n ?? 0) + 1) : undefined, username: 'name_' + globalThis.n, got: r })); }\n",
   );
   const echoing = new Fixtures({ command: `node ${echo}` }, dir);
   const call = echoing.call.bind(echoing);
@@ -157,7 +157,7 @@ test('cases.refs: a step naming no user gets the latest one, marked implied; use
     return answer;
   };
   const c = parseCase(
-    '---\nid: refs\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { points: 5 }\n  - otp: { action: read, phone: "+5215550000", user: false }\n  - give_points: { user: u, points: 1 }\n',
+    '---\nid: refs\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { points: 5 }\n  - otp: { action: read, phone: "+5215550000", user: false }\n  - give_points: { user: u, points: 1 }\n  - create_user: { as: v }\n  - look: { username: "{{u.username}}" }\n  - send: { to: "{{u.username}}" }\n',
     'refs.md',
   );
   const { base } = fakeApp();
@@ -170,6 +170,9 @@ test('cases.refs: a step naming no user gets the latest one, marked implied; use
     { params: { points: 1, user_id: 'u_1' }, implied: undefined },
   ]);
   assert.deepEqual(of('otp'), [{ params: { action: 'read', phone: '+5215550000' }, implied: undefined }]);
+  // A user's own detail names that user, not the latest one; passed as anything else, it does not.
+  assert.deepEqual(of('look'), [{ params: { username: 'name_1', user_id: 'u_1' }, implied: ['user_id'] }]);
+  assert.deepEqual(of('send'), [{ params: { to: 'name_1', user_id: 'u_2' }, implied: ['user_id'] }]);
 });
 
 test('a wait accepts any of several targets', async () => {

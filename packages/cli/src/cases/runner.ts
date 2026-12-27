@@ -2132,12 +2132,24 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     return outcome;
   };
 
+  /** The `field` of the alias whose own detail a step passes under that detail's name (`phone: "{{a.phone}}"`), when it is one alone. */
+  const selected = (written: StepValue | undefined, field: string): unknown => {
+    if (!written || typeof written !== 'object' || Array.isArray(written)) return undefined;
+    const ids = Object.entries(written).flatMap(([param, text]) => {
+      const [, alias, part] = (typeof text === 'string' && /^\{\{\s*([\w-]+)\.(?:[\w.-]+\.)?([\w-]+)\s*\}\}$/.exec(text)) || [];
+      const id = alias && part === param && Object.hasOwn(scope, alias) ? dig(scope[alias], field) : undefined;
+      return id === undefined ? [] : [id];
+    });
+    return new Set(ids).size === 1 ? ids[0] : undefined;
+  };
+
   /**
    * A step's params with `cases.refs` resolved: `user: u` becomes `user_id` of what `as: u` kept, and a step that names
    * no user gets the latest one, said in `implied` so the fixture server can tell it from one the step named.
-   * `user: false` (or null) sends none.
+   * `user: false` (or null) sends none. `written` is the step before its templates were filled: `username:
+   * "{{a.username}}"` names the user `as: a` kept, so that one is implied and not the latest.
    */
-  const withRefs = (params: Record<string, unknown>): { params: Record<string, unknown>; implied: string[] } => {
+  const withRefs = (params: Record<string, unknown>, written?: StepValue): { params: Record<string, unknown>; implied: string[] } => {
     const out = { ...params };
     const implied: string[] = [];
     // `user: u` with no ref for `user` would reach the server as the text "u": one that ignores it acts on whoever it
@@ -2170,14 +2182,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         out[field] = found;
       } else if (named && (alias === false || alias === null)) continue;
       else if (!(field in out) && latest[field] !== undefined) {
-        out[field] = latest[field];
+        out[field] = selected(written, field) ?? latest[field];
         implied.push(field);
       }
     }
     return { params: out, implied };
   };
 
-  const fixture = async (name: string, value: StepValue): Promise<void> => {
+  const fixture = async (name: string, value: StepValue, written?: StepValue): Promise<void> => {
     if (!options.fixtures)
       throw new Error(
         config.fixtures
@@ -2187,7 +2199,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const given = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;
-    const sent = withRefs(given);
+    const sent = withRefs(given, written);
     const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied, warn);
     if (as) scope[as] = answer;
     for (const field of Object.values(config.refs ?? {})) if (answer[field] !== undefined) latest[field] = answer[field];
@@ -2196,7 +2208,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // What the backend answered, until a step that can change it.
   const inspected = new Map<string, Record<string, unknown>>();
 
-  const assert = async (value: StepValue): Promise<void> => {
+  const assert = async (value: StepValue, written?: StepValue): Promise<void> => {
     const problem = assertProblem(value);
     if (problem) throw new Error(problem);
     const params = value as Record<string, unknown> & { path: string };
@@ -2208,7 +2220,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
-    const sent = withRefs({ ...rest, section: params.path.split('.')[0] });
+    const sent = withRefs({ ...rest, section: params.path.split('.')[0] }, written);
     const ask = sent.params;
     const key = JSON.stringify(ask);
     const read = async (fresh: boolean) => {
@@ -4173,9 +4185,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     absentNow = undefined;
     const outcome = await bounded(step, value, async () => {
       if (step.verb.startsWith('app.')) return app(step.verb.slice(4), value);
-      if (step.verb === 'assert') return void (await assert(value));
+      if (step.verb === 'assert') return void (await assert(value, step.value));
       if (step.verb === 'exec') return void (await shell(value));
-      return void (await fixture(step.verb, value));
+      return void (await fixture(step.verb, value, step.value));
     });
     if (step.verb.startsWith('app.') && outcome !== 'skipped') {
       if (ACTING.test(step.verb)) acted += 1;
