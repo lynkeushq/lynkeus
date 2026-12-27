@@ -156,7 +156,12 @@ export const caseArtifactId = (id: string) => {
 
 export const parseCase = (text: string, file: string): Case => {
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
-  if (!match) throw new Error(`${file}: no frontmatter (a case starts with --- and its id)`);
+  if (!match)
+    throw new Error(
+      /^---\n/.test(text)
+        ? `${file}: the frontmatter never ends (put a line with only --- after the id and title, before setup and steps)`
+        : `${file}: no frontmatter (a case starts with --- and its id)`,
+    );
   // YAML's own error names a line and column but no file, and one bad case stops the suite that reads them all.
   const yaml = (text: string): Record<string, unknown> => {
     try {

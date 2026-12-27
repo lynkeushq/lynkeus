@@ -206,6 +206,7 @@
 
 ### Fixed
 
+- Two case runs started at the same moment by one MCP server no longer pick the same host port, which made the second one refuse to run.
 - With `cases.refs`, a fixture step that passes a user's own detail (`username: "{{a.username}}"`) is sent with that user's id, not the latest user's.
 - A press that lands while something scrolls by itself (an autoplaying carousel) is pressed again: React Native hands the touch to the scroll view and the control never hears it. The case says so in a warning, since a person's tap can be lost the same way.
 - A press the app dropped while its screen loaded is pressed once more also when the screen has something that changes on its own (a counter, a carousel).

@@ -34,6 +34,7 @@ test('a case is its frontmatter, its setup, its steps and what it expects', () =
 
 test('a file without frontmatter, or a step with two verbs, is refused with its place', () => {
   assert.throws(() => parseCase('steps: []', 'x.md'), /x\.md: no frontmatter/);
+  assert.throws(() => parseCase('---\nid: x\nsteps:\n  - app.back\n', 'x.md'), /x\.md: the frontmatter never ends/);
   assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - { a: 1, b: 2 }\n', 'x.md'), /steps\[0\] must be one step/);
 });
 

@@ -777,7 +777,8 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   }
   for (const [key, v] of Object.entries(given)) {
     const flag = FLAG_NAMES[key] ?? key;
-    if (!(flag in (command.flags ?? {}))) throw new Error(`${command.name} has no ${key}`);
+    if (!(flag in (command.flags ?? {})))
+      throw new Error(`${command.name} has no ${key}${command.name === 'wait' && key === 'absent' ? ' (gone: true waits for the target to leave)' : ''}`);
     if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);

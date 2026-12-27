@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { claimPorts } from '../portClaim.js';
+import { claimPorts, freePorts } from '../portClaim.js';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-ports-'));
 
@@ -73,4 +73,14 @@ test("runs of this process on a port's other apps go on side by side; a run that
   assert.ok('refused' in shared);
   assert.match(shared.refused, /plain run/);
   plain.release();
+});
+
+test('ports given to a run that has not claimed them yet are given to no other, until its claim is released', async () => {
+  const at = dir();
+  const [one, two] = await Promise.all([freePorts(2, 18_400, at), freePorts(2, 18_400, at)]);
+  assert.equal(new Set([...one, ...two]).size, 4);
+  const claim = claimPorts(one, at, 'a run');
+  assert.ok('release' in claim);
+  claim.release();
+  assert.deepEqual(await freePorts(2, one[0]! - 1, at), one);
 });

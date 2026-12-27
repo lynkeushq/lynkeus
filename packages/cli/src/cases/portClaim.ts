@@ -18,6 +18,11 @@ const ours = new Map<string, string>();
 // How many runs of this process hold each port's claim file.
 const files = new Map<number, number>();
 
+// The ports freePorts gave out and when: a run claims its own only once its bundles are ready, and another run started
+// meanwhile in this process (two case_run calls side by side) must not be given the same ones.
+const given = new Map<number, number>();
+const GIVEN_FOR_MS = 10 * 60_000;
+
 const claimKey = (port: number, share?: string) => (share ? `${port}:${share}` : String(port));
 
 /**
@@ -45,6 +50,8 @@ export const claimPorts = (ports: number[], dir = lockDir(), run = 'a case run',
     return {
       refused: `port ${busy} is driving the app for another case run of this Lynkeus, still going: ${holder(busy)}. Wait for it (case status), or stop it (case stop; case_stop over MCP), then run again`,
     };
+  // From here the claim itself keeps other runs off them, and its release gives them back.
+  for (const port of ports) given.delete(port);
   const held: { port: number; file: string }[] = [];
   const mine: string[] = [];
   const release = () => {
@@ -120,7 +127,10 @@ export const freePorts = async (count: number, after: number, dir = lockDir(), h
   const found: number[] = [];
   for (let port = pickFrom(after); found.length < count && port < 65_536; port++) {
     if (fs.existsSync(path.join(dir, `lynkeus-port-${port}.pid`))) continue;
+    if (Date.now() - (given.get(port) ?? Number.NEGATIVE_INFINITY) < GIVEN_FOR_MS) continue;
+    given.set(port, Date.now());
     if (await free(port, host)) found.push(port);
+    else given.delete(port);
   }
   return found;
 };
