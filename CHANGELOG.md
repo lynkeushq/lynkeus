@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- A headless host whose app throws as it loads (a package built on Nitro with no mock) stayed alive, and the run waited `--host-timeout` (10 minutes) to say only that no app came. The host exits, and the run ends at once with the error, its cause and the fix.
 - A wait whose target came just after it ended was reported as "never in the tree" and put down to a failed request. It says the target is on screen now and that the wait needs a longer `timeoutMs`.
 - `inspect` and `assert` by a detail one user alone has (`username`, `email`, `phone`) also sent the id of the user before, which a fixture server may rank first: the answer was about another user. They send the detail alone now.
 - `app.type` with no target on a screen still changing split the text between two fields. It waits for the screen to settle first, and stops with both fields' names if the focus still moves.

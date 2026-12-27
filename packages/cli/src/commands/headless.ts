@@ -612,6 +612,9 @@ export const headlessCommands = [
             testFile,
             '--runInBand',
             '--watchAll=false',
+            // An app that throws as it loads fails the suite, and what it had started (a request, a timer) would keep
+            // jest alive: whoever waits for the app would wait for nothing. The host's own test never ends while it serves.
+            '--forceExit',
             ...jestDefaults(ctx.root),
             hostTestFlag(ctx.root),
             cache,

@@ -555,7 +555,15 @@ const prepareAhead = async (cases: Case[], o: PrepareOptions): Promise<{ made: n
 };
 
 /** A host for one case, started by the project's own command: `{port}` is where it dials the driver; `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` are the launch facts (also in the environment), with the seed made the case's own by `caseLaunch`. */
-const spawnHost = (command: string, port: number, job: number, cwd: string, env: NodeJS.ProcessEnv, launch?: RunLaunch, logFile?: string): ChildProcess => {
+export const spawnHost = (
+  command: string,
+  port: number,
+  job: number,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  launch?: RunLaunch,
+  logFile?: string,
+): ChildProcess => {
   // The run's own headless hosts (`--host` with jobs) keep a log, as the single `--host` does; a project's command logs where it says.
   const out = logFile ? fs.openSync(logFile, 'w') : 'ignore';
   const host = spawn(
@@ -572,7 +580,14 @@ const spawnHost = (command: string, port: number, job: number, cwd: string, env:
   );
   if (typeof out === 'number') {
     fs.closeSync(out);
-    lastWords.set(host, () => `exited (${host.exitCode ?? host.signalCode}) (its log: ${logFile})`);
+    lastWords.set(host, () => {
+      let said = '';
+      try {
+        said = fs.readFileSync(logFile!, 'utf8');
+      } catch {}
+      const why = whyHostFailed(stripVTControlCharacters(said));
+      return `exited (${host.exitCode ?? host.signalCode})${why ? `: ${why.slice(0, 900)}` : ''} (its log: ${logFile})`;
+    });
   } else if (host.stderr) {
     let tail = '';
     host.stderr.setEncoding('utf8');

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { caseCommands, describe } from '../commands/cases.js';
+import { caseCommands, describe, hostLost, spawnHost } from '../commands/cases.js';
 import { driveCommands } from '../commands/drive.js';
 import { osCommands } from '../commands/os.js';
 import { AgentError } from 'lynkeus-client';
@@ -1157,6 +1157,19 @@ test('a host that exits says why, from what it wrote to stderr, when it keeps no
     { ...p.base, forPort: forPort as never },
   );
   assert.match(outcome.text ?? '', /exited \(1\): Error: Cannot find module 'yoga-layout'/);
+});
+
+test('a host that keeps a log and exits says what stopped it and the fix, read off that log', async () => {
+  const p = project();
+  const log = path.join(p.root, 'host.log');
+  const printed = path.join(p.root, 'printed.txt');
+  fs.writeFileSync(
+    printed,
+    '● Test suite failed to run\n\n    Failed to install Nitro\n\nlynkeus: what this looks like\n  Failed to install Nitro\n  fix headless doctor --fix\n',
+  );
+  const host = spawnHost(`cat ${printed}; exit 1`, p.port, 0, p.root, process.env, undefined, log);
+  await new Promise((resolve) => host.on('exit', resolve));
+  assert.match((await hostLost(host, undefined)) ?? '', /^exited \(1\): Failed to install Nitro · fix headless doctor --fix \(its log: .*host\.log\)$/);
 });
 
 test('a dry run says each case parsed, opens only a case that cannot run as written, and runs nothing', async () => {
