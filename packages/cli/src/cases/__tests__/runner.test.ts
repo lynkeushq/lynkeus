@@ -131,14 +131,24 @@ steps:
   assert.equal(calls.filter((x) => x.method === 'press').length, 1);
 });
 
-test('an alias under a parameter cases.refs does not map fails with the line to add, and one that only spells like an alias does not', async () => {
+test('an alias under a parameter cases.refs does not map is read as the id of that name it holds, and a text that only spells like an alias stays', async () => {
   const c = parseCase(
     '---\nid: t\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { user: u, points: 1 }\n  - give_points: { user_id: "{{u.user_id}}", note: u, points: 1 }\n',
     't.md',
   );
-  const report = await runCase(c, { base: fakeApp().base, config: { inspect: 'inspect' }, fixtures, continue: true });
-  assert.match(report.steps[1]!.error!, /^user: u would be sent as the text "u", not as the user_id 'u' holds: add "refs": \{"user":"user_id"\} to cases/);
-  assert.equal(report.steps[2]!.status, 'passed', report.steps[2]!.error);
+  const sent: Record<string, unknown>[] = [];
+  const spying = {
+    call: async (command: string, params: Record<string, unknown>) => {
+      sent.push(params);
+      return command === 'create_user' ? { ok: true, user_id: 'u_1' } : { ok: true };
+    },
+  } as unknown as Fixtures;
+  const report = await runCase(c, { base: fakeApp().base, config: { inspect: 'inspect' }, fixtures: spying });
+  assert.equal(report.result, 'passed', JSON.stringify(report.steps));
+  assert.deepEqual(sent.slice(1), [
+    { user_id: 'u_1', points: 1 },
+    { user_id: 'u_1', note: 'u', points: 1 },
+  ]);
 });
 
 test('cases.refs: a step naming no user gets the latest one, marked implied; user: false sends none; the step names it otherwise', async () => {

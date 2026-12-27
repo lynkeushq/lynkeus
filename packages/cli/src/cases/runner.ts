@@ -2191,16 +2191,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const withRefs = (params: Record<string, unknown>, written?: StepValue, reads = false): { params: Record<string, unknown>; implied: string[] } => {
     const out = { ...params };
     const implied: string[] = [];
-    // `user: u` with no ref for `user` would reach the server as the text "u": one that ignores it acts on whoever it
-    // picks, another case's user included. Only where what `u` kept has that very id, as a text may equal an alias.
+    // `user: u` with no ref for `user` is the `user_id` that `u` kept, as with one: sent as the text "u", a server that
+    // ignores it acts on whoever it picks. Only where `u` has that very id, as a text may equal an alias.
     for (const [param, alias] of Object.entries(params)) {
       if (typeof alias !== 'string' || Object.hasOwn(config.refs ?? {}, param)) continue;
       const held = Object.hasOwn(scope, alias) ? scope[alias] : undefined;
       const id = [`${param}_id`, `${param}Id`].find((key) => held && typeof held === 'object' && Object.hasOwn(held, key));
-      if (id)
-        throw new Error(
-          `${param}: ${alias} would be sent as the text "${alias}", not as the ${id} '${alias}' holds: add "refs": ${JSON.stringify({ ...config.refs, [param]: id })} to cases in the config, or write ${id}: "{{${alias}.${id}}}"`,
-        );
+      if (!id || !held) continue;
+      delete out[param];
+      out[id] = (held as Record<string, unknown>)[id];
     }
     const itself = reads && Object.entries(params).some(([param, v]) => OWN_DETAIL.test(param) && (typeof v === 'string' || typeof v === 'number') && v !== '');
     for (const [param, field] of Object.entries(config.refs ?? {})) {

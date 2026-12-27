@@ -541,7 +541,8 @@ installed, or no bundle) fails it as an incomplete check. Without `cases.targets
 
 `refs` says which parameters point at what an earlier step made: with
 `"user": "user_id"`, `user: u` reaches the fixture as `user_id`, read from what
-`as: u` kept, and a step that names no user gets the latest one. The fixtures
+`as: u` kept, and a step that names no user gets the latest one. Without it,
+`user: u` still reaches the fixture as the `user_id` that `u` holds. The fixtures
 command is started once per run, in `cwd`, and can be anything that reads a
 line and writes a line: a Node script, a Rails runner, a container.
 

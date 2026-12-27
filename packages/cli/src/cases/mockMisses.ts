@@ -174,6 +174,11 @@ const describe = (label: string, rule: MockRule, requests: RequestRecord[], setA
   if (otherMethod.length) {
     return `${head}: ${list(otherMethod)} went to the network; its path fits the rule, its method does not (the rule says ${rule.method?.toUpperCase()})`;
   }
+  // Another rule of the case answered it: the first that fits does, and a path is found anywhere in the request's.
+  const taken = requests.filter((r) => r.mocked && (from === undefined || r.id > from) && fits(r));
+  if (taken.length) {
+    return `${head}: ${list(taken)} fits it and another mock rule answered it first, whose path is a part of this one's too. End the shorter path so that it fits only its own request (route: "GET ^/orders$"), or give this rule before it`;
+  }
   if (after.length === 0) return head;
   // A rule matches a request whose path and query contain it, a slash at its end aside: said where the paths differ.
   return `${head}; ${list(after)} went to the network, and none has a path that contains the rule's (a trailing slash on either does not matter)`;

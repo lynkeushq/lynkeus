@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- A mock rule that never matched because a shorter rule of the case answered its request first says so, instead of that no request had its path.
 - `app.back` with a tall sheet open went back on the screen under it: it now closes the sheet by the strip left above its card too.
 - `testId: "#save"` in a step is read as `testId: save`: with the `#` of a target it matched nothing.
 - A headless host whose app throws as it loads (a package built on Nitro with no mock) stayed alive, and the run waited `--host-timeout` (10 minutes) to say only that no app came. The host exits, and the run ends at once with the error, its cause and the fix.
@@ -238,7 +239,7 @@
 - Optional presses of one absent target in a row (a passcode key pressed four times) wait for it once, not once each. A sign-in macro that ends so took about 6 s on every case of a screen that keeps changing.
 - `why` with `run` explains the failure that is not a known bug when the case failed on several targets.
 - `case coverage` names the macro that already says the steps several cases open with when it takes the alias as a parameter, and how to call it (`- app.login: { as: p.user }`). It proposed a new macro with the same steps.
-- A fixture step or an `assert` that names an alias under a parameter `cases.refs` does not map (`user: u` with no `refs`) fails with the line to add. It was sent as the text "u", and a server that ignored it acted on another case's user.
+- `user: u` in a fixture step or an `assert` works with no `cases.refs`: it is sent as the `user_id` that `u` holds. It was sent as the text "u", and a server that ignored it acted on another case's user. `refs` still gives a step that names no user the latest one.
 - A FastSim bundle made by another version of FastSim than the one that runs it is bundled again first, and the run says so. Such a bundle carries the native modules of the FastSim that made it, and the app could crash as it started.
 - A request a case's hold kept until the app gave up on it (its own timeout) is said as such, with how long the app waited: it was listed among the requests that `went to the network`, though nothing was sent. And a request the app sends after `app.relaunch` before the case's mocks are in force again (on a device, or for a `patch`) is a warning of its own, where it could go unsaid.
 - A fixture that times out no longer shifts the answers of the ones after it: the late answer was taken for the next fixture's, and so on for the rest of the run, so cases got another case's user. The next fixture now asks on a new connection. Each request also carries `request`, and a server that repeats it has answers to other requests passed over ([docs/FIXTURES.md](docs/FIXTURES.md)).

@@ -70,6 +70,17 @@ test('the part that differs is named: the method, a host in the rule, or the pat
     ]),
     /its path names a scheme and host \(https:\/\/auth\.example\.com\/apps\), and a rule matches the path and query of a request only/,
   );
+  assert.match(
+    describeMockMiss(
+      'mock rule GET /orders/7',
+      { method: 'GET', path: '/orders/7' },
+      [sent(2, 'GET', 'http://x/news'), sent(3, 'GET', 'http://x/orders/7', true)],
+      {
+        from: 1,
+      },
+    ),
+    /never matched: GET \/orders\/7 fits it and another mock rule answered it first/,
+  );
   assert.equal(
     describeMockMiss('mock rule GET /feed', { method: 'GET', path: '/feed' }, [sent(2, 'GET', 'http://x/api/news'), sent(3, 'GET', 'http://x/n', true)], {
       from: 1,
