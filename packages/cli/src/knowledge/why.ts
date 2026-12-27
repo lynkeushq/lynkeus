@@ -46,6 +46,8 @@ export type Evidence = {
    * is one of its optional steps on the way, no reason for this one, whatever the step looked for.
    */
   inCase?: boolean;
+  /** The targets, as JSON, that the case's optional steps looked for and did not find: a wait for one is no reason. */
+  skipped?: string[];
   /** The route's screen as Lynkeus last kept it (before this failure), where a text that is gone used to stand. */
   lastSeen?: { elements: Element[]; frames: Record<string, { x: number; y: number; w: number; h: number }> };
 };
@@ -909,7 +911,8 @@ export const explain = (e: Evidence): Finding[] => {
         t.error &&
         !OWN_PROBES.has(t.method) &&
         (sinceScreen === undefined || (failedFor.length === 0 && !e.inCase) || t.t >= sinceScreen) &&
-        !failedFor.some((s) => t.error!.includes(s)),
+        !failedFor.some((s) => t.error!.includes(s)) &&
+        !e.skipped?.some((s) => t.error!.includes(s)),
     );
   if (lastCommand && lastCommand.kind === 'command' && out.length === 0)
     out.push({ rule: 'last-error', message: `the last command that failed was ${lastCommand.method}: ${lastCommand.error}` });

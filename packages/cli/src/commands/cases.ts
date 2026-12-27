@@ -2358,7 +2358,7 @@ const ONE_PLACE = ['host', 'host-command', 'keep-hosts', 'ports'];
 const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const on = parseTargets(String(ctx.flags.on));
   if (typeof on === 'string' && on !== 'declared') return { text: on, code: 2 };
-  const clash = ONE_PLACE.filter((f) => ctx.flags[f] !== undefined && ctx.flags[f] !== false);
+  const clash = ONE_PLACE.filter((f) => f !== 'ports' && ctx.flags[f] !== undefined && ctx.flags[f] !== false);
   if (clash.length > 0) return { text: `--on starts each target's hosts itself: leave out ${clash.map((f) => `--${f}`).join(', ')}`, code: 2 };
   const config = ctx.config.cases ?? {};
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
@@ -2379,8 +2379,15 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const port = portFromEnv(ctx.config) ?? DEFAULT_PORT;
   const jobs = Math.max(1, Number(ctx.flags.jobs ?? 1));
   const hostTargets: TargetName[] = targets.filter((t) => !DEVICE_TARGETS.includes(t));
+  const wanted = jobs * hostTargets.length;
+  const chosen = typeof ctx.flags.ports === 'string' ? [...new Set(ctx.flags.ports.split(',').map(Number))] : undefined;
+  if (chosen && (chosen.length < wanted || chosen.some((p) => !Number.isInteger(p) || p <= 0)))
+    return {
+      text: `--ports ${ctx.flags.ports}: this run needs ${wanted} different port(s), one per job (${jobs}) on each of ${hostTargets.join(', ')}. Leave --ports out and free ones are picked, also when other runs are going`,
+      code: 2,
+    };
   // Picked together, so two targets starting side by side cannot pick the same free port.
-  const hostPorts = hostTargets.length > 0 ? await freePorts(jobs * hostTargets.length, port) : [];
+  const hostPorts = chosen ?? (wanted > 0 ? await freePorts(wanted, port) : []);
   const portsOf = (t: TargetName) => hostPorts.slice(hostTargets.indexOf(t) * jobs, (hostTargets.indexOf(t) + 1) * jobs);
   const out = typeof ctx.flags.out === 'string' ? ctx.flags.out : undefined;
   const ledger = typeof ctx.flags.flakes === 'string' ? ctx.flags.flakes : path.join('.lynkeus', 'flakes.json');
@@ -2607,7 +2614,11 @@ export const caseCommands = [
       flakes: { type: 'string', help: 'the ledger of how each case did across runs (default .lynkeus/flakes.json)', value: 'file' },
       prepared: { type: 'string', help: 'where `case prepare` leaves setups made ahead; a case found there skips its setup', value: 'dir' },
       jobs: { type: 'number', help: 'cases at once, each on its own host', value: 'n', default: 1 },
-      ports: { type: 'string', help: 'the driver port of each job, comma-separated: where its host dials in (default: free ones)', value: 'list' },
+      ports: {
+        type: 'string',
+        help: 'the driver port of each job, comma-separated: where its host dials in (default: free ones, also with other runs going). With --on, one per job on each host target',
+        value: 'list',
+      },
       'host-command': {
         type: 'string',
         help: 'starts a fresh host for every case and stops it after; {port} is where the host dials, {job} the job, {lynkeus} this same CLI (LYNKEUS_PORT={port} {lynkeus} headless start)',

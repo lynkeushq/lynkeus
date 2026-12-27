@@ -737,6 +737,9 @@ test('--on refuses the flags that pick one place to run, and names that are not 
   const clash = await execute(['case', 'run', '--on', 'all', '--host'], p.base);
   assert.equal(clash.code, 2);
   assert.equal(clash.text, "--on starts each target's hosts itself: leave out --host");
+  const few = await execute(['case', 'run', '--on', 'fastsim:ios,fastsim:android', '--jobs', '2', '--ports', '8301,8302'], p.base);
+  assert.equal(few.code, 2);
+  assert.match(few.text ?? '', /^--ports 8301,8302: this run needs 4 different port\(s\), one per job \(2\) on each of fastsim:ios, fastsim:android\./);
   const unknown = await execute(['case', 'run', '--on', 'web'], p.base);
   assert.equal(unknown.code, 2);
   assert.match(unknown.text ?? '', /^--on web: not a target/);

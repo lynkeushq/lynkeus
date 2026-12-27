@@ -207,6 +207,9 @@
 
 ### Fixed
 
+- The map and `case coverage` missed routes in React Navigation's short form (`Detail: DetailScreen`, `{ DetailScreen }`) of an object-built navigator: they were unknown to `map show` and not counted.
+- `case run --on` refused `--ports`. It takes them now, one per job on each host target; without them free ones are still picked.
+- A failed case blamed a wait of an optional press that was skipped (`the last command that failed was waitFor…`), and `status` named the driver's usual port while the app attached was on another.
 - `app.press: { text, contains: true }` inside a bottom sheet could press the sheet's scroll view, which reads all its rows as one text, and nothing happened. It presses the row.
 - On FastSim, a case with evidence could fail where it passes without: on a screen where something always moves (a ticking balance), the wait for each step's picture spent seconds of the app's clock, and a toast was gone before the step that looks for it. A wait for a target and the `app.see` steps right after an action now run before that action's picture, and share it.
 - `headless init` left an app's own jest config without Lynkeus's packages in `transformIgnorePatterns`, and the first headless run failed until `headless doctor --fix`. It adds them itself.

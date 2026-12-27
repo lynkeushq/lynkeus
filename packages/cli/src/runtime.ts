@@ -378,9 +378,10 @@ const printedSince = async (device: Awaited<ReturnType<Base['device']>>, started
 
 /**
  * The screen, requests and trace after a failure, read as rules; empty when there is nothing to read. Only what
- * happened from `startedAt` on (from trace sequence `since` on, where given) counts.
+ * happened from `startedAt` on (from trace sequence `since` on, where given) counts. `skipped`: the targets the case's
+ * optional steps looked for and did not find.
  */
-export const whyFor = async (base: Base, expected?: Expected, startedAt?: number, since?: number, inCase?: boolean): Promise<string> => {
+export const whyFor = async (base: Base, expected?: Expected, startedAt?: number, since?: number, inCase?: boolean, skipped?: string[]): Promise<string> => {
   try {
     const device = await base.device();
     // Each read would wait out its whole timeout.
@@ -415,6 +416,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(inCase ? { inCase } : {}),
+        ...(skipped?.length ? { skipped } : {}),
         ...(textInSource === undefined ? {} : { textInSource }),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
         ...(sdkEvents.length ? { sdkEvents: sdkEvents.slice(-40) } : {}),

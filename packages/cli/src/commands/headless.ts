@@ -438,7 +438,7 @@ export const headlessCommands = [
           const check = attachedCheck(hello, runtime.attachFix);
           if (check.ok) {
             attached = String(hello?.app?.name ?? hello?.platform);
-            check.what = check.what.replace(/\)$/, `, port ${port})`);
+            check.what = check.what.replace(/\)$/, `, port ${device.server.port ?? port})`);
           }
           const up = machine ? await machine : undefined;
           const devices = up ? [...up.simulators, ...up.android] : [];

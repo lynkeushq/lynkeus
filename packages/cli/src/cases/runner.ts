@@ -1943,6 +1943,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // The target an optional press just skipped as absent, in this step and in the one before it.
   let absentNow: string | undefined;
   let absentBefore: string | undefined;
+  // Every target an optional press looked for, as the agent's own error names it: a wait for one that timed out explains no failure.
+  const optionalTargets: string[] = [];
   let pushes: string[] = [];
   // The last action that left the screen as it was (a swipe on something that does not scroll): the failure after it
   // is most often its doing, whatever the requests say.
@@ -3028,6 +3030,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       return 'skipped';
     }
     if (params.optional === true) {
+      optionalTargets.push(JSON.stringify(target));
       // Decided once the app has gone quiet: what it presses (a one-time question, a promo) arrives a moment
       // after the screen before it, and a fast host gets here first.
       const there = await timed('target', async (): Promise<boolean | 'moving' | 'absent'> => {
@@ -5359,7 +5362,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const other = front.window && !(appPackage && front.window.startsWith(`${appPackage}/`)) ? front.window : undefined;
     if (prompt) why = `  • ${promptNote(prompt)}${seen}`;
     else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}${other ? `; in front: ${other}` : ''}${seen}`;
-    else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark, true).catch(() => '')) || undefined;
+    else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark, true, optionalTargets).catch(() => '')) || undefined;
     // Said first: a request error the app shrugged off reads as the cause when the gesture before did nothing.
     if (noEffect && !prompt && !away)
       why = [

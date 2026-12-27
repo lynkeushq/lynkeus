@@ -198,12 +198,35 @@ const usesExpoRouter = (root: string): boolean => {
 
 // Navigators are found by what they declare, wherever they live: each template names its folder differently
 // (app/navigation, app/navigators, src/routes). Tests render screens of their own and are left out.
-const SCREEN_HINT = /\.Screen\b|<Screen\b|\bscreen\s*:/;
+const SCREEN_HINT = /\.Screen\b|<Screen\b|\bscreens?\s*:/;
 const TEST_FILE = /\/(__tests__|__mocks__)\/|\.(test|spec)\.[jt]sx?$/;
 const declaresScreens = (source: SourceFile): boolean => {
   const file = source.getFilePath();
   if (file.includes('/node_modules/') || TEST_FILE.test(file) || source.isDeclarationFile()) return false;
   return SCREEN_HINT.test(source.getFullText()) && screenDeclarations(source).length > 0;
+};
+
+/** `{ screen: Component }`: a route's own config, where a string there is a navigate() payload naming a route. */
+const configuresScreen = (prop: Node): boolean => {
+  const value = Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+  if (!value || !Node.isObjectLiteralExpression(value)) return false;
+  const screen = value.getProperty('screen');
+  const target = screen && Node.isPropertyAssignment(screen) ? screen.getInitializer() : undefined;
+  return !!target && !Node.isStringLiteral(target) && !Node.isNoSubstitutionTemplateLiteral(target);
+};
+
+/**
+ * The component of a route in React Navigation's short form, `screens: { Home: HomeScreen }` or `{ HomeScreen }`: an entry
+ * of a navigator's `screens`, or of a map where another entry is a route's config (`stack: { A: { screen: AMain }, B: BMain }`).
+ */
+const shortScreen = (prop: Node): string | undefined => {
+  const component = Node.isShorthandPropertyAssignment(prop) ? prop.getNameNode() : Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+  if (!component || !Node.isIdentifier(component) || !/^[A-Z]/.test(component.getText())) return undefined;
+  const map = prop.getParent();
+  if (!map || !Node.isObjectLiteralExpression(map) || !map.getFirstAncestorByKind(SyntaxKind.CallExpression)) return undefined;
+  const holder = map.getParent();
+  const routes = (holder && keyOf(holder) === 'screens') || map.getProperties().some(configuresScreen);
+  return routes ? component.getText() : undefined;
 };
 
 export const screenDeclarations = (source: SourceFile, file = source.getBaseName()): ScreenDeclaration[] => {
@@ -223,21 +246,21 @@ export const screenDeclarations = (source: SourceFile, file = source.getBaseName
         ...(opensItsOwnScreens(element.tag, source) ? { byNavigator: true } : {}),
       });
   }
-  for (const prop of source.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
-    const value = prop.getInitializer();
-    if (!value || !Node.isObjectLiteralExpression(value)) continue;
-    const screen = value.getProperty('screen');
-    if (!screen || !Node.isPropertyAssignment(screen)) continue;
+  for (const prop of source.getDescendants()) {
+    if (!Node.isPropertyAssignment(prop) && !Node.isShorthandPropertyAssignment(prop)) continue;
+    const short = shortScreen(prop);
+    const value = Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+    const screen = value && Node.isObjectLiteralExpression(value) ? value.getProperty('screen') : undefined;
+    const target = screen && Node.isPropertyAssignment(screen) ? screen.getInitializer() : undefined;
+    if (!short && !target) continue;
     const nameNode = prop.getNameNode();
     const route = Node.isStringLiteral(nameNode) ? nameNode.getLiteralValue() : Node.isIdentifier(nameNode) ? nameNode.getText() : null;
     if (!route) continue;
     // `params: { screen, params }` is React Navigation's nested-navigate payload, never a route.
     if (route === 'params' || route === 'initialParams') continue;
-    const target = screen.getInitializer();
-    if (!target) continue;
-    if (Node.isCallExpression(target)) continue; // a nested navigator, not a screen
+    if (target && Node.isCallExpression(target)) continue; // a nested navigator, not a screen
     // `params: { screen: 'X' }` is a navigate() payload naming a route, not a declaration.
-    if (Node.isStringLiteral(target) || Node.isNoSubstitutionTemplateLiteral(target)) continue;
+    if (target && (Node.isStringLiteral(target) || Node.isNoSubstitutionTemplateLiteral(target))) continue;
     const devOnly = devGuard(prop, file);
     // `createBottomTabNavigator({ screens: { … } })`: the tab bar opens each.
     const creator = prop.getFirstAncestorByKind(SyntaxKind.CallExpression)?.getExpression().getText() ?? '';
@@ -246,7 +269,7 @@ export const screenDeclarations = (source: SourceFile, file = source.getBaseName
     const declaredBy = topLevelName(prop);
     out.push({
       route,
-      component: Node.isIdentifier(target) ? target.getText() : null,
+      component: short ?? (target && Node.isIdentifier(target) ? target.getText() : null),
       ...(declaredBy ? { declaredBy } : {}),
       ...(devOnly ? { devOnly } : {}),
       ...(nestedIn.length ? { nestedIn } : {}),

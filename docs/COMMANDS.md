@@ -784,7 +784,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--flakes <file>` | the ledger of how each case did across runs (default .lynkeus/flakes.json) |
 | `--prepared <dir>` | where `case prepare` leaves setups made ahead; a case found there skips its setup |
 | `--jobs <n>` | cases at once, each on its own host (default `1`) |
-| `--ports <list>` | the driver port of each job, comma-separated: where its host dials in (default: free ones) |
+| `--ports <list>` | the driver port of each job, comma-separated: where its host dials in (default: free ones, also with other runs going). With --on, one per job on each host target |
 | `--host-command <command>` | starts a fresh host for every case and stops it after; {port} is where the host dials, {job} the job, {lynkeus} this same CLI (LYNKEUS_PORT={port} {lynkeus} headless start) |
 | `--keep-hosts` | with a headless --host-command: start each job’s host once and keep it for the job’s cases, reset between them, starting it again when it exits, its app stops answering or its heap passes --host-heap percent (a FastSim host is started for every case all the same) |
 | `--fresh-hosts` | start a headless host for every case instead of keeping one per job and resetting it between cases (--host, --keep-hosts, --on headless): slower, but nothing the app keeps in module scope carries over to the next case |

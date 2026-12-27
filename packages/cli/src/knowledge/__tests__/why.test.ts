@@ -627,6 +627,10 @@ test("a case's step that looked for nothing (a request wait, an absent check) bl
   const arrived: TraceEvent = { seq: 3, t: 25, kind: 'route', route: 'Profile.Main', path: ['Profile.Main'] };
   const failed = { screen: s, requests: [req(200, 'http://x/api/profile')], inFlight: 0, trace: [optional, touch, arrived] };
   assert.ok(!rules(explain({ ...failed, inCase: true })).includes('last-error'));
+  // On this same screen too, when the case says that was a step it could skip.
+  const here = { ...failed, trace: [touch, arrived, { ...optional, seq: 4, t: 30 }], inCase: true };
+  assert.ok(rules(explain(here)).includes('last-error'));
+  assert.ok(!rules(explain({ ...here, skipped: ['{"testId":"numpad-1-button"}'] })).includes('last-error'));
   // A bare why after a command still names the last one that failed, wherever it was.
   assert.ok(rules(explain(failed)).includes('last-error'));
 });
