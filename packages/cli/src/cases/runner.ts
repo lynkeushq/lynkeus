@@ -887,6 +887,12 @@ const wordsOf = (screen: Screen): Map<string, string> => {
 /** The names whose words differ between two reads; undefined when something came or went. */
 const reworded = (a: Map<string, string>, b: Map<string, string>): string[] | undefined =>
   a.size === b.size && [...a.keys()].every((k) => b.has(k)) ? [...a].flatMap(([k, words]) => (b.get(k) === words ? [] : [k])) : undefined;
+/** A text on screen now that was nowhere on it before, numbers aside (a balance that grows is no news); undefined when there is none. */
+const newText = (before: Map<string, string>, now: Screen | undefined): string | undefined => {
+  const bare = (text: string) => text.replace(/[\d.,]+/g, '#');
+  const said = new Set([...before.values()].map((words) => bare(words.split('|')[0]!)));
+  return now?.elements.find((e) => !e.hidden && e.kind === 'text' && e.text && !said.has(bare(e.text)))?.text?.slice(0, 60);
+};
 // Between two reads that tell what a screen changes on its own (a counter that grows, a carousel) with nobody touching it.
 const OWN_CHANGE_MS = 600;
 
@@ -3522,8 +3528,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         throw new Error(
           `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) was lost (it changed no screen and sent no request that changes data), and pressed once more it sent ${wrote.method.toUpperCase()} ${wrote.url}, answered ${wrote.status ?? 'nothing yet'}, without leading to ${words.wants}`,
         );
+      // An intro's cards or a carousel go on in place: the press worked, and the screen asked for comes after the last.
+      const next = lost.shown && newText(lost.shown, await d.screen().catch(() => undefined));
       throw new Error(
-        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${words.wants}`,
+        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: ${
+          next
+            ? `it changed what this screen shows (now ${JSON.stringify(next)}), as the next card of an intro does, so press it until the last one`
+            : `check that its target leads to ${words.wants}`
+        }`,
       );
     }
     why = undefined;

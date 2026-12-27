@@ -4521,6 +4521,36 @@ test('a press sent again that the server refused is said so, not that it sent no
   assert.doesNotMatch(error, /did not either/);
 });
 
+test('a press that turned an intro to its next card, without the screen asked for, is said to have moved it on', async () => {
+  const c = parseCase('---\nid: intro\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Intro\n', 'intro.md');
+  const { base, calls } = fakeApp();
+  const device = await base.device();
+  device.trace = (async () => ({ last: 0, events: [] })) as never;
+  const read = device.screen;
+  device.screen = (async () => {
+    const screen = await read();
+    const card = {
+      i: 90,
+      kind: 'text',
+      text: ['Trade with friends', 'Join a club', 'Get paid'][calls.filter((x) => x.method === 'press').length],
+      enabled: true,
+      depth: 0,
+      frame: { x: 0, y: 0, w: 100, h: 20 },
+    };
+    return { ...screen, elements: [screen.elements[0]!, card] };
+  }) as never;
+  device.waitFor = (async (p: { route?: string }) => {
+    if (p.route) throw new Error('Timed out waiting for Card.Intro  (on Intro.Main)');
+    return { waitedMs: 0 };
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(
+    report.steps[1]!.error ?? '',
+    /did not either: it changed what this screen shows \(now "Get paid"\), as the next card of an intro does, so press it until the last one/,
+  );
+});
+
 test('a press that sent nothing before a request wait that runs out is pressed once more; one that sent the request is not', async () => {
   const c = parseCase('---\nid: lang\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "PATCH /api/lang", timeoutMs: 100 }\n', 'lang.md');
   const { base, calls, requests } = fakeApp();
