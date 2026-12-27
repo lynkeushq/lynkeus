@@ -112,11 +112,16 @@ export const foreignCover = (screen: Pick<Screen, 'elements' | 'presenting' | 's
   return cover !== undefined && cover !== SYSTEM_VIEW;
 };
 
+/** How long a crawl waits for the app's first screen to offer something to press. */
+const START_MS = 10_000;
+
 export type CrawlOptions = {
   device: Device;
   outDir: string;
   depth: number;
   maxActions: number;
+  /** How long to wait for a first screen with nothing to press yet. */
+  startMs?: number;
   neverPress?: RegExp;
   errorCopy?: RegExp;
   /** Without one, an overlay is closed by tapping its backdrop, then by a swipe down. */
@@ -668,7 +673,18 @@ export const crawl = async (
     });
     await device.idle({ quietMs: 200, timeoutMs: 2000 }).catch(() => undefined);
   }
-  const first = await revive();
+  let first = await revive();
+  // An app still starting shows a screen with nothing to press yet (a splash, an intro that animates in).
+  const giveUpAt = performance.now() + (options.startMs ?? START_MS);
+  while (
+    !gate &&
+    !options.signal?.aborted &&
+    candidates(first, options.neverPress, options.backs, options.closers).length === 0 &&
+    performance.now() < giveUpAt
+  ) {
+    await new Promise((r) => setTimeout(r, 250));
+    first = await settle();
+  }
   start = first.route;
   startTop = first.path?.[0] ?? first.route;
   if (!gate) await explore(first, 0);
@@ -740,6 +756,8 @@ export const describeCrawl = (r: {
   toggles?: string[];
   /** Presses that changed the screen in place, put back by pressing them again. */
   inPlace?: string[];
+  /** Where the crawl stood: with no press, the screen that offered nothing. */
+  stoodOn?: string[];
 }): string => {
   const places = new Set<string>();
   for (const t of r.transitions) {
@@ -768,6 +786,9 @@ export const describeCrawl = (r: {
   ];
   return [
     `  ${r.transitions.length} presses on ${places.size} screens in ${r.seconds}s; ${r.learned.length} new edges (${r.reinforced} seen again), ${problems.length} problems`,
+    ...(r.transitions.length === 0 && r.stoodOn?.length && !r.gate
+      ? [`  nothing left to press on ${r.stoodOn.join(', ')}: start from another screen (route), or wait for the app to get past this one`]
+      : []),
     ...(places.size ? [`  screens: ${[...places].sort().join(', ')}`] : []),
     ...(r.learned.length ? ['  new edges', ...listed(r.learned, 10)] : []),
     ...(problems.length ? ['  problems', ...listed(problems, 5)] : []),

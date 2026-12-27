@@ -207,6 +207,9 @@
 
 ### Fixed
 
+- `crawl` started while the app was still launching found a splash with nothing to press and ended at once with `0 presses on 0 screens`. It waits up to 10 seconds for a first screen with a control, and an answer with no press names the screen it stood on.
+- A headless host of a run with several targets or jobs that did not start said only `● Test suite failed to run`. It now says what the suite threw, or what `headless start` made of it.
+- `case run` with a case named more than once, or together with its folder, counted it once per mention though it ran once.
 - Two case runs started at the same moment by one MCP server no longer pick the same host port, which made the second one refuse to run.
 - With `cases.refs`, a fixture step that passes a user's own detail (`username: "{{a.username}}"`) is sent with that user's id, not the latest user's.
 - A press that lands while something scrolls by itself (an autoplaying carousel) is pressed again: React Native hands the touch to the scroll view and the control never hears it. The case says so in a warning, since a person's tap can be lost the same way.

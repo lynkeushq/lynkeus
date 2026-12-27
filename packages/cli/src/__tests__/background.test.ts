@@ -187,7 +187,7 @@ const phoneApp = (options: {
     appId: 'com.example.ignite',
     lifecycle,
   });
-  return { device, server, calls, launches, goAway };
+  return { device, server, calls, launches, goAway, screen };
 };
 
 const outDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-crawl-'));
@@ -319,6 +319,25 @@ test('a crawl never opens by name a route that needs params: it neither resumes 
     crawl({ device, outDir: outDir(), depth: 1, maxActions: 1, from: 'Pay.Request', nav: async () => undefined, needsParams }),
     /Pay\.Request is not opened by name: it needs params \(its screen reads route\.params\.amount with no default\); only a press leads there/,
   );
+});
+
+test('a crawl that starts while the app is still launching waits for a screen with something to press', async () => {
+  const { device, screen } = phoneApp({ opensWith: 'url' });
+  const ready = screen.elements;
+  screen.elements = ready.filter((e) => e.kind !== 'button');
+  screen.route = 'Demo.Splash';
+  setTimeout(() => Object.assign(screen, { elements: ready, route: 'Demo.Community' }), 300);
+  const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 1 });
+  assert.equal(transitions[0]?.fromRoute, 'Demo.Community');
+});
+
+test('a crawl whose first screen never offers a control gives up and says which one it was', async () => {
+  const { device, screen } = phoneApp({ opensWith: 'url' });
+  screen.elements = screen.elements.filter((e) => e.kind !== 'button');
+  const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 1, startMs: 300 });
+  assert.deepEqual(transitions, []);
+  const text = describeCrawl({ transitions, learned: [], reinforced: 0, seconds: 1, spent: false, outDir: '/tmp/crawl', stoodOn: ['Demo.Community'] });
+  assert.match(text, /nothing left to press on Demo\.Community: start from another screen/);
 });
 
 test("a crawl's answer names what a press opened outside the app", () => {

@@ -658,6 +658,7 @@ export const runsCommands = [
           ...(nested ? { nested } : {}),
           ...(toggles ? { toggles } : {}),
           ...(inPlace ? { inPlace } : {}),
+          stoodOn: [...new Set(Object.values(states).map((s) => s.route ?? 'a screen with no route'))],
         });
         return {
           text: `\n${text}\n`,

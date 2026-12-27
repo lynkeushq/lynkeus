@@ -191,17 +191,7 @@ export const startHost = async (root: string, err: (line: string) => void, port:
   // `headless start` ends a crash with what it usually means; without that, the error line jest printed.
   const why = () => {
     const plain = stripVTControlCharacters(output);
-    const explained = plain.split('lynkeus: what this looks like')[1];
-    if (explained)
-      return explained
-        .trim()
-        .split('\n')
-        .map((line) => line.trim())
-        .join(' · ');
-    // Jest prints a suite that throws while loading as "● Test suite failed to run", then the thrown message, which
-    // can run over several lines ("doesn't seem to be linked. Make sure: …"): all of it, up to the stack or code frame.
-    const thrown = thrownMessage(plain);
-    return thrown ?? plain.match(/^\s*(\w*Error\b.*|Cannot find module.*)$/m)?.[1]?.trim() ?? tail(3);
+    return whyHostFailed(plain) ?? plain.match(/^\s*(\w*Error\b.*|Cannot find module.*)$/m)?.[1]?.trim() ?? tail(3);
   };
   await new Promise<void>((resolve, reject) => {
     const settle = (error?: Error) => {
@@ -239,6 +229,20 @@ export const thrownMessage = (output: string): string | undefined => {
     if (lines.length === 12) break;
   }
   return lines.length ? lines.join(' ') : undefined;
+};
+
+/** Why a headless host did not start, from what it printed: what `headless start` says it looks like, else what the suite threw. */
+export const whyHostFailed = (plain: string): string | undefined => {
+  const explained = plain.split('lynkeus: what this looks like')[1];
+  if (explained)
+    return explained
+      .trim()
+      .split('\n')
+      .map((line) => line.trim())
+      .join(' · ');
+  // Jest prints a suite that throws while loading as "● Test suite failed to run", then the thrown message, which
+  // can run over several lines ("doesn't seem to be linked. Make sure: …"): all of it, up to the stack or code frame.
+  return thrownMessage(plain);
 };
 
 const exited = (host: ChildProcess) => host.exitCode !== null || host.signalCode !== null;
@@ -503,7 +507,8 @@ export const caseFiles = (args: string[], home: string, casesDir: string | undef
   const named = args.map((f) => path.resolve(f));
   const missing = named.find((f) => !fs.existsSync(f));
   if (missing) return `no such case file: ${path.relative(process.cwd(), missing) || missing}`;
-  const files = named.length ? named.flatMap((f) => (fs.statSync(f).isDirectory() ? casesIn(f) : [f])) : fs.existsSync(dir) ? casesIn(dir) : [];
+  // Named twice, or with the folder that holds it, a case would be counted twice for one run.
+  const files = named.length ? [...new Set(named.flatMap((f) => (fs.statSync(f).isDirectory() ? casesIn(f) : [f])))] : fs.existsSync(dir) ? casesIn(dir) : [];
   const where = named.length === 1 ? path.relative(home, named[0]!) : path.relative(home, dir);
   return files.length > 0 ? files : `no cases under ${where || '.'}; \`lynkeus case init\` writes one`;
 };
@@ -579,8 +584,9 @@ const spawnHost = (command: string, port: number, job: number, cwd: string, env:
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean);
-      const why = said.find((l) => /\b(Error|error|Cannot|cannot|failed|not found)\b/.test(l)) ?? said.at(-1);
-      return `exited (${host.exitCode ?? host.signalCode})${why ? `: ${why.slice(0, 300)}` : ''}`;
+      const failed = whyHostFailed(stripVTControlCharacters(tail));
+      const why = failed ?? said.find((l) => /\b(Error|error|Cannot|cannot|failed|not found)\b/.test(l)) ?? said.at(-1);
+      return `exited (${host.exitCode ?? host.signalCode})${why ? `: ${why.slice(0, failed ? 600 : 300)}` : ''}`;
     });
   }
   return host;
