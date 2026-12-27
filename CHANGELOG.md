@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- A press is no longer sent a second time because the app sent hundreds of requests after it. The agent kept the last 200, so the press's own `POST` could leave the list, and the runner took the press for lost and repeated it. The agent now drops reads first, and the runner does not repeat a press when the list may be cut.
 - A mock rule that never matched because a shorter rule of the case answered its request first says so, instead of that no request had its path.
 - `app.back` with a tall sheet open went back on the screen under it: it now closes the sheet by the strip left above its card too.
 - `testId: "#save"` in a step is read as `testId: save`: with the `#` of a target it matched nothing.

@@ -1,6 +1,20 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { redactUrl } from '../requests';
+import type { RequestRecord } from '../protocol';
+import { dropOne, redactUrl } from '../requests';
+
+describe('dropOne', () => {
+  const log = (...methods: string[]): RequestRecord[] => methods.map((method, id) => ({ id, method, url: '/x', startedAt: 0 }));
+
+  it('drops the oldest read, and a write only when there is nothing else', () => {
+    const mixed = log('POST', 'GET', 'PUT', 'GET');
+    dropOne(mixed);
+    expect(mixed.map((r) => r.id)).toEqual([0, 2, 3]);
+    const writes = log('POST', 'PUT');
+    dropOne(writes);
+    expect(writes.map((r) => r.id)).toEqual([1]);
+  });
+});
 
 describe('redactUrl', () => {
   it('keeps the shape of a query string but hides secrets', () => {

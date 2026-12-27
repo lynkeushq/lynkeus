@@ -4645,6 +4645,22 @@ test('a press that did nothing before a route wait that times out is pressed onc
   assert.equal(other.calls.filter((x) => x.method === 'press').length, 1);
 });
 
+test('a press is not sent again when the app sent so much after it that its own request may have left the log', async () => {
+  const c = parseCase('---\nid: busy\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Intro\n', 'busy.md');
+  const { base, calls, requests } = fakeApp();
+  const device = await base.device();
+  device.trace = (async () => ({ last: 0, events: [] })) as never;
+  device.waitFor = (async (p: { route?: string }) => {
+    if (!p.route) return { waitedMs: 0 };
+    for (let i = 0; i < 200; i += 1) requests.push({ id: requests.length + 1, method: 'GET', url: 'http://x/api/home', status: 200, startedAt: Date.now() });
+    throw new Error('Timed out waiting for Card.Intro  (on Home.Main)');
+  }) as never;
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.equal(calls.filter((x) => x.method === 'press').length, 1);
+  assert.doesNotMatch(report.steps[1]!.error ?? '', /sent no request/);
+});
+
 test('a press sent again that the server refused is said so, not that it sent nothing either', async () => {
   const c = parseCase('---\nid: refused\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Intro\n', 'refused.md');
   const { base, calls, requests } = fakeApp();

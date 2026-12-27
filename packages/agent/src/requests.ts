@@ -108,12 +108,21 @@ const parseHeaderBlock = (block: string): Record<string, string> =>
 // not the app's.
 const DEV_TOOLING = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?\/(symbolicate|__sentry\/)/;
 
+/**
+ * Makes room in the log: the oldest read goes first. An app that polls sends hundreds of them, and a write pushed out
+ * by reads would look never sent, so the press that sent it would be pressed again.
+ */
+export const dropOne = (log: RequestRecord[]): void => {
+  const read = log.findIndex((r) => ['GET', 'HEAD'].includes(r.method.toUpperCase()));
+  log.splice(Math.max(read, 0), 1);
+};
+
 // Method, URL, status and duration; headers and bodies only while a driver asked for them.
 const track = (method: string, url: string, startedAt = Date.now()) => {
   const record: RequestRecord = { id: nextId++, method, url: redactUrl(url), startedAt };
   inFlight += 1;
   if (!DEV_TOOLING.test(url)) records.push(record);
-  if (records.length > KEEP) records.shift();
+  if (records.length > KEEP) dropOne(records);
   const finish = (status: number, error?: unknown) => {
     inFlight -= 1;
     record.status = status;

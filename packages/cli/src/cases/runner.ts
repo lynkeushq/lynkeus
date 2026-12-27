@@ -1676,6 +1676,10 @@ const pressableAround = async (d: Device, field: Element): Promise<boolean> => {
   return false;
 };
 
+// How many requests an agent keeps at least before it drops the oldest (`KEEP` in lynkeus-agent's requests.ts, less a
+// few that landed between two reads of the log).
+const MOST_REQUESTS_KEPT = 150;
+
 const BUILT_IN_REFS = new Set(['random', 'env', 'todo', 'param']);
 
 /**
@@ -3527,6 +3531,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (!trace || trace.events.some((e) => e.kind === 'route')) return undefined;
     const sent = await d.requests(last.requestFrom).catch(() => undefined);
     if (!sent || sent.requests.some((r) => r.method.toUpperCase() !== 'GET' && r.method.toUpperCase() !== 'HEAD')) return undefined;
+    // An app keeps its last requests only: after this many, what the press sent may be gone from the log, and pressed
+    // again it could send a payment twice.
+    if (sent.requests.length >= MOST_REQUESTS_KEPT) return undefined;
     // Before a request wait, a press that sent anything at all did something: only one that sent nothing is lost.
     if (also.request && sent.requests.length) return undefined;
     if (also.still) {
