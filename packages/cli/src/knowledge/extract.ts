@@ -12,6 +12,7 @@ import { Node, Project, SyntaxKind, type JsxAttribute, type SourceFile } from 't
 import { packageName } from '../config.js';
 
 import { expoRouterScreens, routerRoot } from './expoRouter.js';
+import { conditionsOf, disabledWhen, type Names } from './gates.js';
 import { collectRouteMentions, devGuard, opensItsOwnScreens, registeredWhen } from './wayIn.js';
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
@@ -312,7 +313,16 @@ const collectSelectors = (source: SourceFile): Selector[] => {
     if (attr.getNameNode().getText() !== 'testID') continue;
     const id = stringAttribute(attr);
     if (!id) continue; // dynamic testID: the agent discovers it at runtime instead
-    selectors.push({ id, line: attr.getStartLineNumber() });
+    const names: Names = {};
+    const off = disabledWhen(attr, names);
+    const shown = conditionsOf(attr, 'jsx', names);
+    selectors.push({
+      id,
+      line: attr.getStartLineNumber(),
+      ...(off ? { disabledWhen: off } : {}),
+      ...(shown.length ? { shownWhen: shown } : {}),
+      ...(Object.keys(names).length ? { names } : {}),
+    });
   }
   return selectors;
 };
@@ -331,6 +341,8 @@ export const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => 
     if (!target) continue;
 
     const trigger = triggerFor(call, handlerTriggers);
+    const names: Names = {};
+    const when = conditionsOf(call, 'function', names);
     edges.push({
       ...(Node.isStringLiteral(target)
         ? { to: target.getLiteralValue(), confidence: 'static' as const }
@@ -341,6 +353,8 @@ export const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => 
       line: call.getStartLineNumber(),
       via: trigger.via,
       ...(trigger.linkage ? { linkage: trigger.linkage } : {}),
+      ...(when.length ? { when } : {}),
+      ...(Object.keys(names).length ? { names } : {}),
     });
   }
   return edges;

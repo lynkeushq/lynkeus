@@ -11,7 +11,7 @@ import { readJson, writeJson } from '../files.js';
 import { currentEdges } from '../knowledge/currentIds.js';
 import * as edges from '../knowledge/edges.js';
 import { describePlan, plan } from '../knowledge/plan.js';
-import { type Affected, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
+import { type Affected, callersOf, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
 import * as screens from '../knowledge/screens.js';
 import { type IdentifierNarrowing, narrowIdentifierChanges } from '../knowledge/identifiers.js';
 import { jsonStringTable, mayBeStringTableJson, narrowStringTables, type StringNarrowing } from '../knowledge/stringTables.js';
@@ -261,7 +261,47 @@ export const reachOfChanges = async (
 
 type Observed = NonNullable<ReturnType<ReturnType<typeof screens.observed>['get']>>;
 
-const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Observed | undefined, passed: string[]) => {
+/** How many callers and gated controls `map show` lists: a shared screen has dozens. */
+const CALLERS_SHOWN = 6;
+const GATES_SHOWN = 12;
+
+const more = (all: unknown[], shown: number, what: string) => (all.length > shown ? [`  … ${all.length - shown} more ${what} (--json)`] : []);
+
+/** `(a || b) and c`: joined, a condition with an `||` or a ternary of its own needs its parentheses. */
+const allOf = (conditions: string[]): string =>
+  conditions.length === 1 ? conditions[0]! : conditions.map((c) => (/\|\||\?\?| \? /.test(c) && !/^!?\([^()]*\)$/.test(c) ? `(${c})` : c)).join(' and ');
+
+/** What the source says a screen's controls and the calls that open it wait for, a line each; what a name in them is, said once at the end. */
+const gateLines = (v: ReturnType<typeof vocabularyOf>, callers: ReturnType<typeof callersOf>): string[] => {
+  // The shared components a screen imports (a dialog, a header) wait for things of their own on every screen.
+  const folder = v?.file ? `${path.posix.dirname(v.file)}/` : undefined;
+  const gated = (v?.selectors ?? []).filter((s) => (s.disabledWhen || s.shownWhen) && folder && s.from.startsWith(folder));
+  const controls = gated.slice(0, GATES_SHOWN);
+  const calls = callers.slice(0, CALLERS_SHOWN);
+  const names = new Map([...controls, ...calls].flatMap((x) => Object.entries(x.names ?? {})));
+  return [
+    ...(controls.length
+      ? [
+          'its controls wait for:',
+          ...controls.map(
+            (s) =>
+              `  #${s.id}${s.disabledWhen ? `  disabled while ${s.disabledWhen}` : ''}${s.shownWhen ? `  shown when ${allOf(s.shownWhen)}` : ''}${s.from === v?.file ? '' : `  (${s.from})`}`,
+          ),
+          ...more(gated, GATES_SHOWN, 'controls'),
+        ]
+      : []),
+    ...(calls.length
+      ? [
+          'opened from:',
+          ...calls.map((e) => `  ${e.from}:${e.line}${e.via.kind === 'testId' ? ` by #${e.via.testId}` : ''}${e.when ? `  when ${allOf(e.when)}` : ''}`),
+          ...more(callers, CALLERS_SHOWN, 'calls'),
+        ]
+      : []),
+    ...(names.size ? ['where:', ...[...names].map(([name, is]) => `  ${name} = ${is}`)] : []),
+  ];
+};
+
+const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Observed | undefined, passed: string[], callers: ReturnType<typeof callersOf>) => {
   if (!v && !seen && !passed.length) return { text: `Unknown route ${route}` };
   // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
   const observedIds = seen?.testIds ?? [];
@@ -287,6 +327,7 @@ const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Obs
     ...(leads.size
       ? ['navigates to:', ...[...leads].map(([to, by]) => `  ${to}${by.size ? `  via ${[...by].join(', ')}` : ''}`)]
       : ['navigates to: nothing found']),
+    ...gateLines(v, callers),
   ];
   return {
     text: lines.join('\n'),
@@ -294,6 +335,7 @@ const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Obs
       ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
       observed: seen ?? null,
       passedBy: passed,
+      openedFrom: callers,
       observedOnly: observedIds.filter((id) => !fromSource.has(id)),
     },
   };
@@ -367,15 +409,17 @@ export const mapCommands = [
     group: 'map',
     summary: 'testIDs and navigations a screen is likely to have, from source',
     details:
-      'Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
+      'With what each control waits for (its `disabled` and the conditions it is rendered under) and the calls that open the screen, quoted from source. Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
     mcpDetails:
-      'Ask it before reading the app’s source for a control: the testIDs of one or several screens (those seen in the running app first), and the screen each control leads to. A testID from source may be shown only in some states.',
+      'Ask it before reading the app’s source for a control: the testIDs of one or several screens (those seen in the running app first), the screen each control leads to, what a control waits for (its `disabled`, the state it is shown in) and where the app opens the screen, with the conditions. Ask for every screen of a flow in one call. A testID from source may be shown only in some states.',
     positionals: [{ name: 'route', help: 'one or several, e.g. Settings.Main', required: true, rest: true }],
     needs: 'graph',
     run: async (ctx) => {
       const observed = screens.observed(lynkeusDir(ctx.root));
       const through = casesThrough(ctx.root);
-      const shown = ctx.args.map((route) => showScreen(route, vocabularyOf(ctx.graph(), route), observed.get(route), through.get(route) ?? []));
+      const shown = ctx.args.map((route) =>
+        showScreen(route, vocabularyOf(ctx.graph(), route), observed.get(route), through.get(route) ?? [], callersOf(ctx.graph(), route)),
+      );
       return {
         text: shown.map((s) => s.text).join('\n\n'),
         json: shown.length === 1 ? shown[0]!.json : shown.map((s) => s.json),

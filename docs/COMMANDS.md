@@ -517,7 +517,7 @@ Every route in the graph, and every route a run has actually opened
 
 testIDs and navigations a screen is likely to have, from source
 
-Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.
+With what each control waits for (its `disabled` and the conditions it is rendered under) and the calls that open the screen, quoted from source. Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.
 
 | Argument | |
 |---|---|

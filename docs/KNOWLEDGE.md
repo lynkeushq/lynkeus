@@ -26,7 +26,7 @@ call at all.
 |---|---|
 | `lynkeus map build [--as-base]` | read the source; `--as-base` also keeps it as `graph.base.json` for `map check` |
 | `lynkeus map screens` | every route in the graph |
-| `lynkeus map show <Route>` | testIds and navigations that screen is likely to have, from source |
+| `lynkeus map show <Route>` | testIds and navigations that screen is likely to have, what enables or shows each control, and what opens the screen, from source |
 | `lynkeus map paths <Route>` | what leads to a route: observed edges first, then static |
 | `lynkeus map plan --from <A> --to <B>` | directions: which buttons to press, screen by screen |
 | `lynkeus map impact <file>… [--depth n] [--direct]` | screens a change can reach, nearest first |

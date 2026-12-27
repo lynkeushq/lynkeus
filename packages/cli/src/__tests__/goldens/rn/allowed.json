@@ -76,12 +76,12 @@
     "now": "e752ffc8c45f95f6"
   },
   "surface/help/map show": {
-    "why": "map show says a screen crawl stood on counts as read Map show takes several routes and lists testIDs compactly",
-    "now": "cabd796b4580db8e"
+    "why": "map show says a screen crawl stood on counts as read Map show takes several routes and lists testIDs compactly; it says what each control waits for and what opens the screen",
+    "now": "24da95b2aa244dbe"
   },
   "surface/mcp/tool/map_show": {
-    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source",
-    "now": "46fce3f0b4e173ca"
+    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source; it says what each control waits for and what opens the screen",
+    "now": "b579649c581927df"
   },
   "wire/screenshots-each-step": {
     "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",

@@ -56,6 +56,12 @@ export const vocabularyOf = (graph: ScreenGraph, route: RouteName, maxDepth = 1)
   return { route, file: screen.file, selectors, navigatesTo, filesConsidered: closure.size };
 };
 
+/** Where the source opens a route: every call that names it, with the control it answers and the conditions around it. */
+export const callersOf = (graph: ScreenGraph, route: RouteName): (NavigationEdge & { from: SourcePath })[] =>
+  Object.entries(graph.files).flatMap(([from, facts]) =>
+    facts.navigates.filter((e) => e.to === route && e.confidence === 'static').map((e) => ({ ...e, from })),
+  );
+
 export type Approach = {
   via: string;
   source: 'static' | 'observed';
