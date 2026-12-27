@@ -267,6 +267,34 @@ test('the first step that fails stops the case and leaves the evidence', async (
   assert.equal(calls.filter((x) => x.method === 'press').length, 0);
 });
 
+test('a wait whose target came just after it ended says so, and blames no request for it', async () => {
+  const c = parseCase('---\nid: late\n---\nsteps:\n  - app.wait: { target: "#start", timeoutMs: 100 }\n', 'late.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  const start = { i: 2, kind: 'button', testId: 'start', enabled: true, depth: 0, frame: { x: 0, y: 90, w: 100, h: 40 } };
+  const screen = device.screen.bind(device);
+  let reads = 0;
+  let ended = false;
+  const fake = device as unknown as { screen: () => Promise<unknown>; waitFor: () => Promise<unknown>; requests: () => Promise<unknown> };
+  fake.requests = async () => ({ inFlight: 0, requests: [{ id: 2, method: 'GET', url: 'http://x/api/offers', status: 403, startedAt: Date.now() }] });
+  fake.screen = async () => {
+    const now = (await screen()) as { elements: unknown[] };
+    if (ended) reads++;
+    // The first looks after the wait still miss it; the evidence, taken last, has it.
+    return reads > 1 ? { ...now, elements: [...now.elements, start] } : now;
+  };
+  fake.waitFor = async () => {
+    ended = true;
+    throw new Error('Timed out waiting for  {"testId":"start"} (on Profile.Main)');
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.evidence!.screen!, /#start/);
+  assert.match(report.steps[0]!.error!, /\(it came just after the wait ended\)/);
+  assert.match(report.diagnosis![0]!, /^#start is on screen now: .*longer timeoutMs/);
+  assert.doesNotMatch(report.diagnosis!.join('\n'), /is not on screen/);
+});
+
 test('app.see and app.event refuse a key they do not read, run or dry run, instead of passing whatever the app shows', async () => {
   const c = parseCase(
     '---\nid: state\n---\nsteps:\n  - app.see: { testId: refresh, disabled: true }\n  - app.event: { name: points_viewed, propz: { points: 25 } }\n',

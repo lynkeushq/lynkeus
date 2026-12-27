@@ -1979,6 +1979,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // The screen a scroll search began on, when a swipe of it closed a sheet or left the route.
   let searchClosed: { screen: Screen; now: Screen } | undefined;
   let sought: Expected | undefined;
+  // The same, whether or not the step gave its own reasons.
+  let wanted: Expected | undefined;
   const recorded: RunEvent[] = [];
   let buffer: AppEvent[] = [];
   // A host that records what each SDK was handed (fastsim, the headless host) already has every event. Asking the
@@ -5173,7 +5175,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         ended('unsupported');
         continue;
       }
-      if (!failed && !why) sought = soughtBy(filledValues.has(step) ? { ...step, value: filledValues.get(step)! } : step);
+      if (!failed) wanted = soughtBy(filledValues.has(step) ? { ...step, value: filledValues.get(step)! } : step);
+      if (!failed && !why) sought = wanted;
       failed = true;
       if (index < setupLength) setupFailed = true;
       const ms = Date.now() - t0;
@@ -5420,6 +5423,24 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         .filter(Boolean)
         .join('\n');
       screen = searchClosed.screen;
+    }
+    // A wait that ended a moment before its target came: what explains a missing element (a refused request, an empty
+    // state) explains nothing, and the screen kept beside it shows the target.
+    const waited = steps.find((st) => st.status === 'failed');
+    const late =
+      screen && !searchClosed && waited?.error && /Timed out waiting for/.test(waited.error) && waited.error.includes('(never in the tree')
+        ? wanted
+        : undefined;
+    const lateId = late?.testId;
+    const lateText = late?.text;
+    const came = screen && late && presented(screen).find((e) => (lateId ? e.testId === lateId : lateText !== undefined && says(e, lateText)));
+    if (came && waited?.error) {
+      const name = lateId ? `#${lateId}` : JSON.stringify(lateText);
+      waited.error = waited.error.replace(/\(never in the tree[^)]*\)/, '(it came just after the wait ended)');
+      why = [
+        `  • ${name} is on screen now: it came just after the wait ended, so the wait is too short, not the screen wrong. Give the step a longer timeoutMs than the app takes to show it (slides that turn by themselves, a delay in its code)`,
+        ...(why ?? '').split('\n').filter((l) => l.trim() && !l.includes(`${name} is not on screen`)),
+      ].join('\n');
     }
     const logbox = logboxNote(screen);
     if (logbox && !why?.includes("React Native's LogBox")) why = [`  • ${logbox}`, why].filter(Boolean).join('\n');
