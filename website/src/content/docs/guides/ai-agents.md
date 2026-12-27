@@ -122,7 +122,7 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `why` | Says why the last step failed. |
 | `call` | Runs a command the app registered with `qa.register`. |
 | `os_deeplink` | Opens a URL in the app, as the operating system would hand it over. |
-| `map_show` | The testIDs and navigations a screen is likely to have, read from source. |
+| `map_show` | For one or several screens, read from source: the testIDs, where each control leads, what enables or shows it, and what opens the screen. |
 | `map_plan` | Directions from one route to another: which buttons to press, screen by screen. |
 | `crawl` | Presses the controls on the current screen and records where each one leads. Short by default: one level, 12 presses. |
 | `guide` | One section of the [Lynkeus skill](#the-lynkeus-skill), or a topic's list of sections, for a client that does not load skills. |

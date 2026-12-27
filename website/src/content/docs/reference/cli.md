@@ -853,6 +853,8 @@ lynkeus map show <route>...
 
 Lists the `testID`s and navigations a screen is likely to have, as read from source. It also says how often the screen was read on a running app, or, when it was not, which cases went through it on their last passing run. A screen that `crawl` stood on counts as read, with the `testID`s it found there.
 
+Two more lists come quoted from the source, with the file and line where they help: what each control waits for (its `disabled` expression, the conditions it is rendered under), and every call that opens the screen, with its conditions. A `where:` list says what the names in those conditions are. A condition set in another file stays a name.
+
 | Argument | Meaning |
 |---|---|
 | `route` | One or several routes, such as `Settings.Main Settings.Security`. |

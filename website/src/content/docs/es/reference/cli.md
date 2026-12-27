@@ -808,6 +808,8 @@ lynkeus map show <route>...
 
 Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente. También dice cuántas veces se leyó la pantalla con la app corriendo o, si nunca se leyó, qué casos pasaron por ella en su última ejecución aprobada. Una pantalla por la que pasó `crawl` cuenta como leída, con los `testID` que encontró ahí.
 
+Además cita del código dos cosas: qué espera cada control (su `disabled` y las condiciones para que aparezca) y qué llamadas abren la pantalla, con archivo, línea y condiciones. La lista `where:` aclara qué es cada nombre que aparece en ellas; si se define en otro archivo, queda solo el nombre.
+
 | Argumento | Qué es |
 |---|---|
 | `route` | Una pantalla o varias a la vez, por ejemplo `Settings.Main Settings.Security`. |
