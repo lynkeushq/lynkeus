@@ -901,6 +901,46 @@ describe('typing with no field holding the focus', () => {
   });
 });
 
+describe('typing on a screen that is still changing', () => {
+  it('stops when the focus moves to another field halfway, and says what went where', async () => {
+    const fields = [element({ i: 0, kind: 'input', testId: 'email', focused: true }), element({ i: 1, kind: 'input', testId: 'code' })];
+    const { backend } = fakeBackend(fields);
+    const typed: string[] = [];
+    backend.typeText = async (text) => {
+      typed.push(text);
+      if (typed.length === 3) [fields[0]!.focused, fields[1]!.focused] = [false, true];
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'type', { text: '123456' })).rejects.toThrow(
+      /the focus moved from #email to #code while typing: "123" went to the first and the rest was not typed.*target: "#code"/,
+    );
+    expect(typed.join('')).toBe('123');
+  });
+
+  it('presses the control around a field that takes no touch, on a device, and types once it has the focus', async () => {
+    const button = element({ i: 0, frame: { x: 0, y: 100, w: 300, h: 80 } });
+    const field = element({ i: 1, kind: 'input', testId: 'code', value: '000000', hidden: 'inert', parent: 0, frame: { x: 0, y: 100, w: 300, h: 80 } });
+    const backend: Backend = { ...fakeBackend([button, field]).backend, native: true };
+    const pressed: unknown[] = [];
+    const focus = async (...at: unknown[]) => {
+      pressed.push(at);
+      field.focused = true;
+    };
+    backend.press = focus as never;
+    backend.pressPoint = focus as never;
+    backend.deleteBackward = async () => {
+      field.value = '';
+    };
+    backend.typeText = async (text) => {
+      if (field.focused) field.value = `${field.value ?? ''}${text}`;
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: '123456', target: { testId: 'code' }, clear: true });
+    expect(pressed).toHaveLength(1);
+    expect(field.value).toBe('123456');
+  });
+});
+
 describe('typing into a field another one keeps the focus from', () => {
   const account = () => element({ i: 1, kind: 'input', testId: 'account', focused: true });
   const name = () => element({ i: 2, kind: 'input', testId: 'name', frame: { x: 0, y: 700, w: 300, h: 40 }, covered: true });

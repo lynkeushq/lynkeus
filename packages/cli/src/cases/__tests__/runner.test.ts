@@ -157,7 +157,7 @@ test('cases.refs: a step naming no user gets the latest one, marked implied; use
     return answer;
   };
   const c = parseCase(
-    '---\nid: refs\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { points: 5 }\n  - otp: { action: read, phone: "+5215550000", user: false }\n  - give_points: { user: u, points: 1 }\n  - create_user: { as: v }\n  - look: { username: "{{u.username}}" }\n  - send: { to: "{{u.username}}" }\n',
+    '---\nid: refs\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - give_points: { points: 5 }\n  - otp: { action: read, phone: "+5215550000", user: false }\n  - give_points: { user: u, points: 1 }\n  - create_user: { as: v }\n  - look: { username: "{{u.username}}" }\n  - send: { to: "{{u.username}}" }\n  - inspect: { username: "{{u.username}}" }\n  - inspect: { phone: "+5215550000" }\n  - inspect: { only: social }\n',
     'refs.md',
   );
   const { base } = fakeApp();
@@ -173,6 +173,12 @@ test('cases.refs: a step naming no user gets the latest one, marked implied; use
   // A user's own detail names that user, not the latest one; passed as anything else, it does not.
   assert.deepEqual(of('look'), [{ params: { username: 'name_1', user_id: 'u_1' }, implied: ['user_id'] }]);
   assert.deepEqual(of('send'), [{ params: { to: 'name_1', user_id: 'u_2' }, implied: ['user_id'] }]);
+  // A read by a detail one user alone has is sent with no id: one of a user deleted since would win over it.
+  assert.deepEqual(of('inspect'), [
+    { params: { username: 'name_1' }, implied: undefined },
+    { params: { phone: '+5215550000' }, implied: undefined },
+    { params: { only: 'social', user_id: 'u_2' }, implied: ['user_id'] },
+  ]);
 });
 
 test('a wait accepts any of several targets', async () => {
@@ -3161,6 +3167,29 @@ test('app.type on a device waits for a field still inert as its screen slides in
   assert.equal(report.result, 'passed', report.steps[0]?.error);
   assert.equal(typedWhileInert, false);
   assert.ok(looks >= 4, `${looks} looks`);
+});
+
+test('app.type on a device goes on to a still, inert field that sits in a control: the agent presses that', async () => {
+  const c = parseCase('---\nid: otp\n---\nsteps:\n  - app.type: { text: "123456", target: "#otp-code-input", timeoutMs: 5000 }\n', 'otp.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: [] };
+  const frame = { x: 0, y: 90, w: 100, h: 40 };
+  const button = { i: 1, kind: 'button', enabled: true, depth: 0, frame };
+  const input = { i: 2, kind: 'input', testId: 'otp-code-input', enabled: true, hidden: 'inert', depth: 1, parent: 1, frame };
+  const screen = await device.screen();
+  (device as unknown as { screen: () => Promise<unknown> }).screen = async () => ({ ...screen, elements: [button, input] });
+  let typed = 0;
+  const call = device.server.call.bind(device.server);
+  device.server.call = (async (method: string, params: never) => (method === 'find' ? input : call(method, params))) as never;
+  (device as unknown as { type: () => Promise<unknown> }).type = async () => {
+    typed++;
+    return { typed: '123456' };
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.equal(typed, 1);
+  assert.ok(report.steps[0]!.ms < 3000, `${report.steps[0]!.ms} ms`);
 });
 
 test('app.type on a device fails once its wait runs out on a field that stayed inert and took no focus, naming it', async () => {

@@ -532,6 +532,22 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     return true;
   };
 
+  // A field no touch reaches (`pointerEvents: none`) inside a control that focuses it when pressed, as many code inputs
+  // are: a person touches the control where the field is.
+  const pressedThrough = async (field: Element): Promise<boolean> => {
+    const all = elements();
+    if (!backend.native || !all.some((e) => e.kind === 'button' && e.enabled && !e.hidden && insideOf(all, field, e.i))) return false;
+    await pressNative(centre(field), 50);
+    const same = (e: Element) => e.kind === 'input' && !!e.focused && (field.testId ? e.testId === field.testId : e.i === field.i);
+    for (let looks = 0; looks < FOCUS_LOOKS; looks++) {
+      if (elements().some(same)) return true;
+      await sleep(stillLookMs);
+    }
+    return false;
+  };
+
+  const nameOf = (e: Element) => (e.testId ? `#${e.testId}` : JSON.stringify(e.placeholder ?? e.accessibilityLabel ?? 'a field with no testID'));
+
   const shownText = () =>
     elements()
       .map((e) => `${e.text ?? ''}\u0000${e.value ?? ''}`)
@@ -544,6 +560,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       const found = find(params.target);
       if (found?.kind === 'input' && found.hidden === 'inert') {
         element = found;
+        if (!found.focused) tapped = await pressedThrough(found);
       } else {
         tapped = true;
         // A tap where the keyboard covers the field would press a key into the field focused now.
@@ -596,8 +613,17 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // A controlled input formats on every change, and keys faster than a commit race the formatter. A host commits
       // each key before it answers (the headless host types inside act()); a turn of the event loop lets a formatter
       // that defers to a timer run, as a frame would.
+      // With no field named, a screen still arriving takes the focus from the one before it halfway through the text.
+      const holder = params.target ? undefined : elements().find((e) => e.focused);
+      let typed = 0;
       for (const char of params.text) {
+        const now = holder && elements().find((e) => e.focused);
+        if (holder && now && (now.testId !== holder.testId || (now.tag !== undefined && holder.tag !== undefined && now.tag !== holder.tag)))
+          throw new Error(
+            `the focus moved from ${nameOf(holder)} to ${nameOf(now)} while typing: ${JSON.stringify(params.text.slice(0, typed))} went to the first and the rest was not typed. The screen was still changing: name the field, app.type: { target: ${JSON.stringify(now.testId ? `#${now.testId}` : 'the field')}, text: "…" }`,
+          );
         await backend.typeText(char, element);
+        typed += char.length;
         await sleep(backend.native ? 25 : 0);
       }
     }

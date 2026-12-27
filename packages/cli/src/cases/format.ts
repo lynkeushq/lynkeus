@@ -331,6 +331,19 @@ const random = (kind: string, scope: Scope): string | undefined => {
   return drawn;
 };
 
+/** Where a missing part is one level down (`p` holds `user.user_id`): what to write instead, or nothing. */
+const deeperAt = (scope: Scope, name: string, keys: string[]): string => {
+  const held = keys.length > 1 ? dig(scope[name], keys.slice(0, -1).join('.')) : scope[name];
+  const last = keys.at(-1)!;
+  if (!held || typeof held !== 'object' || Array.isArray(held)) return '';
+  const under = Object.entries(held).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, last));
+  if (under.length !== 1) return '';
+  const inside = under[0]![0];
+  return name === 'param' && keys.length === 2
+    ? ` (its ${inside} has one: pass the macro that part, \`${keys[0]}: <alias>.${inside}\`)`
+    : ` (its ${inside} has one: {{${[name, ...keys.slice(0, -1), inside, last].join('.')}}})`;
+};
+
 /**
  * Where a reference that came out empty ran out: the first part of its path that is null or missing, so `{{l.a.b.c}}`
  * says `l.a.b is null` (the step answered no `b` to read) rather than only that the whole is empty. A `false` or a `0`
@@ -344,7 +357,7 @@ const emptyAt = (scope: Scope, name: string, path: string): string => {
     if (at === undefined || at === null) {
       return at === null
         ? `: ${[name, ...keys.slice(0, i)].join('.')} is null in what the step answered`
-        : `: ${[name, ...keys.slice(0, i - 1)].join('.')} has no ${keys[i - 1]}`;
+        : `: ${[name, ...keys.slice(0, i - 1)].join('.')} has no ${keys[i - 1]}${i === keys.length ? deeperAt(scope, name, keys) : ''}`;
     }
   }
   return '';

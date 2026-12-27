@@ -1656,6 +1656,24 @@ export const expandSteps = (c: Pick<Case, 'setup' | 'steps' | 'teardown'>, confi
 };
 
 // Names a `{{name.path}}` reads that no step creates: Lynkeus's own.
+// Details no two users share, by the names backends give them.
+const OWN_DETAIL = /^(e-?mail|phone|phone_?number|user_?name|handle)$/i;
+
+// Looks at a field that stands still, 50 ms apart or more, before the control around it is pressed.
+const INERT_STILL_LOOKS = 6;
+
+/** Whether a field sits inside a control a touch reaches. */
+const pressableAround = async (d: Device, field: Element): Promise<boolean> => {
+  const all = (await d.screen().catch(() => undefined))?.elements ?? [];
+  const at = new Map(all.map((e) => [e.i, e]));
+  let holder = at.get(field.i);
+  while (holder?.parent !== undefined) {
+    holder = at.get(holder.parent);
+    if (holder?.kind === 'button' && holder.enabled && !holder.hidden) return true;
+  }
+  return false;
+};
+
 const BUILT_IN_REFS = new Set(['random', 'env', 'todo', 'param']);
 
 /**
@@ -2162,9 +2180,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
    * A step's params with `cases.refs` resolved: `user: u` becomes `user_id` of what `as: u` kept, and a step that names
    * no user gets the latest one, said in `implied` so the fixture server can tell it from one the step named.
    * `user: false` (or null) sends none. `written` is the step before its templates were filled: `username:
-   * "{{a.username}}"` names the user `as: a` kept, so that one is implied and not the latest.
+   * "{{a.username}}"` names the user `as: a` kept, so that one is implied and not the latest. A step that only `reads`
+   * and gives a detail that is one user's own says who it is about by itself: an id sent with it would win over it on
+   * the server, and answer for the user before, or for one deleted since.
    */
-  const withRefs = (params: Record<string, unknown>, written?: StepValue): { params: Record<string, unknown>; implied: string[] } => {
+  const withRefs = (params: Record<string, unknown>, written?: StepValue, reads = false): { params: Record<string, unknown>; implied: string[] } => {
     const out = { ...params };
     const implied: string[] = [];
     // `user: u` with no ref for `user` would reach the server as the text "u": one that ignores it acts on whoever it
@@ -2178,6 +2198,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           `${param}: ${alias} would be sent as the text "${alias}", not as the ${id} '${alias}' holds: add "refs": ${JSON.stringify({ ...config.refs, [param]: id })} to cases in the config, or write ${id}: "{{${alias}.${id}}}"`,
         );
     }
+    const itself = reads && Object.entries(params).some(([param, v]) => OWN_DETAIL.test(param) && (typeof v === 'string' || typeof v === 'number') && v !== '');
     for (const [param, field] of Object.entries(config.refs ?? {})) {
       const named = param in out;
       const alias = out[param];
@@ -2196,7 +2217,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
         out[field] = found;
       } else if (named && (alias === false || alias === null)) continue;
-      else if (!(field in out) && latest[field] !== undefined) {
+      else if (!itself && !(field in out) && latest[field] !== undefined) {
         out[field] = selected(written, field) ?? latest[field];
         implied.push(field);
       }
@@ -2214,7 +2235,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const given = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
     const as = typeof given.as === 'string' ? given.as : undefined;
     delete given.as;
-    const sent = withRefs(given, written);
+    const sent = withRefs(given, written, name === (config.inspect ?? 'inspect'));
     const answer = await options.fixtures.call(name, sent.params, c.id, sent.implied, warn);
     if (as) scope[as] = answer;
     for (const field of Object.values(config.refs ?? {})) if (answer[field] !== undefined) latest[field] = answer[field];
@@ -2235,7 +2256,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     );
     // `section` is the part of the answer the path reads: a server that works its answer out part by part
     // need only do that part. Asserts in a row on the same section read one answer.
-    const sent = withRefs({ ...rest, section: params.path.split('.')[0] }, written);
+    const sent = withRefs({ ...rest, section: params.path.split('.')[0] }, written, true);
     const ask = sent.params;
     const key = JSON.stringify(ask);
     const read = async (fresh: boolean) => {
@@ -3650,6 +3671,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const field = name === 'type' && params ? targetIn(params) : undefined;
         // A point is where the case asked to type, as with a press: there is no field to find there, so a wait for one
         // would run its whole timeout.
+        // Keys with no field named go to whichever has the focus: not while the screen a press asked for still arrives.
+        if (name === 'type' && !field && helloOf(d)?.native) await timed('settle', () => d.idle({ quietMs: 100, timeoutMs: 800 }).catch(() => undefined));
         if (field && !('x' in field))
           await timed('target', async () => {
             const waitMs = typeof params?.timeoutMs === 'number' ? params.timeoutMs : 5000;
@@ -3657,12 +3680,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             const native = !!helloOf(d)?.native;
             let seen: Element | null = null;
             let was: string | undefined;
+            let still = 0;
             for (;;) {
               seen = (await d.server.call('find', field).catch(() => null)) as Element | null;
               const at = seen ? JSON.stringify(seen.frame) : undefined;
               const held = fieldHeldBy(seen, { native, moving: was !== undefined && at !== was });
+              still = at !== undefined && at === was ? still + 1 : 0;
               was = at;
               if (!held) break;
+              // In a control that focuses it when pressed (a code input under its digits), once it stands still: the
+              // agent presses there, as a person does. The focus it may take by itself comes in the looks before.
+              if (native && still >= INERT_STILL_LOOKS && seen?.kind === 'input' && seen.hidden === 'inert' && (await pressableAround(d, seen))) break;
               if (Date.now() >= until) {
                 // Keys sent now would reach no field: a device types only into the focused one, and this one can
                 // neither be tapped nor holds the focus.

@@ -207,6 +207,10 @@
 
 ### Fixed
 
+- `inspect` and `assert` by a detail one user alone has (`username`, `email`, `phone`) also sent the id of the user before, which a fixture server may rank first: the answer was about another user. They send the detail alone now.
+- `app.type` with no target on a screen still changing split the text between two fields. It waits for the screen to settle first, and stops with both fields' names if the focus still moves.
+- `app.type` into a code field that takes no touch and lost its focus (after a wrong code) failed after 5 s. It presses the control around the field, as a person does.
+- A macro given an alias whose user is one level down says how to pass it (`as: p.user`) instead of only that it is empty.
 - `app.dump` numbered its step without the setup made ahead of the app's start, so one step had two numbers in a failed case's answer.
 - The map and `case coverage` missed routes in React Navigation's short form (`Detail: DetailScreen`, `{ DetailScreen }`) of an object-built navigator: they were unknown to `map show` and not counted.
 - `case run --on` refused `--ports`. It takes them now, one per job on each host target; without them free ones are still picked.

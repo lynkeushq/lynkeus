@@ -232,3 +232,12 @@ test('two case files under one id are named with both files; variants of one fil
     "case files share an id, so their results could not be told apart: money-link (cases/money-link.md, cases/debug/money-link-inverted.md). Give each its own id (the frontmatter's id, else the file name)",
   );
 });
+
+test('an empty reference one level down says where the part is, and how to pass it to a macro', () => {
+  const p = { ok: true, user: { user_id: 'u_1' } };
+  assert.throws(() => interpolate('{{p.user_id}}', { p }), /p has no user_id \(its user has one: \{\{p\.user\.user_id\}\}\)/);
+  assert.throws(
+    () => interpolate('{{param.as.user_id}}', { param: { as: p } }),
+    /param\.as has no user_id \(its user has one: pass the macro that part, `as: <alias>\.user`\)/,
+  );
+});
