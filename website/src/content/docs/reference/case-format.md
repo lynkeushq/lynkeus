@@ -446,7 +446,7 @@ The step waits for the screen it lands on: the innermost `screen` in the params,
 
 ### `app.back`
 
-Pops the current route. It takes no value.
+Closes an open drawer, menu, sheet or modal first; with none open, pops the current route. A sheet closes by a tap beside it, so one that a tap beside does not close stays, and the route pops. It takes no value.
 
 ```yaml
 - app.back

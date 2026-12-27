@@ -207,6 +207,9 @@
 
 ### Fixed
 
+- On FastSim, a case with evidence could fail where it passes without: on a screen where something always moves (a ticking balance), the wait for each step's picture spent seconds of the app's clock, and a toast was gone before the step that looks for it. A wait for a target and the `app.see` steps right after an action now run before that action's picture, and share it.
+- `headless init` left an app's own jest config without Lynkeus's packages in `transformIgnorePatterns`, and the first headless run failed until `headless doctor --fix`. It adds them itself.
+- `app.back` and `back` with a sheet or a modal open went back on the screen under it and left it open. They close it first, by a tap beside it, as they already closed a drawer.
 - A route wait that ran out after a press that only turned an intro or a carousel to its next card said the press did nothing. It says what the screen shows now, and to press until the last card.
 - `app.type` and `type` into a field covered by the keyboard another field left up, or by a footer that rides on it, no longer wait 3 seconds for it to clear first: typing closes the keyboard itself.
 - `crawl` started while the app was still launching found a splash with nothing to press and ended at once with `0 presses on 0 screens`. It waits up to 10 seconds for a first screen with a control, and an answer with no press names the screen it stood on.

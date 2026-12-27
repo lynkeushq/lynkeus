@@ -956,3 +956,44 @@ describe('typing into a field another one keeps the focus from', () => {
     expect(typed).toEqual(['x']);
   });
 });
+
+describe('going back with something open over the screen', () => {
+  const backdrop = element({ i: 5, testId: 'backdrop', parent: 4, frame: { x: 0, y: 0, w: 390, h: 844 } });
+  const content = element({ i: 6, testId: 'confirm', parent: 4, frame: { x: 0, y: 600, w: 390, h: 60 } });
+  const layer = element({ i: 4, kind: 'view', frame: { x: 0, y: 0, w: 390, h: 844 } });
+  const back = async (elements: Element[], closes: boolean) => {
+    let open = true;
+    const presses: string[] = [];
+    const goBack = jest.fn();
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers({ ...noNavigation, canGoBack: () => true, goBack } as never, {
+      ...backend,
+      snapshot: () => (open ? { elements, presenting: { i: 4, modal: false } } : { elements: [] }),
+      press: async (e) => {
+        presses.push(e.testId ?? '');
+        if (closes) open = false;
+      },
+    });
+    const result = await dispatch(handlers, 'back', {});
+    return { result, presses, wentBack: goBack.mock.calls.length };
+  };
+
+  it('closes the sheet and leaves the screen under it where it is', async () => {
+    const { result, presses, wentBack } = await back([layer, backdrop, content], true);
+    expect(presses).toEqual(['backdrop']);
+    expect(wentBack).toBe(0);
+    expect(result).toMatchObject({ closed: 'sheet' });
+  });
+
+  it('goes back when a tap beside the sheet does not close it', async () => {
+    const { presses, wentBack } = await back([layer, backdrop, content], false);
+    expect(presses).toEqual(['backdrop']);
+    expect(wentBack).toBe(1);
+  });
+
+  it('presses no large control that wraps the content: it is not what closes the sheet', async () => {
+    const { presses, wentBack } = await back([layer, backdrop, { ...content, parent: 5 }], true);
+    expect(presses).toEqual([]);
+    expect(wentBack).toBe(1);
+  });
+});

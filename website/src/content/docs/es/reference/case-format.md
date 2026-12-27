@@ -426,7 +426,7 @@ También se puede nombrar la pantalla anidada a mano, con `params: { screen: Pro
 
 ### `app.back`
 
-Vuelve a la pantalla anterior. No lleva valor.
+Cierra lo que esté abierto encima (un menú, un panel, un modal) y, si no hay nada, vuelve a la pantalla anterior. Un panel se cierra tocando al costado: si con eso no se cierra, queda abierto y se vuelve atrás la pantalla. No lleva valor.
 
 ### `app.call`
 

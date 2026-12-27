@@ -282,6 +282,12 @@ export type CaseReport = {
   onHeld?: string[];
 };
 
+/** `app.wait: 500`, or with only `ms`: time to let pass, not something to look for. */
+const isPause = (value: unknown): boolean =>
+  typeof value === 'number' ||
+  (typeof value === 'string' && /^\d+$/.test(value.trim())) ||
+  (!!value && typeof value === 'object' && Object.keys(value).every((k) => k === 'ms'));
+
 export type Dump = { step: number; of: number; screen: string; requests?: string[] };
 
 /** Where a case keeps what it can show of itself: a frame per step, a film. Each is taken only where the host can. */
@@ -4954,7 +4960,18 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   const todo = options.setupOnly ? c.setup : [...setupLeft, ...c.steps];
   const setupLength = options.setupOnly ? c.setup.length : setupLeft.length;
   const looksFirst = !!evidence?.onChange && !!evidence.stillMs;
-  let held: { report: StepReport; n: number; at: number | undefined; t0: number; looks: StepReport[]; before?: Before } | undefined;
+  // On a host with its own clock, the wait for a still picture passes on the app's: seconds of it on a screen where
+  // something always moves (a ticking balance), and a toast is gone before the step that looks for it. What looks
+  // right after a step runs before that step's picture there too, one wait for a target included. A second wait takes
+  // the picture first: it may be for the screen after this one, which would be in no frame.
+  const looksNext = async (next: Step | undefined): Promise<boolean> => {
+    if (next?.verb !== 'app.see' && next?.verb !== 'app.wait') return false;
+    if (looksFirst) return next.verb === 'app.see';
+    if (!evidence?.screenshots || evidence.stillMs || (next.verb === 'app.wait' && isPause(next.value))) return false;
+    const d = await device().catch(() => undefined);
+    return !!d && !!helloOf(d)?.commands?.includes('clock') && (await offers('still'));
+  };
+  let held: { report: StepReport; n: number; at: number | undefined; t0: number; looks: StepReport[]; next: number; before?: Before } | undefined;
   const flush = async () => {
     if (!held) return;
     const h = held;
@@ -4974,7 +4991,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   const missingCall = todo.length && !failed && !setupFailed ? await callsMissing() : undefined;
   for (const [index, step] of todo.entries()) {
-    if (!(held && step.verb === 'app.see')) await flush();
+    if (!(held && (step.verb === 'app.see' || (step.verb === 'app.wait' && index === held.next)))) await flush();
     stepAt = index;
     const text = label(step);
     if (unsupported || setupFailed || (failed && !options.continue) || options.signal?.aborted) {
@@ -5090,10 +5107,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       log(`  ${outcome === 'skipped' ? '⏭️' : '✅'} ${text}  (${Date.now() - t0}ms${phaseNote(done)})`);
       ended(done.status);
       if ((keeping || capturing) && outcome !== 'skipped' && (step.verb.startsWith('app.') || config.macros?.[step.verb])) {
-        if (held && step.verb === 'app.see') {
+        if (held) {
           held.looks.push(done);
           if (evidence?.screenshots) framed.add(done);
-        } else if (looksFirst && todo[index + 1]?.verb === 'app.see') held = { report: done, n: steps.length, at, t0, looks: [], before: commitBefore };
+        } else if (await looksNext(todo[index + 1])) held = { report: done, n: steps.length, at, t0, looks: [], next: index + 1, before: commitBefore };
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {

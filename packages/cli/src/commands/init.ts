@@ -8,6 +8,7 @@ import { parseDocument } from 'yaml';
 import { ensureLynkeusIgnore, ensureToken, packageName, readToken } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { exactCase, exportOf, findAppComponent } from './appEntry.js';
+import { openJest } from './doctor.js';
 
 const APP_CANDIDATES = ['App.tsx', 'App.jsx', 'App.js', 'app/App.tsx', 'src/App.tsx', 'src/App.jsx', 'src/App.js'];
 const INDEX_CANDIDATES = ['index.js', 'index.tsx', 'index.ts'];
@@ -366,6 +367,8 @@ export const init = (root: string, opts: InitOptions): string[] => {
   if (opts.auto) notes.push(...mountAgent(root));
   // `headless start` refuses to run without one, and an app tested only headless never runs `lynkeus init`.
   else if (ensureToken(root).made) notes.push('made a token for this project in .lynkeus/token; the CLI and the MCP server read it', ...WHAT_TO_COMMIT);
+  const opened = openJest(root);
+  if (opened) notes.push(`jest: added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${opened}, or its packages reach jest untransformed`);
   notes.push(
     "jest: when the app has no jest configuration, `headless start` passes the preset it needs (jest-expo for Expo, React Native's otherwise) and the packages to transpile; an app that sets its own lets 'lynkeus-[^/]+' through, next to react-native",
   );

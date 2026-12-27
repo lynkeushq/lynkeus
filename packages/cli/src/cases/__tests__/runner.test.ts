@@ -1594,6 +1594,44 @@ test('with frames on change and a still wait, the looks after a step run before 
   }
 });
 
+test('on a host with its own clock, a wait and the looks after a step run before its picture; a pause and a second wait do not', async () => {
+  const order = async (steps: string[], commands = ['screenshot', 'still', 'clock']) => {
+    const c = parseCase(`---\nid: toast\n---\nsteps:\n${steps.map((s) => `  - ${s}\n`).join('')}`, 'toast.md');
+    const { base } = fakeApp();
+    const device = await base.device();
+    (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands };
+    const seen: string[] = [];
+    (device as unknown as { command: unknown }).command = async (name: string, params: Record<string, unknown>) => {
+      if (name === 'screenshot') {
+        seen.push('picture');
+        fs.writeFileSync(String(params.path), 'frame');
+        return { path: params.path };
+      }
+      return name === 'still' ? { still: true } : {};
+    };
+    const report = await runCase(c, {
+      base,
+      config,
+      fixtures,
+      onStep: (p) => {
+        if (p.status) seen.push(p.step.split(' ')[0]!);
+      },
+      evidence: { dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-toast-')), screenshots: true, frames: 'png' },
+    });
+    assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+    assert.ok(
+      report.steps.every((s) => s.screenshot),
+      'every step has a picture',
+    );
+    return seen.join(' ');
+  };
+  const [press, wait, see] = ['app.press: "#refresh"', 'app.wait: { text: "25 points" }', 'app.see: { text: "25 points" }'] as const;
+  assert.equal(await order([press, wait, see]), 'app.press app.wait app.see picture');
+  assert.equal(await order([press, 'app.wait: 10', see]), 'app.press picture app.wait app.see picture');
+  assert.equal(await order([press, wait, wait]), 'app.press app.wait picture app.wait picture');
+  assert.match(await order([press, wait, see], ['screenshot']), /^app\.press picture /);
+});
+
 test('a film made on another machine comes over a piece at a time, and a short one is left out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-film-'));
   const film = Buffer.from('a film the host kept where the driver cannot read it');

@@ -2,7 +2,7 @@ import { Linking } from 'react-native';
 
 import { openNotification } from './notifications';
 
-import { type Backend, centre } from './backend';
+import { type Backend, type Snapshot, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
 import { lastSheet, openedSince, sheetSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
@@ -112,6 +112,24 @@ const pickWithin = (elements: Element[], { within, ...target }: Target & { withi
 };
 
 /**
+ * What closes the open sheet or modal when a person taps beside it: a large control of that layer, drawn before the
+ * layer's content and with nothing of its own inside (one that wraps the content does something else).
+ */
+const backdropOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>, window: { w: number; h: number }): Element | undefined => {
+  if (!presenting) return undefined;
+  const shown = elements.filter((e) => !e.hidden && insideOf(elements, e, presenting.i));
+  return shown.find(
+    (e) =>
+      e.kind === 'button' &&
+      e.enabled &&
+      !e.covered &&
+      e.frame.w * e.frame.h >= window.w * window.h * BACKDROP_SHARE &&
+      shown.some((other) => other.i > e.i) &&
+      !shown.some((other) => insideOf(elements, other, e.i)),
+  );
+};
+
+/**
  * Best match for a target. Reachable elements win; a covered one is returned
  * only when nothing reachable matches: an input under the pressable box that
  * focuses it is still on screen, and a tap at its centre reaches the box, as a
@@ -161,6 +179,10 @@ const actsOn = (element: Element): boolean => element.kind !== 'text' && element
 class LeftScreen extends Error {}
 
 const FOCUS_LOOKS = 12;
+// A sheet slides out after the press on its backdrop: how many looks it gets to be gone.
+const CLOSING_LOOKS = 40;
+// How much of the window a control behind a sheet's content takes to be its backdrop.
+const BACKDROP_SHARE = 0.4;
 
 type Point = { x: number; y: number; element?: Element };
 
@@ -893,6 +915,16 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         await sleep(50);
         if (!elements().some((e) => e.enabled && e.hidden !== 'a11y' && CLOSES.test((e.accessibilityLabel ?? e.text ?? '').trim())))
           return { route: navigation.currentRoute()?.name, closed: (closer.accessibilityLabel ?? closer.text)! };
+      }
+      // An open sheet or modal closes before the screen under it goes anywhere, as it does for a person.
+      const shot = backend.snapshot();
+      const backdrop = backdropOf(shot, backend.window());
+      if (backdrop) {
+        await backend.press(backdrop, 50);
+        for (let looks = 0; looks < CLOSING_LOOKS; looks++) {
+          await sleep(stillLookMs);
+          if (!backend.snapshot().presenting) return { route: navigation.currentRoute()?.name, closed: shot.presenting?.modal ? 'modal' : 'sheet' };
+        }
       }
       if (!navigation.canGoBack()) throw new Error('Nothing to go back to');
       navigation.goBack();

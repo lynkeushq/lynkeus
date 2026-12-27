@@ -412,7 +412,7 @@ export const driveCommands = [
   define({
     name: 'back',
     group: 'drive',
-    summary: 'Back, as a person goes back: an open drawer or menu closes first, else the current route pops',
+    summary: 'Back, as a person goes back: an open drawer, menu or sheet closes first, else the current route pops',
     needs: 'app',
     mcp: 'core',
     run: async (ctx) => {

@@ -35,6 +35,18 @@ test('init writes an entry that runs the app’s own entry and takes the compone
   assert.ok(again.some((n) => n.includes('left as is')));
 });
 
+test('headless init lets its packages through in a jest config that lists what to transform, once', () => {
+  const root = tmpApp();
+  const file = path.join(root, 'jest.config.js');
+  fs.writeFileSync(file, "module.exports = { transformIgnorePatterns: ['node_modules/(?!(react-native|expo)/)'] };\n");
+  const run = () => init(root, { entry: 'qa/headless.tsx', apiEnv: 'API_URL', auto: false, force: false });
+  assert.ok(run().some((n) => /^jest: added 'lynkeus-.* in jest\.config\.js/.test(n)));
+  const opened = "module.exports = { transformIgnorePatterns: ['node_modules/(?!lynkeus-[^/]+/|(react-native|expo)/)'] };\n";
+  assert.equal(fs.readFileSync(file, 'utf8'), opened);
+  assert.ok(!run().some((n) => n.startsWith('jest: added')));
+  assert.equal(fs.readFileSync(file, 'utf8'), opened);
+});
+
 test('headless init makes the token headless start needs, once', () => {
   const root = tmpApp();
   const env = process.env.LYNKEUS_TOKEN;
