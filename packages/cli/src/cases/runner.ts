@@ -3716,12 +3716,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           const requests = made.slice(-DUMP_REQUESTS).map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`);
           const listing = describeScreen(screen, { limit: 120, frames: params?.points === true });
           dumps.push({
-            step: stepAt + 1,
-            of: todo.length,
+            // Counted as the report counts them: a setup made ahead (`prepared`) is in it.
+            step: firstRun + stepAt + 1,
+            of: firstRun + todo.length,
             screen: listing,
             ...(requests.length ? { requests: made.length > DUMP_REQUESTS ? [`… ${made.length - DUMP_REQUESTS} earlier`, ...requests] : requests } : {}),
           });
-          log(`  📋 app.dump at step ${stepAt + 1}:\n${listing.replace(/^/gm, '      ')}`);
+          log(`  📋 app.dump at step ${firstRun + stepAt + 1}:\n${listing.replace(/^/gm, '      ')}`);
         });
         return undefined;
       }

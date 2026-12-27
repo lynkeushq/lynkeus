@@ -9,7 +9,7 @@ Real blockers, and only these, after the way in was tried:
 Not blockers:
 - Test data, a missing fixture, a flag, a campaign or promotion, a country, a balance, a status: build it (the `data` section).
 - No known way: `map_plan` from a walked screen, then `crawl` from the nearest one.
-- react-native-image-picker on headless or FastSim: `app.gallery` answers each pick.
+- react-native-image-picker on headless or FastSim: `app.gallery: { uri: <file> }` answers each pick.
 - A screen opened only by a push or a link: `app.notification`, `app.deeplink`, then walk on from it.
 - The screen after a blocker: mock the blocker's answer and continue.
 - A backend error: report it, mock past it.

@@ -3574,6 +3574,10 @@ test('app.dump prints the screen and the requests since the last dump, and the c
       [3, 4],
     ],
   );
+  // After a setup made ahead, a dump has the number its step has in the report.
+  const ahead = { scope: new Map(), latest: {}, ran: [], steps: [{ step: 'user', status: 'passed' as const, ms: 1 }] } as unknown as Prepared;
+  const later = await runCase(c, { base: fakeApp().base, config, fixtures, prepared: ahead });
+  assert.deepEqual([later.dumps![0]!.step, later.dumps![0]!.of, later.steps[later.dumps![0]!.step - 1]!.step], [2, 5, 'app.dump']);
   assert.match(report.dumps![0]!.screen, /^Profile\.Main\n.*#refresh[\s\S]*"Hello"/);
   assert.deepEqual(report.dumps![0]!.requests, ['200 GET http://x/api/points']);
   assert.match(report.dumps![1]!.screen, /"25 points" @50,60/);

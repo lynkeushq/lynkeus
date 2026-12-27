@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- `app.dump` numbered its step without the setup made ahead of the app's start, so one step had two numbers in a failed case's answer.
 - The map and `case coverage` missed routes in React Navigation's short form (`Detail: DetailScreen`, `{ DetailScreen }`) of an object-built navigator: they were unknown to `map show` and not counted.
 - `case run --on` refused `--ports`. It takes them now, one per job on each host target; without them free ones are still picked.
 - A failed case blamed a wait of an optional press that was skipped (`the last command that failed was waitFor…`), and `status` named the driver's usual port while the app attached was on another.
