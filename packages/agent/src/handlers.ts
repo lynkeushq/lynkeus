@@ -113,17 +113,24 @@ const pickWithin = (elements: Element[], { within, ...target }: Target & { withi
 
 /**
  * What closes the open sheet or modal when a person taps beside it: a large control of that layer, drawn before the
- * layer's content and with nothing of its own inside (one that wraps the content does something else).
+ * layer's content and with nothing of its own inside (one that wraps the content does something else). A sheet may
+ * also leave it only the strip above its card: across the window from its top, wordless, with everything else below.
  */
 const backdropOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>, window: { w: number; h: number }): Element | undefined => {
   if (!presenting) return undefined;
   const shown = elements.filter((e) => !e.hidden && insideOf(elements, e, presenting.i));
+  const above = (e: Element) =>
+    !e.text &&
+    e.frame.y <= 1 &&
+    e.frame.w >= window.w * 0.95 &&
+    e.frame.h >= STRIP_HEIGHT &&
+    shown.every((other) => other === e || other.frame.y >= e.frame.y + e.frame.h - STRIP_OVERLAP);
   return shown.find(
     (e) =>
       e.kind === 'button' &&
       e.enabled &&
       !e.covered &&
-      e.frame.w * e.frame.h >= window.w * window.h * BACKDROP_SHARE &&
+      (e.frame.w * e.frame.h >= window.w * window.h * BACKDROP_SHARE || above(e)) &&
       shown.some((other) => other.i > e.i) &&
       !shown.some((other) => insideOf(elements, other, e.i)),
   );
@@ -183,6 +190,9 @@ const FOCUS_LOOKS = 12;
 const CLOSING_LOOKS = 40;
 // How much of the window a control behind a sheet's content takes to be its backdrop.
 const BACKDROP_SHARE = 0.4;
+// The strip a tall sheet leaves above its card: tall enough to be touched, and the card's rounded top may lap over it.
+const STRIP_HEIGHT = 24;
+const STRIP_OVERLAP = 32;
 
 type Point = { x: number; y: number; element?: Element };
 

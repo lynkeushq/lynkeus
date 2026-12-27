@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- `app.back` with a tall sheet open went back on the screen under it: it now closes the sheet by the strip left above its card too.
 - `testId: "#save"` in a step is read as `testId: save`: with the `#` of a target it matched nothing.
 - A headless host whose app throws as it loads (a package built on Nitro with no mock) stayed alive, and the run waited `--host-timeout` (10 minutes) to say only that no app came. The host exits, and the run ends at once with the error, its cause and the fix.
 - A wait whose target came just after it ended was reported as "never in the tree" and put down to a failed request. It says the target is on screen now and that the wait needs a longer `timeoutMs`.

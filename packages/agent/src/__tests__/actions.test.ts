@@ -1025,6 +1025,19 @@ describe('going back with something open over the screen', () => {
     expect(result).toMatchObject({ closed: 'sheet' });
   });
 
+  it('closes a tall sheet by the strip it leaves above its card', async () => {
+    const strip = { ...backdrop, frame: { x: 0, y: 0, w: 390, h: 180 } };
+    const { presses, wentBack } = await back([layer, strip, { ...content, frame: { x: 0, y: 170, w: 390, h: 600 } }], true);
+    expect(presses).toEqual(['backdrop']);
+    expect(wentBack).toBe(0);
+  });
+
+  it('presses no wide control that says something, or that stands beside other content', async () => {
+    const strip = { ...backdrop, frame: { x: 0, y: 0, w: 390, h: 180 } };
+    expect((await back([layer, { ...strip, text: 'Delete account' }, { ...content, frame: { x: 0, y: 190, w: 390, h: 60 } }], true)).presses).toEqual([]);
+    expect((await back([layer, strip, { ...content, frame: { x: 0, y: 20, w: 390, h: 60 } }], true)).presses).toEqual([]);
+  });
+
   it('goes back when a tap beside the sheet does not close it', async () => {
     const { presses, wentBack } = await back([layer, backdrop, content], false);
     expect(presses).toEqual(['backdrop']);
