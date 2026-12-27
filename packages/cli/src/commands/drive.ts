@@ -95,7 +95,7 @@ const look = (device: Device, ms: number) => device.idle({ quietMs: ms, timeoutM
  * A control still under what covers it (a screen sliding in, the app coming back from a reset) takes no tap: a press
  * is lost and typing finds no focused input. Waited for as a case's steps wait: there, then not covered.
  */
-export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000): Promise<Element | null | undefined> => {
+export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000, typing = false): Promise<Element | null | undefined> => {
   // A point is pressed where it is, whatever covers it: the agent never lists one, so a wait would only run out.
   if ('x' in target) return undefined;
   const deadline = Date.now() + timeoutMs;
@@ -104,7 +104,10 @@ export const untilUncovered = async (device: Device, target: Target, timeoutMs =
   // the app did not draw stays until someone answers it, and the press then says so.
   const stuck = async (e: Element) => {
     const screen = await device.screen();
-    return !!screen.system || (e.kind !== 'input' && screen.elements.some((x) => x.focused));
+    // Typing into the next field of a form: what covers it is the keyboard the last one left up, or a footer that rides
+    // on it. The agent closes the keyboard and waits for the field itself, so a wait here would only run out.
+    if (e.kind === 'input') return !!screen.system || (typing && screen.elements.some((x) => x.focused && x.i !== e.i));
+    return !!screen.system || screen.elements.some((x) => x.focused);
   };
   let found = await find();
   if (!found) {
@@ -360,7 +363,7 @@ export const driveCommands = [
     run: async (ctx) => {
       const device = await ctx.device();
       const target = ctx.args[1] ? scopedTarget(ctx.args[1], ctx.flags) : undefined;
-      if (target) await untilUncovered(device, target);
+      if (target) await untilUncovered(device, target, undefined, true);
       return {
         json: await device.type({ text: ctx.args[0]!, target, paste: !!ctx.flags.paste, clear: !!ctx.flags.clear, submit: !!ctx.flags.submit }),
       };

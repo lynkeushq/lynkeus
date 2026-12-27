@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- `app.type` and `type` into a field covered by the keyboard another field left up, or by a footer that rides on it, no longer wait 3 seconds for it to clear first: typing closes the keyboard itself.
 - `crawl` started while the app was still launching found a splash with nothing to press and ended at once with `0 presses on 0 screens`. It waits up to 10 seconds for a first screen with a control, and an answer with no press names the screen it stood on.
 - A headless host of a run with several targets or jobs that did not start said only `● Test suite failed to run`. It now says what the suite threw, or what `headless start` made of it.
 - `case run` with a case named more than once, or together with its folder, counted it once per mention though it ran once.
