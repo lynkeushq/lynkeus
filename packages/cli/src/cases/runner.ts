@@ -1915,6 +1915,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   // Read off the trace since the action before the wait, so a check costs no look at the screen: once at the next step,
   // and once more before the next action (or at the case's end).
   let waitedRoute: { route: string; at: number; since?: number; checked: boolean } | undefined;
+  // The route the last wait passed on when the app had already left it: a check of it then says so.
+  let routeLeft: string | undefined;
   // With routes asked for, where the trace stood as each step first acted, by its place among the steps run: the
   // screens reached before the next one acted are where that step left the app. Read off marks the steps take anyway.
   const actedAt: (number | undefined)[] = [];
@@ -2377,7 +2379,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const screen = await d.screen();
     onRoute(screen.route);
     const elements = presented(screen);
-    if (typeof params.route === 'string' && screen.route !== params.route) return `on ${screen.route ?? 'no route'}, not ${params.route}`;
+    if (typeof params.route === 'string' && screen.route !== params.route)
+      return `on ${screen.route ?? 'no route'}, not ${params.route}${
+        routeLeft === params.route
+          ? ': the app went to it and left again, which is what the app.wait before saw; look at what sent it back (a request that failed, a guard)'
+          : ''
+      }`;
     if ('layer' in params) {
       const open = screen.presenting;
       const wanted = params.layer;
@@ -3502,6 +3509,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           );
     if (!shown?.route || [shown.route, ...(shown.path ?? [])].includes(visit.route)) return;
     waitedRoute = undefined;
+    routeLeft = visit.route;
     warn(
       `app.wait ${visit.route} passed on a visit: ${Date.now() - visit.at} ms later the app was on ${shown.route}, where the steps after the wait ran; \`app.see "route: ${visit.route}"\` after them checks the screen stays`,
     );
@@ -3624,6 +3632,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       else if (acting || !waitedRoute.checked) await routeStayed(d);
       if (acting) waitedRoute = undefined;
     }
+    if (!LOOKING.has(name)) routeLeft = undefined;
     switch (name) {
       case 'press': {
         await interrupted(value);

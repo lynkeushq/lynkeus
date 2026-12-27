@@ -4017,6 +4017,17 @@ test('a route wait that passed on a screen the app then left says so, once', asy
   assert.match(said[0]!, /the app was on Home\.Main, where the steps after the wait ran; `app\.see "route: Card\.Main"`/);
 });
 
+test('a check of a screen the app went to and left again says it was there', async () => {
+  const c = parseCase(
+    '---\nid: left\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Main\n  - app.see: { route: Card.Main, timeoutMs: 50 }\n',
+    'left.md',
+  );
+  const { base } = fakeApp();
+  tracing(await base.device(), ['Card.Main', 'Home.Main']);
+  const report = await runCase(c, { base, config, fixtures });
+  assert.match(report.steps[2]!.error ?? '', /^on Profile\.Main, not Card\.Main: the app went to it and left again/);
+});
+
 test('a route wait on a screen that stays, or followed by a wait for the next screen, says nothing', async () => {
   const stays = parseCase('---\nid: stays\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: Card.Main\n  - app.see: { text: "25 points" }\n', 'stays.md');
   const first = fakeApp();
