@@ -3195,7 +3195,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const screen = await d.screen();
       // A field holding the words (a search box with what was typed) matches by its value, and has no text to press
       // by: the element pressed is the first that says them, a result row below that field.
-      const found = (await containing(screen, target)).find((e) => (!e.hidden || e.hidden === 'inert') && !!(e.text ?? e.accessibilityLabel));
+      const saying = (await containing(screen, target)).filter((e) => (!e.hidden || e.hidden === 'inert') && !!(e.text ?? e.accessibilityLabel));
+      // A scroll view made accessible reads all it holds as one text, and takes no press: what says the words inside it does.
+      const parents = new Map(screen.elements.map((e) => [e.i, e.parent]));
+      const holds = (outer: Element, inner: Element) => {
+        for (let up = parents.get(inner.i); up !== undefined; up = parents.get(up)) if (up === outer.i) return true;
+        return false;
+      };
+      const found = saying.find((e) => (e.kind !== 'scroll' && e.kind !== 'view') || !saying.some((other) => other !== e && holds(e, other)));
       const whole = found && (found.text ?? found.accessibilityLabel);
       if (found && whole) {
         const twins = (await containing(screen, { ...target, text: whole, nth: undefined })).filter((e) => (e.text ?? e.accessibilityLabel) === whole);

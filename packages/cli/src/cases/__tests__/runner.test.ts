@@ -3712,6 +3712,29 @@ test('app.see refuses before the run an order it cannot check', () => {
   assert.equal(problem('{ testId: a, above: "#b" }'), undefined);
 });
 
+test('a press on part of a text takes the row, not the accessible scroll view that reads every row as one text', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  const frame = { x: 0, y: 0, w: 390, h: 60 };
+  const elements = [
+    { i: 0, kind: 'scroll', testId: 'sheet', accessibilityLabel: 'Choose a walletMy wallet | BASE0x1f', frame, enabled: true, depth: 0 },
+    { i: 1, kind: 'text', text: 'Choose a wallet', parent: 0, frame, enabled: true, depth: 1 },
+    { i: 2, kind: 'button', accessibilityLabel: 'My wallet | BASE0x1f', parent: 0, frame, enabled: true, depth: 1 },
+  ];
+  const real = device.screen.bind(device);
+  (device as unknown as { screen: unknown }).screen = async () => ({ ...(await real()), elements });
+  const pressed: unknown[] = [];
+  (device as unknown as { press: unknown }).press = async (target: unknown) => {
+    pressed.push(target);
+    return {};
+  };
+  const c = parseCase('---\nid: row\n---\nsteps:\n  - app.press: { target: "My wallet | BASE", contains: true }\n', 'row.md');
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'passed', report.steps[0]?.error);
+  assert.match(JSON.stringify(pressed), /"My wallet \| BASE0x1f"/);
+  assert.doesNotMatch(JSON.stringify(pressed), /Choose a wallet/);
+});
+
 test('app.see with a testId and a text wants its whole text; contains: true takes part of it', async () => {
   const error = { i: 0, kind: 'text', testId: 'email-error', text: 'Enter your email', enabled: true, depth: 0, frame: { x: 0, y: 50, w: 200, h: 20 } };
   const screen = { route: 'SignIn', path: ['SignIn'], commit: 1, busy: false, window: { w: 390, h: 844 }, costMs: 1, elements: [error] };

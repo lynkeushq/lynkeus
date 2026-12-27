@@ -207,6 +207,7 @@
 
 ### Fixed
 
+- `app.press: { text, contains: true }` inside a bottom sheet could press the sheet's scroll view, which reads all its rows as one text, and nothing happened. It presses the row.
 - On FastSim, a case with evidence could fail where it passes without: on a screen where something always moves (a ticking balance), the wait for each step's picture spent seconds of the app's clock, and a toast was gone before the step that looks for it. A wait for a target and the `app.see` steps right after an action now run before that action's picture, and share it.
 - `headless init` left an app's own jest config without Lynkeus's packages in `transformIgnorePatterns`, and the first headless run failed until `headless doctor --fix`. It adds them itself.
 - `app.back` and `back` with a sheet or a modal open went back on the screen under it and left it open. They close it first, by a tap beside it, as they already closed a drawer.
