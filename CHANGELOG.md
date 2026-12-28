@@ -37,6 +37,7 @@
 - `app.call: { command: webview, params: { action: message, data } }` hands the app a message as its WebView's page would post it, and `{ action: navigate, url }` an address the page goes to, on FastSim and devices as on headless: what follows a payment or sign-in page no longer needs the page.
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
 - Runs at the same time on one machine share its cores: a case on a host of its own waits for a place, one per core over all of them. Seven agents each running their own cases used to start some 30 hosts on 10 cores, and fixtures and waits timed out.
+- A fixture the server refuses says what it was asked with, marking the params `cases.refs` added.
 - `status` says, with FastSim installed, how many jobs this machine takes and that the bundle is a release one (`__DEV__` false), before a run rather than after it.
 - `app.back` right after the app opened an in-app browser warns that it went back in the app: FastSim draws no browser.
 - A press that moved a form to its next question is no longer said to have changed no screen.

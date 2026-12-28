@@ -128,6 +128,12 @@ const isForAnother = (line: string, request: string): boolean => {
 /** A fixture that failed without saying why. */
 class Blank extends Error {}
 
+/** What the server was sent, for its refusal: a param Lynkeus filled in (the latest user) is not in the step to be read. */
+const askedWith = (params: Record<string, unknown>, implied: string[]): string => {
+  const said = Object.entries(params).map(([k, v]) => `${k} ${JSON.stringify(v)}${implied.includes(k) ? ' (the latest, added by cases.refs)' : ''}`);
+  const text = said.join(', ');
+  return said.length ? ` (asked with ${text.length > 300 ? `${text.slice(0, 299)}…` : text})` : '';
+};
 export class Fixtures {
   #config: FixturesConfig;
   #root: string;
@@ -243,7 +249,7 @@ export class Fixtures {
     if (answer.ok === false) {
       const why = String(answer.error ?? answer.message ?? '').trim();
       if (!why || why.endsWith(':')) throw new Blank(`${command}: ${why || 'ok=false, with no error'}`);
-      throw new Error(`${command}: ${why}`);
+      throw new Error(`${command}: ${why}${askedWith(params, implied)}`);
     }
     return answer;
   }

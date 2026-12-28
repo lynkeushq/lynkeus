@@ -61,6 +61,17 @@ const serverOf = (body: string): Fixtures => {
   return new Fixtures({ command: 'exec node server.mjs', timeoutMs: 1500 }, dir);
 };
 
+test('a refused fixture says what it was sent, with the params the step did not name', async () => {
+  const fixtures = serverOf(
+    "for await (const line of readline.createInterface({ input: process.stdin })) say({ ok: false, error: 'Insufficient balance' });\n",
+  );
+  await assert.rejects(
+    fixtures.call('deposit', { amount: 100, user_id: 'u-1' }, 'c', ['user_id']),
+    /^Error: deposit: Insufficient balance \(asked with amount 100, user_id "u-1" \(the latest, added by cases\.refs\)\)$/,
+  );
+  fixtures.close();
+});
+
 test("a fixture's late answer is never taken for the next one's", async () => {
   const fixtures = serverOf(
     "for await (const line of readline.createInterface({ input: process.stdin })) { const { command } = JSON.parse(line); if (command === 'slow') setTimeout(() => say({ ok: true, of: command }), 1700); else setTimeout(() => say({ ok: true, of: command }), 400); }",
