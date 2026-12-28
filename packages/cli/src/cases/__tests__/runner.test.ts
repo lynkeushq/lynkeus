@@ -831,6 +831,18 @@ test('a failing step says what the interruptions did during it: one that ran, on
   }
 });
 
+test('an interruption the case has just answered itself is left alone while the case waits for the request that sends', async () => {
+  const run = async (unless: string) => {
+    const { base, calls } = fakeApp();
+    const c = parseCase(`---\nid: pin\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/points", timeoutMs: 400 }\n`, 'pin.md');
+    const interruptions = [{ see: { text: 'hell', contains: true as const }, unless, do: [{ 'app.press': '#refresh' }] }];
+    await runCase(c, { base, config: { ...config, interruptions }, fixtures });
+    return calls.filter((x) => x.method === 'press').length;
+  };
+  assert.equal(await run('refresh'), 1, 'only the case pressed');
+  assert.ok((await run('something else')) > 1, 'the interruption pressed too');
+});
+
 test("an interruption's unless reads what a step shows, not the route or the request it waits for", async () => {
   const interruptions = [{ see: '#refresh', unless: 'pin', do: [{ 'app.press': '#refresh' }] }];
   {

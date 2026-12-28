@@ -3496,6 +3496,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => shownWords(v, k === 'route' || k === 'request' ? k : key));
     return value === null || value === undefined ? [] : [String(value)];
   };
+  // What the case's own last action named: a wait for the request it sends goes on with it.
+  let actedOn = '';
   const interrupted = async (value: StepValue): Promise<void> => {
     if (handling || !config.interruptions?.length) return;
     const d = await device();
@@ -3520,6 +3522,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       if (one.unless && new RegExp(one.unless, 'i').test(shown)) {
         noteInterruption(`${which} was on screen and left alone: this step's words match its unless /${one.unless}/`);
+        continue;
+      }
+      // The case answered it itself (typed the passcode) and waits for the request that sends: answered again on its
+      // way out, the keys would land on the next screen.
+      const forRequest = !shown && !!value && typeof value === 'object' && 'request' in value;
+      if (forRequest && actedOn && ((named && actedOn.includes(named.toLowerCase())) || (one.unless && new RegExp(one.unless, 'i').test(actedOn)))) {
+        noteInterruption(`${which} was on screen and left alone: the case's last action was on it`);
         continue;
       }
       const did = one.do.map((step) => (typeof step === 'string' ? step : (Object.keys((step ?? {}) as object)[0] ?? '?'))).join(', ');
@@ -3685,7 +3694,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       else if (acting || !waitedRoute.checked) await routeStayed(d);
       if (acting) waitedRoute = undefined;
     }
-    if (!LOOKING.has(name)) routeLeft = undefined;
+    if (!LOOKING.has(name)) {
+      routeLeft = undefined;
+      if (!handling) actedOn = shownWords(value).join('\n').toLowerCase();
+    }
     if (options.hostLog && !LOOKING.has(name)) {
       const opened = name === 'back' ? browsersOpened(options.hostLog, actionMark).at(-1) : undefined;
       if (opened)
