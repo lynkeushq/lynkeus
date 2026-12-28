@@ -30,12 +30,26 @@ let rules: PatchRule[] = [];
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** `{ $add: [...] }`, `{ $remove: [...] }` or both: a change to the list that is there, which a plain list replaces. */
+const isListChange = (value: unknown): value is { $add?: unknown[]; $remove?: unknown[] } =>
+  isObject(value) && Object.keys(value).length > 0 && Object.entries(value).every(([k, v]) => (k === '$add' || k === '$remove') && Array.isArray(v));
+
+const changeList = (base: unknown, change: { $add?: unknown[]; $remove?: unknown[] }): unknown[] => {
+  const texts = (items: unknown[] = []) => new Set(items.map((item) => JSON.stringify(item)));
+  const gone = texts(change.$remove);
+  const kept = (Array.isArray(base) ? base : []).filter((item) => !gone.has(JSON.stringify(item)));
+  const there = texts(kept);
+  return [...kept, ...(change.$add ?? []).filter((item) => !there.has(JSON.stringify(item)))];
+};
+
 /** Objects merge key by key; anything else in the patch, a list or null included, takes the place of what was there. */
 export const mergePatch = (base: unknown, patch: unknown): unknown => {
-  if (!isObject(base) || !isObject(patch)) return patch;
-  const out: Json = { ...base };
+  if (isListChange(patch)) return changeList(base, patch);
+  if (!isObject(patch)) return patch;
+  const from = isObject(base) ? base : {};
+  const out: Json = { ...from };
   for (const [key, value] of Object.entries(patch)) {
-    const merged = Object.hasOwn(base, key) ? mergePatch(base[key], value) : value;
+    const merged = mergePatch(Object.hasOwn(from, key) ? from[key] : undefined, value);
     // Defined, not assigned: a "__proto__" key in the JSON is a key, not the object's prototype.
     Object.defineProperty(out, key, { value: merged, enumerable: true, writable: true, configurable: true });
   }

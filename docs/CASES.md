@@ -58,7 +58,8 @@ Simulator, emulator or phone runs the app before the case: there, start with
 `patch` lets the request reach the server and merges the object into the JSON
 body of its answer before the app reads it: objects key by key, anything else
 (a list, `null`) replaces what was there, and the status and headers stay the
-server's. The agent does it in the app (a device, FastSim, the headless host),
+server's. `{ $add: [...] }` or `{ $remove: [...] }` in a list's place adds items
+to the server's list or takes some out: `patch: { capabilities: { $add: [cards] } }`. The agent does it in the app (a device, FastSim, the headless host),
 so it needs `lynkeus-agent` 0.7.7 or later. A request it changed is marked
 `patched`; a patch that matched and changed nothing (an answer that is not a
 JSON object) is a warning with the reason.

@@ -36,6 +36,7 @@
 
 - `app.call: { command: webview, params: { action: message, data } }` hands the app a message as its WebView's page would post it, and `{ action: navigate, url }` an address the page goes to, on FastSim and devices as on headless: what follows a payment or sign-in page no longer needs the page.
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
+- `patch: { list: { $add: [x] } }` in `app.mock` (and `lynkeus mock --patch`) adds items to the list the server answered, and `$remove` takes some out. A plain list still replaces it whole, which made a case copy a long one to add one item.
 - `app.mock: { …, optional: true }`, for a rule a macro sets and not every case needs: one the app never asks for is no warning.
 - `why --case` shows what the attempt before a case's last pass failed at.
 - A run says when the machine slept during it, since the steps that failed around then failed from that.

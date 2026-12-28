@@ -77,6 +77,16 @@ describe('netpatch', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  it('adds items to the list that is there, or takes some out, with $add and $remove', () => {
+    const user = { user: { capabilities: ['usdc', 'cards'], tags: [{ id: 1 }] } };
+    expect(mergePatch(user, { user: { capabilities: { $add: ['payout', 'usdc'], $remove: ['cards'] } } })).toEqual({
+      user: { capabilities: ['usdc', 'payout'], tags: [{ id: 1 }] },
+    });
+    expect(mergePatch(user, { user: { tags: { $remove: [{ id: 1 }] } } })).toEqual({ user: { capabilities: ['usdc', 'cards'], tags: [] } });
+    expect(mergePatch({}, { a: { b: { $add: [1] } } })).toEqual({ a: { b: [1] } });
+    expect(mergePatch({ a: 1 }, { a: { $add: 'x' } })).toEqual({ a: { $add: 'x' } });
+  });
+
   it('deletes the keys a rule removes after the merge, a list item by its index, and leaves a missing path alone', () => {
     const rule: PatchRule = {
       method: '*',
