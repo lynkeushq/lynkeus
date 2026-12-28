@@ -208,6 +208,9 @@
 
 ### Fixed
 
+- A sign-in renewal that the network cut says to try again. It used to say that the sign-in had ended and that only a person could sign in again.
+- `status` says when the saved sign-in has ended. It used to show FastSim as ready, and the next run was refused.
+- The short checks `status` and a run make no longer cut a sign-in renewal at 4 seconds, which could end the sign-in.
 - The README `case init` writes says that `on: ios` and `on: android` never run on FastSim, and that `platform:ios` and `platform:android` do.
 - `app.back` closes a sheet that covers the whole window by dragging its handle down. It used to go back on the screen under it and leave the sheet open.
 - `app.swipe` on a thin target, such as a sheet's handle, starts on it. It started 8 points in, which is past a handle 4 points tall.
