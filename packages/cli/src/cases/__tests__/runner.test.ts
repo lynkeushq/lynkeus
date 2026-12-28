@@ -4021,8 +4021,22 @@ test('a request check in an app with a native HTTP client says why it may see no
   assert.equal(report.result, 'failed');
   assert.match(
     report.steps[0]!.error ?? '',
-    /not requested since .*: GET \/api\/ping \(this app depends on @acme\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
+    /not requested since .*: GET \/api\/ping.* \(this app depends on @acme\/react-native-network-client, a native HTTP client: .*app\.mock answers them once cases\.nativeHttp gives the shape of the client's answer\)/,
   );
+});
+
+test('a request check that comes after its request says so, and does not blame a native HTTP client', async () => {
+  const { base } = fakeApp();
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-native-http-'));
+  fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ dependencies: { '@acme/react-native-network-client': '1.9.0' } }));
+  const c = parseCase(
+    '---\nid: late\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/points", timeoutMs: 400 }\n  - app.requests: mark\n  - app.see: { request: "GET /api/points", timeoutMs: 100 }\n',
+    'late.md',
+  );
+  const report = await runCase(c, { base: { ...base, root: app }, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.steps.at(-1)!.error ?? '', /^not requested since the mark: GET \/api\/points; GET \/api\/points answered 200 before the mark/);
+  assert.doesNotMatch(report.steps.at(-1)!.error ?? '', /native HTTP client/);
 });
 
 test('a mock that matched a native HTTP client with no answer shape fails the step that ran, saying to set it', async () => {

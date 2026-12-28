@@ -2545,8 +2545,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const status = typeof params.status === 'number' ? params.status : undefined;
       const made = (await requestsSinceMark()).filter((e) => requestMatches(e, params.request as string, status));
       if (made.length === 0) {
-        const native = nativeHttpNote(nativeHttpClients(base.root));
-        return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${native ? ` (${native})` : ''}${await missedRequest(params.request as string, status)}`;
+        const missed = await missedRequest(params.request as string, status);
+        // A request the app was seen to make did not leave unseen: the note on native clients would only hide why.
+        const seen = (await d.requests().catch(() => ({ requests: [] as RequestRecord[] }))).requests.some((e) =>
+          requestMatches({ ...e, status: e.status ?? 0 }, params.request as string),
+        );
+        const native = seen ? undefined : nativeHttpNote(nativeHttpClients(base.root));
+        return `not requested since ${markedByHand ? 'the mark' : 'the step before began'}: ${params.request}${missed}${native ? ` (${native})` : ''}`;
       }
       // Made is not answered: a request that never got a response (status 0: no network, refused, aborted) would pass this
       // check. It wants an answer unless the step names a status or says `answered: false`.
