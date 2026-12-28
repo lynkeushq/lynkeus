@@ -128,16 +128,29 @@ const screenRows = (report: CaseReport): string[] => {
   return [...shown, ...(left > 0 && rows.length > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
 };
 
+// What an answer prints of a dump: the kept file has all of it.
+const DUMP_ROWS = 121;
+const DUMP_REQUESTS = 12;
+
 /**
- * What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since.
+ * What each `app.dump` step of a case printed, under the case's line: the screen there and the requests since, cut to a length unless `whole`.
  * `file`: where the listing is kept, named first since whoever shows a long answer may cut it.
  */
-export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string): string[] =>
-  (report.dumps ?? []).flatMap((d) => [
-    `${by}📋 app.dump at step ${d.step}/${d.of}${file ? ` (kept in ${file})` : ''}:`,
-    ...d.screen.split('\n').map((l) => `${by}  ${l}`),
-    ...(d.requests?.length ? [`${by}  requests:`, ...d.requests.map((r) => `${by}    ${r}`)] : []),
-  ]);
+export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string, whole = false): string[] =>
+  (report.dumps ?? []).flatMap((d) => {
+    const screen = d.screen.split('\n');
+    const requests = d.requests ?? [];
+    const cut = !whole && screen.length > DUMP_ROWS ? screen.length - DUMP_ROWS : 0;
+    const before = whole ? 0 : Math.max(0, requests.length - DUMP_REQUESTS);
+    return [
+      `${by}📋 app.dump at step ${d.step}/${d.of}${file ? ` (kept in ${file})` : ''}:`,
+      ...(cut ? screen.slice(0, DUMP_ROWS) : screen).map((l) => `${by}  ${l}`),
+      ...(cut ? [`${by}  … ${cut} more`] : []),
+      ...(requests.length
+        ? [`${by}  requests:`, ...(before ? [`${by}    … ${before} earlier`] : []), ...requests.slice(before).map((r) => `${by}    ${r}`)]
+        : []),
+    ];
+  });
 
 /** Writes a case's dumps to `dir`, one file per case and target; the file, or undefined when there is nothing to keep or no way to. */
 export const keepDumps = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: string, dir: string | undefined): string | undefined => {
@@ -145,7 +158,7 @@ export const keepDumps = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: string
   const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
+    fs.writeFileSync(file, `${dumpLines(report, '', undefined, true).join('\n')}\n`);
     return file;
   } catch {
     return undefined;

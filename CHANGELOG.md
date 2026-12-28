@@ -209,6 +209,7 @@
 
 ### Fixed
 
+- The file `app.dump` keeps has the whole screen and every request. It used to be cut as the printed answer is.
 - `evidence` says when a target kept no frames, as on headless. It used to say that none looked wrong.
 - A sign-in renewal that the network cut says to try again. It used to say that the sign-in had ended and that only a person could sign in again.
 - `status` says when the saved sign-in has ended. It used to show FastSim as ready, and the next run was refused.

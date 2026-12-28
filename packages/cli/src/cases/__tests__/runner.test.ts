@@ -12,7 +12,7 @@ import type { Device } from '../../device/driver.js';
 import { type Base, find, register } from '../../registry.js';
 import { Fixtures } from '../fixtures.js';
 import { parseCase } from '../format.js';
-import { dumpLines } from '../onTargets.js';
+import { dumpLines, keepDumps } from '../onTargets.js';
 import {
   argvFor,
   expandSteps,
@@ -3697,6 +3697,20 @@ test('app.dump prints the screen and the requests since the last dump, and the c
   assert.deepEqual(shapeProblems(parseCase('---\nid: d2\n---\nsteps:\n  - app.dump: { screen: all }\n', 'd2.md'), config), [
     "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y)",
   ]);
+});
+
+test('the kept file of a dump has every row and request the printed answer cuts', () => {
+  const rows = Array.from({ length: 200 }, (_, i) => `  text "row ${i}"`);
+  const requests = Array.from({ length: 30 }, (_, i) => `200 GET http://x/${i}`);
+  const report = { id: 'long', dumps: [{ step: 1, of: 1, screen: ['Home.Main', ...rows].join('\n'), requests }] };
+  const printed = dumpLines(report).join('\n');
+  assert.match(printed, /… 80 more/);
+  assert.match(printed, /… 18 earlier/);
+  const file = keepDumps(report, 'fastsim:ios', fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-dumps-')))!;
+  const kept = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(kept, /…/);
+  assert.match(kept, /row 199/);
+  assert.match(kept, /http:\/\/x\/0\n/);
 });
 
 test('app.see on a testID several elements carry reads the one that says the text, and says what they say when none does', async () => {

@@ -545,7 +545,6 @@ export const movingByItself = (warnings: { case: string; warning: string }[]): {
 export const FRAME_UNCHANGED = 'frame unchanged after an action';
 
 // The requests an `app.dump` lists, the latest of those since the dump before it.
-const DUMP_REQUESTS = 12;
 /** How a case's warnings start when it was asked for a film and kept none that plays. */
 export const FRAME_MISSING = 'no frame at step(s)';
 
@@ -3772,16 +3771,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           const [screen, sent] = await Promise.all([d.screen(), d.requests(dumpedRequest).catch(() => undefined)]);
           const made = sent?.requests ?? [];
           if (made.length) dumpedRequest = Math.max(...made.map((r) => r.id));
-          const requests = made.slice(-DUMP_REQUESTS).map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`);
-          const listing = describeScreen(screen, { limit: 120, frames: params?.points === true });
+          const requests = made.map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`);
+          const listing = describeScreen(screen, { limit: Number.POSITIVE_INFINITY, frames: params?.points === true });
           dumps.push({
             // Counted as the report counts them: a setup made ahead (`prepared`) is in it.
             step: firstRun + stepAt + 1,
             of: firstRun + todo.length,
             screen: listing,
-            ...(requests.length ? { requests: made.length > DUMP_REQUESTS ? [`… ${made.length - DUMP_REQUESTS} earlier`, ...requests] : requests } : {}),
+            ...(requests.length ? { requests } : {}),
           });
-          log(`  📋 app.dump at step ${firstRun + stepAt + 1}:\n${listing.replace(/^/gm, '      ')}`);
+          const printed = describeScreen(screen, { limit: 120, frames: params?.points === true });
+          log(`  📋 app.dump at step ${firstRun + stepAt + 1}:\n${printed.replace(/^/gm, '      ')}`);
         });
         return undefined;
       }
