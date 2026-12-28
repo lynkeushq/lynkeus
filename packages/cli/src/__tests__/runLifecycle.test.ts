@@ -1495,6 +1495,13 @@ test('a case checks the in-app browser the app opened from its FastSim host’s 
   assert.equal(passed.result, 'passed', JSON.stringify(passed.steps));
   assert.deepEqual(passed.browsers, ['https://auth.example.com/login?client=app']);
 
+  const back = await run('  - app.press: "#go"\n  - app.back\n  - app.back\n');
+  assert.deepEqual(
+    (back.warnings ?? []).filter((w) => w.startsWith('app.back went back in the app')).map((w) => /\((https[^)]+)\)/.exec(w)?.[1]),
+    ['https://auth.example.com/login?client=app'],
+    JSON.stringify(back),
+  );
+
   fs.writeFileSync(log, '');
   const missed = await run('  - app.press: "#go"\n  - app.see: { browser: pay.example.com, timeoutMs: 50 }\n');
   assert.equal(missed.result, 'failed');

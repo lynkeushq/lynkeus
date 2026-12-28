@@ -4808,7 +4808,7 @@ test('a press that turned an intro to its next card, without the screen asked fo
   assert.equal(report.result, 'failed');
   assert.match(
     report.steps[1]!.error ?? '',
-    /did not either: it changed what this screen shows \(now "Get paid"\), as the next card of an intro does, so press it until the last one/,
+    /stayed on this screen and changed what it shows \(now "Get paid"\), as the next card of an intro or the next question of a form does: press on until the last one/,
   );
 });
 

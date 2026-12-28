@@ -62,6 +62,7 @@ import { appFacts, describeGuessed, describeNativeValues, mergeNativeValues, nat
 import { RunFile } from '../cases/runfile.js';
 import { compareWithLastPass, describeEventChanges, describeFlapping, type ErrorHosts, offlineHosts } from '../knowledge/eventChanges.js';
 import { knownLine, noteSaid, saidBefore } from '../cases/notices.js';
+import { takeHostPlace } from '../cases/hostSlots.js';
 import { Turns } from '../cases/turns.js';
 import { eventsFile } from '../knowledge/events.js';
 import { foldWhy, knownNoiseProblem, noisy, saidInSession, saidThisSession } from '../knowledge/whyNoise.js';
@@ -449,6 +450,12 @@ export const jobsThatFit = (casesPerTarget: number[], most: number): number => {
   while (hostsAtOnce(jobs + 1, casesPerTarget) <= most && jobs < Math.max(1, ...casesPerTarget)) jobs += 1;
   return jobs;
 };
+
+/** What a run on FastSim is planned with, said before it: over MCP a run's own notes come back only with its result. */
+export const fastsimFacts = (cores: number): string[] => [
+  `FastSim runs about one host per core at its best: on these ${cores} cores, \`jobs\` up to ${mostHosts(cores, false)} on one target, ${jobsThatFit([cores, cores], cores)} on two at once`,
+  'FastSim runs the release bundle (`__DEV__` is false): what the app shows only in development needs the variable that also turns it on, in `build.env` of lynkeus.config.json',
+];
 
 /** The share of the machine's CPU that sat idle over the next 300 ms. */
 const idleShare = async (): Promise<number> => {
@@ -1234,6 +1241,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
   let loadNote: string | undefined;
+  let placeWaitMs = 0;
   // Cases that failed on a kept headless host after another case ran on it: what the app keeps in module scope outlives
   // the reset between cases, and may be why.
   const afterAnother = new Set<string>();
@@ -1522,7 +1530,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
           const log = jobs > 1 ? (line: string) => lines.push(line) : ctx.err;
           if (c.exclusive && turns.busy(true)) ctx.err(`… ${c.id} runs alone: waiting for the cases in flight${as.turns ? ' on every target' : ''} to end`);
           const release = await turns.take(!!c.exclusive);
+          // Taken last, so nothing that holds a place waits for a turn. A run alone still gets every job it asked for.
+          const place = hostCommand && !dry ? await takeHostPlace(Math.max(jobs, os.availableParallelism()), { signal: halt.signal }) : undefined;
+          if (place) placeWaitMs += place.waitedMs;
           try {
+            if (halt.signal.aborted) break;
             log(`▶ ${c.id}${c.title ? ` — ${c.title}` : ''}`);
             store?.start(c);
             // Where a FastSim host keeps the app's storage across a case's relaunches: a folder made for one attempt
@@ -1895,6 +1907,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
             reports.push(report);
             if (ctx.flags.report) fs.appendFileSync(path.resolve(ctx.flags.report as string), `${JSON.stringify(report)}\n`);
           } finally {
+            place?.leave();
             release();
           }
         }
@@ -2017,6 +2030,11 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
     ...(loadNote ? [loadNote] : []),
+    ...(placeWaitMs >= 5000
+      ? [
+          `… the cases waited ${Math.round(placeWaitMs / 1000)} s in all for a place: the runs on this machine share one host per core (${os.availableParallelism()}), so more runs at once add no speed`,
+        ]
+      : []),
     ...keptHostsNote(
       reports.filter((r) => r.result === 'failed' && !r.knownBug && afterAnother.has(r.id)).map((r) => r.id),
       reports.length,

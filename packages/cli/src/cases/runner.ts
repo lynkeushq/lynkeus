@@ -2685,6 +2685,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   // In-app browsers are read from the host's log from here on: one an earlier case opened is not this one's.
   const browserMark = logMark(options.hostLog);
+  /** Where the host's log was as the last action began: a browser past it was opened by that action. */
+  let actionMark = browserMark;
   /** `app.see: { browser: "example.com" }`: an in-app browser opened at a URL holding that, within the step's time. */
   const seeBrowser = async (params: Record<string, unknown>): Promise<void> => {
     const wanted = String(params.browser);
@@ -3637,10 +3639,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // An intro's cards or a carousel go on in place: the press worked, and the screen asked for comes after the last.
       const next = lost.shown && newText(lost.shown, await d.screen().catch(() => undefined));
       throw new Error(
-        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) changed no screen and sent no request that changes data, and pressing it once more did not either: ${
+        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) ${
           next
-            ? `it changed what this screen shows (now ${JSON.stringify(next)}), as the next card of an intro does, so press it until the last one`
-            : `check that its target leads to ${words.wants}`
+            ? `stayed on this screen and changed what it shows (now ${JSON.stringify(next)}), as the next card of an intro or the next question of a form does: press on until the last one`
+            : `changed no screen and sent no request that changes data, and pressing it once more did not either: check that its target leads to ${words.wants}`
         }`,
       );
     }
@@ -3684,6 +3686,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (acting) waitedRoute = undefined;
     }
     if (!LOOKING.has(name)) routeLeft = undefined;
+    if (options.hostLog && !LOOKING.has(name)) {
+      const opened = name === 'back' ? browsersOpened(options.hostLog, actionMark).at(-1) : undefined;
+      if (opened)
+        warn(
+          `app.back went back in the app, not in the in-app browser the action before it opened (${opened}): FastSim draws none and tells the app it was closed. To stay on the screen that opened it, leave this app.back out`,
+        );
+      actionMark = logMark(options.hostLog);
+    }
     switch (name) {
       case 'press': {
         await interrupted(value);
