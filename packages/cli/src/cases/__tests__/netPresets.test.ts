@@ -81,7 +81,7 @@ test('the image picker hands FastSim a file on this machine as its file URI, hea
   assert.equal(pickedUri('./fixtures/id.jpg', fastsim, dir), pathToFileURL(path.join(dir, 'fixtures', 'id.jpg')).href);
   assert.equal(pickedUri('./fixtures/id.jpg', { native: false, commands: ['clock'] }, dir), './fixtures/id.jpg');
   assert.equal(pickedUri('https://example.com/a.png', fastsim, dir), 'https://example.com/a.png');
-  assert.equal(pickedUri('./missing.jpg', fastsim, dir), './missing.jpg');
+  assert.throws(() => pickedUri('./missing.jpg', fastsim, dir), /gallery: no such file: \.\/missing\.jpg/);
   assert.equal(pickedUri(undefined, fastsim, dir), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
 });

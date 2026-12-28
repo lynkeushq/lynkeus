@@ -158,6 +158,15 @@ const handleOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'present
   );
 };
 
+/** Where everything of the open sheet or modal is, to tell whether it is still moving. */
+const framesOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>): string =>
+  presenting
+    ? elements
+        .filter((e) => !e.hidden && insideOf(elements, e, presenting.i))
+        .map((e) => [e.frame.x, e.frame.y, e.frame.w, e.frame.h].map(Math.round).join())
+        .join(' ')
+    : '';
+
 /**
  * Best match for a target. Reachable elements win; a covered one is returned
  * only when nothing reachable matches: an input under the pressable box that
@@ -980,7 +989,15 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
           return { route: navigation.currentRoute()?.name, closed: (closer.accessibilityLabel ?? closer.text)! };
       }
       // An open sheet or modal closes before the screen under it goes anywhere, as it does for a person.
-      const shot = backend.snapshot();
+      // One still on its way in ignores the tap that would close it, and the screen under it went back instead.
+      let shot = backend.snapshot();
+      for (let looks = 0, seen = ''; shot.presenting && looks < CLOSING_LOOKS; looks++) {
+        const placed = framesOf(shot);
+        if (placed === seen) break;
+        seen = placed;
+        await sleep(stillLookMs);
+        shot = backend.snapshot();
+      }
       const window = backend.window();
       const backdrop = backdropOf(shot, window);
       const handle = backdrop ? undefined : handleOf(shot, window);

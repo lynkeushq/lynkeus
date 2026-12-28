@@ -124,7 +124,9 @@ const agent =
 export const pickedUri = (given: string | undefined, hello: { native?: boolean; commands?: string[] } | null | undefined, root: string): string | undefined => {
   if (!given || /^[a-z][a-z0-9+.-]*:/i.test(given) || !hello?.native || !hello.commands?.includes('clock')) return given;
   const file = [path.resolve(given), path.resolve(root, given)].find((f) => fs.existsSync(f));
-  return file ? pathToFileURL(file).href : given;
+  // Handed on as written, the pick passed and the app's upload failed several steps later.
+  if (!file) throw new Error(`gallery: no such file: ${given} (looked from ${process.cwd()}${path.resolve(root) === process.cwd() ? '' : ` and ${root}`})`);
+  return pathToFileURL(file).href;
 };
 
 // `en` names any English; `en-US` only that one.

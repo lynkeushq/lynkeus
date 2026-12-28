@@ -1030,6 +1030,26 @@ describe('going back with something open over the screen', () => {
     expect(result).toMatchObject({ closed: 'sheet' });
   });
 
+  it('waits for a sheet still sliding in, which ignores the tap that would close it', async () => {
+    let looks = 0;
+    let open = true;
+    const goBack = jest.fn();
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers({ ...noNavigation, canGoBack: () => true, goBack } as never, {
+      ...backend,
+      snapshot: () => {
+        looks++;
+        const y = Math.max(400, 800 - looks * 100);
+        return open ? { elements: [layer, backdrop, { ...content, frame: { ...content.frame, y } }], presenting: { i: 4, modal: false } } : { elements: [] };
+      },
+      press: async () => {
+        if (looks > 4) open = false;
+      },
+    });
+    expect(await dispatch(handlers, 'back', {})).toMatchObject({ closed: 'sheet' });
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
   it('closes a tall sheet by the strip it leaves above its card', async () => {
     const strip = { ...backdrop, frame: { x: 0, y: 0, w: 390, h: 180 } };
     const { presses, wentBack } = await back([layer, strip, { ...content, frame: { x: 0, y: 170, w: 390, h: 600 } }], true);
