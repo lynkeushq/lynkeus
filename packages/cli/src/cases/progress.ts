@@ -274,6 +274,40 @@ export const PROGRESS_FILE = 'progress.ndjson';
 /** Where `case status` looks when it is given no run: what the last run of this project wrote. */
 export const lastRunFile = (root: string) => path.join(root, '.lynkeus', 'last-run.json');
 
+// Runs side by side past this many share the last file, as every run did before.
+const MOST_AT_ONCE = 50;
+
+/** The progress files of runs without a folder of their own: the first is `last-run.progress.ndjson`, the next ones are numbered. */
+const lastRunProgress = (root: string, n: number) => path.join(root, '.lynkeus', `last-run.${n > 1 ? `${n}.` : ''}${PROGRESS_FILE}`);
+
+const goingOn = (file: string): boolean => {
+  try {
+    // Emptied by a run that has not said it began yet.
+    if (fs.statSync(file).size === 0) return Date.now() - fs.statSync(file).mtimeMs < 10_000;
+    return statusOf(file).state === 'running';
+  } catch {
+    return false;
+  }
+};
+
+/** The progress files of the project's runs that go on now, those with a folder of their own left out. */
+export const runsGoingOn = (root: string): string[] => {
+  const on: string[] = [];
+  for (let n = 1; n <= MOST_AT_ONCE && fs.existsSync(lastRunProgress(root, n)); n += 1)
+    if (goingOn(lastRunProgress(root, n))) on.push(lastRunProgress(root, n));
+  return on;
+};
+
+/**
+ * Where a run that starts without a folder writes its progress: a file no other run is writing. Agents that share one
+ * server run cases side by side, and in one file each run emptied the one before it.
+ */
+export const freeProgressFile = (root: string): string => {
+  let n = 1;
+  while (n < MOST_AT_ONCE && goingOn(lastRunProgress(root, n))) n += 1;
+  return lastRunProgress(root, n);
+};
+
 /** Points `case status` and `case stop` at a run that is starting: its progress file, and the file that asks it to stop. */
 export const writeLastRun = (root: string, progress: string, stop: string | undefined): void => {
   fs.mkdirSync(path.dirname(lastRunFile(root)), { recursive: true });

@@ -1569,6 +1569,9 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   const objectTarget = targeted ? objectTargetProblem(step.verb, value) : undefined;
   if (objectTarget) return objectTarget;
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', value);
+  const left = name === 'wait' && value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).gone : undefined;
+  if (left !== undefined && typeof left !== 'boolean')
+    return `app.wait gone is true or false, not ${JSON.stringify(left)}: name what leaves with target (app.wait: { target: ${typeof left === 'string' ? JSON.stringify(left) : '"#sheet"'}, gone: true })`;
   if (name === 'wait' && waitsLikeSee(value)) return lookProblem('app.wait', value);
   if (name === 'wait' && anyOfLooks(value)) return anyOfProblem(value);
   if (name === 'dump') return dumpProblem(value);
@@ -5205,10 +5208,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (acts) noEffect = undefined;
     // A swipe is checked without frames too: one that moved nothing is what a failure after it most often comes from.
     // Headless lays out no window and scrolls nothing, so a swipe there moves nothing by design.
-    const swiping = !commitBefore && step.verb === 'app.swipe' && !away ? await device().catch(() => undefined) : undefined;
+    // A device's frames say it by their pixels (below), a host's do not.
+    const swiping = step.verb === 'app.swipe' && !away ? await device().catch(() => undefined) : undefined;
     const swipeBefore =
-      swiping && helloOf(swiping)?.native
-        ? await swiping.screen().then(
+      swiping && helloOf(swiping)?.native && !(commitBefore && onWallClock(swiping))
+        ? await (swipeScreen ? Promise.resolve(swipeScreen) : swiping.screen()).then(
             (sc) => {
               swipeScreen = sc;
               return { content: contentOf(sc), commit: sc.commit };
@@ -5225,8 +5229,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         const wall = !!d && onWallClock(d);
         if (d && !wall) await d.idle({ quietMs: 150, timeoutMs: 1500 }).catch(() => undefined);
         const after = d ? await d.screen().catch(() => undefined) : undefined;
-        if (after && contentOf(after) === swipeBefore.content && (wall || after.commit === swipeBefore.commit)) {
-          noEffect = { n: steps.length + 1, step: text };
+        const same = !!after && contentOf(after) === swipeBefore.content;
+        // Kept for the failure that may follow even when the app rendered: a screen that animates by itself always does.
+        if (same) noEffect = { n: steps.length + 1, step: text };
+        if (same && (wall || after.commit === swipeBefore.commit)) {
           warn(
             `${text} changed nothing: the screen read the same after it (no element moved, no text changed${wall ? '' : ', the app rendered nothing'}), so the finger landed on something that does not take that gesture (a slider whose knob sits elsewhere, a pager at its last page, a list at its end). Name the control and the way it slides, up and down included (app.swipe: { target, direction }): the finger then starts at its edge. app.dump: { points: true } gives each element's center, for a drag with from and to`,
           );

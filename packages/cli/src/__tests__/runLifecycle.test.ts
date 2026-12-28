@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { freeProgressFile, runsGoingOn } from '../cases/progress.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -185,6 +186,22 @@ test('case_run over MCP is held to 1500 s unless the caller gives a budget', asy
   const run = caseCommands.find((c) => c.name === 'case run')!;
   assert.deepEqual(argvFor(run, {}).slice(-2), ['--budget', '1500']);
   assert.deepEqual(argvFor(run, { budget: 0 }).slice(-2), ['--budget', '0']);
+});
+
+test('runs side by side each keep a progress file, and case status names the others', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-beside-'));
+  const first = freeProgressFile(root);
+  fs.mkdirSync(path.dirname(first), { recursive: true });
+  const began = (id: string) =>
+    `${JSON.stringify({ type: 'run-start', at: new Date().toISOString(), pid: process.pid, total: 3, jobs: 1, cases: [{ id }] })}\n${JSON.stringify({ type: 'case-start', at: new Date().toISOString(), id, job: 0, attempt: 1, steps: 2 })}\n`;
+  fs.writeFileSync(first, began('mine'));
+  const second = freeProgressFile(root);
+  assert.notEqual(second, first);
+  fs.writeFileSync(second, began('theirs'));
+  assert.deepEqual(runsGoingOn(root), [first, second]);
+  fs.appendFileSync(first, `${JSON.stringify({ type: 'run-end', at: new Date().toISOString(), passed: 3, failed: 0, unsupported: 0, ms: 1 })}\n`);
+  assert.equal(freeProgressFile(root), first, 'a file whose run ended is used again');
+  assert.deepEqual(runsGoingOn(root), [second]);
 });
 
 test('case status of a run that goes on says how to stop it', async () => {

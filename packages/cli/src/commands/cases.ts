@@ -113,7 +113,18 @@ import { describeChanges, type LiveRun, pushRun, startLiveRun, describeLeftOut }
 import { TraceSink } from '../cases/traces.js';
 import { megabytes, sizeOf } from '../cases/runDirs.js';
 import { type NativeLogs, startNativeLogs } from '../cases/nativeLogs.js';
-import { describeStatus, lastRunFile, PROGRESS_FILE, type ProgressEvent, RunState, statusLine, statusOf, writeLastRun } from '../cases/progress.js';
+import {
+  describeStatus,
+  freeProgressFile,
+  lastRunFile,
+  PROGRESS_FILE,
+  type ProgressEvent,
+  RunState,
+  runsGoingOn,
+  statusLine,
+  statusOf,
+  writeLastRun,
+} from '../cases/progress.js';
 import { LiveLine } from '../cases/liveLine.js';
 
 /** Why a host that came up is gone: how it exited, what it printed last, where its log is. */
@@ -957,7 +968,7 @@ const knownBugLine = (r: CaseReport): string => {
 const dumpsDirOf = (ctx: Ctx): string =>
   typeof ctx.flags.out === 'string' ? path.join(path.resolve(ctx.flags.out), 'dumps') : path.join(ctx.root, '.lynkeus', 'dumps');
 
-const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {}): Promise<SuiteResult> => {
+const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; progress?: string } = {}): Promise<SuiteResult> => {
   const config = ctx.config.cases ?? {};
   const home = config.base ?? ctx.root;
   const files = caseFiles(ctx.args, home, config.dir);
@@ -1125,7 +1136,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     ? undefined
     : out
       ? path.join(out.directory, PROGRESS_FILE)
-      : path.join(ctx.root, '.lynkeus', `last-run.${as.target ? `${targetSlug(as.target)}.` : ''}${PROGRESS_FILE}`);
+      : as.target
+        ? (as.progress ?? freeProgressFile(ctx.root)).replace(PROGRESS_FILE, `${targetSlug(as.target)}.${PROGRESS_FILE}`)
+        : freeProgressFile(ctx.root);
   const hostPids = new HostPids(progressFile ? hostsFileOf(progressFile) : undefined);
   // `--host` starts a host per job on a free port of its own, as `lynkeus ci` and `--on headless` do. A host dialing the
   // configured port would meet whatever app is attached there (a Simulator's, an emulator's): the run would drive both,
@@ -2623,6 +2636,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   );
   if (loadNote) ctx.err(loadNote);
   let stoppedShort = false;
+  const progress = out ? path.join(path.resolve(out), PROGRESS_FILE) : freeProgressFile(ctx.root);
   const result = await runOnTargets(ctx, {
     targets,
     partial: !!pending,
@@ -2630,7 +2644,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     ...(declared ? { declared: true, ...(config.targets ? { project: config.targets as TargetName[] } : {}) } : {}),
     plan,
     // The targets share one backend: a case that changes what every case sees runs with no other case on any of them.
-    run: (sub, target) => runSuite(sub, { target, turns }),
+    run: (sub, target) => runSuite(sub, { target, turns, progress }),
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
@@ -2639,7 +2653,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
       writeLeft(ctx.root, left);
     },
     dumpsDir: dumpsDirOf(ctx),
-    progressFile: out ? path.join(path.resolve(out), PROGRESS_FILE) : path.join(ctx.root, '.lynkeus', `last-run.${PROGRESS_FILE}`),
+    progressFile: progress,
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
   });
@@ -2879,7 +2893,12 @@ export const caseCommands = [
           code: 1,
         };
       const status = statusOf(file);
-      const text = describeStatus(status, file);
+      const others = given ? [] : runsGoingOn(ctx.root).filter((f) => f !== file);
+      const beside = others.map((f) => {
+        const s = statusOf(f);
+        return `also running: ${s.done}/${s.total} done${s.running.length ? `, now ${s.running.map((r) => r.id).join(', ')}` : ''} — ${path.relative(ctx.root, f)} (give it as dir)`;
+      });
+      const text = [describeStatus(status, file), ...beside].join('\n');
       return { text: status.state === 'running' ? `${text}\nto stop it: \`lynkeus case stop\` (case_stop over MCP)` : text, json: status };
     },
   }),

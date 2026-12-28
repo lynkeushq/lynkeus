@@ -1897,6 +1897,41 @@ test('the ends of a swipe may be targets: their centres are used, and one that i
   await assert.rejects(async () => swipe('5', '#end'), /two numbers, as x,y, or a target/);
 });
 
+test('a failure after a swipe that moved nothing says so, also on a screen that renders by itself', async () => {
+  const c = parseCase(
+    '---\nid: knob\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n  - app.see: { text: "Sent", timeoutMs: 50 }\n',
+    'knob.md',
+  );
+  const { base } = fakeApp();
+  const device = (await base.device()) as unknown as {
+    server: { hello?: unknown; call: (method: string, params: never) => Promise<unknown> };
+    screen: () => Promise<{ commit: number }>;
+  };
+  device.server.hello = { native: true, commands: ['clock'] };
+  const call = device.server.call;
+  device.server.call = async (method, params) => (method === 'swipe' ? {} : call(method, params));
+  const listed = device.screen;
+  let commit = 10;
+  device.screen = async () => ({ ...(await listed()), commit: commit++ });
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.result, 'failed');
+  assert.match(report.evidence?.why ?? '', /the step before it changed nothing on screen \(step 1, app\.swipe/);
+  assert.equal(
+    (report.warnings ?? []).some((w) => /changed nothing/.test(w)),
+    false,
+  );
+});
+
+test('app.wait refuses a gone that is not true or false before the run', async () => {
+  const c = parseCase('---\nid: left\n---\nsteps:\n  - app.wait: { gone: "#sheet" }\n', 'left.md');
+  const { base } = fakeApp();
+  const report = await runCase(c, { base, config, fixtures, dry: true });
+  assert.match(
+    report.steps[0]?.error ?? '',
+    /app\.wait gone is true or false, not "#sheet": name what leaves with target \(app\.wait: \{ target: "#sheet", gone: true \}\)/,
+  );
+});
+
 test('a swipe that changes nothing on a host that draws is warned about; one that moves the screen, or on headless, is not', async () => {
   const c = parseCase('---\nid: slider\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n', 'slider.md');
   const run = async (native: boolean, moves: boolean) => {
