@@ -34,6 +34,7 @@
 
 ### Added
 
+- `evidence --fresh-hosts` (`fresh_hosts` over MCP), as `case run` has it.
 - A failed case that mocks a read names a write under the same route that the server answered (`PATCH /user/language` with `GET /user` mocked): the app may have kept that answer over the mocked one.
 - `map show` (`map_show`) also says what each control of a screen waits for (its `disabled`, the state it is rendered in) and every call that opens the screen, with the control it answers and its conditions, quoted from source with what the names in them are. The route map is built again once, on the first command that reads it.
 - A failed case that mocks a route says when a WebSocket brought the app messages naming the same data (`cashback_campaigns`), which can undo the mocked answer, with the `app.mock: { socket, message, drop }` that keeps them out. It needs the lynkeus-agent of this version.
@@ -208,6 +209,7 @@
 
 ### Fixed
 
+- `evidence` says when a target kept no frames, as on headless. It used to say that none looked wrong.
 - A sign-in renewal that the network cut says to try again. It used to say that the sign-in had ended and that only a person could sign in again.
 - `status` says when the saved sign-in has ended. It used to show FastSim as ready, and the next run was refused.
 - The short checks `status` and a run make no longer cut a sign-in renewal at 4 seconds, which could end the sign-in.

@@ -843,7 +843,7 @@ Write an example case, the reference of the format and a fixtures server to star
 |---|---|
 | `--force` | overwrite what is there |
 
-### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--budget <s>] [--jobs <n>]`
+### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--budget <s>] [--jobs <n>] [--fresh-hosts]`
 
 Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong
 
@@ -863,6 +863,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 | `--no-push` | do not upload, whatever report.push says |
 | `--budget <s>` | as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none) |
 | `--jobs <n>` | as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one) |
+| `--fresh-hosts` | as case run --fresh-hosts: a new headless host for each case |
 
 ### `lynkeus case coverage [--route <Route>] [--seen <dir>]`
 

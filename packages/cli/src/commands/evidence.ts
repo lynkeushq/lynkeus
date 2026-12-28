@@ -194,6 +194,10 @@ export const bandSuspects = async (runs: TargetRun[], profile: (file: string) =>
   return out;
 };
 
+/** The targets that ran steps and kept a frame of none: there is nothing there to judge. */
+export const noFrames = (runs: TargetRun[]): string[] =>
+  runs.filter((run) => run.reports.some((c) => c.steps.length > 0) && !run.reports.some((c) => c.steps.some((s) => s.screenshot))).map((run) => run.label);
+
 /**
  * Whether each case kept a film that plays: one line, naming the cases without one and why the first has none. A film
  * the recorder never finished (0 bytes, no index) is not a film.
@@ -323,6 +327,7 @@ export const evidenceCommands = [
         help: 'as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one)',
         value: 'n',
       },
+      'fresh-hosts': { type: 'boolean', help: 'as case run --fresh-hosts: a new headless host for each case' },
     },
     needs: 'nothing',
     session: false,
@@ -355,6 +360,7 @@ export const evidenceCommands = [
         ...(push ? ['--push'] : ctx.flags['no-push'] || pushes(ctx.config, 'caseRun') ? ['--no-push'] : []),
         ...(ctx.flags.budget !== undefined ? ['--budget', String(ctx.flags.budget)] : []),
         ...(jobs !== undefined ? ['--jobs', String(jobs)] : []),
+        ...(ctx.flags['fresh-hosts'] ? ['--fresh-hosts'] : []),
       ];
       const r = await execute(argv, ctx);
       fs.mkdirSync(out, { recursive: true });
@@ -407,7 +413,14 @@ export const evidenceCommands = [
         .split('\n')
         .filter((l) => (/https?:\/\/\S+/.test(l) && /report/i.test(l)) || /report was not uploaded/.test(l))
         .slice(0, 8);
+      const ran = runs.filter((run) => !run.unavailable);
+      const bare = noFrames(ran);
       const frames = (all: boolean) => [
+        ...(bare.length
+          ? [
+              `⚠ no frames${on ? ` on ${bare.join(', ')}` : ''}: not one step kept a picture. Headless draws none; a FastSim target, a Simulator or an emulator does`,
+            ]
+          : []),
         ...moving.map((l) => `⚠ ${l}`),
         ...(suspects.length
           ? [
@@ -415,7 +428,9 @@ export const evidenceCommands = [
               ...(all ? suspects : suspects.slice(0, MAX_SUSPECTS)).map((s) => `  ${s}`),
               ...(!all && suspects.length > MAX_SUSPECTS ? [`  … ${suspects.length - MAX_SUSPECTS} more (all of them in ${answer})`] : []),
             ]
-          : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`]),
+          : bare.length === ran.length
+            ? []
+            : [`frames: none looks wrong (no step lacks its frame, no action left the screen unchanged, none shows a system view${motion})`]),
         ...(all && moving.length ? ['frames taken while only those moved:', ...flagged.filter((f) => !suspects.includes(f)).map((f) => `  ${f}`)] : []),
       ];
       const head = [

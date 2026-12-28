@@ -980,6 +980,14 @@ test('evidence takes jobs where cases can run side by side, and says why not on 
   assert.equal((await execute(['evidence', '--jobs', '0', '--host', '--out', path.join(root, 'out')], base)).code, 2);
 });
 
+test('evidence names the targets that kept no frame of any step', async () => {
+  const { noFrames } = await import('../commands/evidence.js');
+  const run = (label: string, screenshot?: string) =>
+    ({ label, dir: '/out', reports: [{ id: 'a', steps: [{ step: 'app.press #x', status: 'passed', screenshot }] }] }) as never;
+  assert.deepEqual(noFrames([run('headless'), run('fastsim:ios', '/out/1.png')]), ['headless']);
+  assert.deepEqual(noFrames([{ label: 'headless', dir: '/out', reports: [] }]), []);
+});
+
 test('evidence on a case file that does not exist leads with it and gives no frames verdict', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-evidence-missing-'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app' }));
