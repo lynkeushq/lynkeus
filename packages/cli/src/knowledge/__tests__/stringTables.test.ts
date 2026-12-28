@@ -253,6 +253,8 @@ test('a step names a text when it is that text, holds it, or asks for part of it
   assert.ok(!mentionsText('community', 'Meet the community'));
   assert.ok(!mentionsText('You first need to add funds', 'Add funds'));
   assert.ok(!mentionsText('Freeze card', 'Free'));
+  assert.ok(mentionsText('Rewards 2% annual', 'Rewards {{apy}}% annual'));
+  assert.ok(!mentionsText('Rewards rules', 'Rewards {{apy}}% annual'));
   assert.ok(mentionsText('Total: Add funds now', 'Add funds'));
   assert.ok(!mentionsText('Reward', 'Rewards earned'));
   assert.ok(!mentionsText('Articles', 'Community'));

@@ -356,22 +356,33 @@ const mentionsPlain = (stepString: string, text: string, partial: boolean): bool
     .split(PLACEHOLDER)
     .map((p) => p.trim())
     .filter((p) => p.length >= 2);
-  // Inside a longer string a screen shows the text as written: "You first need to add funds" shows no "Add funds".
-  const written = squash(stepString);
+  // Inside a longer string a screen shows the text as written, all of it: "You first need to add funds" shows no "Add
+  // funds", nor does "Rewards rules" show "Rewards {{apy}}% annual".
   const asWritten = squash(text)
     .split(PLACEHOLDER)
-    .map((p) => p.trim());
-  return parts.some((p) => p === s || (partial && s.length >= 4 && p.includes(s))) || asWritten.some((p) => p.length >= 4 && holdsWords(written, p));
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 2);
+  return (
+    parts.some((p) => p === s || (partial && s.length >= 4 && p.includes(s))) ||
+    (asWritten.some((p) => p.length >= 4) && holdsInOrder(squash(stepString), asWritten))
+  );
 };
 
-/** Whether `text` stands in `string` as whole words: "Free" is in "Free of charge", not in "Freeze card". */
-const holdsWords = (string: string, text: string): boolean => {
+/** Whether each of `texts` stands in `string` as whole words, one after the other: "Free" is in "Free of charge", not in "Freeze card". */
+const holdsInOrder = (string: string, texts: string[]): boolean => {
   const letter = /[\p{L}\p{N}]/u;
-  for (let i = string.indexOf(text); i >= 0; i = string.indexOf(text, i + 1)) {
-    const [before, after] = [string[i - 1] ?? '', string[i + text.length] ?? ''];
-    if (!(letter.test(before) && letter.test(text[0]!)) && !(letter.test(after) && letter.test(text.at(-1)!))) return true;
+  let from = 0;
+  for (const text of texts) {
+    let at = string.indexOf(text, from);
+    const inside = (i: number) => {
+      const [before, after] = [string[i - 1] ?? '', string[i + text.length] ?? ''];
+      return (letter.test(before) && letter.test(text[0]!)) || (letter.test(after) && letter.test(text.at(-1)!));
+    };
+    while (at >= 0 && inside(at)) at = string.indexOf(text, at + 1);
+    if (at < 0) return false;
+    from = at + text.length;
   }
-  return false;
+  return true;
 };
 
 // The steps whose strings are texts they look for on screen. Other `app.*` steps carry data the app is handed (a push's
