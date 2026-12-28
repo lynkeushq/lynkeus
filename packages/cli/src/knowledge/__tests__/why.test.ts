@@ -31,6 +31,13 @@ test('a covered target, a near text and a capped list', () => {
   assert.ok(rules(explain({ screen: list, requests: [req(200, 'http://x/search')], inFlight: 0, target: { text: 'itemabc' } })).includes('capped-list'));
 });
 
+test('of two controls with one testID, the one on screen is explained, not the one behind a sheet', () => {
+  const s = screen([el({ testId: 'confirm', hidden: 'inert' }, 0), el({ testId: 'confirm', enabled: false }, 1)], 'Home');
+  const said = rules(explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'confirm' } }));
+  assert.ok(said.includes('disabled'), said.join());
+  assert.ok(!said.includes('hidden'), said.join());
+});
+
 test('backend and loading conditions', () => {
   const s = screen([el({}, 0)], 'Home');
   assert.ok(rules(explain({ screen: s, requests: [req(500, 'http://x/api/a')], inFlight: 0 })).includes('backend-error'));

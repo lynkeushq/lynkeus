@@ -2387,6 +2387,12 @@ test('a mock rule nothing matched is a warning naming what went to the network i
   assert.deepEqual(report.warnings, [
     "mock rule GET /v1/feed.json never matched; GET /v1/api.json, GET /api/points went to the network, and none has a path that contains the rule's (a trailing slash on either does not matter)",
   ]);
+  const optional = parseCase(
+    '---\nid: feed\n---\nsteps:\n  - app.mock: { route: "GET /v1/feed.json", status: 200, optional: true }\n  - app.press: "#refresh"\n',
+    'feed.md',
+  );
+  assert.deepEqual(shapeProblems(optional, config), []);
+  assert.deepEqual((await runCase(optional, { base, config, fixtures })).warnings ?? [], []);
 });
 
 test('a rule set after the app asked for its path says so, not that the request it names went to the network instead', async () => {
@@ -3305,6 +3311,8 @@ test('a typed field takes keys once focused or uncovered; inert holds it on a de
 
 test('app.press takes a point written as an object, on the step or as its target, and a dry run refuses a press with no target', async () => {
   assert.deepEqual(hoistTarget('press', { x: 370, y: 437 }), { target: '370,437' });
+  assert.deepEqual(hoistTarget('press', { text: 'Pay', within: { testId: 'row' } }), { text: 'Pay', within: '#row' });
+  assert.deepEqual(hoistTarget('see', { text: 'New', above: { text: 'Old' } }), { text: 'New', above: '"Old"' });
   assert.deepEqual(hoistTarget('press', { x: 370.4, y: 436.6, hold: 600 }), { hold: 600, target: '370,437' });
   assert.deepEqual(hoistTarget('press', { target: { x: 370, y: 437 }, covered: true }), { target: '370,437', covered: true });
   assert.deepEqual(hoistTarget('see', { x: 370, y: 437 }), { x: 370, y: 437 });

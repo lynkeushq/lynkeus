@@ -778,3 +778,21 @@ test('an absent check that spells its timeout as the command flag does is held t
   assert.equal(r.result, 'failed');
   assert.ok(Date.now() - t0 < 800, `${Date.now() - t0} ms`);
 });
+
+test('a crawl from a layer as the map names it opens its screen and presses the control that opens it', async () => {
+  const { device, calls } = phoneApp({ opensWith: 'url' });
+  const went: string[] = [];
+  await crawl({
+    device,
+    outDir: outDir(),
+    depth: 1,
+    maxActions: 1,
+    from: 'Community#community-about',
+    nav: async (route) => {
+      went.push(route);
+    },
+    signIn: async () => 'never needed',
+  });
+  assert.deepEqual(went.slice(0, 1), ['Community']);
+  assert.ok(calls.includes('press community-about'));
+});

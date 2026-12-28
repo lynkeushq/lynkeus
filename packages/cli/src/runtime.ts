@@ -162,6 +162,8 @@ let lastRun: KeptRun | undefined;
 // Each case's last outcome on each lane, across runs: on a server several agents share, the last run may be another
 // agent's, and `why` with a case names whose failure to explain. A pass drops the case's failure on that lane.
 const byCase = new Map<string, KeptFailure | 'passed'>();
+// The failure a case's last pass came after (its first attempt, or the run before), for `why` to show when asked by name.
+const failedBefore = new Map<string, KeptFailure>();
 const CASES_KEPT = 500;
 const caseKey = (id: string, target: string | undefined) => `${id}\n${target ?? ''}`;
 
@@ -191,10 +193,25 @@ export const noteCaseEnd = (
   lastRun.failed = lastRun.failed.filter((f) => f.case !== c.case || f.target !== c.target);
   if (failure) lastRun.failed.push({ ...failure, ...c });
   const key = caseKey(c.case, c.target);
+  const last = byCase.get(key);
+  if (failure) failedBefore.delete(key);
+  else if (last && last !== 'passed') failedBefore.set(key, last);
+  else failedBefore.delete(key);
   byCase.delete(key);
   byCase.set(key, failure ? { ...failure, ...c } : 'passed');
-  if (byCase.size > CASES_KEPT) byCase.delete(byCase.keys().next().value!);
+  if (byCase.size > CASES_KEPT) {
+    const oldest = byCase.keys().next().value!;
+    byCase.delete(oldest);
+    failedBefore.delete(oldest);
+  }
 };
+
+/** The failure right before a case's last pass on `on` (any lane without it): its first attempt when it passed on a retry. */
+export const failureBeforePass = (id: string, on?: string): KeptFailure | undefined =>
+  [...failedBefore.entries()]
+    .filter(([key]) => key.split('\n')[0] === id && (!on || key.split('\n')[1] === on))
+    .map(([, f]) => f)
+    .sort((a, b) => b.at - a.at)[0];
 
 /**
  * The last failure of one case, on `on` when given (else on whichever lane failed last), from any run on this server;

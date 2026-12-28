@@ -81,7 +81,7 @@ test('describeScreen leaves out what is not presented, counts it, and lists it w
   assert.equal(text.split('\n')[0] ?? '', 'X · 2 hidden: 1 a11y, 1 behind-overlay');
   assert.doesNotMatch(text, /#tab-a|#behind/);
   assert.match(text, /^button #slide ~inert$/m);
-  assert.match(text, /^button #close !disabled$/m);
+  assert.match(text, /^button #close ~disabled$/m);
   assert.match(describeScreen(screen, { all: true }), /#behind ~behind-overlay/);
   assert.match(describeScreen(screen, { frames: true }), /#slide ~inert @50,20$/m);
   assert.match(describeScreen(screen, { verbose: true }).split('\n')[0] ?? '', /commit=7 3ms/);

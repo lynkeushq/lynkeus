@@ -4,7 +4,7 @@
 
 ### Breaking
 
-- `app.press` on a control the app lists as disabled (`!disabled` in a screen dump) passed with nothing pressed when the target was a text or an index: only a `#testId` target waited for its control to be enabled, and even that one pressed it anyway once the wait ran out. Every target that names an element now waits up to the step's `timeoutMs` (3 s by default) for it to be enabled, and a control still disabled then fails the step (`"Continue" stayed disabled for 3.0 s: …`); an `optional` press is skipped with a warning. A read-only field (`editable={false}`), a label with `disabled` and a disabled control inside one that is on are pressed as before, since the touch reaches what holds them, and a point (`"x,y"`) is still pressed at once. A case that pressed a disabled button to show that nothing happens checks it with `app.see: { target, enabled: false }`.
+- `app.press` on a control the app lists as disabled (`~disabled` in a screen dump) passed with nothing pressed when the target was a text or an index: only a `#testId` target waited for its control to be enabled, and even that one pressed it anyway once the wait ran out. Every target that names an element now waits up to the step's `timeoutMs` (3 s by default) for it to be enabled, and a control still disabled then fails the step (`"Continue" stayed disabled for 3.0 s: …`); an `optional` press is skipped with a warning. A read-only field (`editable={false}`), a label with `disabled` and a disabled control inside one that is on are pressed as before, since the touch reaches what holds them, and a point (`"x,y"`) is still pressed at once. A case that pressed a disabled button to show that nothing happens checks it with `app.see: { target, enabled: false }`.
 - In `app.wait`, the value of a `text:` key is always a text, a capitalized word included: `app.wait: { text: Idioma }` waits for the text, not for a route called `Idioma` (it timed out while the word was on screen). A bare `app.wait: Next` is still a route; write `route:Next` or the bare word for one.
 - `app.see` with `props` (or `sdk`) but no `event` fails, in a run and in `--dry-run`: `props` checks an analytics event's properties, so `app.see: { testId: pay, props: { disabled: true } }` passed whatever the button's state. Check a control's state with `enabled: false`, below.
 - `app.mock` with `times: 0` (and `lynkeus mock --times 0`) is refused, in a run and in `--dry-run`: such a rule answered no request. Leave `times` out for a rule with no limit.
@@ -34,6 +34,12 @@
 
 ### Added
 
+- `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
+- `app.mock: { …, optional: true }`, for a rule a macro sets and not every case needs: one the app never asks for is no warning.
+- `why --case` shows what the attempt before a case's last pass failed at.
+- A run says when the machine slept during it, since the steps that failed around then failed from that.
+- `within`, `above` and `below` take `{ testId }` or `{ text }`, as targets do. `matches` takes the inline flags other languages write (`(?i)paid`).
+- Request lists say what a refused or failed request answered, and mark the ones a patch changed `(patched)`.
 - `app.swipe` takes a target as `from` or `to`, besides a point. Its help now says that a swipe on a target starts at the target's edge, not its center, so a slider needs no coordinates.
 - `evidence --fresh-hosts` (`fresh_hosts` over MCP), as `case run` has it.
 - A failed case that mocks a read names a write under the same route that the server answered (`PATCH /user/language` with `GET /user` mocked): the app may have kept that answer over the mocked one.
@@ -210,6 +216,14 @@
 
 ### Fixed
 
+- The screen listing writes `~disabled`, like `~covered` and `~inert`: `!disabled` read as "not disabled".
+- A failure no longer says a press "sent no request that changes data" when that request was answered a moment later.
+- `case impact` takes a changed text inside a longer one only as whole words in the same letter case.
+- With two controls of one testID, `why` explains the one on screen, not the one behind a sheet.
+- A macro's failing step is named with its parameters filled in.
+- A headless host that runs without its app says what its log says threw, and names `headless doctor`.
+- `case coverage` no longer reads the writes read-only smoke refused as states to build.
+- `crawl` from a layer as the map names it (`Home.Main#withdraw-button`) opens its screen and presses the control, instead of taking it for a screen behind the sign-in.
 - The file `app.dump` keeps has the whole screen and every request. It used to be cut as the printed answer is.
 - `evidence` says when a target kept no frames, as on headless. It used to say that none looked wrong.
 - A sign-in renewal that the network cut says to try again. It used to say that the sign-in had ended and that only a person could sign in again.

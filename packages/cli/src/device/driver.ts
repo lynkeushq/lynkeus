@@ -459,7 +459,7 @@ export const describeTrace = (events: TraceEvent[]): string => {
     .map((e) => {
       if (e.kind === 'route') return `${rel(e.t)}  route    ${e.route ?? '?'}  (${e.path.join(' > ')})`;
       if (e.kind === 'request')
-        return `${rel(e.t)}  request  ${String(e.status ?? '…').padStart(3)} ${e.method.padEnd(5)} ${withoutHost(e.url)}${e.error ? `  (${e.error})` : ''}${e.mocked ? '  (mocked)' : ''}`;
+        return `${rel(e.t)}  request  ${String(e.status ?? '…').padStart(3)} ${e.method.padEnd(5)} ${withoutHost(e.url)}${e.error ? `  (${e.error})` : ''}${e.mocked ? '  (mocked)' : e.patched ? '  (patched)' : ''}`;
       if (e.kind === 'stall')
         return `${rel(e.t)}  stall    render loop broken: ${e.renders} updates${e.component ? ` to ${e.component}` : ''} in ${e.windowMs}ms`;
       if (e.kind === 'touch')
@@ -588,7 +588,7 @@ export const describeScreen = (screen: Screen, options: DescribeOptions = {}): s
         : e.value !== undefined
           ? ` value=${quote(e.value)}` // a QR's encoded string, say
           : '';
-    const state = `${e.enabled ? '' : ' !disabled'}${e.covered ? ' ~covered' : ''}${e.hidden ? ` ~${e.hidden}` : ''}${e.system ? ' ~system' : ''}`;
+    const state = `${e.enabled ? '' : ' ~disabled'}${e.covered ? ' ~covered' : ''}${e.hidden ? ` ~${e.hidden}` : ''}${e.system ? ' ~system' : ''}`;
     const at = frames ? ` @${Math.round(e.frame.x + e.frame.w / 2)},${Math.round(e.frame.y + e.frame.h / 2)}` : '';
     return `${index}${e.kind}${id}${label ? ` ${quote(shortened(label))}` : ''}${value}${state}${at}`;
   });

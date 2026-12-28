@@ -169,8 +169,15 @@ test('a run held to a budget stops when it runs out and names the cases it did n
   assert.ok(took >= 900 && took < 3000, `the run took ${took} ms`);
   assert.equal(outcome.code, 130);
   assert.match(outcome.text ?? '', /⏹ stopped \(the run's budget of 1 s ran out\) after 0 of 2 cases/);
-  assert.match(outcome.text ?? '', /not run: slow, later; run them in another call \(name their files\), or give budget more seconds/);
+  assert.match(outcome.text ?? '', /not run: slow, later; run them with `--left`/);
   p.free();
+  // Only what the stopped run left: a case added since is not in it.
+  for (const id of ['slow', 'later', 'added']) fs.writeFileSync(path.join(p.root, 'cases', `${id}.md`), `---\nid: ${id}\n---\nsteps:\n  - app.press: "#x"\n`);
+  const rest = await execute(['case', 'run', '--once', '--left'], p.base);
+  assert.equal(rest.code ?? 0, 0, JSON.stringify(rest));
+  assert.match(rest.text ?? '', /2\/2 passed/);
+  assert.doesNotMatch(rest.text ?? '', /added/);
+  assert.match((await execute(['case', 'run', '--left'], p.base)).text ?? '', /^nothing left/);
 });
 
 test('case_run over MCP is held to 1500 s unless the caller gives a budget', async () => {

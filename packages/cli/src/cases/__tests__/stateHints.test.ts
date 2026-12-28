@@ -108,7 +108,14 @@ test('the last runs give each screen its requests: case steps by the screen they
   fs.mkdirSync(smoke, { recursive: true });
   fs.writeFileSync(
     path.join(smoke, 'Card.Pin.json'),
-    JSON.stringify({ screen: { route: 'Card.Pin' }, requests: [{ id: 3, method: 'GET', url: 'http://l/api/card', startedAt: 0, status: 403 }] }),
+    JSON.stringify({
+      screen: { route: 'Card.Pin' },
+      requests: [
+        { id: 3, method: 'GET', url: 'http://l/api/card', startedAt: 0, status: 403 },
+        // Answered by read-only smoke itself.
+        { id: 4, method: 'POST', url: 'http://l/api/pins', startedAt: 0, status: 403, mocked: true },
+      ],
+    }),
   );
   const seen = lastRequests(root);
   assert.deepEqual(

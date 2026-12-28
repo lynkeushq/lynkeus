@@ -241,12 +241,14 @@ export type OnTargetsOptions = {
   jsonProgress?: boolean;
   /** The whole run's time: past `ms` every target stops, with `stop` as the reason. */
   budget?: { ms: number; stop: string };
+  /** Told what a stopped run did not reach, each case with its target. */
+  onStopped?: (left: { id: string; target: TargetName }[]) => void;
 };
 
 /** What to do about the cases a run held to a budget did not reach. */
 export const budgetAdvice = (left: string[]): string =>
   left.length
-    ? `not run: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}; run them in another call (name their files), or give budget more seconds`
+    ? `not run: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}; run them with \`--left\` (\`left: true\` over MCP), or give budget more seconds`
     : 'every case ran; give budget more seconds if its last one was cut short';
 
 const MARK_KNOWN = '🐞';
@@ -482,7 +484,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           ...(lane.files ? { args: lane.files } : {}),
           skippedHere: skippedOnTarget(lane.target),
           // The run's budget is kept here, for every target at once.
-          flags: { ...ctx.flags, on: undefined, bundle: undefined, budget: undefined, progress: 'none', ...lane.flags },
+          flags: { ...ctx.flags, on: undefined, bundle: undefined, budget: undefined, left: undefined, progress: 'none', ...lane.flags },
           err: (line) => ctx.err(indent(line, `${lane.label}: `)),
           // A target's own start and end are not the run's: the run starts and ends once, for all of them.
           progress: (e) => {
@@ -654,6 +656,12 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });
   if (stoppedBy) lines.push(`⏹ stopped (${stoppedBy}): no step starts after it, and every host a target started is stopped`);
+  if (stoppedBy)
+    o.onStopped?.(
+      results.flatMap(({ lane, result }) =>
+        lane.cases.filter((c) => !result.reports?.some((r) => r.id === c.id)).map((c) => ({ id: c.id, target: lane.target })),
+      ),
+    );
   if (stoppedBy && stoppedBy === o.budget?.stop) {
     const left = results.flatMap(({ lane, result }) =>
       lane.cases.filter((c) => !result.reports?.some((r) => r.id === c.id)).map((c) => `${c.id} (${lane.label})`),

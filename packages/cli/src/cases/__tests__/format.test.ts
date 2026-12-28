@@ -125,6 +125,8 @@ test('matchers compare numbers as numbers and lists by any element', () => {
   assert.equal(matches(9, { gte: 10 }), false);
   assert.equal(matches(null, { absent: true }), true);
   assert.equal(matches('AUTORIZADO', { matches: '^AUT' }), true);
+  assert.equal(matches('AUTORIZADO', { matches: '(?i)^aut' }), true);
+  assert.equal(matches('AUTORIZADO', { matches: '^aut' }), false);
   // A list or an object is matched as its JSON, and a path ending in length counts a list.
   assert.equal(matches(apps, { matches: '"state":"approved"' }), true);
   assert.equal(matches(['usd', 'eur'], { matches: '^\\["usd","eur"\\]$' }), true);

@@ -251,6 +251,9 @@ test('a step names a text when it is that text, holds it, or asks for part of it
   assert.ok(mentionsText('Welcome back', 'Welcome back, {{name}}!', true));
   // The runner compares whole texts unless a step asks for part of one.
   assert.ok(!mentionsText('community', 'Meet the community'));
+  assert.ok(!mentionsText('You first need to add funds', 'Add funds'));
+  assert.ok(!mentionsText('Freeze card', 'Free'));
+  assert.ok(mentionsText('Total: Add funds now', 'Add funds'));
   assert.ok(!mentionsText('Reward', 'Rewards earned'));
   assert.ok(!mentionsText('Articles', 'Community'));
   assert.ok(!mentionsText('a', 'a'));

@@ -22,7 +22,7 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
-import { caseCommands, hostsAtOnce, hostsLoadNote, jobsThatFit } from '../commands/cases.js';
+import { caseCommands, hostsAtOnce, hostsLoadNote, jobsThatFit, sleepWatch } from '../commands/cases.js';
 import { foreignMetro, metroRootOn, needsMetro } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
@@ -755,12 +755,12 @@ test("evidence's summary says the run stopped and how many cases it never ran, n
     'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
     "a failure's screen and requests: run that target again alone, or with verbose",
     "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
-    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them with `--left` (`left: true` over MCP), or give budget more seconds',
   ].join('\n');
   assert.deepEqual(unrunLines(run), [
     'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
     "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
-    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them with `--left` (`left: true` over MCP), or give budget more seconds',
   ]);
   assert.deepEqual(unrunLines('fastsim:ios 133/133 passed'), []);
 });
@@ -997,4 +997,14 @@ test('evidence on a case file that does not exist leads with it and gives no fra
   assert.match(r.text ?? '', /^✗ evidence: no such case file: .*gone\.md/);
   assert.doesNotMatch(r.text ?? '', /none looks wrong/);
   assert.match(r.text ?? '', /no case ran/);
+});
+
+test('a run says the machine slept when its clock jumped, and nothing when it did not', () => {
+  let now = 1_000_000;
+  const awake = sleepWatch(5000, () => now);
+  now += 6000;
+  assert.equal(awake(), undefined);
+  const slept = sleepWatch(5000, () => now);
+  now += 600_000;
+  assert.match(slept() ?? '', /this machine slept during the run \(595 s from \d\d:\d\d\)/);
 });

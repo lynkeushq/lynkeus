@@ -21,7 +21,7 @@ agent whose job is crawling, recording, snapshots or mocking the network.
 ```
 Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 behind-overlay
 4 button #close-sheet "Close"
-5 button #delete-account-button "Delete account" !disabled
+5 button #delete-account-button "Delete account" ~disabled
 6 text "Are you sure?"
 7 button #slide-to-confirm ~inert
 ```
@@ -30,7 +30,7 @@ Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 beh
   What the platform is not presenting (another tab, the screen under a sheet)
   is left out and counted: it cannot be touched, so a model has no use for it.
 - One element per line: index, kind, `#testId`, label, then state:
-  `!disabled`, `~covered` (something is drawn over it), `~inert` (readable,
+  `~disabled`, `~covered` (something is drawn over it), `~inert` (readable,
   not touchable).
 - No coordinates. Point at controls by `#testId`; add `--frames` only when a
   control has neither a testID nor text.

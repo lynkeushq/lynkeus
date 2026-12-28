@@ -628,7 +628,9 @@ export const explain = (e: Evidence): Finding[] => {
     });
   }
 
-  const sought = e.target ? els.find((el) => isTarget(el, e.target!)) : undefined;
+  // Of several with that testID or text, the one a person sees: the others sit on a screen or behind a sheet not in use.
+  const named = e.target ? els.filter((el) => isTarget(el, e.target!)) : [];
+  const sought = named.find((el) => !el.hidden && !el.covered) ?? named.find((el) => !el.hidden) ?? named[0];
   const missing = !sought || (sought.hidden !== undefined && sought.hidden !== 'inert');
   const target = e.target?.testId ? `#${e.target.testId}` : e.target?.text !== undefined ? JSON.stringify(e.target.text) : undefined;
 

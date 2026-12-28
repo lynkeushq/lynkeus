@@ -809,8 +809,12 @@ test('the loopback answers only one callback', async () => {
     }, 10);
     return true;
   };
-  await login({ cloud: cloud.url, open });
-  await settle();
-  assert.equal(second, 404);
-  cloud.close();
+  try {
+    await login({ cloud: cloud.url, open });
+    await settle();
+    // On a busy machine the sign-in may end, and close its server, before the second one arrives: refused as well.
+    assert.ok(second === 404 || second === 0, `the second callback was answered ${second}`);
+  } finally {
+    cloud.close();
+  }
 });

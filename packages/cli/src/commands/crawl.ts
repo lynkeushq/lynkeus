@@ -668,9 +668,15 @@ export const crawl = async (
     if (failed) gate = { route: options.from ?? here, root: options.signInFrom ? [options.signInFrom] : [], error: failed };
   }
   if (options.from && !gate) {
-    await navigate(options.from).catch((error: unknown) => {
+    // A layer as the map names it (`Home.Main#withdraw-button`) is no route: its screen, then the control that opens it.
+    const [from = options.from, opener] = options.from.split('#', 2);
+    await navigate(from).catch((error: unknown) => {
       if (!(error instanceof GateError)) throw error;
     });
+    if (opener && !gate) {
+      await device.waitFor({ target: { testId: opener }, timeoutMs: 5000 });
+      await device.press({ testId: opener });
+    }
     await device.idle({ quietMs: 200, timeoutMs: 2000 }).catch(() => undefined);
   }
   let first = await revive();

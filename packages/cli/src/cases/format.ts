@@ -449,8 +449,14 @@ export const matches = (got: unknown, m: Matcher): boolean => {
   if ('absent' in m) return m.absent ? got === undefined || got === null : got !== undefined && got !== null;
   if ('includes' in m) return Array.isArray(got) ? got.some((v) => holds(v, m.includes)) : holds(got, m.includes);
   // A list or an object is matched as its JSON: as text it read "a,b" or "[object Object]".
-  if ('matches' in m) return new RegExp(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
+  if ('matches' in m) return patternOf(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
   return false;
+};
+
+/** A pattern as written, with the flags other languages write inside it: `(?i)paid` ignores case. */
+const patternOf = (written: string): RegExp => {
+  const inline = /^\(\?([ims]+)\)/.exec(written);
+  return inline ? new RegExp(written.slice(inline[0].length), [...new Set(inline[1])].join('')) : new RegExp(written);
 };
 
 const CONFIG_ONLY = ['nativeMocks', 'nativeViews', 'nativeHttp', 'macros', 'interruptions'];

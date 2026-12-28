@@ -430,7 +430,7 @@ test('a run past its budget stops every target with that reason, and names once 
   );
   assert.equal(outcome.code, 130);
   assert.match(outcome.text ?? '', /⏹ stopped \(the run's budget of 1 s ran out\)/);
-  assert.match(outcome.text ?? '', /not run: login \(simulator\), logout \(simulator\), login \(headless\), logout \(headless\); run them in another call/);
+  assert.match(outcome.text ?? '', /not run: login \(simulator\), logout \(simulator\), login \(headless\), logout \(headless\); run them with `--left`/);
 });
 
 /** A FastSim kit as fastsim install leaves it: `<kits>/<version>/<variant>` with its platform and fastsim-run. */

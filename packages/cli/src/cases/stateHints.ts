@@ -147,7 +147,9 @@ export const lastRequests = (root: string): Map<string, RequestOutcome[]> => {
           screen?: { route?: string };
           requests?: (RequestRecord & { empty?: string })[];
         };
-        for (const r of d.requests ?? []) add(d.screen?.route ?? f.replace(/\.json$/, ''), outcomeOf(r, 'smoke'));
+        // A write that read-only smoke answered itself says nothing of the backend.
+        for (const r of (d.requests ?? []).filter((x) => !(x.mocked && !['GET', 'HEAD'].includes(x.method.toUpperCase()))))
+          add(d.screen?.route ?? f.replace(/\.json$/, ''), outcomeOf(r, 'smoke'));
       } catch {}
     }
   return out;

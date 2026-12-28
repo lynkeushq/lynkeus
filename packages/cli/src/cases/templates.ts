@@ -109,10 +109,11 @@ request reach the server and merges that object into the JSON body of its
 answer; \`remove: [user, data.items.0]\` deletes those paths from it (a
 null in a patch sets null). \`times\` (1 or more) limits how many requests
 it answers; leave it out for no limit. A request a mock answered is marked
-\`(mocked)\` in the evidence, and a failure is never blamed on the backend for an
+\`(mocked)\` in the evidence (\`(patched)\` for a patch), and a failure is never blamed on the backend for an
 answer the case made. A rule no request matched is named in the case's result
 with what the app asked the network for instead
-(\`mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network\`).
+(\`mock rule GET /v1/feed.json never matched; GET /v1/api.json went to the network\`);
+\`optional: true\`, for a rule a macro sets and not every case needs, keeps it quiet.
 
 Routes name HTTP requests. For the messages a WebSocket brings the app (Action
 Cable, Socket.IO, a GraphQL subscription), name the socket by a part of its URL

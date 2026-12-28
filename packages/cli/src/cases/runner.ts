@@ -40,7 +40,7 @@ import { load as loadEdges } from '../knowledge/edges.js';
 import { leafOf } from '../knowledge/nesting.js';
 import { type Base, type Command, find } from '../registry.js';
 import { parseFor } from '../registry.js';
-import { coverName, isLocal } from '../knowledge/why.js';
+import { bodySays, coverName, isLocal } from '../knowledge/why.js';
 import { execute, laneLabel, markLogs, noteCaseEnd, notePrinted, onPhone, platformOf, scopeWhy, targetOf, unreachable, whyFor } from '../runtime.js';
 import * as screens from '../knowledge/screens.js';
 import { knownBugProblem } from './knownBug.js';
@@ -1439,6 +1439,19 @@ const pointString = (value: unknown): string | undefined => {
   return at(x) && at(y) ? `${Math.round(x)},${Math.round(y)}` : undefined;
 };
 
+/** A request as a dump or a failure lists it, with what the answer said when it failed: the reason is in the body, not in the status. */
+const requestLine = (r: Omit<RequestRecord, 'id' | 'startedAt'>): string => {
+  const said = (r.status ?? 0) >= 400 && !r.mocked ? bodySays(r.response?.body) : undefined;
+  return `${r.status ?? '…'} ${r.method} ${r.url}${said ? `, said ${JSON.stringify(said)}` : ''}${r.mocked ? ' (mocked)' : r.patched ? ' (patched)' : ''}`;
+};
+
+/** An `app.mock` without its `optional`, which the runner reads and the `mock` command does not take. */
+const withoutOptional = (value: StepValue): StepValue => {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof (value as Record<string, unknown>).optional !== 'boolean') return value;
+  const { optional: _, ...rest } = value as Record<string, unknown>;
+  return rest as StepValue;
+};
+
 const PRESS_NEEDS_TARGET = 'app.press needs a target: "#testId", a text, or "x,y" for a point, or an object with target, testId, text, or x and y';
 
 /** Whether a press step, its target hoisted, names something to press, as the run reads it. */
@@ -1450,6 +1463,19 @@ const pressNames = (value: StepValue): boolean => {
 // What a target written as an object may hold to be read as the step's own keys (`target: { text: "Pay" }`).
 const HOISTED = ['text', 'testId', 'contains', 'nth', 'within'];
 
+/** The other elements a step names (`within`, `above`, `below`), written as an object of one key, as the string they stand for. */
+const otherTargets = (v: Record<string, unknown>): Record<string, unknown> => {
+  const out = { ...v };
+  for (const k of ['within', 'above', 'below']) {
+    const given = v[k];
+    if (!given || typeof given !== 'object' || Array.isArray(given) || Object.keys(given).length !== 1) continue;
+    const { testId, text } = given as Record<string, unknown>;
+    if (typeof testId === 'string') out[k] = `#${testId.replace(/^#/, '')}`;
+    else if (typeof text === 'string') out[k] = quoteText(text);
+  }
+  return out;
+};
+
 /**
  * A target written as an object (`target: { text: "Pay" }`, as a check elsewhere names it) read as what it says: its
  * keys become the step's own (`text: "Pay"`), the forms press, see and wait take. `app.type` and `app.swipe`, whose own
@@ -1459,7 +1485,7 @@ const HOISTED = ['text', 'testId', 'contains', 'nth', 'within'];
  */
 export const hoistTarget = (name: string, value: StepValue): StepValue => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  const v = value as Record<string, unknown>;
+  const v = otherTargets(value as Record<string, unknown>);
   if (name === 'press') {
     const point = pointString(v);
     if (point && v.target === undefined && v.testId === undefined && v.text === undefined) {
@@ -1470,7 +1496,7 @@ export const hoistTarget = (name: string, value: StepValue): StepValue => {
     if (pointed && Object.keys(v.target as object).length === 2) return { ...v, target: pointed } as StepValue;
   }
   const key = ['target', 'what'].find((k) => v[k] !== null && typeof v[k] === 'object' && !Array.isArray(v[k]));
-  if (!key) return value;
+  if (!key) return v as StepValue;
   const given = v[key] as Record<string, unknown>;
   const named = typeof given.text === 'string' || typeof given.testId === 'string';
   if (!named || !Object.keys(given).every((k) => HOISTED.includes(k))) return value;
@@ -1539,7 +1565,7 @@ const unknownStep = (step: Step, config: CasesConfig): string | undefined => {
   if (!step.verb.startsWith('app.')) return undefined;
   const name = step.verb.slice(4);
   const targeted = ['press', 'wait', 'see', 'type', 'swipe'].includes(name);
-  const value = targeted ? hoistTarget(name, step.value) : step.value;
+  const value = targeted ? hoistTarget(name, step.value) : name === 'mock' ? withoutOptional(step.value) : step.value;
   const objectTarget = targeted ? objectTargetProblem(step.verb, value) : undefined;
   if (objectTarget) return objectTarget;
   if (name === 'see' || name === 'event') return lookProblem(step.verb as 'app.see' | 'app.event', value);
@@ -2049,6 +2075,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     ]);
     return listed || patches || sockets ? { ...listed, patches: patches?.patches, sockets: sockets?.sockets } : undefined;
   };
+  // Rules a macro sets for whichever case needs them (`optional: true`): one the app never asks for is no warning.
+  const optionalRules = new Set<string>();
   // Told the routes the case mocks, the agent counts the messages a WebSocket brings about the same data.
   const watchPushes = async (d: Device, argv: string[]): Promise<void> => {
     if (['--socket', '--clear', '--list', '--release'].some((flag) => argv.includes(flag)) || !d.server.hello?.commands?.includes('socketmock')) return;
@@ -3580,8 +3608,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   ): Promise<void> => {
     if (!lost) throw error;
     const said = label({ verb: 'app.press', value: lost.value });
+    // Listed only now: sent by the press and answered after it was taken for lost.
+    const listed = (await d.requests().catch(() => undefined))?.requests ?? [];
+    const late = listed.find((r) => r.id > (lost.requestFrom ?? Number.POSITIVE_INFINITY) && !['GET', 'HEAD'].includes(r.method.toUpperCase()));
+    if (late)
+      throw new Error(
+        `${(error as Error).message}; the press before it (step ${lost.n}, ${said}) sent ${late.method.toUpperCase()} ${late.url}, answered ${late.status ?? 'nothing yet'}, without leading to ${words.wants}`,
+      );
     lost.retried = true;
-    const before = Math.max(0, ...((await d.requests().catch(() => undefined))?.requests ?? []).map((r) => r.id));
+    const before = Math.max(0, ...listed.map((r) => r.id));
     try {
       await interrupted(lost.value);
       await press(lost.value);
@@ -3771,7 +3806,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           const [screen, sent] = await Promise.all([d.screen(), d.requests(dumpedRequest).catch(() => undefined)]);
           const made = sent?.requests ?? [];
           if (made.length) dumpedRequest = Math.max(...made.map((r) => r.id));
-          const requests = made.map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`);
+          const requests = made.map(requestLine);
           const listing = describeScreen(screen, { limit: Number.POSITIVE_INFINITY, frames: params?.points === true });
           dumps.push({
             // Counted as the report counts them: a setup made ahead (`prepared`) is in it.
@@ -3969,7 +4004,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // A case's rule is the case's until it ends (the runner clears them before and after each case): an app reset
         // inside it (a sign-in macro calling the app's `reset`) must not drop it on a host, as it does not on a device
         // (otherwise a sign-in macro drops the case's mock and the request goes to the network).
-        const kept = name !== 'mock' ? value : stickyMock(command, value);
+        const maybe = name === 'mock' && params?.optional === true;
+        const kept = name !== 'mock' ? value : stickyMock(command, withoutOptional(value));
         const argv = argvFor(command, kept, isKnownRoute);
         if (name === 'mock' && (argv.includes('--release') || argv.includes('--clear'))) await noteGivenUp();
         await timed('action', () => cli(argv));
@@ -3978,6 +4014,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           caseMocks = argv.includes('--clear') ? [] : argv.includes('--list') ? caseMocks : [...caseMocks, argv];
           if (argv.includes('--clear')) ruleSetAt.clear();
           const key = ruleKeyOf(argv);
+          if (key) maybe ? optionalRules.add(key) : optionalRules.delete(key);
           if (key && !argv.includes('--list') && !argv.includes('--release')) {
             ruleSetAt.set(key, { from: setFrom });
             writtenAs.set(key, argv[argv.indexOf('mock') + 1]!);
@@ -4185,7 +4222,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       } catch (error) {
         if (macroName && error instanceof Error) {
           const inner = error as Error & { macroSteps?: string[] };
-          inner.macroSteps = [`${macroName} step ${n}/${steps.length} ${label(step)}`, ...(inner.macroSteps ?? [])];
+          const ran = filledValues.has(step) ? { ...step, value: filledValues.get(step)! } : step;
+          inner.macroSteps = [`${macroName} step ${n}/${steps.length} ${label(ran)}`, ...(inner.macroSteps ?? [])];
         }
         throw error;
       }
@@ -4930,7 +4968,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const listed = await listMocks(d);
     // A rule set twice (a case that set it again) matched when either copy did: the newer one answers.
     const answered = new Set([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])].filter((r) => r.hits).map(ruleKey));
-    const unmatched = (r: { method?: string; path?: string; hits?: number }) => r.hits === 0 && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
+    const unmatched = (r: { method?: string; path?: string; hits?: number }) =>
+      r.hits === 0 && !optionalRules.has(ruleKey(r)) && !matchedBefore.has(ruleKey(r)) && !answered.has(ruleKey(r));
     const named = (kind: string, r: { method?: string; path?: string }) =>
       `mock ${kind} ${writtenAs.get(ruleKey(r)) ?? `${r.method && r.method !== '*' ? `${r.method} ` : ''}${r.path}`}`;
     const idle = [
@@ -4965,6 +5004,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     mocksSet = false;
     caseMocks = [];
     ruleSetAt.clear();
+    optionalRules.clear();
     const d = await device().catch(() => undefined);
     if (!d?.server.connected) return;
     await Promise.all([
@@ -5511,7 +5551,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           ? [
               ...made
                 .filter((e) => !offline.includes(e))
-                .map((e) => `${e.status ?? '…'} ${e.method} ${e.url}${e.mocked ? ' (mocked)' : ''}`)
+                .map(requestLine)
                 .slice(-8),
               ...(offline.length
                 ? [

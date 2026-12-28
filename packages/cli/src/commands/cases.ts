@@ -48,7 +48,7 @@ import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, formatFor } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
-import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../config.js';
+import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir, lynkeusDir } from '../config.js';
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
@@ -362,7 +362,7 @@ export const stopHost = async (host: ChildProcess): Promise<void> => {
 const OFFLINE_REQUESTS = /^\d+ request\(s\) off this machine got no answer, as this host has no network: /;
 
 // A request worth a look: one that failed, never answered or was answered by the case's own mock.
-const notable = (line: string) => !/^[23]\d\d /.test(line) || line.endsWith('(mocked)');
+const notable = (line: string) => !/^[23]\d\d /.test(line) || /\((mocked|patched)\)$/.test(line);
 
 /**
  * A case that did not pass: the step that broke and its error, the screen it broke on, the requests and why. `verbose`
@@ -837,6 +837,47 @@ const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<
 };
 
 const STOP_POLL_MS = 500;
+const leftFile = (root: string) => path.join(lynkeusDir(root), 'last-run.left.json');
+type Left = { id: string; target?: TargetName }[];
+const NOTHING_LEFT = 'nothing left: no run here was stopped before it reached every case';
+/** What the last stopped run did not reach; null when there is none. */
+const readLeft = (root: string): Left | null => {
+  try {
+    const left = JSON.parse(fs.readFileSync(leftFile(root), 'utf8')) as Left;
+    return left.length ? left : null;
+  } catch {
+    return null;
+  }
+};
+const writeLeft = (root: string, left: Left): void => {
+  try {
+    fs.mkdirSync(path.dirname(leftFile(root)), { recursive: true });
+    fs.writeFileSync(leftFile(root), JSON.stringify(left));
+  } catch {}
+};
+
+// Timers do not fire while the machine sleeps: a tick this late means it did, however loaded it is.
+const SLEPT_MS = 30_000;
+/** Watches for the machine sleeping during a run; what it returns says so, or nothing, and ends the watch. */
+export const sleepWatch = (everyMs = 5000, now: () => number = Date.now): (() => string | undefined) => {
+  let last = now();
+  const gaps: { at: number; ms: number }[] = [];
+  const look = () => {
+    const late = now() - last - everyMs;
+    if (late > SLEPT_MS) gaps.push({ at: last, ms: late });
+    last = now();
+  };
+  const timer = setInterval(look, everyMs);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    look();
+    if (!gaps.length) return undefined;
+    const said = gaps.map((g) => `${Math.round(g.ms / 1000)} s from ${new Date(g.at).toTimeString().slice(0, 5)}`).join(', ');
+    return `⚠ this machine slept during the run (${said}): steps that timed out or lost their host around then failed from that, not from the app. Keep it awake (on a Mac: \`caffeinate -i\`, on power with the lid open) and run those cases again`;
+  };
+};
+
 const BUDGET_SPENT = "the run's budget of";
 const budgetSpent = (seconds: number) => `${BUDGET_SPENT} ${seconds} s ran out`;
 // Over MCP a run stops after this long unless told otherwise, short of the half hour some clients wait on a call.
@@ -903,7 +944,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
   const skippedHere: { id: string; why: string }[] = [...(ctx.skippedHere ?? [])];
-  const read = files.flatMap(readCases);
+  const pending = ctx.flags.left ? readLeft(ctx.root) : undefined;
+  if (pending === null) return { text: NOTHING_LEFT };
+  const read = files.flatMap(readCases).filter((c) => !pending || pending.some((l) => l.id === c.id));
   const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
@@ -1237,8 +1280,23 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
       };
     };
     // Why a host that runs never brought its app, when its log or its bundle tells: an agent kept off for want of a token.
+    const headlessLog = (port: number) => (hostPerJob ? path.join(os.tmpdir(), `lynkeus-headless-${process.pid}-${port}.log`) : undefined);
     const noAppWhy = (port: number): string => {
-      if (!startsFastsim(hostCommand)) return '';
+      if (!startsFastsim(hostCommand)) {
+        if (!startsHeadless(hostCommand)) return '';
+        const file = headlessLog(port);
+        let printed = '';
+        try {
+          printed = file ? stripVTControlCharacters(fs.readFileSync(file, 'utf8')) : '';
+        } catch {}
+        const threw =
+          whyHostFailed(printed) ??
+          printed
+            .split('\n')
+            .find((l) => /\b\w*Error: /.test(l))
+            ?.trim();
+        return `${threw ? `: ${threw.slice(0, 600)}` : ''}. \`lynkeus headless doctor\` names what this project needs to run headless${file ? ` (the host's log: ${file})` : ''}`;
+      }
       const log = hostCommand ? fastsimHostLog(hostCommand, port, ctx.root) : undefined;
       const said = (() => {
         try {
@@ -1288,7 +1346,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
         log(`host on port ${port}: ${full ? `its heap is at ${full}` : 'is running but its app is not attached'}; starting it again`);
         await stopHost(host);
       } else if (host) log(`${hostGone(host, port)}; starting it again`);
-      const logFile = hostPerJob ? path.join(os.tmpdir(), `lynkeus-headless-${process.pid}-${port}.log`) : undefined;
+      const logFile = headlessLog(port);
       let env: NodeJS.ProcessEnv;
       try {
         env = await hostEnv();
@@ -1880,6 +1938,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               ctx.flags.project,
               liveRun ? { run: liveRun, manifest: out.current } : undefined,
             );
+  // Beside other targets, `--on` keeps what is left for all of them.
+  if (!as.target && !dry && (stoppedBy || pending))
+    writeLeft(ctx.root, stoppedBy ? cases.filter((c) => !reports.some((r) => r.id === c.id)).map((c) => ({ id: c.id })) : []);
   emit({
     type: 'run-end',
     at: now(),
@@ -2378,7 +2439,9 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const config = ctx.config.cases ?? {};
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
-  const cases = files.flatMap(readCases);
+  const pending = ctx.flags.left ? readLeft(ctx.root) : undefined;
+  if (pending === null) return { text: NOTHING_LEFT };
+  const cases = files.flatMap(readCases).filter((c) => !pending || pending.some((l) => l.id === c.id));
   const shared = duplicateIds(cases.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const declared = on === 'declared' ? casesDeclared(cases, config.targets) : undefined;
@@ -2492,9 +2555,12 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   };
   // Named targets still honor what a case itself declares; only `--on targets` also falls back to the project's.
   const targetsOf = (i: number, c: Case): TargetName[] | undefined => {
-    if (declared) return declared[i]!.targets;
-    const own = declaredTargets(c.meta, undefined);
-    return Array.isArray(own) ? own : undefined;
+    const own = declared ? declared[i]!.targets : declaredTargets(c.meta, undefined);
+    const its = Array.isArray(own) ? own : undefined;
+    if (!pending) return its;
+    // Where the stopped run left it out: on the targets it did run on, it has its result.
+    const undone = targets.filter((t) => pending.some((l) => l.id === c.id && (!l.target || l.target === t)));
+    return undone.filter((t) => !its || its.includes(t));
   };
   // Targets run side by side: their hosts load the machine together, each as many as the cases it takes allow.
   const casesPerTarget = hostTargets.map((t) => cases.filter((c, i) => wants({ targets: targetsOf(i, c) }, t)).length).filter((n) => n > 0);
@@ -2507,6 +2573,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     jobsThatFit(casesPerTarget, mostHosts(os.availableParallelism(), filming)),
   );
   if (loadNote) ctx.err(loadNote);
+  let stoppedShort = false;
   const result = await runOnTargets(ctx, {
     targets,
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
@@ -2517,11 +2584,16 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
+    onStopped: (left) => {
+      stoppedShort = true;
+      writeLeft(ctx.root, left);
+    },
     dumpsDir: dumpsDirOf(ctx),
     progressFile: out ? path.join(path.resolve(out), PROGRESS_FILE) : path.join(ctx.root, '.lynkeus', `last-run.${PROGRESS_FILE}`),
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
   });
+  if (pending && !stoppedShort) writeLeft(ctx.root, []);
   return loadNote && result.text ? { ...result, text: `${result.text}\n${loadNote}` } : result;
 };
 
@@ -2665,6 +2737,10 @@ export const caseCommands = [
         type: 'boolean',
         help: 'a failed case with its whole screen, every request and its full error; without it the screen is cut to what a check can name, and the native values notice is one line',
       },
+      left: {
+        type: 'boolean',
+        help: 'only the cases the last stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of',
+      },
       budget: {
         type: 'number',
         help: `stop the run after this many seconds, as case stop does: no case starts after it and the answer names the cases not run (over MCP ${MCP_BUDGET_S} unless given; 0: none)`,
@@ -2703,15 +2779,21 @@ export const caseCommands = [
       if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
       ctx = withConfiguredPush(ctx);
       const ended = ctx.flags['dry-run'] ? () => undefined : noteRunStart();
+      const slept = sleepWatch();
+      const withSleep = <T extends Result>(result: T): T => {
+        const note = slept();
+        return note ? { ...result, text: [result.text, note].filter(Boolean).join('\n') } : result;
+      };
       try {
         if (!ctx.flags['dry-run']) {
           const refused = misshapen(ctx);
           if (refused) return refused;
         }
-        if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return await casesOnTargets(ctx);
+        if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return withSleep(await casesOnTargets(ctx));
         const { reports: _reports, notes: _notes, ...result } = await runSuite(ctx);
-        return result;
+        return withSleep(result);
       } finally {
+        slept();
         ended();
       }
     },

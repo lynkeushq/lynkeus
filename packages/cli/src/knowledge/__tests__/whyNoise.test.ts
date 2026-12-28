@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { describeKept, keptCaseFailure, noteCaseEnd, noteRunStart } from '../../runtime.js';
+import { describeKept, failureBeforePass, keptCaseFailure, noteCaseEnd, noteRunStart } from '../../runtime.js';
 import { foldWhy, knownNoiseProblem, notePrinted, noisy, saidInSession } from '../whyNoise.js';
 
 const why = [
@@ -72,4 +72,16 @@ test('why with a case gives the step’s own cause and the screen, however often
   assert.match(text, /\n {4}the button is inert: disabled while the order loads/);
   assert.match(text, /screen at the failure:\n {4}Orders\.Detail\n {4}button #open-order "Open"/);
   assert.match(text, /said earlier in this session/);
+});
+
+test('a case that passed on its second attempt keeps what the first failed at, until it passes again', () => {
+  noteRunStart();
+  const c = { case: 'retried', target: 'fastsim:ios' };
+  noteCaseEnd(c, { at: 1, failed: 'press #pay: nothing' });
+  noteCaseEnd(c);
+  assert.equal(keptCaseFailure('retried'), 'passed');
+  assert.equal(failureBeforePass('retried')?.failed, 'press #pay: nothing');
+  assert.equal(failureBeforePass('retried', 'headless'), undefined);
+  noteCaseEnd(c);
+  assert.equal(failureBeforePass('retried'), undefined);
 });

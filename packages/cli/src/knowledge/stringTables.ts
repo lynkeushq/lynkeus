@@ -326,7 +326,9 @@ export const narrowStringTables = async (
   return { files: [...files], texts, showing: [...showing], ids, changes: strings, notes };
 };
 
-const normalize = (t: string) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const squash = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim();
+const normalize = (t: string) => squash(t).toLowerCase();
+const PLACEHOLDER = /\{\{[^}]*\}\}|%\{[^}]*\}|\{[\w.]+\}|%[sd@]/;
 
 const stringsIn = (value: unknown): string[] =>
   typeof value === 'string'
@@ -351,10 +353,25 @@ const mentionsPlain = (stepString: string, text: string, partial: boolean): bool
   const s = normalize(stepString.replace(/^["']|["']$/g, ''));
   if (s.length < 2) return false;
   const parts = normalize(text)
-    .split(/\{\{[^}]*\}\}|%\{[^}]*\}|\{[\w.]+\}|%[sd@]/)
+    .split(PLACEHOLDER)
     .map((p) => p.trim())
     .filter((p) => p.length >= 2);
-  return parts.some((p) => p === s || (partial && s.length >= 4 && p.includes(s)) || (p.length >= 4 && s.includes(p)));
+  // Inside a longer string a screen shows the text as written: "You first need to add funds" shows no "Add funds".
+  const written = squash(stepString);
+  const asWritten = squash(text)
+    .split(PLACEHOLDER)
+    .map((p) => p.trim());
+  return parts.some((p) => p === s || (partial && s.length >= 4 && p.includes(s))) || asWritten.some((p) => p.length >= 4 && holdsWords(written, p));
+};
+
+/** Whether `text` stands in `string` as whole words: "Free" is in "Free of charge", not in "Freeze card". */
+const holdsWords = (string: string, text: string): boolean => {
+  const letter = /[\p{L}\p{N}]/u;
+  for (let i = string.indexOf(text); i >= 0; i = string.indexOf(text, i + 1)) {
+    const [before, after] = [string[i - 1] ?? '', string[i + text.length] ?? ''];
+    if (!(letter.test(before) && letter.test(text[0]!)) && !(letter.test(after) && letter.test(text.at(-1)!))) return true;
+  }
+  return false;
 };
 
 // The steps whose strings are texts they look for on screen. Other `app.*` steps carry data the app is handed (a push's

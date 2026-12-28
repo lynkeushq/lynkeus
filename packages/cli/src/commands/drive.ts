@@ -17,7 +17,20 @@ import { foldWhy } from '../knowledge/whyNoise.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, runFailure, targetLane, whyFor, whyScope } from '../runtime.js';
+import {
+  awayNote,
+  describeKept,
+  failureBeforePass,
+  keptCaseFailure,
+  keptFailure,
+  laneLabel,
+  onPhone,
+  platformOf,
+  runFailure,
+  targetLane,
+  whyFor,
+  whyScope,
+} from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -262,11 +275,11 @@ export const driveCommands = [
     name: 'screen',
     mcp: 'core',
     mcpOmit: ['record', 'tree', 'verbose', 'frames'],
-    mcpDetails: 'One line per element: index, kind, #testId, label, value, state (!disabled ~covered ~inert). The header counts what is not presented.',
+    mcpDetails: 'One line per element: index, kind, #testId, label, value, state (~disabled ~covered ~inert). The header counts what is not presented.',
     group: 'drive',
     summary: 'Route, path and every element on screen, in ms',
     details:
-      'One line per element: index, kind, #testId, label, value and state (`!disabled`, `~covered`, `~inert`). What the platform is not presenting is left out and counted in the header; `--all` lists it. `--frames` adds each centre in points; `--verbose` the commit count and cost. `--tree` prints nested lines with no geometry: the form to diff. `--record` keeps the structure under .lynkeus/screens/ and notes what changed since the last read.',
+      'One line per element: index, kind, #testId, label, value and state (`~disabled`, `~covered`, `~inert`). What the platform is not presenting is left out and counted in the header; `--all` lists it. `--frames` adds each centre in points; `--verbose` the commit count and cost. `--tree` prints nested lines with no geometry: the form to diff. `--record` keeps the structure under .lynkeus/screens/ and notes what changed since the last read.',
     flags: {
       tree: { type: 'boolean', help: 'as a tree of meaning, without frames' },
       record: { type: 'boolean', help: 'keep it under .lynkeus/screens/ and report changes (or LYNKEUS_RECORD_SCREENS=1)' },
@@ -592,7 +605,7 @@ export const driveCommands = [
         `in flight: ${result.inFlight}${result.held ? `, held: ${result.held}` : ''}`,
         ...list.map(
           (r) =>
-            `${String(r.status ?? '…').padStart(4)} ${String(r.ms ?? '').padStart(6)}ms ${r.method.padEnd(6)} ${r.url}${r.error ? `  (${r.error})` : ''}${r.mocked ? '  (mocked)' : ''}`,
+            `${String(r.status ?? '…').padStart(4)} ${String(r.ms ?? '').padStart(6)}ms ${r.method.padEnd(6)} ${r.url}${r.error ? `  (${r.error})` : ''}${r.mocked ? '  (mocked)' : r.patched ? '  (patched)' : ''}`,
         ),
       ];
       return { text: lines.join('\n'), json: { inFlight: result.inFlight, held: result.held ?? 0, requests: list } };
@@ -698,6 +711,12 @@ export const driveCommands = [
       if (caseId !== undefined) {
         const kept = keptCaseFailure(caseId, on);
         if (kept && kept !== 'passed') return { text: describeKept(kept, true, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
+        const before = kept ? failureBeforePass(caseId, on) : undefined;
+        if (before)
+          return {
+            text: `${caseId} passed when it last ran${on ? ` on ${on}` : ''}; the attempt before that failed:\n${describeKept(before, true, ctx.config.cases?.knownNoise)}`,
+            ...(before.lane ? { lane: before.lane } : {}),
+          };
         return {
           text: kept
             ? `${caseId} passed when it last ran${on ? ` on ${on}` : ''}: there is no failure of it to explain here; an earlier run's failure is read from its folder (run: <name or folder>)`
