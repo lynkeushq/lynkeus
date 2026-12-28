@@ -24,6 +24,7 @@ exports[`answers the scripted sequence as it did 1`] = `
         "socketmock",
         "stores",
         "traceContext",
+        "webview",
       ],
       "event": "hello",
       "heartbeatMs": "<time>",
@@ -59,6 +60,7 @@ exports[`answers the scripted sequence as it did 1`] = `
           "socketmock",
           "stores",
           "traceContext",
+          "webview",
         ],
         "js": {
           "loadedMs": "<time>",
@@ -1736,6 +1738,7 @@ exports[`answers the scripted sequence as it did 1`] = `
               "socketmock",
               "stores",
               "traceContext",
+              "webview",
             ],
             "js": {
               "loadedMs": "<time>",

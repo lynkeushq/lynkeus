@@ -34,6 +34,7 @@
 
 ### Added
 
+- `app.call: { command: webview, params: { action: message, data } }` hands the app a message as its WebView's page would post it, and `{ action: navigate, url }` an address the page goes to, on FastSim and devices as on headless: what follows a payment or sign-in page no longer needs the page.
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
 - `app.mock: { …, optional: true }`, for a rule a macro sets and not every case needs: one the app never asks for is no warning.
 - `why --case` shows what the attempt before a case's last pass failed at.

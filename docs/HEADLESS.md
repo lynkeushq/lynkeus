@@ -276,7 +276,7 @@ swipe is driven through the gesture handler, not a finger), push delivery
 (no notification is shown; `app.notification` opens one, with the app running or
 launching it, and a simulator can show one from outside with `lynkeus os push`), what a
 WebView renders (the seam is testable: what the app sends it and what it
-does with the messages back), native crashes, and pixels (`lynkeus snapshot
+does with the messages back: `app.call: { command: webview, params: { action: message, data: … } }`), native crashes, and pixels (`lynkeus snapshot
 --pixels` needs a simulator; the tree baseline works under the host). For
 those, the same cases run on a simulator; only the way the host starts
 differs.

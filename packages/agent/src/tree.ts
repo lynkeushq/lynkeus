@@ -587,6 +587,22 @@ export const snapshotElements = (): Snapshot => {
   return { elements, presenting, ...(system ? { system } : {}), ...(aside.length ? { aside } : {}) };
 };
 
+/** The props the app gave each mounted WebView, in the order of the tree: those of the component that takes its `source`. */
+export const webViewProps = (): Record<string, unknown>[] => {
+  const found: Record<string, unknown>[] = [];
+  const visit = (fiber: Fiber | null) => {
+    for (let node = fiber; node; node = node.sibling) {
+      if (node.tag === HOST_COMPONENT && node.type === 'RNCWebView') {
+        let owner: Fiber | null = node.return;
+        while (owner && !('source' in props(owner))) owner = owner.return;
+        found.push(props(owner ?? node));
+      } else visit(node.child);
+    }
+  };
+  for (const root of rootFibers()) visit(root.child);
+  return found;
+};
+
 type Pressable = {
   onPress?: (event: unknown) => void;
   onClick?: (event: unknown) => void;

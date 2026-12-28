@@ -29,6 +29,7 @@ import { readLogs, tapLogs } from './logs';
 import { readSdkCalls, tapSdks } from './sdks';
 import { leaveSocket } from './socketmock';
 import { record as trace } from './trace';
+import { installWebview } from './webview';
 
 export type ClientOptions = {
   navigation: NavigationAdapter;
@@ -134,6 +135,7 @@ export const start = (given: ClientOptions): (() => void) => {
   trackRequests();
   // Native HTTP clients (a module that sends requests itself) are seen where the app gets them.
   observeNativeHttp(TurboModuleRegistry as never, NativeModules as Record<string, unknown>);
+  installWebview();
   trackOpenedUrls();
   watchFastRefresh();
   watchDevLoading();
