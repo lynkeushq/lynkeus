@@ -452,6 +452,11 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     ctx.progress?.(e);
   };
   const named = (id: string, target: string) => `${id} (${target})`;
+  // Ctrl-C ends the process from inside a lane, before any result comes back: what is left is told on the way out.
+  const finished = new Set<string>();
+  const cutShort = () =>
+    o.onStopped?.(lanes.flatMap((lane) => lane.cases.filter((c) => !finished.has(named(c.id, lane.label))).map((c) => ({ id: c.id, target: lane.target }))));
+  process.once('exit', cutShort);
   emit({
     type: 'run-start',
     at: new Date().toISOString(),
@@ -490,6 +495,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           progress: (e) => {
             if (e.type === 'run-start' || e.type === 'run-end') return;
             if (e.type === 'report') return emit(e);
+            if (e.type === 'case-end' && !e.retrying) finished.add(named(e.id, lane.label));
             emit({ ...e, id: named(e.id, lane.label), job: lane.offset + e.job, lane: lane.label });
           },
           signal: halt.signal,
@@ -501,6 +507,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       }),
     );
   } finally {
+    process.off('exit', cutShort);
     if (watching) clearInterval(watching);
     clearTimeout(budget);
     ctx.signal?.removeEventListener('abort', cancelled);

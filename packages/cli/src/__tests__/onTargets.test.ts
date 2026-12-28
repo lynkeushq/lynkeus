@@ -433,6 +433,33 @@ test('a run past its budget stops every target with that reason, and names once 
   assert.match(outcome.text ?? '', /not run: login \(simulator\), logout \(simulator\), login \(headless\), logout \(headless\); run them with `--left`/);
 });
 
+test('a run whose process ends midway tells which cases each target had not finished', async () => {
+  const left: { id: string; target: TargetName }[][] = [];
+  const before = process.listeners('exit');
+  await runOnTargets(ctxIn(tmp('lynkeus-on-'), { on: 'all', jobs: 1 }), {
+    targets: ['fastsim:ios', 'headless'],
+    cases: [{ id: 'login' }, { id: 'logout' }],
+    plan: async () => host(),
+    run: async (sub, t) => {
+      const end = { type: 'case-end', at: '', job: 0, attempt: 1, result: 'failed', ms: 1 } as const;
+      sub.progress?.({ ...end, id: 'login', retrying: t === 'headless' });
+      await new Promise((r) => setTimeout(r, 20));
+      if (t === 'headless') for (const onExit of process.listeners('exit').filter((l) => !before.includes(l))) (onExit as () => void)();
+      return { reports: [] };
+    },
+    detail: () => '',
+    onStopped: (cases) => left.push(cases),
+  });
+  assert.deepEqual(left, [
+    [
+      { id: 'logout', target: 'fastsim:ios' },
+      { id: 'login', target: 'headless' },
+      { id: 'logout', target: 'headless' },
+    ],
+  ]);
+  assert.deepEqual(process.listeners('exit'), before);
+});
+
 /** A FastSim kit as fastsim install leaves it: `<kits>/<version>/<variant>` with its platform and fastsim-run. */
 const kit = (kits: string, platform: string): string => {
   const dir = path.join(kits, '2026.11.17', `darwin-arm64-${platform}`);

@@ -36,6 +36,7 @@
 
 - `app.call: { command: webview, params: { action: message, data } }` hands the app a message as its WebView's page would post it, and `{ action: navigate, url }` an address the page goes to, on FastSim and devices as on headless: what follows a payment or sign-in page no longer needs the page.
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
+- `case run --left` also runs what a run ended with Ctrl-C did not reach. It said nothing was left.
 - `app.back` right after a sheet or modal starts to open waits until it stops moving before closing it. The tap that closes it was ignored while it slid in, and the screen under it went back with the sheet still up.
 - `app.gallery` with a file that does not exist fails at that step on a headless or FastSim host, naming where it looked. The pick used to pass, and the app's upload failed several steps later.
 - `case run`, `case check` and the other commands that take case files take a case's id too, and a file that is not there names the nearest cases.

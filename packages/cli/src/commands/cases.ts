@@ -1206,8 +1206,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
     process.off('SIGINT', interrupted);
     process.off('SIGTERM', interrupted);
   };
+  let keepLeft: () => void = () => undefined;
   const interrupted = () => {
     stop();
+    keepLeft();
     process.exit(130);
   };
   process.once('SIGINT', interrupted);
@@ -1224,6 +1226,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
   if (!dry) active.add(registered);
   const heapPercent = Number(ctx.flags['host-heap'] ?? 60);
   const reports: SuiteReport[] = [];
+  const unreached = () => cases.filter((c) => !reports.some((r) => r.id === c.id)).map((c) => ({ id: c.id }));
+  keepLeft = () => {
+    if (!as.target && !dry) writeLeft(ctx.root, unreached());
+  };
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
   let rebundled: string | undefined;
@@ -1965,8 +1971,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns } = {
               liveRun ? { run: liveRun, manifest: out.current } : undefined,
             );
   // Beside other targets, `--on` keeps what is left for all of them.
-  if (!as.target && !dry && (stoppedBy || pending))
-    writeLeft(ctx.root, stoppedBy ? cases.filter((c) => !reports.some((r) => r.id === c.id)).map((c) => ({ id: c.id })) : []);
+  if (!as.target && !dry && (stoppedBy || pending)) writeLeft(ctx.root, stoppedBy ? unreached() : []);
   emit({
     type: 'run-end',
     at: now(),
