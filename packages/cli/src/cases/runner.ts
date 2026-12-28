@@ -5161,7 +5161,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (after && contentOf(after) === swipeBefore.content && (wall || after.commit === swipeBefore.commit)) {
           noEffect = { n: steps.length + 1, step: text };
           warn(
-            `${text} changed nothing: the screen read the same after it (no element moved, no text changed${wall ? '' : ', the app rendered nothing'}), so the finger landed on something that does not take that gesture (a slider whose knob sits elsewhere, a pager at its last page, a list at its end). Check where it lands: app.dump: { points: true } gives each element's center, for a drag with from and to`,
+            `${text} changed nothing: the screen read the same after it (no element moved, no text changed${wall ? '' : ', the app rendered nothing'}), so the finger landed on something that does not take that gesture (a slider whose knob sits elsewhere, a pager at its last page, a list at its end). Name the control and the way it slides, up and down included (app.swipe: { target, direction }): the finger then starts at its edge. app.dump: { points: true } gives each element's center, for a drag with from and to`,
           );
         }
       }

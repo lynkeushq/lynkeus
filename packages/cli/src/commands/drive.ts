@@ -254,6 +254,9 @@ const DEVICE_LANES = ['ios', 'android'];
 const WHY_LANES = [...DEVICE_LANES, 'fastsim:ios', 'fastsim:android', 'headless'];
 const HOST_LANE_NAMES: Record<string, string> = { 'fastsim:ios': 'FastSim iOS', 'fastsim:android': 'FastSim Android', headless: 'headless' };
 
+// How long an end of a swipe given as a target is waited for.
+const SWIPE_END_MS = 5000;
+
 export const driveCommands = [
   define({
     name: 'screen',
@@ -375,29 +378,39 @@ export const driveCommands = [
     group: 'drive',
     summary: 'A drag; on a target, drives its gesture (a slider, a sheet)',
     details:
-      'On a target the drag starts at its centre, which a wide control cannot always afford: a slider needing 80% of its width would end off-screen, and a touch that leaves the screen is cancelled. `--from`/`--to` place both ends, in points.',
+      'On a target the finger lands just inside the edge the drag moves away from (a slider dragged right, at its left end) and travels 60% of the screen, or `--distance`: the same command works on both platforms, with no coordinates. `--from`/`--to` place both ends instead, each a point (x,y) or a target, whose centre is used.',
     positionals: [
       { name: 'direction', help: 'up | down | left | right (omit when giving --from/--to)' },
       { name: 'target', help: TARGET_HELP },
     ],
     flags: {
       distance: { type: 'number', help: 'how far, in points', value: 'pt' },
-      from: { type: 'string', help: 'where the finger lands, as x,y', value: 'x,y' },
-      to: { type: 'string', help: 'where it lifts, as x,y', value: 'x,y' },
+      from: { type: 'string', help: 'where the finger lands: x,y or a target', value: 'x,y|target' },
+      to: { type: 'string', help: 'where it lifts: x,y or a target', value: 'x,y|target' },
       duration: { type: 'number', help: 'how long the drag takes, ms', value: 'ms' },
     },
     needs: 'app',
     run: async (ctx) => {
       const device = await ctx.device();
       const durationMs = ctx.flags.duration as number | undefined;
-      const point = (flag: 'from' | 'to') => {
-        const [x, y] = (ctx.flags[flag] as string).split(',').map((n) => Number(n.trim()));
-        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`--${flag} must be two numbers, as x,y`);
-        return { x: x!, y: y! };
+      const point = async (flag: 'from' | 'to') => {
+        const given = ctx.flags[flag] as string;
+        const parts = given.split(',').map((n) => (n.trim() === '' ? Number.NaN : Number(n.trim())));
+        if (parts.length === 2 && parts.every(Number.isFinite)) return { x: parts[0]!, y: parts[1]! };
+        // Numbers that make no point are a mistake in the point, not the text of a target.
+        if (/^[\d\s.,-]+$/.test(given)) throw new Error(`--${flag} must be two numbers, as x,y, or a target`);
+        const target = parseTarget(given);
+        const until = Date.now() + SWIPE_END_MS;
+        for (;;) {
+          const found = (await device.server.call('find', target).catch(() => null)) as Element | null;
+          if (found) return { x: found.frame.x + found.frame.w / 2, y: found.frame.y + found.frame.h / 2 };
+          if (Date.now() >= until) throw new Error(`--${flag}: ${given} is not on screen`);
+          await device.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => undefined);
+        }
       };
       if (ctx.flags.from || ctx.flags.to) {
         if (!ctx.flags.from || !ctx.flags.to) throw new Error('--from and --to go together');
-        return { json: await device.swipe({ from: point('from'), to: point('to'), durationMs }) };
+        return { json: await device.swipe({ from: await point('from'), to: await point('to'), durationMs }) };
       }
       const direction = ctx.args[0] as 'up' | 'down' | 'left' | 'right';
       if (!['up', 'down', 'left', 'right'].includes(direction)) throw new Error('swipe needs a direction (up, down, left or right), or --from and --to');

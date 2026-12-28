@@ -34,6 +34,7 @@
 
 ### Added
 
+- `app.swipe` takes a target as `from` or `to`, besides a point. Its help now says that a swipe on a target starts at the target's edge, not its center, so a slider needs no coordinates.
 - `evidence --fresh-hosts` (`fresh_hosts` over MCP), as `case run` has it.
 - A failed case that mocks a read names a write under the same route that the server answered (`PATCH /user/language` with `GET /user` mocked): the app may have kept that answer over the mocked one.
 - `map show` (`map_show`) also says what each control of a screen waits for (its `disabled`, the state it is rendered in) and every call that opens the screen, with the control it answers and its conditions, quoted from source with what the names in them are. The route map is built again once, on the first command that reads it.

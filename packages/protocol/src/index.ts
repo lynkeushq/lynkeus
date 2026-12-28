@@ -117,7 +117,7 @@ export type PressOptions = {
 
 export type SwipeParams = {
   direction?: 'up' | 'down' | 'left' | 'right';
-  /** Swipe on an element (a slider, a sheet handle) from its centre rather than across the window. */
+  /** Swipe on an element (a slider, a sheet handle), from the edge the drag moves away from, rather than across the window. */
   target?: Target;
   /** How far to move, in points; default 60% of the window's extent that way. */
   distance?: number;

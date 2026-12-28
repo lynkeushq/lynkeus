@@ -56,11 +56,11 @@ Type into the focused input, or tap a target first
 | `--submit` | then the return key (onSubmitEditing) |
 | `--clear` | clear the field first |
 
-### `lynkeus swipe [direction] [target] [--distance <pt>] [--from <x,y>] [--to <x,y>] [--duration <ms>]`
+### `lynkeus swipe [direction] [target] [--distance <pt>] [--from <x,y|target>] [--to <x,y|target>] [--duration <ms>]`
 
 A drag; on a target, drives its gesture (a slider, a sheet)
 
-On a target the drag starts at its centre, which a wide control cannot always afford: a slider needing 80% of its width would end off-screen, and a touch that leaves the screen is cancelled. `--from`/`--to` place both ends, in points.
+On a target the finger lands just inside the edge the drag moves away from (a slider dragged right, at its left end) and travels 60% of the screen, or `--distance`: the same command works on both platforms, with no coordinates. `--from`/`--to` place both ends instead, each a point (x,y) or a target, whose centre is used.
 
 | Argument | |
 |---|---|
@@ -70,8 +70,8 @@ On a target the drag starts at its centre, which a wide control cannot always af
 | Flag | |
 |---|---|
 | `--distance <pt>` | how far, in points |
-| `--from <x,y>` | where the finger lands, as x,y |
-| `--to <x,y>` | where it lifts, as x,y |
+| `--from <x,y|target>` | where the finger lands: x,y or a target |
+| `--to <x,y|target>` | where it lifts: x,y or a target |
 | `--duration <ms>` | how long the drag takes, ms |
 
 ### `lynkeus back`

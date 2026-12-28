@@ -1861,6 +1861,30 @@ test('a swipe whose target slid away under it and that did nothing is made once 
   }
 });
 
+test('the ends of a swipe may be targets: their centres are used, and one that is not on screen fails', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  const at: Record<string, { x: number; y: number; w: number; h: number }> = { knob: { x: 10, y: 700, w: 40, h: 40 }, end: { x: 300, y: 700, w: 60, h: 40 } };
+  const swipes: unknown[] = [];
+  Object.assign(device, {
+    swipe: async (params: unknown) => {
+      swipes.push(params);
+      return {};
+    },
+    idle: async () => ({}),
+  });
+  device.server.call = (async (method: string, params: { testId?: string }) =>
+    method === 'find' && at[params.testId ?? ''] ? { i: 1, kind: 'view', frame: at[params.testId!] } : null) as never;
+  const swipe = (from: string, to: string) => find('swipe')!.run({ ...base, args: [], flags: { from, to } } as never);
+  await swipe('#knob', '#end');
+  await swipe('5,6', '#end');
+  assert.deepEqual(swipes, [
+    { from: { x: 30, y: 720 }, to: { x: 330, y: 720 }, durationMs: undefined },
+    { from: { x: 5, y: 6 }, to: { x: 330, y: 720 }, durationMs: undefined },
+  ]);
+  await assert.rejects(async () => swipe('5', '#end'), /two numbers, as x,y, or a target/);
+});
+
 test('a swipe that changes nothing on a host that draws is warned about; one that moves the screen, or on headless, is not', async () => {
   const c = parseCase('---\nid: slider\n---\nsteps:\n  - app.swipe: { from: "60,805", to: "380,805" }\n', 'slider.md');
   const run = async (native: boolean, moves: boolean) => {
