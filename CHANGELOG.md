@@ -207,6 +207,8 @@
 
 ### Fixed
 
+- `app.back` closes a sheet that covers the whole window by dragging its handle down. It used to go back on the screen under it and leave the sheet open.
+- `app.swipe` on a thin target, such as a sheet's handle, starts on it. It started 8 points in, which is past a handle 4 points tall.
 - `app.see: { route }` on a screen the app opened and left at once says so. The `app.wait` before it had passed on that visit, and the failure read as if the wait were wrong.
 - A press is no longer sent a second time because the app sent hundreds of requests after it. The agent kept the last 200, so the press's own `POST` could leave the list, and the runner took the press for lost and repeated it. The agent now drops reads first, and the runner does not repeat a press when the list may be cut.
 - A mock rule that never matched because a shorter rule of the case answered its request first says so, instead of that no request had its path.

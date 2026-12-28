@@ -1004,6 +1004,7 @@ describe('going back with something open over the screen', () => {
   const back = async (elements: Element[], closes: boolean) => {
     let open = true;
     const presses: string[] = [];
+    const drags: { x: number; y: number }[][] = [];
     const goBack = jest.fn();
     const { backend } = fakeBackend([]);
     const handlers = createHandlers({ ...noNavigation, canGoBack: () => true, goBack } as never, {
@@ -1013,9 +1014,13 @@ describe('going back with something open over the screen', () => {
         presses.push(e.testId ?? '');
         if (closes) open = false;
       },
+      swipe: async (from, to) => {
+        drags.push([from, to]);
+        if (closes) open = false;
+      },
     });
     const result = await dispatch(handlers, 'back', {});
-    return { result, presses, wentBack: goBack.mock.calls.length };
+    return { result, presses, drags, wentBack: goBack.mock.calls.length };
   };
 
   it('closes the sheet and leaves the screen under it where it is', async () => {
@@ -1030,6 +1035,23 @@ describe('going back with something open over the screen', () => {
     const { presses, wentBack } = await back([layer, strip, { ...content, frame: { x: 0, y: 170, w: 390, h: 600 } }], true);
     expect(presses).toEqual(['backdrop']);
     expect(wentBack).toBe(0);
+  });
+
+  it('drags a sheet that covers the whole window down by its handle', async () => {
+    const handle = element({ i: 5, kind: 'view', testId: 'grabber', parent: 4, frame: { x: 177, y: 62, w: 36, h: 4 } });
+    const { result, drags, wentBack } = await back([layer, handle, { ...content, frame: { x: 0, y: 80, w: 390, h: 700 } }], true);
+    expect(drags).toHaveLength(1);
+    expect(drags[0]![0]).toEqual({ x: 195, y: 64 });
+    expect(drags[0]![1]!.y).toBeGreaterThan(700);
+    expect(wentBack).toBe(0);
+    expect(result).toMatchObject({ closed: 'sheet' });
+  });
+
+  it('drags no small view that is not at the top of the sheet, or that says something', async () => {
+    const line = element({ i: 5, kind: 'view', parent: 4, frame: { x: 177, y: 400, w: 36, h: 4 } });
+    const card = { ...content, frame: { x: 0, y: 80, w: 390, h: 700 } };
+    expect((await back([layer, line, card], true)).drags).toEqual([]);
+    expect((await back([layer, { ...line, text: 'New', frame: { x: 177, y: 62, w: 36, h: 4 } }, card], true)).drags).toEqual([]);
   });
 
   it('presses no wide control that says something, or that stands beside other content', async () => {

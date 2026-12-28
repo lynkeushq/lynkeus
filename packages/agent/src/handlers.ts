@@ -137,6 +137,28 @@ const backdropOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'prese
 };
 
 /**
+ * The handle a sheet that covers the whole window is dragged down by: nothing beside it is left to tap. Everything else
+ * of the sheet is below it.
+ */
+const handleOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>, window: { w: number; h: number }): Element | undefined => {
+  if (!presenting) return undefined;
+  const shown = elements.filter((e) => !e.hidden && e.i !== presenting.i && insideOf(elements, e, presenting.i));
+  return shown.find(
+    (e) =>
+      e.kind === 'view' &&
+      !e.text &&
+      !e.covered &&
+      e.frame.h > 0 &&
+      e.frame.h <= HANDLE.h &&
+      e.frame.w <= HANDLE.w &&
+      e.frame.w > e.frame.h &&
+      Math.abs(centre(e).x - window.w / 2) <= HANDLE.offCentre &&
+      shown.length > 1 &&
+      shown.every((other) => other === e || other.frame.y >= e.frame.y),
+  );
+};
+
+/**
  * Best match for a target. Reachable elements win; a covered one is returned
  * only when nothing reachable matches: an input under the pressable box that
  * focuses it is still on screen, and a tap at its centre reaches the box, as a
@@ -188,6 +210,8 @@ class LeftScreen extends Error {}
 const FOCUS_LOOKS = 12;
 // A sheet slides out after the press on its backdrop: how many looks it gets to be gone.
 const CLOSING_LOOKS = 40;
+// A sheet's drag handle: a small wordless bar in the middle, at the top of the sheet.
+const HANDLE = { w: 120, h: 16, offCentre: 8 };
 // How much of the window a control behind a sheet's content takes to be its backdrop.
 const BACKDROP_SHARE = 0.4;
 // The strip a tall sheet leaves above its card: tall enough to be touched, and the card's rounded top may lap over it.
@@ -667,10 +691,13 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // Keep the finger inside the target. Moving the start to force the requested distance used to put it on the
       // outer pager for small cards; clip the end at the window instead and use the edge that maximizes the drag.
       const inset = 8;
+      // A sheet's handle is thinner than twice the inset: the finger starts at its middle.
+      const insideX = Math.min(inset, element.frame.w / 2);
+      const insideY = Math.min(inset, element.frame.h / 2);
       const middle = centre(element);
       const from = {
-        x: dx < 0 ? element.frame.x + element.frame.w - inset : dx > 0 ? element.frame.x + inset : middle.x,
-        y: dy < 0 ? element.frame.y + element.frame.h - inset : dy > 0 ? element.frame.y + inset : middle.y,
+        x: dx < 0 ? element.frame.x + element.frame.w - insideX : dx > 0 ? element.frame.x + insideX : middle.x,
+        y: dy < 0 ? element.frame.y + element.frame.h - insideY : dy > 0 ? element.frame.y + insideY : middle.y,
       };
       from.x = Math.max(inset, Math.min(width - inset, from.x));
       from.y = Math.max(inset, Math.min(height - inset, from.y));
@@ -954,9 +981,16 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       }
       // An open sheet or modal closes before the screen under it goes anywhere, as it does for a person.
       const shot = backend.snapshot();
-      const backdrop = backdropOf(shot, backend.window());
-      if (backdrop) {
-        await backend.press(backdrop, 50);
+      const window = backend.window();
+      const backdrop = backdropOf(shot, window);
+      const handle = backdrop ? undefined : handleOf(shot, window);
+      if (backdrop) await backend.press(backdrop, 50);
+      else if (handle) {
+        const from = centre(handle);
+        swipedAt = Date.now();
+        await backend.swipe(from, { x: from.x, y: window.h * 0.95 }, 300);
+      }
+      if (backdrop || handle) {
         for (let looks = 0; looks < CLOSING_LOOKS; looks++) {
           await sleep(stillLookMs);
           if (!backend.snapshot().presenting) return { route: navigation.currentRoute()?.name, closed: shot.presenting?.modal ? 'modal' : 'sheet' };
