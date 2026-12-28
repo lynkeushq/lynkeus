@@ -140,7 +140,8 @@ One case runs on a host and on a device. What only one of them needs — closing
 native screen the host never shows — is kept to it:
 
 \`\`\`yaml
-  - on: device        # or headless, fastsim, host, ios, android
+  - on: device        # or headless, fastsim, host; platform:ios and platform:android are that platform anywhere,
+                      # while ios and android are only a Simulator, emulator or phone, never FastSim
     do:
       - app.press: "364,84"
 \`\`\`
