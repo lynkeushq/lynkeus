@@ -448,7 +448,8 @@ test('a run whose process ends midway tells which cases each target had not fini
       return { reports: [] };
     },
     detail: () => '',
-    onStopped: (cases) => left.push(cases),
+    verbose: false,
+    onStopped: (cases) => void left.push(cases),
   });
   assert.deepEqual(left, [
     [
