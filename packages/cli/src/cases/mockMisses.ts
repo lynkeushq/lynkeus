@@ -45,6 +45,26 @@ export const describePushes = (named: { word: string; socket: string; messages: 
       `the WebSocket ${n.socket} brought the app ${n.messages} message${n.messages === 1 ? '' : 's'} naming ${n.word}, whose route this case mocks: a push may have undone the mocked answer. If the screen shows the server's data, keep it out: app.mock: { socket: "${n.socket}", message: "${n.word}", drop: true }`,
   );
 
+/**
+ * A write under a route the case mocks for reading (`PATCH /user/preferred_language` with `GET /user` mocked), answered
+ * by the server: apps put such an answer in the same store, which undoes the mocked one.
+ */
+export const describeWrites = (routes: string[], requests: Pick<RequestRecord, 'method' | 'url' | 'status' | 'mocked' | 'patched'>[]): string[] =>
+  [...new Set(routes)].flatMap((route) => {
+    const [method, given] = routeParts(route);
+    const path = given.split('?')[0]!.replace(/\/+$/, '');
+    if (method.toUpperCase() !== 'GET' || !path.startsWith('/') || path === '') return [];
+    const writes = requests.filter((r) => {
+      const at = r.url.replace(/^\w+:\/\/[^/]*/, '').split('?')[0]!;
+      const ok = r.status !== undefined && r.status >= 200 && r.status < 300;
+      return ok && !r.mocked && !r.patched && /^(POST|PUT|PATCH)$/i.test(r.method) && (at.endsWith(path) || at.includes(`${path}/`));
+    });
+    if (writes.length === 0) return [];
+    return [
+      `${list(writes as RequestRecord[])} answered from the server while this case mocks ${route}: if the app keeps that answer as the same data, it undid the mocked one. If the screen shows the server's data, mock that request too, with the same values`,
+    ];
+  });
+
 /** The warning for a rule on a socket's messages that did nothing; undefined for one that did. */
 export const describeSocketMiss = (r: SocketRule): string | undefined => {
   const messages = (n: number) => `${n} message${n === 1 ? '' : 's'}`;

@@ -34,6 +34,7 @@
 
 ### Added
 
+- A failed case that mocks a read names a write under the same route that the server answered (`PATCH /user/language` with `GET /user` mocked): the app may have kept that answer over the mocked one.
 - `map show` (`map_show`) also says what each control of a screen waits for (its `disabled`, the state it is rendered in) and every call that opens the screen, with the control it answers and its conditions, quoted from source with what the names in them are. The route map is built again once, on the first command that reads it.
 - A failed case that mocks a route says when a WebSocket brought the app messages naming the same data (`cashback_campaigns`), which can undo the mocked answer, with the `app.mock: { socket, message, drop }` that keeps them out. It needs the lynkeus-agent of this version.
 - `cases.nativeMocks` answers native methods in callback style: `result` calls the app's callback with `(null, result)`, and `callback: [...]` with exactly those arguments. A run names each callback that nothing answered (FastSim needs a kit with `callback-mocks`).

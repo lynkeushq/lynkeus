@@ -61,6 +61,7 @@ import {
   type SocketRule,
   socketRuleName,
   describePushes,
+  describeWrites,
   routeWord,
 } from './mockMisses.js';
 import { netMocksEnv, rulesOf } from './netPresets.js';
@@ -2054,6 +2055,17 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (['--socket', '--clear', '--list', '--release'].some((flag) => argv.includes(flag)) || !d.server.hello?.commands?.includes('socketmock')) return;
     const word = routeWord(argv[argv.indexOf('mock') + 1] ?? '');
     if (word) await d.command('socketmock', { action: 'watch', words: [word] }).catch(() => undefined);
+  };
+  const writesOverMocks = async (d: Device | undefined): Promise<string[]> => {
+    if (mockedFrom === undefined || !d?.server.connected || unreachable(d.server)) return [];
+    const routes = caseMocks
+      .filter((argv) => !['--socket', '--clear', '--list', '--release', '--hold'].some((flag) => argv.includes(flag)))
+      .map((argv) => argv[argv.indexOf('mock') + 1] ?? '');
+    const sent = await d.requests(mockedFrom).then(
+      (r) => r.requests,
+      () => [],
+    );
+    return describeWrites(routes, sent);
   };
   const pushesOverMocks = async (d: Device | undefined): Promise<string[]> => {
     if (!mocksSet || !d?.server.connected || !d.server.hello?.commands?.includes('socketmock')) return [];
@@ -5271,7 +5283,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   if (mocksSet) {
     for (const line of await unmatchedMocks()) warn(line);
     // Read before the rules go: clearing them forgets what the sockets brought.
-    if (steps.some((s) => s.status === 'failed')) pushes = await pushesOverMocks(await device().catch(() => undefined));
+    if (steps.some((s) => s.status === 'failed')) {
+      const d = await device().catch(() => undefined);
+      pushes = [...(await pushesOverMocks(d)), ...(await writesOverMocks(d))];
+    }
     await clearMocks();
   }
   if (requestsSeen !== undefined) {

@@ -3519,6 +3519,34 @@ test('a failed case that mocks a route names the WebSocket that brought messages
   );
 });
 
+test('a failed case that mocks a read names the write under it the server answered', async () => {
+  const { describeWrites } = await import('../mockMisses.js');
+  const r = (method: string, url: string, more = {}) => ({ method, url: `http://x${url}`, status: 200, ...more });
+  const said = describeWrites(['GET /v3/user'], [r('PATCH', '/api/v3/user/language'), r('GET', '/api/v3/user'), r('POST', '/api/v3/users/1')]);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /^PATCH \S*\/user\/language answered from the server while this case mocks GET \/v3\/user/);
+  assert.deepEqual(describeWrites(['GET /v3/user'], [r('PATCH', '/api/v3/user/language', { mocked: true }), r('PATCH', '/api/v3/user', { status: 422 })]), []);
+  assert.deepEqual(describeWrites(['POST /v3/user', '^GET .+/user$'], [r('PATCH', '/api/v3/user')]), []);
+
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  Object.assign(device, { command: async (_: string, params: { action?: string }) => (params?.action === 'list' ? { rules: [] } : {}) });
+  const press = device.press;
+  device.press = async (params) => {
+    requests.push({ id: requests.length + 1, method: 'PATCH', url: 'http://x/v1/user/language', status: 200, startedAt: 0 });
+    return press(params);
+  };
+  const c = parseCase(
+    '---\nid: undone\n---\nsteps:\n  - app.mock: { route: "GET /v1/user", body: {} }\n  - app.press: "#refresh"\n  - app.see: { text: Nowhere, timeoutMs: 50 }\n',
+    'undone.md',
+  );
+  const report = await runCase(c, { base, config, fixtures });
+  assert.ok(
+    report.diagnosis?.some((w) => w.includes('answered from the server while this case mocks GET /v1/user')),
+    `${report.diagnosis}`,
+  );
+});
+
 test('a request held past the time the app waits for it is said, and is not counted as sent to the network', async () => {
   const { base } = fakeApp();
   const d = await base.device();
