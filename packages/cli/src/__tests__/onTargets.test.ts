@@ -461,6 +461,26 @@ test('a run whose process ends midway tells which cases each target had not fini
   assert.deepEqual(process.listeners('exit'), before);
 });
 
+test('a run of only some of the named cases gives each target those files, even when every target takes them all', async () => {
+  const given: string[][] = [];
+  const go = (partial: boolean) =>
+    runOnTargets(ctxIn(tmp('lynkeus-on-'), { on: 'all', jobs: 1 }), {
+      targets: ['headless'],
+      cases: [{ id: 'login', file: '/cases/login.md' }],
+      partial,
+      plan: async () => host(),
+      run: async (sub) => {
+        given.push(sub.args);
+        return { reports: [] };
+      },
+      detail: () => '',
+      verbose: false,
+    });
+  await go(true);
+  await go(false);
+  assert.deepEqual(given, [['/cases/login.md'], []]);
+});
+
 /** A FastSim kit as fastsim install leaves it: `<kits>/<version>/<variant>` with its platform and fastsim-run. */
 const kit = (kits: string, platform: string): string => {
   const dir = path.join(kits, '2026.11.17', `darwin-arm64-${platform}`);

@@ -241,6 +241,8 @@ export type OnTargetsOptions = {
   jsonProgress?: boolean;
   /** The whole run's time: past `ms` every target stops, with `stop` as the reason. */
   budget?: { ms: number; stop: string };
+  /** `cases` are only some of those the command's arguments name (`--left`). */
+  partial?: boolean;
   /** Told what a stopped run did not reach, each case with its target. */
   onStopped?: (left: { id: string; target: TargetName }[]) => void;
 };
@@ -412,7 +414,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     if ('unavailable' in plan) return [];
     const own = casesOn(target);
     // Only the files of the cases this target takes; every case wanting it leaves the caller's arguments alone.
-    const files = own.length < o.cases.length && own.every((c) => c.file) ? [...new Set(own.map((c) => c.file as string))] : undefined;
+    const files = (o.partial || own.length < o.cases.length) && own.every((c) => c.file) ? [...new Set(own.map((c) => c.file as string))] : undefined;
     const lane = { target, label: plan.label ?? target, flags: plan.flags, jobs: plan.jobs, offset, base: plan.base, cases: own, files };
     offset += plan.jobs;
     return [lane];

@@ -2607,6 +2607,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   let stoppedShort = false;
   const result = await runOnTargets(ctx, {
     targets,
+    partial: !!pending,
     cases: cases.map((c, i) => ({ id: c.id, file: c.file, ...(c.title ? { title: c.title } : {}), ...(targetsOf(i, c) ? { targets: targetsOf(i, c)! } : {}) })),
     ...(declared ? { declared: true, ...(config.targets ? { project: config.targets as TargetName[] } : {}) } : {}),
     plan,
