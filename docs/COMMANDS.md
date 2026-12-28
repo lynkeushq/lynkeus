@@ -747,7 +747,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 
 | Argument | |
 |---|---|
-| `files` | case files (default: every .md under cases.dir) (optional) |
+| `files` | case files or ids (default: every .md under cases.dir) (optional) |
 
 | Flag | |
 |---|---|

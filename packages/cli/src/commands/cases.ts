@@ -502,11 +502,37 @@ const stampWatched = (ctx: Ctx): string[] => {
   ];
 };
 
+const writtenId = (file: string): string => /^id:\s*["']?([^\s"'#]+)/m.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? path.basename(file, '.md');
+
+/** The cases whose path or id shares the most words with the file asked for, at most three; none when only one word of several is shared. */
+const nearestCases = (wanted: string, files: string[]): string[] => {
+  const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[a-z]+/g) ?? []);
+  const sought = wordsOf(path.join(path.basename(path.dirname(wanted)), path.basename(wanted, '.md')));
+  return files
+    .map((file) => {
+      const have = wordsOf(`${path.basename(path.dirname(file))} ${path.basename(file, '.md')} ${writtenId(file)}`);
+      return { file, shared: [...sought].filter((w) => have.has(w)).length };
+    })
+    .filter((c) => c.shared >= Math.min(2, sought.size) && c.shared > 0)
+    .sort((x, y) => y.shared - x.shared)
+    .slice(0, 3)
+    .map((c) => c.file);
+};
+
 export const caseFiles = (args: string[], home: string, casesDir: string | undefined): string[] | string => {
   const dir = path.resolve(home, casesDir ?? 'cases');
-  const named = args.map((f) => path.resolve(f));
+  const named = args.map((f) => {
+    const file = path.resolve(f);
+    if (fs.existsSync(file) || !fs.existsSync(dir)) return file;
+    // Every report names a case by its id, so an id runs its file.
+    const own = casesIn(dir).filter((c) => writtenId(c) === f);
+    return own.length === 1 ? own[0]! : file;
+  });
   const missing = named.find((f) => !fs.existsSync(f));
-  if (missing) return `no such case file: ${path.relative(process.cwd(), missing) || missing}`;
+  if (missing) {
+    const near = fs.existsSync(dir) ? nearestCases(missing, casesIn(dir)).map((c) => `${path.relative(process.cwd(), c)} (${writtenId(c)})`) : [];
+    return `no such case file: ${path.relative(process.cwd(), missing) || missing}${near.length ? `; nearest: ${near.join(', ')}. A case's id works too` : ''}`;
+  }
   // Named twice, or with the folder that holds it, a case would be counted twice for one run.
   const files = named.length ? [...new Set(named.flatMap((f) => (fs.statSync(f).isDirectory() ? casesIn(f) : [f])))] : fs.existsSync(dir) ? casesIn(dir) : [];
   const where = named.length === 1 ? path.relative(home, named[0]!) : path.relative(home, dir);
@@ -2604,7 +2630,7 @@ export const caseCommands = [
     summary: 'Run cases: setup through fixtures, steps against the app, the evidence when one fails',
     details:
       "A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached.",
-    positionals: [{ name: 'files', help: 'case files (default: every .md under cases.dir)', rest: true }],
+    positionals: [{ name: 'files', help: 'case files or ids (default: every .md under cases.dir)', rest: true }],
     flags: {
       on: {
         type: 'string',
