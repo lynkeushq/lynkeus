@@ -302,7 +302,7 @@ test('a mock no request matched is said under the case on each target; brief cou
   assert.doesNotMatch(brief.outcome.text ?? '', /✅ simulator/);
   assert.match(
     brief.outcome.text ?? '',
-    /^⚠ 1 passed with a warning that they may have passed on the wrong thing .*: feed-error \(simulator\); without brief, each says which$/m,
+    /^⚠ 1 passed with a warning that they may have passed on the wrong thing:\n {4}feed-error \(simulator\): mock rule GET \/v1\/feed\.json never matched/m,
   );
 });
 

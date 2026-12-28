@@ -52,7 +52,13 @@ export const describePushes = (named: { word: string; socket: string; messages: 
 export const describeWrites = (routes: string[], requests: Pick<RequestRecord, 'method' | 'url' | 'status' | 'mocked' | 'patched'>[]): string[] =>
   [...new Set(routes)].flatMap((route) => {
     const [method, given] = routeParts(route);
-    const path = given.split('?')[0]!.replace(/\/+$/, '');
+    // `^/user$` names one path as `/user` does; its dots may be escaped.
+    const path = given
+      .replace(/^\^/, '')
+      .replace(/\$$/, '')
+      .replace(/\\([./-])/g, '$1')
+      .split('?')[0]!
+      .replace(/\/+$/, '');
     if (method.toUpperCase() !== 'GET' || !path.startsWith('/') || path === '') return [];
     const writes = requests.filter((r) => {
       const at = r.url.replace(/^\w+:\/\/[^/]*/, '').split('?')[0]!;

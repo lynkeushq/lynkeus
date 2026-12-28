@@ -38,6 +38,8 @@
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
 - Runs at the same time on one machine share its cores: a case on a host of its own waits for a place, one per core over all of them. Seven agents each running their own cases used to start some 30 hosts on 10 cores, and fixtures and waits timed out.
 - A fixture the server refuses says what it was asked with, marking the params `cases.refs` added.
+- `case run --brief` says why a passed case may have passed on the wrong thing, not only which.
+- The note that a write's answer may have undone a mocked read also covers a route written as `^/path$`.
 - Runs started side by side in one project each keep their own progress file: they emptied each other's. `case status` lists the others.
 - A failure after a swipe that moved nothing says so on FastSim also in a run with frames, and on a screen that animates by itself.
 - `app.wait: { gone: "#sheet" }` is refused before the run: it waited for nothing and passed.

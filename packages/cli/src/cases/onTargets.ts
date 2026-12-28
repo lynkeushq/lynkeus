@@ -532,6 +532,10 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   const grouped = new Set<string>();
   // Passing with a warning that it may have passed on the wrong thing: in brief, counted on one line.
   const warned: string[] = [];
+  const doubt = (report: CaseReport, label: string, telling: string[]) => {
+    const said = telling.find((w) => !UNDONE.test(w));
+    if (said) warned.push(`${results.length > 1 ? `${report.id} (${label})` : report.id}: ${clip(said.split('\n')[0]!, 160)}`);
+  };
   for (const c of o.cases)
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
@@ -541,7 +545,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       const undone = telling.some((w) => UNDONE.test(w));
       if (o.brief && outcomeOf(report) === 'passed' && !report.retried && !undone) {
         lines.push(...(report.dumps?.length ? [caseLine(report, lane.label.padEnd(width)), ...briefDumpLine(report, lane.label, o.dumpsDir)] : []));
-        if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+        doubt(report, lane.label, telling);
         continue;
       }
       const line = caseLine(report, lane.label.padEnd(width));
@@ -584,7 +588,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         // Expected: its line says it all.
       } else if (o.brief && report.result === 'passed' && !report.retried) {
         lines.push(...telling.filter((w) => UNDONE.test(w)).map((w) => `    ⚠ ${w}`));
-        if (telling.some((w) => !UNDONE.test(w))) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+        doubt(report, lane.label, telling);
       } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
       else {
         // Where the app stood when it failed, in one line: the route, the layer over it.
@@ -597,7 +601,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     }
   if (warned.length)
     lines.push(
-      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing (a mock no request matched, a press or an anyOf on part of a label): ${warned.slice(0, 5).join(', ')}${warned.length > 5 ? ` and ${warned.length - 5} more` : ''}; without brief, each says which`,
+      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing:`,
+      ...warned.slice(0, 5).map((w) => `    ${w}`),
+      ...(warned.length > 5 ? [`    and ${warned.length - 5} more; without brief, each says which`] : []),
     );
   for (const { lane, result } of results)
     if (!result.reports) {
