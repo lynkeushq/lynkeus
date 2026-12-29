@@ -52,18 +52,21 @@ export const describePushes = (named: { word: string; socket: string; messages: 
 export const describeWrites = (routes: string[], requests: Pick<RequestRecord, 'method' | 'url' | 'status' | 'mocked' | 'patched'>[]): string[] =>
   [...new Set(routes)].flatMap((route) => {
     const [method, given] = routeParts(route);
-    // `^/user$` names one path as `/user` does; its dots may be escaped.
-    const path = given
-      .replace(/^\^/, '')
-      .replace(/\$$/, '')
-      .replace(/\\([./-])/g, '$1')
-      .split('?')[0]!
-      .replace(/\/+$/, '');
-    if (method.toUpperCase() !== 'GET' || !path.startsWith('/') || path === '') return [];
+    if (method.toUpperCase() !== 'GET') return [];
+    // `^/user$` and `**/user` (sent as `^.*/user`) name one path as `/user` does.
+    const source = given.startsWith('^') ? given.slice(1).replace(/(?:\/\?)?\\\?.*$/, '') : given.split('?')[0]!.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+    const path = source.replace(/(\\)?\$$/, (end, literal) => (literal ? end : '')).replace(/\/+$/, '');
+    if (!path.includes('/')) return [];
+    let under: RegExp;
+    try {
+      under = new RegExp(`(?:${path})(?:/|$)`);
+    } catch {
+      return [];
+    }
     const writes = requests.filter((r) => {
       const at = r.url.replace(/^\w+:\/\/[^/]*/, '').split('?')[0]!;
       const ok = r.status !== undefined && r.status >= 200 && r.status < 300;
-      return ok && !r.mocked && !r.patched && /^(POST|PUT|PATCH)$/i.test(r.method) && (at.endsWith(path) || at.includes(`${path}/`));
+      return ok && !r.mocked && !r.patched && /^(POST|PUT|PATCH)$/i.test(r.method) && under.test(at);
     });
     if (writes.length === 0) return [];
     return [

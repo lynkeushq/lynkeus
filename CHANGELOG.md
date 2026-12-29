@@ -243,6 +243,7 @@
 
 ### Fixed
 
+- The note on a write that may have undone a mocked read covers routes with `*` or `**` (`GET **/user`).
 - `user: p.user` in a fixture step reaches the server as that user's `user_id` without `cases.refs` too. It was sent as the text `p.user`, and a server that ignores it acted on another user.
 - `app.mock` with several methods in its route (`^(GET|PATCH) /user`) is refused, with a route for each; it matched nothing.
 - `why` no longer blames a missing element on a request that fails the same way in at least half of the cases that pass on that target.

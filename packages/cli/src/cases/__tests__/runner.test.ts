@@ -3632,7 +3632,9 @@ test('a failed case that mocks a read names the write under it the server answer
   assert.match(said[0]!, /^PATCH \S*\/user\/language answered from the server while this case mocks GET \/v3\/user/);
   assert.deepEqual(describeWrites(['GET /v3/user'], [r('PATCH', '/api/v3/user/language', { mocked: true }), r('PATCH', '/api/v3/user', { status: 422 })]), []);
   assert.deepEqual(describeWrites(['POST /v3/user', '^GET .+/user$'], [r('PATCH', '/api/v3/user')]), []);
-  assert.equal(describeWrites(['GET ^/api/v3/user$'], [r('PATCH', '/api/v3/user/language')]).length, 1);
+  for (const route of ['GET ^/api/v3/user$', 'GET **/v3/user', 'GET /api/*/user', 'GET **/v3/user?a=1', 'GET ^/api/(v2|v3)/user$'])
+    assert.equal(describeWrites([route], [r('PATCH', '/api/v3/user/language'), r('POST', '/api/v3/users/1')]).length, 1, route);
+  assert.deepEqual(describeWrites(['GET **/v3/user'], [r('POST', '/api/v3/users/1')]), []);
 
   const { base, requests } = fakeApp();
   const device = await base.device();
