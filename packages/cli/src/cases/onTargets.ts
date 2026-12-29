@@ -268,6 +268,7 @@ const UNMATCHED_MOCK = /^mock (rule|hold|patch) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
 const TELLING = [
   UNMATCHED_MOCK,
+  / went to the network as the app started again, /,
   /^mock patch .* changed none: /,
   /^app\.press .* matched only part of /,
   /^app\.wait anyOf .* matched only part of /,

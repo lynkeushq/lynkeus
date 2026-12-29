@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { osCommands, pickedUri } from '../../commands/os.js';
 import { find, parseFor, register } from '../../registry.js';
 import { parseCase } from '../format.js';
-import { hostPathOf, mockRuleOf, netMocksEnv, rulesOf } from '../netPresets.js';
+import { hostPathOf, mockRuleOf, netMocksEnv, patchesOf, rulesOf } from '../netPresets.js';
 import { argvFor, firstMocks } from '../runner.js';
 
 register(osCommands);
@@ -41,8 +41,24 @@ steps:
   // What the mock command sends for the same line, so the host takes the step's rule for the one it started with.
   const parsed = parseFor(find('mock')!, lines[0]!.slice(1));
   assert.deepEqual(mockRuleOf(parsed.args, parsed.flags), rules[0]);
-  assert.deepEqual(JSON.parse(netMocksEnv(rules).LYNKEUS_NET_MOCKS!), JSON.parse(JSON.stringify(rules)));
+  assert.deepEqual(JSON.parse(netMocksEnv(lines).LYNKEUS_NET_MOCKS!), JSON.parse(JSON.stringify(rules)));
   assert.deepEqual(netMocksEnv([]), {});
+});
+
+test('a host starts with the patches in force too, apart from the rules', () => {
+  const mock = find('mock')!;
+  const lines = [
+    argvFor(mock, { route: 'GET /v1/user', patch: { plan: 'pro' }, times: 2 }),
+    argvFor(mock, { route: '/v1/feed', remove: ['items.0'] }),
+    argvFor(mock, { route: '/v1/flags' }),
+  ];
+  assert.deepEqual(patchesOf(lines), [
+    { action: 'add', method: 'GET', path: '/v1/user', patch: { plan: 'pro' }, times: 2 },
+    { action: 'add', method: '*', path: '/v1/feed', patch: {}, remove: ['items.0'], times: undefined },
+  ]);
+  assert.deepEqual(Object.keys(netMocksEnv(lines)), ['LYNKEUS_NET_MOCKS', 'LYNKEUS_NET_PATCHES']);
+  assert.deepEqual(Object.keys(netMocksEnv(lines.slice(0, 2))), ['LYNKEUS_NET_PATCHES']);
+  assert.deepEqual(netMocksEnv([...lines, ['mock', '--clear']]), {});
 });
 
 test('only steps that read the same at launch: none under a condition, with a {{…}} value, a patch or after a clear', () => {

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { fullUrlRoute, manyMethodsRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
-import { mockRuleOf, routeParts } from '../cases/netPresets.js';
+import { mockRuleOf, netPatchOf, patchProblem, removeProblem, routeParts } from '../cases/netPresets.js';
 import { type Ctx, define, type Result } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { startAppAgain } from '../device/driver.js';
@@ -22,45 +22,6 @@ const deviceFlag = {
   help: 'the simulator (udid or name) or the emulator or phone (adb serial) to act on (default: the one the app is attached to)',
   value: 'udid|name|serial',
 } as const;
-
-/** `mock --remove`: the dotted paths to delete from the answer, from a comma list or a JSON list, or why it is refused. */
-export const removeProblem = (given: string): { paths: string[] } | { text: string; code: number } => {
-  let paths: unknown;
-  try {
-    paths = given.trim().startsWith('[') ? JSON.parse(given) : given.split(',').map((p) => p.trim());
-  } catch (error) {
-    return { text: `--remove takes dotted paths, like user,data.items.0 or ["user"]: ${(error as Error).message}`, code: 2 };
-  }
-  if (!Array.isArray(paths) || !paths.length || paths.some((p) => typeof p !== 'string' || p === '' || p.split('.').includes('')))
-    return { text: `--remove takes dotted paths into the answer's JSON, like user,data.items.0, not ${given}`, code: 2 };
-  return { paths: paths as string[] };
-};
-
-/**
- * `mock --patch`: the JSON object to merge, or why it is refused. A patch keeps the server's answer, so nothing that
- * answers in its place (a status, a body, a delay, a lost answer) or holds the request goes with it.
- */
-export const patchProblem = (given: string, flags: Ctx['flags']): { json: Record<string, unknown> } | { text: string; code: number } => {
-  const others = (['status', 'body', 'delay', 'lost', 'hold', 'release'] as const).filter(
-    (f) => flags[f] !== undefined && flags[f] !== false && !(f === 'status' && flags[f] === 200),
-  );
-  if (others.length) {
-    return {
-      text: `--${flags.patch === undefined ? 'remove' : 'patch'} keeps the server's answer and changes its JSON: --${others.join(', --')} cannot go with it (a rule answers instead of the server, a hold is a mock of its own)`,
-      code: 2,
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(given);
-  } catch (error) {
-    return { text: `--patch takes a JSON object, like '{"key":"value"}': ${(error as Error).message}`, code: 2 };
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { text: `--patch takes a JSON object, merged into the JSON body of the answer, not ${JSON.stringify(parsed)}`, code: 2 };
-  }
-  return { json: parsed as Record<string, unknown> };
-};
 
 const badPattern = (flag: string, given: unknown): string | undefined => {
   if (typeof given !== 'string') return undefined;
@@ -433,11 +394,11 @@ export const osCommands = [
         return { text: JSON.stringify(rules, null, 2), json: rules };
       }
       if (!ctx.args[0]) throw new Error("mock needs 'METHOD /path' (or --clear, --list)");
-      const [method, route] = routeParts(ctx.args[0]);
+      const [_method, _route] = routeParts(ctx.args[0]);
       if (patch) {
         // Patched in the app's own agent on every host: a host's netmock answers before the network and never sees the server's answer.
         const added = await device
-          .command('netpatch', { action: 'add', method, path: route, patch: patch.json, ...(removed ? { remove: removed.paths } : {}), times: ctx.flags.times })
+          .command('netpatch', netPatchOf(ctx.args[0], patch.json, removed?.paths, ctx.flags.times as number | undefined))
           .catch((error: unknown) => {
             const message = error instanceof Error ? error.message : String(error);
             throw /Unknown method netpatch|no command netpatch/.test(message)

@@ -20,7 +20,15 @@ export type PatchRule = {
   patched: number;
   /** Why the last matched answer went to the app unchanged. */
   unchanged?: string;
+  /** Given when the host started the app, until the driver sends the same patch. */
+  preset?: boolean;
 };
+
+/**
+ * The patches a host started the app with (`LYNKEUS_NET_PATCHES`: those of a case's mocks), as JSON text the host puts
+ * here before the app's code runs: the app's first request leaves before the driver could send them.
+ */
+const PRESETS = '__lynkeusNetPatches';
 
 /** Marks an answer a patch changed on a Node host, where the app's XMLHttpRequest reads it through fetch. */
 export const PATCHED_HEADER = 'x-lynkeus-patched';
@@ -220,28 +228,55 @@ const patchOf = (value: unknown): Json => {
   return parsed;
 };
 
+type NetPatch = { action?: string; method?: string; path?: string; patch?: unknown; remove?: unknown; times?: number; keep?: string };
+
+const patchRuleOf = (p: NetPatch & { path: string }): PatchRule => {
+  const remove = removeOf(p.remove);
+  return {
+    method: (p.method ?? '*').toUpperCase(),
+    path: p.path,
+    patch: p.patch === undefined && remove ? {} : patchOf(p.patch),
+    ...(remove ? { remove } : {}),
+    times: p.times,
+    hits: 0,
+    patched: 0,
+  };
+};
+
+const shapeOf = (r: PatchRule) => JSON.stringify([r.method, r.path, r.patch, r.remove, r.times]);
+
+const takePresets = (): void => {
+  const host = globalThis as Record<string, unknown>;
+  const given = host[PRESETS];
+  if (typeof given !== 'string') return;
+  delete host[PRESETS];
+  try {
+    for (const p of JSON.parse(given) as NetPatch[]) if (p?.path) rules.unshift({ ...patchRuleOf({ ...p, path: p.path }), preset: true });
+  } catch {
+    console.warn('[lynkeus] LYNKEUS_NET_PATCHES is not a JSON list of patches; ignored');
+  }
+};
+
 export const installNetpatch = (): void => {
+  takePresets();
   addDefault('netpatch', (params) => {
-    const p = (params ?? {}) as { action?: string; method?: string; path?: string; patch?: unknown; remove?: unknown; times?: number };
+    const p = (params ?? {}) as NetPatch;
     switch (p.action ?? 'add') {
       case 'add': {
         if (!p.path) throw new Error('netpatch: add needs a path (substring, or ^regex)');
-        const remove = removeOf(p.remove);
-        rules.unshift({
-          method: (p.method ?? '*').toUpperCase(),
-          path: p.path,
-          patch: p.patch === undefined && remove ? {} : patchOf(p.patch),
-          ...(remove ? { remove } : {}),
-          times: p.times,
-          hits: 0,
-          patched: 0,
-        });
+        const rule = patchRuleOf({ ...p, path: p.path });
+        const { remove } = rule;
+        // The same patch the host started the app with: in force since the launch, hits and all.
+        const preset = rules.find((r) => r.preset && shapeOf(r) === shapeOf(rule));
+        if (preset) delete preset.preset;
+        else rules.unshift(rule);
         // Said back, so a caller knows the paths were kept (an older agent drops what it does not read).
         return { patches: rules.length, ...(remove ? { removes: remove.length } : {}) };
       }
       case 'clear':
-        rules = [];
-        return { patches: 0 };
+        // `keep: 'preset'`: what an earlier case left goes, what this case's host started with stays.
+        rules = p.keep === 'preset' ? rules.filter((r) => r.preset) : [];
+        return { patches: rules.length };
       case 'list':
         return { patches: rules };
       default:

@@ -64,7 +64,7 @@ import {
   describeWrites,
   routeWord,
 } from './mockMisses.js';
-import { netMocksEnv, rulesOf } from './netPresets.js';
+import { netMocksEnv } from './netPresets.js';
 import { appFacts, ownVersionConstants, readsOf, versionGateNote } from './nativeValues.js';
 import { calledCommands, HOST_COMMANDS, sourceCommands, unregisteredCalls } from '../knowledge/appCommands.js';
 import { type BackendSpan, newSpanId, newTraceId, type TraceSink, traceparent } from './traces.js';
@@ -4155,7 +4155,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       // The case's rules go with the new host, in force before the app's first request; sent again below, they are
       // taken over rather than set twice.
-      await options.relaunch({ ...(launch ? { LYNKEUS_LAUNCH_NOTIFICATION: JSON.stringify(launch) } : {}), ...netMocksEnv(rulesOf(caseMocks)) });
+      await options.relaunch({ ...(launch ? { LYNKEUS_LAUNCH_NOTIFICATION: JSON.stringify(launch) } : {}), ...netMocksEnv(caseMocks) });
       how = 'started the host again';
       // A check after it about what was saved would pass or fail on nothing.
       if (options.forgetsStorage)
@@ -5104,7 +5104,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // A host older than presets clears them too: the case's steps set them again, as before.
       d.command('netmock', { action: 'clear', ...(keepPresets ? { keep: 'preset' } : {}) }).catch(() => undefined),
       // Patches are the agent's (an agent older than them lists no netpatch).
-      d.server.hello?.commands?.includes('netpatch') ? d.command('netpatch', { action: 'clear' }).catch(() => undefined) : undefined,
+      d.server.hello?.commands?.includes('netpatch')
+        ? d.command('netpatch', { action: 'clear', ...(keepPresets ? { keep: 'preset' } : {}) }).catch(() => undefined)
+        : undefined,
       d.server.hello?.commands?.includes('socketmock') ? d.command('socketmock', { action: 'clear' }).catch(() => undefined) : undefined,
     ]);
   };

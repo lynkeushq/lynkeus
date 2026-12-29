@@ -109,6 +109,23 @@ describe('netpatch', () => {
     expect(body).toEqual({ a: { b: 1 } });
   });
 
+  it("starts with the host's patches, keeps them as the case starts, and takes the same patch from the driver as that one", async () => {
+    await jest.isolateModulesAsync(async () => {
+      const env = globalThis as Record<string, unknown>;
+      env.__lynkeusNetPatches = JSON.stringify([{ action: 'add', method: 'GET', path: '/api/user', patch: { plan: 'pro' }, remove: ['user'] }]);
+      const { host } = require('../registry') as typeof import('../registry');
+      const { installNetpatch, patchFor } = require('../netpatch') as typeof import('../netpatch');
+      installNetpatch();
+      expect(env.__lynkeusNetPatches).toBeUndefined();
+      expect(patchFor('GET', 'https://x.test/api/user')?.patch).toEqual({ plan: 'pro' });
+      const netpatch = host.get('netpatch')!;
+      await netpatch({ method: 'GET', path: '/api/old', patch: { a: 1 } });
+      expect(await netpatch({ action: 'clear', keep: 'preset' })).toEqual({ patches: 1 });
+      expect(await netpatch({ action: 'add', method: 'GET', path: '/api/user', patch: { plan: 'pro' }, remove: ['user'] })).toEqual({ patches: 1, removes: 1 });
+      expect(await netpatch({ action: 'clear', keep: 'preset' })).toEqual({ patches: 0 });
+    });
+  });
+
   it('takes remove alone, says it kept it, and refuses a path that is no dotted path', async () => {
     await jest.isolateModulesAsync(async () => {
       const { host } = require('../registry') as typeof import('../registry');

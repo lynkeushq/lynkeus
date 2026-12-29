@@ -43,7 +43,7 @@ import {
   runCase,
   setupBeforeApp,
 } from '../cases/runner.js';
-import { netMocksEnv, rulesOf } from '../cases/netPresets.js';
+import { netMocksEnv } from '../cases/netPresets.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, formatFor } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
@@ -1641,7 +1641,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 ).catch(() => undefined);
               };
               // The case's first mocks start with its host, in force before the app's first request.
-              const presets = hostCommand && port !== undefined && !keepHosts && !dry ? rulesOf(firstMocks(c, config)) : [];
+              const presets = hostCommand && port !== undefined && !keepHosts && !dry ? firstMocks(c, config) : [];
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
                 const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
                 if (env) host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, clock));

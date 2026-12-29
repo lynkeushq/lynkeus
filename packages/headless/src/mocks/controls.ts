@@ -521,6 +521,8 @@ const claim = <T extends Partial<NetRule> & { preset?: boolean }>(list: T[], rul
  */
 const presetRules = (): void => {
   const env = process.env;
+  // The agent applies patches itself, in its wrapper of fetch: it takes them from here as it starts.
+  if (env.LYNKEUS_NET_PATCHES) (globalThis as Record<string, unknown>).__lynkeusNetPatches = env.LYNKEUS_NET_PATCHES;
   const given = env.LYNKEUS_NET_MOCKS;
   if (!given) return;
   try {

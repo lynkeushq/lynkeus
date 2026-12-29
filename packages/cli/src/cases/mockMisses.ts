@@ -155,7 +155,7 @@ export const describeEscapes = (rules: MockRule[], requests: RequestRecord[], he
     (r) => !r.mocked && !r.patched && !r.via && rules.some((rule) => rule.times === undefined && ruleFits(rule, r)) && !held.some((h) => samePath(h, r)),
   );
   if (!escaped.length) return undefined;
-  return `${list(escaped)} went to the network as the app started again, before the case's mocks were in force: they answer from the first request only on a host the run starts for the case, and a patch only once the app's agent answers. What the case checks about it is the server's answer`;
+  return `${list(escaped)} went to the network as the app started again, before the case's mocks were in force: they answer from the first request only on a host the run starts for the case, and a patch only on one of this version or later. What the case checks about it is the server's answer`;
 };
 
 /**
