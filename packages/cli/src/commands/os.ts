@@ -394,7 +394,6 @@ export const osCommands = [
         return { text: JSON.stringify(rules, null, 2), json: rules };
       }
       if (!ctx.args[0]) throw new Error("mock needs 'METHOD /path' (or --clear, --list)");
-      const [_method, _route] = routeParts(ctx.args[0]);
       if (patch) {
         // Patched in the app's own agent on every host: a host's netmock answers before the network and never sees the server's answer.
         const added = await device
