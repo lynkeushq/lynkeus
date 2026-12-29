@@ -571,6 +571,27 @@ test('an optional press whose target is not in the tree is called absent within 
   assert.match((report.warnings ?? []).join('\n'), /app\.press #nowhere \(optional\) was skipped as absent: not in the app's tree within 1 s/);
 });
 
+test('an optional press with a short timeoutMs looks no longer than that on a screen that keeps changing', async () => {
+  const c = parseCase('---\nid: opt-short\n---\nsteps:\n  - app.press: { target: "#nowhere", optional: true, timeoutMs: 200 }\n', 'opt-short.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const asked: number[] = [];
+  (device as unknown as { idle: (p: { timeoutMs: number }) => Promise<unknown> }).idle = async (p) => {
+    asked.push(p.timeoutMs);
+    await wait(p.timeoutMs);
+    return { commit: 9, idle: false };
+  };
+  (device as unknown as { waitFor: (p: { timeoutMs: number }) => Promise<never> }).waitFor = async (p) => {
+    asked.push(p.timeoutMs);
+    await wait(p.timeoutMs);
+    throw new Error('Timed out');
+  };
+  const report = await runCase(c, { base, config, fixtures });
+  assert.equal(report.steps[0]!.status, 'skipped');
+  assert.deepEqual(asked.slice(0, 2), [200, 50]);
+});
+
 test('optional presses of one absent target in a row wait for it once', async () => {
   const press = '  - app.press: { target: "#nowhere", optional: true }\n';
   const c = parseCase(`---\nid: opt-absent-row\n---\nsteps:\n${press.repeat(4)}`, 'opt-absent-row.md');

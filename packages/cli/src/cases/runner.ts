@@ -3170,9 +3170,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // Decided once the app has gone quiet: what it presses (a one-time question, a promo) arrives a moment
       // after the screen before it, and a fast host gets here first.
       const there = await timed('target', async (): Promise<boolean | 'moving' | 'absent'> => {
-        const quiet = (await d.idle({ quietMs: 150, timeoutMs: 1000 }).catch(() => undefined)) as { idle?: boolean } | undefined;
+        // A step with a short `timeoutMs` (a wait before it already settled which screen it is) spends no more than that here.
+        const by = Date.now() + optionalWait;
+        const quiet = (await d.idle({ quietMs: 150, timeoutMs: Math.min(1000, optionalWait) }).catch(() => undefined)) as { idle?: boolean } | undefined;
         const shown = () =>
-          d.waitFor({ target, timeoutMs: 300 }).then(
+          d.waitFor({ target, timeoutMs: Math.max(50, Math.min(300, by - Date.now())) }).then(
             () => true,
             () => false,
           );
@@ -3186,7 +3188,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         // Not in the tree on a screen still changing: it gets a short while to arrive (a sheet that slides in), then
         // is absent. Only a target in the tree, moving or covered, gets the whole wait.
         if (!inTree) {
-          const until = Date.now() + Math.min(OPTIONAL_ABSENT_MS, optionalWait);
+          const until = Math.min(Date.now() + OPTIONAL_ABSENT_MS, by);
           while (Date.now() < until && !(await treeHolds(d, target))) await sleep(100);
           if (!(await treeHolds(d, target))) return 'absent';
         }
@@ -3203,7 +3205,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (there === 'absent') {
         absentNow = shownAs;
         warn(
-          `app.press ${shownAs} (optional) was skipped as absent: not in the app's tree within ${Math.min(OPTIONAL_ABSENT_MS, optionalWait) / 1000} s while the screen kept changing (a target in the tree that moves or is covered gets the whole timeoutMs)`,
+          `app.press ${shownAs} (optional) was skipped as absent: not in the app's tree within ${Math.min(OPTIONAL_ABSENT_MS, optionalWait) / 1000} s while the screen kept changing (a target in the tree that moves or is covered gets the whole timeoutMs). If an app.wait before it already settled which screen this is, timeoutMs: 200 skips it sooner`,
         );
         return 'skipped';
       }
@@ -5295,7 +5297,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         if (same) noEffect = { n: steps.length + 1, step: text };
         if (same && (wall || after.commit === swipeBefore.commit)) {
           warn(
-            `${text} changed nothing: the screen read the same after it (no element moved, no text changed${wall ? '' : ', the app rendered nothing'}), so the finger landed on something that does not take that gesture (a slider whose knob sits elsewhere, a pager at its last page, a list at its end). Name the control and the way it slides, up and down included (app.swipe: { target, direction }): the finger then starts at its edge. app.dump: { points: true } gives each element's center, for a drag with from and to`,
+            `${text} changed nothing: the screen read the same after it (no element moved, no text changed${wall ? '' : ', the app rendered nothing'}), so the finger landed on something that does not take that gesture (a slider whose knob sits elsewhere, a pager at its last page, a list at its end). Name the control and the way it slides (app.swipe: { target, direction }; one that ignored up or down may slide right or left, and the other way round): the finger then starts at its edge. app.dump: { points: true } gives each element's center, for a drag with from and to`,
           );
         }
       }

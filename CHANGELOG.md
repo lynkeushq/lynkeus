@@ -243,6 +243,8 @@
 
 ### Fixed
 
+- An optional press whose target is absent spends no more than its `timeoutMs`; a short one was ignored while the screen kept changing.
+- The note on a swipe that changed nothing suggests the other axis.
 - The note on a write that may have undone a mocked read covers routes with `*` or `**` (`GET **/user`).
 - `user: p.user` in a fixture step reaches the server as that user's `user_id` without `cases.refs` too. It was sent as the text `p.user`, and a server that ignores it acted on another user.
 - `app.mock` with several methods in its route (`^(GET|PATCH) /user`) is refused, with a route for each; it matched nothing.
