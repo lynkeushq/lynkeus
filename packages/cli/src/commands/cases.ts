@@ -462,7 +462,7 @@ export const jobsThatFit = (casesPerTarget: number[], most: number): number => {
   return jobs;
 };
 
-/** The environment variables the source reads beside `__DEV__` to show the same thing in a release bundle (`__DEV__ || process.env.QA_BUILD === '1'`). */
+/** The environment variables the source reads beside `__DEV__` to show the same thing in a release bundle (`__DEV__ || process.env.TEST_BUILD === '1'`). */
 export const devGates = (root: string): string[] => {
   try {
     const out = execFileSync(

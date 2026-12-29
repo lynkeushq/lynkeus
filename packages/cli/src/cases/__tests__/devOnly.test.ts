@@ -56,10 +56,10 @@ test('a file that checks __DEV__ for something else does not make every control 
 });
 
 test('a __DEV__ check that also accepts a build-time value tells how to bundle with it', () => {
-  const hook = HOOK.replace('__DEV__ && settings', "(__DEV__ || process.env.QA_BUILD === '1') && settings");
+  const hook = HOOK.replace('__DEV__ && settings', "(__DEV__ || process.env.TEST_BUILD === '1') && settings");
   const root = app({ 'src/auth/useSandbox.tsx': SHEET, 'src/auth/token.ts': hook });
   const why = devOnlyReason(root, 'app.wait target: #sandbox-email: Timed out waiting for  {"testId":"sandbox-email"} (never in the tree)');
-  assert.match(why ?? '', /under a __DEV__ check \(line 4\), which also accepts QA_BUILD=1 from the bundle's environment/);
-  assert.match(why ?? '', /build: \{ env: \{ "QA_BUILD": "1" \} \}/);
+  assert.match(why ?? '', /under a __DEV__ check \(line 4\), which also accepts TEST_BUILD=1 from the bundle's environment/);
+  assert.match(why ?? '', /build: \{ env: \{ "TEST_BUILD": "1" \} \}/);
   assert.doesNotMatch(why ?? '', /targets: \[headless\]/);
 });

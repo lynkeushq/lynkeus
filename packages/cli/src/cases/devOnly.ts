@@ -45,7 +45,7 @@ const regionsOf = (text: string): Region[] => {
 
 type Gate = { line: number; env: string[] };
 
-// The build-time values a gate also accepts (`__DEV__ || process.env.QA_BUILD === '1'`), as NAME=value, so a release
+// The build-time values a gate also accepts (`__DEV__ || process.env.TEST_BUILD === '1'`), as NAME=value, so a release
 // bundle can be made with them through build.env.
 const buildValues = (gate: string): string[] => [
   ...new Set(

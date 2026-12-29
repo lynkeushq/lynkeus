@@ -755,13 +755,13 @@ test('status names the variables the source reads beside __DEV__', () => {
   const root = tmp('lynkeus-gates-');
   write(root, {
     'app/sandbox.ts':
-      "export const sandbox = __DEV__ || process.env.QA_BUILD === '1';\nexport const menu = process.env.MENU || __DEV__;\nconst both = __DEV__ && process.env.NEVER;\n",
+      "export const sandbox = __DEV__ || process.env.TEST_BUILD === '1';\nexport const menu = process.env.MENU || __DEV__;\nconst both = __DEV__ && process.env.NEVER;\n",
   });
   assert.deepEqual(devGates(root), [], 'no git repository');
   execFileSync('git', ['init', '-q'], { cwd: root });
   execFileSync('git', ['add', '-A'], { cwd: root });
-  assert.deepEqual(devGates(root), ['QA_BUILD=1', 'MENU=1']);
-  assert.match(fastsimFacts(10, devGates(root))[1]!, /This app's source reads QA_BUILD=1, MENU=1 beside `__DEV__`$/);
+  assert.deepEqual(devGates(root), ['TEST_BUILD=1', 'MENU=1']);
+  assert.match(fastsimFacts(10, devGates(root))[1]!, /This app's source reads TEST_BUILD=1, MENU=1 beside `__DEV__`$/);
 });
 
 test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {
