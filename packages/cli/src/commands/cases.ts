@@ -2494,20 +2494,23 @@ export const casesDeclared = (cases: Case[], project: readonly string[] | undefi
 
 /**
  * Cases that cannot run as written, refused before any host starts or bundle is made: every problem of every case
- * named at once, each with its file and step, rather than one per run a few minutes in. Undefined when all can run
- * (or the files cannot be read: the run says why).
+ * named at once, each with its file and step, rather than one per run a few minutes in. A file whose YAML cannot be
+ * read is one of them. Undefined when all can run.
  */
 const misshapen = (ctx: Ctx): Result | undefined => {
   const config = ctx.config.cases ?? {};
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
   if (typeof files === 'string') return undefined;
-  let cases: Case[];
-  try {
-    cases = files.flatMap(readCases);
-  } catch {
-    return undefined;
-  }
-  const found = cases.flatMap((c) => shapeProblems(c, config).map((p) => `  ${path.relative(ctx.root, c.file)} (${c.id}) ${p}`));
+  const cases: Case[] = [];
+  const unread: string[] = [];
+  for (const file of files)
+    try {
+      cases.push(...readCases(file));
+    } catch (error) {
+      const said = error instanceof Error ? error.message : String(error);
+      unread.push(`  ${said.replace(file, () => path.relative(ctx.root, file)).replace(/\n+/g, '\n    ')}`);
+    }
+  const found = [...unread, ...cases.flatMap((c) => shapeProblems(c, config).map((p) => `  ${path.relative(ctx.root, c.file)} (${c.id}) ${p}`))];
   if (!found.length) return undefined;
   return {
     text: [`✗ nothing run: ${found.length} problem(s) found before starting any host; fix them and run again`, ...found].join('\n'),

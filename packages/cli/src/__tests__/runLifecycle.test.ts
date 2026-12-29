@@ -417,11 +417,13 @@ test('case run refuses cases it cannot run as written before any host starts or 
     path.join(p.root, 'cases', 'bad.md'),
     '---\nid: bad\n---\nsteps:\n  - app.wait: { target: "#a", shiny: true }\n  - app.see: { text: "{{nobody.name}}" }\n',
   );
+  fs.writeFileSync(path.join(p.root, 'cases', 'unread.md'), '---\nid: unread\ntitle: Deposit: the first\n---\nsteps: []\n');
   const t0 = Date.now();
   const outcome = await execute(['case', 'run', '--once', '--host-command', `/nowhere/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], p.base);
   assert.equal(outcome.code, 2);
   assert.ok(Date.now() - t0 < 1000);
-  assert.match(outcome.text ?? '', /^✗ nothing run: 2 problem\(s\) found before starting any host/);
+  assert.match(outcome.text ?? '', /\n {2}cases\/unread\.md: Nested mappings are not allowed.* at line 3/);
+  assert.match(outcome.text ?? '', /^✗ nothing run: 3 problem\(s\) found before starting any host/);
   assert.match(outcome.text ?? '', /\n {2}cases\/bad\.md \(bad\) step 1 app\.wait .*: wait has no shiny/);
   assert.match(outcome.text ?? '', /\n {2}cases\/bad\.md \(bad\) app\.see .*reads alias 'nobody'/);
   assert.equal(fs.existsSync(path.join(bundle, 'hosts')), false);

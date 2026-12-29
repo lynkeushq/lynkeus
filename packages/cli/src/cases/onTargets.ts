@@ -278,8 +278,22 @@ const TELLING = [
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
 const UNDONE = /^teardown .* failed: /;
-// The line of a failure's `why` that says a push undid a mocked answer: the screen alone looks as if the mock did nothing.
-const PUSHED = /^\s*• (the WebSocket \S+ brought the app .*)$/;
+// The lines of a failure's `why` its error and screen never tell: a push undid a mocked answer, the backend refused the
+// app's version, the app's own text changed, a write answered 2xx and failed.
+const DECISIVE = [
+  /^the WebSocket \S+ brought the app /,
+  / refused the app as too old /,
+  /:\d+ changed it (since this case last passed|on this branch|in the working tree): /,
+  /, and its body says .+: accepted and not done/,
+];
+const REASON_CHARS = 400;
+const decisive = (report: SuiteReport): string[] =>
+  report.result === 'failed'
+    ? (report.evidence?.why ?? '').split('\n').flatMap((l) => {
+        const said = /^\s*• (.+)$/.exec(l)?.[1];
+        return said && DECISIVE.some((d) => d.test(said)) ? [clip(said, REASON_CHARS)] : [];
+      })
+    : [];
 
 /**
  * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
@@ -583,6 +597,9 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           else
             for (const [at, ids] of screens)
               lines.push(`    screen: ${at} (${ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : ids.join(', ')})`);
+          // One cause under all of them (a version gate) is said once.
+          const reasons = new Set(alike.flatMap((id) => result.reports?.find((r) => r.id === id) ?? []).flatMap(decisive));
+          lines.push(...[...reasons].slice(0, 3).map((w) => `    ⚠ ${w}`));
         }
         continue;
       }
@@ -597,8 +614,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
         // Where the app stood when it failed, in one line: the route, the layer over it.
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
-        const pushed = report.result === 'failed' ? (report.evidence?.why ?? '').split('\n').flatMap((l) => PUSHED.exec(l)?.[1] ?? []) : [];
-        lines.push(...pushed.map((w) => `    ⚠ ${w}`));
+        lines.push(...decisive(report).map((w) => `    ⚠ ${w}`));
       }
       lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report, '    ', keepDumps(report, lane.label, o.dumpsDir))));
     }

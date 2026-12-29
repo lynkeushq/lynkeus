@@ -213,7 +213,13 @@ export const parseCase = (text: string, file: string): Case => {
 
 const variantsOf = (text: string): Record<string, unknown>[] => {
   const head = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  const matrix = head ? ((parse(head[1]!) ?? {}) as Record<string, unknown>).matrix : undefined;
+  let matrix: unknown;
+  try {
+    matrix = head ? ((parse(head[1]!) ?? {}) as Record<string, unknown>).matrix : undefined;
+  } catch {
+    // parseCase says it, with the file and its line.
+    return [];
+  }
   if (!matrix || typeof matrix !== 'object' || Array.isArray(matrix) || Object.keys(matrix).length === 0) return [];
   return Object.entries(matrix as Record<string, unknown>).reduce<Record<string, unknown>[]>(
     (combos, [key, values]) => combos.flatMap((combo) => (Array.isArray(values) ? values : [values]).map((v) => ({ ...combo, [key]: v }))),

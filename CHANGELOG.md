@@ -244,6 +244,8 @@
 ### Fixed
 
 - A case that fails after its steps were edited says so in `case run`'s answer and in `why`, as the guide says: the line was only in the run's folder and its report.
+- The short answer of a failed case also gives the reasons its screen does not show: the backend refused the app's version, a commit changed the text it looks for, a write answered 2xx and failed. One cause under many cases is said once.
+- `case run` lists every case file whose YAML cannot be read, with the other problems found before starting a host, instead of stopping at the first. An error in the frontmatter names its file.
 - `why` always gives in full what the failing step looked for: a second failure with the same words, in the same session, got `said earlier in this session, left out` in its place.
 - A missing text names the source line that changed it when the change is already committed: the source is compared with the commit the case last passed on, and not only with uncommitted changes.
 - `why`, and the reasons of a case that failed, name a write answered 2xx whose body says it failed (`"status": "canceled"`): the error the app then shows read as a bug of the app.

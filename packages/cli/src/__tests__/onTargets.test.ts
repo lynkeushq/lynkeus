@@ -671,6 +671,31 @@ test('a Simulator build without the native module is refused with what to do, no
   assert.match(`${plain.text ?? ''}${plain.error ?? ''}`, /com\.example\.shop is a build without the Lynkeus native module .*\. No case was run/);
 });
 
+test('a failure says the reasons its screen does not, and one cause under many cases once', async () => {
+  const gate = '417 GET /me refused the app as too old (an "update required" gate), and FastSim guessed the values the app may send as its version';
+  const failed = (id: string) =>
+    ({
+      ...passed(id),
+      result: 'failed',
+      steps: [{ step: 'app.wait Home', status: 'failed', ms: 1, error: 'Timed out' }],
+      evidence: { why: `  • ${gate}\n  • Home is not on screen` },
+    }) as ReturnType<typeof passed>;
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  for (const some of [['a'], ids]) {
+    const outcome = await runOnTargets(ctxIn(tmp('lynkeus-on-gate-'), { on: 'fastsim:ios' }), {
+      targets: ['fastsim:ios'],
+      cases: some.map((id) => ({ id, file: `/cases/${id}.md` })),
+      plan: async () => host(),
+      run: async () => ({ code: 1, reports: some.map(failed) }),
+      detail: () => '',
+      verbose: false,
+      brief: true,
+    });
+    assert.equal(outcome.text?.split(`⚠ ${gate}`).length, 2, outcome.text);
+    assert.doesNotMatch(outcome.text ?? '', /Home is not on screen/);
+  }
+});
+
 test('a brief failure says that a WebSocket push may have undone a mocked answer', async () => {
   const pushed = 'the WebSocket /cable brought the app 1 message naming campaigns, whose route this case mocks: a push may have undone the mocked answer';
   const outcome = await runOnTargets(ctxIn(tmp('lynkeus-on-pushed-'), { on: 'fastsim:ios' }), {
