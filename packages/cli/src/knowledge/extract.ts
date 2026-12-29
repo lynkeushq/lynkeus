@@ -17,7 +17,13 @@ import { collectRouteMentions, devGuard, opensItsOwnScreens, registeredWhen } fr
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
 // Only on a receiver that looks like the navigation object: `push` and `replace` are also Array and String methods.
-const NAVIGATION_METHODS = new Set(['navigate', 'push', 'replace', 'reset']);
+const NAVIGATION_METHODS = new Set(['navigate', 'push', 'replace', 'reset', 'popTo', 'jumpTo', 'dismissTo', 'navigateDeprecated']);
+// What a navigation object takes a name for without going anywhere: an event, a parent's id, a screen made ready.
+const NOT_GOING = new Set(['addListener', 'removeListener', 'emit', 'getParent', 'preload', 'setOptions', 'setParams', 'dispatch']);
+
+// Apps add their own ways to go to the object (`navigation.resetTo('Home')`): a method given a route's name goes there.
+const goesSomewhere = (method: string, target: Node): boolean =>
+  NAVIGATION_METHODS.has(method) || (!NOT_GOING.has(method) && Node.isStringLiteral(target) && /^[A-Z(/]/.test(target.getLiteralValue()));
 
 const isNavigationReceiver = (text: string): boolean => /(^|\.)nav(igation)?$/i.test(text.trim());
 
@@ -357,11 +363,10 @@ export const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => 
   for (const call of source.getDescendantsOfKind(SyntaxKind.CallExpression)) {
     const callee = call.getExpression();
     if (!Node.isPropertyAccessExpression(callee)) continue;
-    if (!NAVIGATION_METHODS.has(callee.getNameNode().getText())) continue;
     if (!isNavigationReceiver(callee.getExpression().getText())) continue;
 
     const target = call.getArguments()[0];
-    if (!target) continue;
+    if (!target || !goesSomewhere(callee.getNameNode().getText(), target)) continue;
 
     const trigger = triggerFor(call, handlerTriggers);
     const names: Names = {};

@@ -123,6 +123,28 @@ test('a navigation in a named function handler is traced to the control that cal
   );
 });
 
+test('a method the app added to the navigation object goes to the route it is given; one that goes nowhere does not', () => {
+  const edges = collectNavigationEdges(
+    file(`export const Pay = ({ navigation }) => {
+      const send = () => navigation.resetTo('Pay.Sent', { id: 1 })
+      navigation.popTo('Home')
+      navigation.preload('Card.Main')
+      navigation.addListener('focus', load)
+      navigation.getParent('Tabs')
+      navigation.setOptions({ title: 'Pay' })
+      navigation.track('opened')
+      return <Button testID="send-button" onPress={send} />
+    }`),
+  );
+  assert.deepEqual(
+    edges.map((e) => [e.to, e.via.kind]),
+    [
+      ['Pay.Sent', 'testId'],
+      ['Home', 'unknown'],
+    ],
+  );
+});
+
 test('a tab navigator in the root navigator’s own file is the parent of its screens, and only of those', async () => {
   const { extractScreenGraph } = await import('../extract.js');
   const { routeChain, nestedNavigate } = await import('../nesting.js');
