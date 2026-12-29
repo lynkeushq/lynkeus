@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runTargetOf } from '../cases/flakes.js';
 import { test } from 'node:test';
 
 import type { AgentServer } from 'lynkeus-client';
@@ -305,17 +306,19 @@ test('case run says what a passing case stopped sending, in its answer, run.json
 
 test('a request that fails in at least half of the passing cases is a usual failure, once there are enough of them', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-usual-'));
+  // What a run records and what `why` asks for come from the same hello.
+  const target = runTargetOf({ platform: 'ios', native: true, commands: ['clock'] })!;
   const passed = (id: string, statuses: number[]) =>
     ({
       id,
       result: 'passed',
       steps: [{ step: 'x', status: 'passed', ms: 1, requests: statuses.map((status) => ({ method: 'GET', url: `http://localhost:3000/api/check`, status })) }],
     }) as unknown as RunCase;
-  const keep = (cases: RunCase[]) => compareWithLastPass(root, 'fastsim:ios', cases, { at: '2026-12-29T00:00:00Z' });
+  const keep = (cases: RunCase[]) => compareWithLastPass(root, target, cases, { at: '2026-12-29T00:00:00Z' });
   keep(['a', 'b', 'c', 'd'].map((id) => passed(id, [409])));
-  assert.equal(usualFailures(root, 'fastsim:ios').size, 0);
+  assert.equal(usualFailures(root, target).size, 0);
   keep([passed('e', [409, 500]), passed('f', [])]);
-  assert.deepEqual([...usualFailures(root, 'fastsim:ios')], ['GET /api/check failed: 409']);
-  assert.equal(usualFailures(root, 'fastsim:android').size, 0);
+  assert.deepEqual([...usualFailures(root, target)], ['GET /api/check failed: 409']);
+  assert.equal(usualFailures(root, 'fastsim-android').size, 0);
   fs.rmSync(root, { recursive: true });
 });

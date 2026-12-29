@@ -187,9 +187,15 @@ export const icuVariants = (message: string): string[] => {
 /** The testIDs written in the elements that name a changed key: from the `<` before the name to the next one. */
 const idsBeside = (source: string, changes: StringChange[]): string[] => {
   const out = new Set<string>();
+  const prefixes = boundPrefixes(source);
   for (const { key } of changes) {
-    const name = new RegExp(`['"\`.]${key.map(escapeRegex).join('[.:/]')}(?![\\w$])`, 'g');
-    for (const hit of source.matchAll(name)) {
+    const parts = key.map(escapeRegex);
+    // Under a namespace the file binds, the rest of the key is named alone: `t('withdraw')`, as `namesKey` reads it.
+    const bound = prefixes
+      .filter((prefix) => prefix.length < key.length && prefix.every((p, i) => p === key[i]))
+      .map((prefix) => `(['"\`])${parts.slice(prefix.length).join('[.:/]')}\\1`);
+    const names = [`['"\`.]${parts.join('[.:/]')}(?![\\w$])`, ...bound];
+    for (const hit of names.flatMap((name) => [...source.matchAll(new RegExp(name, 'g'))])) {
       const start = source.lastIndexOf('<', hit.index);
       const next = source.indexOf('<', hit.index);
       const element = source.slice(Math.max(start, 0), next < 0 ? source.length : next);

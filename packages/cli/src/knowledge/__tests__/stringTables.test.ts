@@ -377,6 +377,27 @@ test('a changed string counts for the cases naming its text, through a macro too
   assert.deepEqual(withId.ids, [{ id: 'favorites-switch', file: 'Filter.tsx' }]);
 });
 
+test('the testID beside a changed key is found where the file names the key under a namespace it binds', async () => {
+  const source = (hook: string, label: string) =>
+    `${hook}\nreturn <Row><Button testID="other" text={t('add')} /><Button\n  testID="withdraw-button"\n  text={${label}}\n  onPress={() => go('withdraw')}\n/></Row>`;
+  const idsOf = async (hook: string, label: string) =>
+    (
+      await narrowStringTables(
+        ['en.json'],
+        { files: { 'Balance.tsx': { selectors: [], navigates: [], imports: [] } }, screens: {} },
+        reading(
+          { 'en.json': '{"home":{"balance":{"withdraw":"Cash out","add":"Add"}}}', 'Balance.tsx': source(hook, label) },
+          { 'en.json': '{"home":{"balance":{"withdraw":"Withdraw","add":"Add"}}}' },
+        ),
+      )
+    ).ids;
+  const found = [{ id: 'withdraw-button', file: 'Balance.tsx' }];
+  assert.deepEqual(await idsOf("const { t } = useTranslation('home.balance');", "t('withdraw', { zone: true })"), found);
+  assert.deepEqual(await idsOf("const { t } = useTranslation('home', { keyPrefix: 'balance' });", "t('withdraw')"), found);
+  assert.deepEqual(await idsOf('const { t } = useTranslation();', "t('home.balance.withdraw')"), found);
+  assert.deepEqual(await idsOf("const { t } = useTranslation('home.cards');", "t('withdraw')"), []);
+});
+
 test('a route a case waits for, or a testID, is no text: it does not make the case check a changed string', () => {
   const step = (verb: string, value: unknown) => ({ verb, value });
   const cases = [

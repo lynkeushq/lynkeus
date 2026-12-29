@@ -17,6 +17,7 @@ import {
   kitHostLines,
   lineOfHost,
   newestFirst,
+  nativeValueNotes,
 } from '../commands/fastsim.js';
 
 const archive = (files: Record<string, string>) => {
@@ -445,4 +446,17 @@ test('an explorer host starts with the launch facts case runs start with, and sa
   assert.doesNotMatch(old.note ?? '', /launched as case runs launch: locale/);
   assert.deepEqual(explorerLaunch({} as never, []), { env: {} });
   assert.match(explorerLaunch({ launch: { timeZone: 'Mars/Base' } } as never, []) as string, /not an IANA time zone/);
+});
+
+test('fastsim start repeats what the host logged about a native constant it does not know, once and only for this start', () => {
+  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-native-notes-')), '8130.err');
+  const line = (url: string) =>
+    `[native-values] a request to ${url} sends x-version: undefined, most likely a native constant FastSim does not know: App.VERSION\n`;
+  fs.writeFileSync(log, line('http://localhost/old'));
+  const mark = fs.statSync(log).size;
+  fs.appendFileSync(log, `[stub] App\n${line('http://localhost/settings')}${line('http://localhost/settings')}[http] GET http://localhost/settings\n`);
+  assert.deepEqual(nativeValueNotes(log, mark), [
+    '⚠ a request to http://localhost/settings sends x-version: undefined, most likely a native constant FastSim does not know: App.VERSION',
+  ]);
+  assert.deepEqual(nativeValueNotes(`${log}.none`, 0), []);
 });

@@ -11,7 +11,7 @@ import path from 'node:path';
 import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
-import { withoutModule } from './cases/flakes.js';
+import { withoutModule, runTargetOf } from './cases/flakes.js';
 import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
@@ -419,7 +419,8 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
           () => [],
         )
       : [];
-    const target = targetOf(device.server.hello);
+    // The name a run keeps its passes under (`fastsim-ios`), not the one `--on` takes.
+    const target = runTargetOf(device.server.hello ?? undefined);
     const usual = target ? usualFailures(base.root, target) : undefined;
     const events = since === undefined ? fromStart(trace.events, startedAt, (e) => e.t) : trace.events;
     return describeWhy(

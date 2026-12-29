@@ -1053,7 +1053,11 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       if (exploring?.port === port) exploring.mark = logSize(log);
       const lane = scoped.base.lane?.() ?? `FastSim ${platform === 'android' ? 'Android' : 'iOS'}`;
       const offered = d.server.hello?.commands ?? [];
+      // A native constant FastSim does not know goes out with the app's first requests, which the backend may refuse:
+      // the host says so in its log, where nobody looks while the screen shows only what the app made of the refusal.
+      await d.idle({ quietMs: 300, timeoutMs: 3000 }).catch(() => undefined);
       const notes = [
+        ...nativeValueNotes(log, mark),
         fresh.note,
         launched.note,
         offered.includes('screenshot')
@@ -1085,6 +1089,16 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     },
   }),
 ];
+
+/** What the host logged since `from` about requests that carry a native constant it does not know, one line for each. */
+export const nativeValueNotes = (log: string, from: number): string[] => {
+  let text = '';
+  try {
+    text = fs.readFileSync(log).subarray(from).toString('utf8');
+  } catch {}
+  const said = [...text.matchAll(/^\[native-values\] (a request to .+)$/gm)].map((m) => `⚠ ${m[1]}`);
+  return [...new Set(said)].slice(0, 3);
+};
 
 /**
  * What an explorer host starts with of lynkeus.config.json's `launch` (locale, time zone, seed, epoch), as a case run's

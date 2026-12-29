@@ -243,6 +243,9 @@
 
 ### Fixed
 
+- `why` leaves out the requests that fail in most passing cases on FastSim too: it looked them up under another target name and found none.
+- `fastsim start` says when a request went out with a native constant FastSim does not know, which only the host's log did.
+- `case impact` finds the cases that name the testID of an element whose text changed when the file names the key under a namespace (`useTranslation('home')`, `t('withdraw')`); it found them only for whole keys.
 - An optional press whose target is absent spends no more than its `timeoutMs`; a short one was ignored while the screen kept changing.
 - The note on a swipe that changed nothing suggests the other axis.
 - The note on a write that may have undone a mocked read covers routes with `*` or `**` (`GET **/user`).
