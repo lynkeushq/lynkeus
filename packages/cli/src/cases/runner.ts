@@ -789,6 +789,13 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
     argv.push(typeof v === 'object' ? JSON.stringify(v) : String(v));
     delete given[p.name];
   }
+  // A swipe's end written as a pair or as { x, y } is the point it reads as.
+  if (command.name === 'swipe')
+    for (const end of ['from', 'to']) {
+      const v = given[end] as unknown;
+      const pair = Array.isArray(v) ? v : v && typeof v === 'object' && 'x' in v && 'y' in v && Object.keys(v).length === 2 ? [v.x, v.y] : [];
+      if (pair.length === 2 && pair.every((n) => typeof n === 'number')) given[end] = pair.join(',');
+    }
   for (const [key, v] of Object.entries(given)) {
     const flag = FLAG_NAMES[key] ?? key;
     if (!(flag in (command.flags ?? {}))) throw new Error(`${command.name} has no ${key}${(command.name === 'wait' && WAIT_INSTEAD[key]) || ''}`);

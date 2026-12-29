@@ -5228,3 +5228,9 @@ test('a fixture the command never answered is not explained by the app', async (
   assert.equal(report.result, 'failed');
   assert.match(report.evidence?.why ?? '', /^ {2}• the step failed outside the app: the fixtures command gave no answer[^\n]*$/);
 });
+
+test("a swipe's ends are read as points written as text, a pair or { x, y }", () => {
+  const swipe = find('swipe')!;
+  const want = ['swipe', '--from', '#slider', '--to', '201,640'];
+  for (const to of ['201,640', [201, 640], { x: 201, y: 640 }]) assert.deepEqual(argvFor(swipe, { from: '#slider', to }), want);
+});
