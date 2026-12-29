@@ -40,6 +40,7 @@
 - A fixture the server refuses says what it was asked with, marking the params `cases.refs` added.
 - Native values a host could not answer: only a constant that looks like a version is said to reach the backend, and a version constant a file imports is no longer taken for one of that file's own module.
 - `case impact` no longer picks a case that checks another key's longer text which holds the changed one.
+- `status` names the variables the app's source reads beside `__DEV__`, which a FastSim bundle needs in `build.env`.
 - `why` names the request a backend answered 429 and what it said.
 - A YAML error in a case gives the line of the file, and says when a text needs quotes.
 - The map also follows `popTo`, `jumpTo`, `dismissTo` and the ways an app adds to its navigation object (`navigation.resetTo('Home')`): the screens they open were listed with no way in.
@@ -171,6 +172,7 @@
 - Inside a macro, a parameter that names a part of an alias is that part: `as: p.user` passes the user a fixture answered one level down (`{ user: { user_id } }`), with no extra step to bind it again.
 - Each step's `phases` add up to its `ms`: what the runner's own reads take between the timed phases is `other` (in `cases.jsonl`, the console and the report).
 - A step on FastSim that fails at a testID that never appeared names a `__DEV__` check in the app's source when there is one: in the file that draws the testID, or in a file that uses it (directly or through a function of its own that checks `__DEV__`). FastSim runs a release bundle and headless runs with `__DEV__` true, so a sheet shown only in a development build (a test sign-in) passes on one and is never drawn on the other. Keep such a case to headless, or show the sheet from a setting.
+- When that `__DEV__` check also accepts a build-time value (`__DEV__ || process.env.TEST_BUILD === '1'`), the failure's reasons say so and give the `build.env` entry for `lynkeus.config.json` that makes the FastSim bundle carry it, instead of suggesting headless.
 
 ### Changed
 

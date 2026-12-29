@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -22,7 +23,7 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
-import { caseCommands, fastsimFacts, hostsAtOnce, hostsLoadNote, jobsThatFit, sleepWatch } from '../commands/cases.js';
+import { caseCommands, devGates, fastsimFacts, hostsAtOnce, hostsLoadNote, jobsThatFit, sleepWatch } from '../commands/cases.js';
 import { foreignMetro, metroRootOn, needsMetro } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
@@ -748,6 +749,19 @@ test('the hosts of targets side by side are counted as each really starts them, 
   // Never more jobs than the largest target has cases, nor fewer than one.
   assert.equal(jobsThatFit([3, 3], 32), 3);
   assert.equal(jobsThatFit([50, 50, 50], 2), 1);
+});
+
+test('status names the variables the source reads beside __DEV__', () => {
+  const root = tmp('lynkeus-gates-');
+  write(root, {
+    'app/sandbox.ts':
+      "export const sandbox = __DEV__ || process.env.TEST_BUILD === '1';\nexport const menu = process.env.MENU || __DEV__;\nconst both = __DEV__ && process.env.NEVER;\n",
+  });
+  assert.deepEqual(devGates(root), [], 'no git repository');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '-A'], { cwd: root });
+  assert.deepEqual(devGates(root), ['TEST_BUILD=1', 'MENU=1']);
+  assert.match(fastsimFacts(10, devGates(root))[1]!, /This app's source reads TEST_BUILD=1, MENU=1 beside `__DEV__`$/);
 });
 
 test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {
