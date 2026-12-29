@@ -752,7 +752,9 @@ export const explain = (e: Evidence): Finding[] => {
           message: `${target} is not on screen: a testID is matched whole, not by how it begins; ${[...new Set(begun)]
             .slice(0, 3)
             .map((id) => `#${id}`)
-            .join(', ')}${begun.length > 3 ? ` and ${begun.length - 3} more are` : begun.length > 1 ? ' are' : ' is'} there. Name one of them`,
+            .join(
+              ', ',
+            )}${begun.length > 3 ? ` and ${begun.length - 3} more are` : begun.length > 1 ? ' are' : ' is'} there. Name one of them, or match part of it: { testId: ${testId}, contains: true }`,
         });
       else if (near.named.length)
         out.push({

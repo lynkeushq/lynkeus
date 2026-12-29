@@ -767,6 +767,6 @@ test('a testID cut short names the ones on screen that begin with it', () => {
   });
   assert.match(
     found.map((f) => f.message).join('\n'),
-    /^#row- is not on screen: a testID is matched whole, not by how it begins; #row-42, #row-43 are there\. Name one of them$/m,
+    /^#row- is not on screen: a testID is matched whole, not by how it begins; #row-42, #row-43 are there\. Name one of them, or match part of it: \{ testId: row-, contains: true \}$/m,
   );
 });
