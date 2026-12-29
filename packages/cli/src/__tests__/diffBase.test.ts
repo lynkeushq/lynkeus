@@ -88,6 +88,11 @@ test('a diff against a ref that is not there throws, naming the base, what git s
   );
 });
 
+test('a branch that is only on the remote is named as such', () => {
+  const root = checkout(upstream());
+  assert.throws(() => changedSources(root, 'main', SOURCES), /main is not a ref in this checkout, and origin\/main is: pass --base origin\/main/);
+});
+
 test('a shallow checkout that does not hold where the branch left its base says to fetch the history', () => {
   const root = checkout(upstream(), '--depth', '1', '--no-single-branch');
   assert.equal(git(root, 'rev-parse', '--is-shallow-repository').trim(), 'true');

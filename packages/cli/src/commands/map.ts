@@ -72,10 +72,13 @@ const diffFailure = (root: string, base: string, error: unknown): DiffError => {
   const said = gitError(error);
   if (quiet('rev-parse', '--git-dir') === undefined) return new DiffError(`could not diff against ${base}: ${said} (${root} is not in a git checkout)`);
   const shallow = quiet('rev-parse', '--is-shallow-repository') === 'true';
-  const known = quiet('rev-parse', '--verify', '--quiet', `${base}^{commit}`) !== undefined;
+  const isRef = (ref: string) => quiet('rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== undefined;
+  const known = isRef(base);
   const branch = base.replace(/^origin\//, '');
   const fix = !known
-    ? `${base} is not a ref in this checkout: pass --base with one that is (\`git branch -a\` lists them), or fetch it first (\`git fetch origin ${branch}\`)${shallow ? '; the checkout is also shallow: `git fetch --unshallow` (actions/checkout: fetch-depth: 0)' : ''}`
+    ? isRef(`origin/${base}`)
+      ? `${base} is not a ref in this checkout, and origin/${base} is: pass --base origin/${base}`
+      : `${base} is not a ref in this checkout: pass --base with one that is (\`git branch -a\` lists them), or fetch it first (\`git fetch origin ${branch}\`)${shallow ? '; the checkout is also shallow: `git fetch --unshallow` (actions/checkout: fetch-depth: 0)' : ''}`
     : shallow
       ? `the checkout is shallow and does not hold where this branch left ${base}: \`git fetch --unshallow\` (actions/checkout: fetch-depth: 0), or \`git fetch --deepen=200 origin ${branch}\``
       : `check that ${base} and this branch share history (\`git merge-base ${base} HEAD\`)`;

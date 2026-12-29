@@ -1546,12 +1546,14 @@ test('a request wait no request matches names the closest the app made; a whole-
   assert.match(report.steps[2]!.error!, /^no 2xx GET \/api\/cards within 100 ms; no request the app made matches it, the closest: GET \/api\/points$/);
   assert.equal(report.steps[3]!.status, 'passed', report.steps[3]!.error);
   const statuses = parseCase(
-    '---\nid: t\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/points", status: any, timeoutMs: 100 }\n  - app.wait: { request: "GET /api/points", status: "4xx", timeoutMs: 100 }\n',
+    '---\nid: t\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { request: "GET /api/points", status: any, timeoutMs: 100 }\n  - app.wait: { request: "GET /api/points", status: "4xx", timeoutMs: 100 }\n  - app.wait: { request: "GET /api/points", status: "2**", timeoutMs: 100 }\n  - app.wait: { request: "GET /api/points", status: "ok", timeoutMs: 100 }\n',
     't.md',
   );
   const answered = await runCase(statuses, { base: fakeApp().base, config, fixtures, continue: true });
   assert.equal(answered.steps[1]!.status, 'passed', answered.steps[1]!.error);
-  assert.match(answered.steps[2]!.error!, /^status "4xx" is not one: a number \(status: 409\), or status: any/);
+  assert.match(answered.steps[2]!.error!, /^no 4xx GET \/api\/points within 100 ms; it answered 200$/);
+  assert.equal(answered.steps[3]!.status, 'passed', answered.steps[3]!.error);
+  assert.match(answered.steps[4]!.error!, /^status "ok" is not one: a number \(status: 409\), a class \(status: 4xx\), or status: any/);
   // A lone `*` stays inside one segment: a request under the path is named, with the `**` that matches it, first.
   assert.equal(subpathsGlob('POST /api/v3/loans*'), 'POST /api/v3/loans**');
   assert.equal(subpathsGlob('* /api/*/pin'), '* /api/**/pin');

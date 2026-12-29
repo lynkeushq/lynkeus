@@ -35,6 +35,7 @@
 
 ### Added
 
+- `app.wait: { request, status: 4xx }` (or `"4**"`) waits for any answer of that class. A diff against a branch that exists only on the remote (`--base main`) says to pass `--base origin/main`.
 - A case's `app.mock` with `patch` or `remove` is in force before the app's first request when the run starts the host (headless, and Lynkeus FastSim from its next kit on), as its rules already were: after `app.relaunch`, the first answers could reach the app unpatched. A failure's short answer says when a mocked request went to the network as the app started.
 - A case's `matrix` takes objects: `matrix: { case: [{ country: peru, button: "#a" }] }`, read as `{{matrix.case.country}}`.
 - `app.dump: { verbose: true }` prints a listing of more than 120 elements whole. `app.see` with a route's name as a text says how a route is checked, and `app.wait` with `optional` says what to use instead.
