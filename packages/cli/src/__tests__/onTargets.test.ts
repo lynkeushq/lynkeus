@@ -101,6 +101,13 @@ test('a case on a target is one line: the result, and for a failure the step and
     caseLine(lost, 'fastsim'),
     '❌ fastsim  login — step 2/3 app.see: "#welcome": No app attached (during this case the host exited (1): out of memory)',
   );
+  // An edit since the last pass is the likeliest cause: said on the same line.
+  const note =
+    'this case changed since it last passed here (2026-12-29 12:59 UTC, version a → b): step 2 was "deposit amount: 5", now "deposit amount: 50". If the edit is what broke it, the edit is where to look first';
+  assert.equal(
+    caseLine({ ...failed('login'), diagnosis: [note] }, 'headless'),
+    '❌ headless  login — step 2/3 app.see: "#welcome": no element matches #welcome — edited since it last passed: step 2 was "deposit amount: 5", now "deposit amount: 50"',
+  );
   const unsupported: SuiteReport = {
     id: 'film',
     file: 'film.md',

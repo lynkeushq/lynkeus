@@ -5562,7 +5562,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const other = front.window && !(appPackage && front.window.startsWith(`${appPackage}/`)) ? front.window : undefined;
     if (prompt) why = `  • ${promptNote(prompt)}${seen}`;
     else if (away) why = `  • ${d?.inBackground ? leftOutside(d.opened) : away}${other ? `; in front: ${other}` : ''}${seen}`;
-    else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark, true, optionalTargets).catch(() => '')) || undefined;
+    else if (!why && d?.server.connected) why = (await whyFor(base, sought, started, mark, true, optionalTargets, c.id).catch(() => '')) || undefined;
     // Said first: a request error the app shrugged off reads as the cause when the gesture before did nothing.
     if (noEffect && !prompt && !away)
       why = [

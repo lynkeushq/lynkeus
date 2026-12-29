@@ -93,6 +93,22 @@ test('a request that fails in most passing cases explains no missing element; a 
   assert.match(blames([req(500, 'http://x/api/check')]) ?? '', /check 500/);
 });
 
+test('a write accepted with an outcome that failed explains the error on screen; the state of a record inside it does not', () => {
+  const s = screen([el({ kind: 'text', text: 'Something went wrong' }, 0)], 'Transfer');
+  const sent = (body: string, method = 'POST') => ({ ...req(201, 'http://x/api/transfers'), method, response: { body } }) as ReturnType<typeof req>;
+  const said = (r: ReturnType<typeof req>) =>
+    explain({ screen: s, requests: [r], inFlight: 0, target: { testId: 'done-button' } }).find((f) => f.rule === 'answered-failed')?.message;
+  assert.match(
+    said(sent('{"id":"1","status":"canceled"}')) ?? '',
+    /^POST \/api\/transfers answered 201, and its body says "status": "canceled": accepted and not done/,
+  );
+  // A long body is kept cut short.
+  assert.match(said(sent('{\n  "id": "1",\n  "state": "failed",\n  "amount": {\n    "cur')) ?? '', /"state": "failed"/);
+  assert.equal(said(sent('{"id":"1","amount":{"status":"failed"},"no')), undefined);
+  assert.equal(said(sent('{"id":"1","status":"pending","last_attempt":{"status":"failed"}}')), undefined);
+  assert.equal(said(sent('{"status":"canceled"}', 'GET')), undefined);
+});
+
 test('a missing element next to a failed request is put down to that request, mocked or not', () => {
   const s = screen([el({ kind: 'text', text: 'Orders' }, 0)], 'Orders');
   const mocked = { ...req(500, 'http://x/api/orders'), mocked: true };

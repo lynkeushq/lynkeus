@@ -59,6 +59,9 @@ export const knownNoiseProblem = (value: unknown): string | undefined =>
     ? undefined
     : `cases.knownNoise is a list of words or "/regex/" that a reason to leave out holds, not ${JSON.stringify(value)}`;
 
+// What the failing step looked for, or that the case was edited: about this failure alone, whatever was said before.
+const OWN = /^\s*•\s*(?:#\S|"|this case changed since)/;
+
 /** A why text's reasons: each `•` line with the lines under it; what comes before the first stays as it is. */
 const reasonsOf = (text: string): { head: string[]; reasons: string[][]; tail: string[] } => {
   const head: string[] = [];
@@ -91,7 +94,7 @@ export const foldWhy = (text: string, o: { noise?: readonly string[]; verbose?: 
   const session = o.session ?? said;
   const quiet = o.verbose ? [] : reasons.filter((r) => noisy(r.map((l) => l.replace(/^\s*•\s*/, '').trim()).join(' '), o.noise));
   const loud = reasons.filter((r) => !quiet.includes(r));
-  const again = loud.filter((r) => session.has(reasonKey(r.join('\n'))) || said.has(reasonKey(r.join('\n'))));
+  const again = loud.filter((r) => !OWN.test(r[0]!) && (session.has(reasonKey(r.join('\n'))) || said.has(reasonKey(r.join('\n')))));
   const fresh = loud.filter((r) => !again.includes(r));
   fresh.forEach(remember);
   const indent = /^\s*/.exec(reasons[0]![0]!)?.[0] ?? '  ';

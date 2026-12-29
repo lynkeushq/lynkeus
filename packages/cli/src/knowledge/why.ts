@@ -27,6 +27,8 @@ export type Evidence = {
   sourceDiff?: string;
   /** `sourceDiff` is against the branch's base (CI), not the working tree alone. */
   sinceBase?: boolean;
+  /** `sourceDiff` is against the commit the case last passed on. */
+  sincePass?: boolean;
   /** What the app wrote to its console while the command ran (warnings and errors are read), oldest first. */
   /** `at` on the requests' clock: what was logged before an answer is not about it. */
   logs?: { level: string; text: string; at?: number }[];
@@ -519,6 +521,24 @@ const screenSince = (trace: TraceEvent[] | undefined): number | undefined => {
   return trace!.findLast((t) => t.kind === 'touch' && t.t <= arrived)?.t ?? arrived;
 };
 
+const FAILED_OUTCOME = /^(failed|failure|cancell?ed|rejected|declined|denied|reversed|expired|error|errored)$/i;
+
+/** What a 2xx body says when what was asked failed: its own `status` or `state`, not one of a record inside it. */
+const failedOutcome = (body: unknown): string | undefined => {
+  if (typeof body !== 'string') return undefined;
+  const said = (key: string, value: unknown) => (typeof value === 'string' && FAILED_OUTCOME.test(value) ? `"${key}": "${value}"` : undefined);
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    return said('status', parsed.status) ?? said('state', parsed.state);
+  } catch {
+    // Kept cut short: only what comes before the first record inside it is the body's own.
+    const own = /^\s*\{[^{[]*/.exec(body)?.[0] ?? '';
+    const found = /"(status|state)"\s*:\s*"([^"]*)"/.exec(own);
+    return found ? said(found[1]!, found[2]) : undefined;
+  }
+};
+
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   // Said after the rest: what the app reported meanwhile, when something on screen explains the failure better.
@@ -670,7 +690,7 @@ export const explain = (e: Evidence): Finding[] => {
       const change = e.sourceDiff ? textChangeIn(e.sourceDiff, text) : undefined;
       const where =
         change &&
-        `${change.file}:${change.line} changed it ${e.sinceBase ? 'on this branch' : 'in the working tree'}: ${change.before}${change.after ? ` → ${change.after}` : ''}`;
+        `${change.file}:${change.line} changed it ${e.sinceBase ? 'on this branch' : e.sincePass ? 'since this case last passed' : 'in the working tree'}: ${change.before}${change.after ? ` → ${change.after}` : ''}`;
       // Several of its kind on screen is a list showing other items: no text changed, the case picked another one.
       const kin = where
         ? []
@@ -757,6 +777,21 @@ export const explain = (e: Evidence): Finding[] => {
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
     if (missing && target) {
+      // A write answered 2xx with an outcome that failed (a payment no provider takes on a local backend) reads as a
+      // success in a list of requests, and the error the app then rightly shows as a bug of the app.
+      const undone = done.findLast(
+        (r) =>
+          !/^(GET|HEAD)$/i.test(r.method) &&
+          (r.status ?? 0) >= 200 &&
+          (r.status ?? 0) < 300 &&
+          (screenBegan === undefined || r.startedAt >= screenBegan) &&
+          !!failedOutcome(r.response?.body),
+      );
+      if (undone)
+        out.push({
+          rule: 'answered-failed',
+          message: `${undone.method} ${pathOf(undone.url)} answered ${undone.status}${undone.mocked ? ' (mocked)' : ''}, and its body says ${failedOutcome(undone.response?.body)}: accepted and not done, so an error the app shows after it is no bug of the app. Find out why ${undone.mocked ? 'the mock says so' : 'the backend says so (a provider with no sandbox here?)'}.`,
+        });
       const usual = (r: RequestRecord) => !r.mocked && !!e.usual?.has(failureKey(r) ?? '');
       const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r) && !usual(r));
       // A request is this screen's when it started after the action that brought the app here (or, without one, after

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { describeKept, failureBeforePass, keptCaseFailure, noteCaseEnd, noteRunStart } from '../../runtime.js';
+import { describeKept, failureBeforePass, keptCaseFailure, keptFailure, noteCaseEnd, noteEdited, noteRunStart } from '../../runtime.js';
 import { foldWhy, knownNoiseProblem, notePrinted, noisy, saidInSession } from '../whyNoise.js';
 
 const why = [
@@ -17,8 +17,9 @@ test('a reason said in full once in the session is said in one line after the re
   assert.match(again, /\n {2}· said earlier in this session, left out: this host has no network$/);
   // Verbose is read for the whole screen, run after run: a repeated reason is folded there too.
   const verbose = foldWhy(why, { session, verbose: true });
-  assert.doesNotMatch(verbose, /•/);
-  assert.match(verbose, /^ {2}· said earlier in this session, left out: this host has no network; #card-banner is not on screen/);
+  assert.match(verbose, /\n {2}· said earlier in this session, left out: this host has no network$/);
+  // What the step looked for is this failure's own reason: in full, however often it failed so.
+  assert.match(verbose, /^ {2}• #card-banner is not on screen; nearest there: #card-intro/);
 });
 
 test('a notice is said in full once a session: from the answer that reached the caller with it, ids and counts aside', () => {
@@ -84,4 +85,16 @@ test('a case that passed on its second attempt keeps what the first failed at, u
   assert.equal(failureBeforePass('retried', 'headless'), undefined);
   noteCaseEnd(c);
   assert.equal(failureBeforePass('retried'), undefined);
+});
+
+test('why says first that the case was edited since it last passed, in its own session', () => {
+  noteRunStart();
+  const c = { case: 'edited', target: 'fastsim:ios' };
+  noteCaseEnd(c, { at: Date.now() + 1000, failed: 'app.see Sent: not on screen', why: '  • "Sent" is not on screen' });
+  noteEdited('edited', 'fastsim:ios', 'this case changed since it last passed here (…): step 2 was "a", now "b"');
+  noteEdited('edited', 'fastsim:android', 'another lane');
+  for (const kept of [keptCaseFailure('edited'), keptFailure()]) {
+    assert.ok(kept && kept !== 'passed' && !('passed' in kept));
+    assert.match(describeKept(kept), /\n {2}• this case changed since it last passed here[^\n]*\n {2}• "Sent" is not on screen/);
+  }
 });

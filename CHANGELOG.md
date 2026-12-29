@@ -243,6 +243,10 @@
 
 ### Fixed
 
+- A case that fails after its steps were edited says so in `case run`'s answer and in `why`, as the guide says: the line was only in the run's folder and its report.
+- `why` always gives in full what the failing step looked for: a second failure with the same words, in the same session, got `said earlier in this session, left out` in its place.
+- A missing text names the source line that changed it when the change is already committed: the source is compared with the commit the case last passed on, and not only with uncommitted changes.
+- `why`, and the reasons of a case that failed, name a write answered 2xx whose body says it failed (`"status": "canceled"`): the error the app then shows read as a bug of the app.
 - The guide covers WebSocket mocks, lists in a mock's `patch`, every `assert` matcher, `app.event`, `matrix` objects, in-app browsers on FastSim and what runs before the app starts; it no longer says that `--on` refuses `--ports` or that FastSim records no touches.
 - `why` leaves out the requests that fail in most passing cases on FastSim too: it looked them up under another target name and found none.
 - `fastsim start` says when a request went out with a native constant FastSim does not know, which only the host's log did.

@@ -12,6 +12,7 @@ import type { FlagValues } from '../args.js';
 import type { Base, Ctx, Result } from '../registry.js';
 import type { ProgressEvent } from './progress.js';
 import { writeLastRun } from './progress.js';
+import { editedGist, isEditedNote } from './flakes.js';
 import { isAnotherFailure, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from './knownBug.js';
 import type { CaseReport } from './runner.js';
 import { screenGist } from './screenGist.js';
@@ -317,7 +318,8 @@ export const caseLine = (report: SuiteReport, label: string): string => {
   // An error's first line can carry its whole advice (a navigation error is 500 characters); the line keeps its start.
   const known = outcome === 'knownBug' ? `known bug (${clip(report.knownBug!, STEP_CHARS)}): ` : '';
   const another = report.diagnosis?.find(isAnotherFailure);
-  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}${another ? ` — ${another}` : ''}`;
+  const edited = outcome === 'failed' ? report.diagnosis?.find(isEditedNote) : undefined;
+  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}${another ? ` — ${another}` : ''}${edited ? ` — ${clip(editedGist(edited), WHY_CHARS)}` : ''}`;
 };
 
 const indent = (text: string, by: string) =>

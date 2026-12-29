@@ -11,12 +11,12 @@ import path from 'node:path';
 import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
-import { withoutModule, runTargetOf } from './cases/flakes.js';
+import { withoutModule, isEditedNote, runTargetOf } from './cases/flakes.js';
 import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
-import { usualFailures } from './knowledge/eventChanges.js';
+import { passedCommit, usualFailures } from './knowledge/eventChanges.js';
 import { describeWhy, explain } from './knowledge/why.js';
 import { foldWhy } from './knowledge/whyNoise.js';
 import { COMPACT, screenGist } from './cases/screenGist.js';
@@ -143,6 +143,8 @@ export type KeptFailure = {
   at: number;
   case: string;
   failed: string;
+  /** That its steps changed since it last passed, and which. */
+  edited?: string;
   /** How an answer names the lane (`FastSim iOS`), and its `--on` name (`fastsim:ios`). */
   lane?: string;
   target?: string;
@@ -205,6 +207,13 @@ export const noteCaseEnd = (
     byCase.delete(oldest);
     failedBefore.delete(oldest);
   }
+};
+
+/** A case's failure on a lane came after its steps were edited: `why` says so first, as the edit is the likeliest cause. */
+export const noteEdited = (id: string, target: string | undefined, edited: string): void => {
+  const kept = byCase.get(caseKey(id, target));
+  for (const f of [...(kept && kept !== 'passed' ? [kept] : []), ...(lastRun?.failed.filter((l) => l.case === id && l.target === target) ?? [])])
+    f.edited = edited;
 };
 
 /** The failure right before a case's last pass on `on` (any lane without it): its first attempt when it passed on a retry. */
@@ -303,7 +312,9 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
   // A folder outside the project (`/tmp/…`) reads better whole than as a climb of `../`.
   const where = !rel ? dir : rel.startsWith('..') ? dir : rel;
   const broke = c.steps?.find((s) => s.status === 'failed');
-  const why = c.evidence?.why ?? (c.diagnosis?.length ? c.diagnosis.map((d) => `  • ${d}`).join('\n') : undefined);
+  const edited = c.diagnosis?.find(isEditedNote);
+  const rest = c.diagnosis?.filter((d) => d !== edited);
+  const why = c.evidence?.why ?? (rest?.length ? rest.map((d) => `  • ${d}`).join('\n') : undefined);
   return {
     at: Date.parse(c.startedAt ?? '') || 0,
     case: c.id,
@@ -311,6 +322,7 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
     ...(target ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${where}` } : { lane: where }),
     ...(broke?.error ? { error: broke.error } : {}),
     ...(c.evidence?.screen ? { screen: c.evidence.screen } : {}),
+    ...(edited ? { edited } : {}),
     ...(why ? { why } : {}),
     ...(c.evidence?.requests?.length ? { requests: c.evidence.requests } : {}),
   };
@@ -333,6 +345,7 @@ export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonl
     ...shownCause.map((l) => `    ${l}`),
     ...(cause.length > shownCause.length ? [`    … ${cause.length - shownCause.length} more lines`] : []),
     ...screen,
+    ...(kept.edited ? [`  • ${kept.edited}`] : []),
     why,
     ...(kept.hostHints?.length ? ['  the host answered nothing for (its log):', ...kept.hostHints.map((h) => `    ${h}`)] : []),
     ...(kept.nativeRequests?.length
@@ -397,9 +410,17 @@ const printedSince = async (device: Awaited<ReturnType<Base['device']>>, started
 /**
  * The screen, requests and trace after a failure, read as rules; empty when there is nothing to read. Only what
  * happened from `startedAt` on (from trace sequence `since` on, where given) counts. `skipped`: the targets the case's
- * optional steps looked for and did not find.
+ * optional steps looked for and did not find. `caseId`: the case, whose last pass says since when the source may have changed.
  */
-export const whyFor = async (base: Base, expected?: Expected, startedAt?: number, since?: number, inCase?: boolean, skipped?: string[]): Promise<string> => {
+export const whyFor = async (
+  base: Base,
+  expected?: Expected,
+  startedAt?: number,
+  since?: number,
+  inCase?: boolean,
+  skipped?: string[],
+  caseId?: string,
+): Promise<string> => {
   try {
     const device = await base.device();
     // Each read would wait out its whole timeout.
@@ -407,7 +428,9 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     if (away) return `  • ${away}: nothing on its screen can be read`;
     const [screen, requests, trace] = await Promise.all([device.screen(), device.requests(), device.trace(since)]);
     const branch = diffBase();
-    const sourceDiff = expected?.text ? changesSinceBase(base.root, branch) : undefined;
+    // Locally a change is often committed on a branch whose base nobody named: the commit the case last passed on is one.
+    const passedOn = !branch && caseId ? passedCommit(base.root, runTargetOf(device.server.hello ?? undefined), caseId) : undefined;
+    const sourceDiff = expected?.text ? changesSinceBase(base.root, branch ?? passedOn) : undefined;
     const lastSeen = expected?.text && screen.route ? screens.lastRead(lynkeusDir(base.root), screen.route) : undefined;
     const textInSource = expected?.text && !expected.contains ? sourceHolds(base.root, expected.text) : undefined;
     const during = duringCommand(requests.requests, startedAt);
@@ -434,7 +457,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         target: expected,
         fetchedBefore: during.length < requests.requests.length,
         ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
-        ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
+        ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : passedOn ? { sincePass: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(inCase ? { inCase } : {}),
         ...(usual?.size ? { usual } : {}),

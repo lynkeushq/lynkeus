@@ -191,6 +191,16 @@ const ledgerFile = (root: string) => path.join(root, '.lynkeus', 'events-baselin
 // Fewer passing cases than this say nothing about what usually fails.
 const USUAL_CASES = 5;
 
+/** The commit a case last passed on, on a target; undefined when it never did, or outside a git checkout. */
+export const passedCommit = (root: string, target: string | undefined, id: string): string | undefined => {
+  try {
+    const commit = target && (JSON.parse(fs.readFileSync(ledgerFile(root), 'utf8')) as Ledger)[target]?.[id]?.commit;
+    return commit && /^[0-9a-f]{7,40}$/.test(commit) ? commit : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** The failed requests that at least half of the cases passing on a target met in their last pass: no screen is missing for them. */
 export const usualFailures = (root: string, target: string): Set<string> => {
   let passes: Baseline[] = [];

@@ -52,7 +52,7 @@ import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir, lynkeusDir }
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
-import { appStamp, caseVersion, Flakes, infrastructureNote, runTargetOf, whereOf } from '../cases/flakes.js';
+import { appStamp, caseVersion, Flakes, infrastructureNote, isEditedNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
 import { headlessEntryOf } from './appEntry.js';
 import { isAnotherFailure, knownBugOf, knownBugProblem, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
@@ -68,7 +68,7 @@ import { eventsFile } from '../knowledge/events.js';
 import { foldWhy, knownNoiseProblem, noisy, saidInSession, saidThisSession } from '../knowledge/whyNoise.js';
 import { type Base, type Ctx, define, type Result } from '../registry.js';
 import { androidAllowed, androidDevices, bootedSimulators, type DeviceInfo, noSimulatorBooted, runsApp, simulatorsLastSeen } from '../device/devices.js';
-import { moduleFix, noteRunStart, onPhone, withoutModule } from '../runtime.js';
+import { moduleFix, noteEdited, noteRunStart, onPhone, targetOf, withoutModule } from '../runtime.js';
 import { runtimeAt } from '../runtimes/index.js';
 import type { FlagValues } from '../args.js';
 import {
@@ -397,7 +397,7 @@ export const describe = (report: CaseReport, o: { verbose?: boolean; headline?: 
           `${headline}  ✅ ${counts.passed}${counts.failed ? `  ❌ ${counts.failed}` : ''}${counts.unsupported ? `  🚫 ${counts.unsupported}` : ''}${counts.skipped ? `  ⏭️ ${counts.skipped}` : ''}  — ${(report.ms / 1000).toFixed(1)}s`,
         ];
   if (report.knownBug && o.headline !== false) lines.push(report.result === 'passed' ? markOutOfDate(report.knownBug) : `known bug: ${report.knownBug}`);
-  lines.push(...(report.diagnosis ?? []).filter(isAnotherFailure));
+  lines.push(...(report.diagnosis ?? []).filter((d) => isAnotherFailure(d) || isEditedNote(d)));
   // The step's own error first: the evidence after it is read from the app, and may say nothing about it.
   for (const [i, s] of report.steps.entries())
     if (s.status === 'failed' || s.status === 'unsupported') {
@@ -1865,7 +1865,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                     firstTry.report.steps.map((s) => s.step),
                   )
                 : undefined;
-            if (edited) firstTry.report.diagnosis = [edited, ...(firstTry.report.diagnosis ?? [])];
+            if (edited) {
+              firstTry.report.diagnosis = [edited, ...(firstTry.report.diagnosis ?? [])];
+              noteEdited(c.id, targetOf(firstTry.hello), edited);
+            }
             let { report, startedAt, hello }: { report: SuiteReport; startedAt: Date; hello?: { platform?: string; native?: boolean; commands?: string[] } } =
               firstTry;
             seen ??= hello;
@@ -1902,7 +1905,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               if (!again || halt.signal.aborted) break;
               const firstTry = again.report.result === 'passed' ? retryNote(report, again.report) : undefined;
               report = { ...again.report, retried: true, version, ...(firstTry ? { firstTry } : {}) };
-              if (edited && report.result === 'failed') report.diagnosis = [edited, ...(report.diagnosis ?? [])];
+              if (edited && report.result === 'failed') {
+                report.diagnosis = [edited, ...(report.diagnosis ?? [])];
+                noteEdited(c.id, targetOf(again.hello), edited);
+              }
               startedAt = again.startedAt;
               emit({
                 type: 'case-end',

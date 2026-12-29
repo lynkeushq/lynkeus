@@ -20,6 +20,7 @@ import {
   keysOf,
   offlineHosts,
   steady,
+  passedCommit,
   usualFailures,
 } from '../knowledge/eventChanges.js';
 import { type Base, register } from '../registry.js';
@@ -320,5 +321,18 @@ test('a request that fails in at least half of the passing cases is a usual fail
   keep([passed('e', [409, 500]), passed('f', [])]);
   assert.deepEqual([...usualFailures(root, target)], ['GET /api/check failed: 409']);
   assert.equal(usualFailures(root, 'fastsim-android').size, 0);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('the commit a case last passed on is kept per target, and only a sha counts', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-passed-'));
+  const passed = { id: 'pay', result: 'passed', steps: [] } as unknown as RunCase;
+  assert.equal(passedCommit(root, 'fastsim-ios', 'pay'), undefined);
+  compareWithLastPass(root, 'fastsim-ios', [passed], { at: '2026-12-29T00:00:00Z', commit: 'f2ab98044' });
+  assert.equal(passedCommit(root, 'fastsim-ios', 'pay'), 'f2ab98044');
+  assert.equal(passedCommit(root, 'fastsim-android', 'pay'), undefined);
+  assert.equal(passedCommit(root, undefined, 'pay'), undefined);
+  compareWithLastPass(root, 'fastsim-ios', [passed], { at: '2026-12-29T00:00:00Z', commit: '--output=x' });
+  assert.equal(passedCommit(root, 'fastsim-ios', 'pay'), undefined);
   fs.rmSync(root, { recursive: true });
 });

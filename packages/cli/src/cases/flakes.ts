@@ -45,6 +45,15 @@ export type Outcome = {
 export const withoutModule = (hello: { native?: boolean; backend?: string; commands?: string[] } | null | undefined): boolean =>
   !!hello && hello.native === false && hello.backend === 'fabric' && !hello.commands?.includes('clock');
 
+const EDITED = 'this case changed since it last passed here (';
+
+/** The note `changedSincePass` gives, among a report's diagnosis. */
+export const isEditedNote = (note: string): boolean => note.startsWith(EDITED);
+
+/** The same in a few words, for a line that already names the case. */
+export const editedGist = (note: string): string =>
+  `edited since it last passed: ${note.replace(/^.*?\): /, '').replace(/\. If the edit is what broke it.*$/, '')}`;
+
 /** What ran the app, from what it said when it attached: a phone's platform, FastSim's or a host's. */
 export const whereOf = (hello: { platform?: string; native?: boolean; backend?: string; commands?: string[] } | undefined): string | undefined => {
   if (!hello?.platform) return undefined;
@@ -265,7 +274,7 @@ export class Flakes {
     const what = changes.length
       ? `${changes.slice(0, MAX_STEP_CHANGES).join('; ')}${changes.length > MAX_STEP_CHANGES ? `; and ${changes.length - MAX_STEP_CHANGES} more` : ''}`
       : 'its steps read the same, so a macro it calls changed (lynkeus.config.json)';
-    return `this case changed since it last passed here (${when}, version ${passed.version} → ${version}): ${what}. If the edit is what broke it, the edit is where to look first`;
+    return `${EDITED}${when}, version ${passed.version} → ${version}): ${what}. If the edit is what broke it, the edit is where to look first`;
   }
 
   /** Whether the ledger has the case on a Simulator, emulator or phone already. */
