@@ -243,6 +243,7 @@
 
 ### Fixed
 
+- The guide covers WebSocket mocks, lists in a mock's `patch`, every `assert` matcher, `app.event`, `matrix` objects, in-app browsers on FastSim and what runs before the app starts; it no longer says that `--on` refuses `--ports` or that FastSim records no touches.
 - `why` leaves out the requests that fail in most passing cases on FastSim too: it looked them up under another target name and found none.
 - `fastsim start` says when a request went out with a native constant FastSim does not know, which only the host's log did.
 - `case impact` finds the cases that name the testID of an element whose text changed when the file names the key under a namespace (`useTranslation('home')`, `t('withdraw')`); it found them only for whole keys.

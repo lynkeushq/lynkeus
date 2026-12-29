@@ -397,7 +397,7 @@ the run folder) follow under its name. The run fails when a case fails on any ta
 start. `--out <dir>` keeps each target's run in `<dir>/<target>` (`<dir>/fastsim-ios` for `fastsim:ios`; `--events` likewise), the hosts keep flake ledgers
 of their own (`.lynkeus/flakes.headless.json`, `.lynkeus/flakes.fastsim-ios.json`…), and `case status` and `case stop` see
 one run, each case named with its target. `--on` starts each target's hosts itself, so it refuses `--host`,
-`--host-command`, `--keep-hosts` and `--ports`.
+`--host-command` and `--keep-hosts`.
 
 ## Several cases at once
 

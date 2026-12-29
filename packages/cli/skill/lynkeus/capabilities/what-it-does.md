@@ -16,4 +16,4 @@ Reports follow your plan (https://lynkeus.io/pricing); Lynkeus enables FastSim p
 | Fast, repeatable runs and frames | `fastsim_install`, `fastsim_start` | enabled per organization |
 | Fake the outside | `mock`, `os_deeplink`, `os_notification`, `os_language`, `os_appstate`, `call` | |
 
-Not covered: physical iPhones, Expo Go, non-React Native apps, load testing. Headless: no pixels, camera, push or WebView.
+Not covered: physical iPhones, Expo Go, non-React Native apps, load testing. Headless: no pixels, camera or WebView page.
