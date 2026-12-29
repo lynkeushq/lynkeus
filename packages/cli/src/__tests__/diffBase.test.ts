@@ -217,3 +217,35 @@ test('ci --affected and case impact pick the same cases on a tree with nothing c
   fs.writeFileSync(path.join(root, 'qa', 'headless.tsx'), 'export const entry = 1\n');
   assert.deepEqual((await picks()).files, ['home.md', 'other.md']);
 });
+
+test('case impact says when no case names the element a changed text stands on', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-diff-unnamed-')));
+  const write = (file: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), body);
+  };
+  write('package.json', '{"name":"app","dependencies":{"react-native":"0.80.0"}}');
+  write('en.json', '{"home":{"deposit":"Add funds"}}');
+  write('Home.tsx', `import en from './en.json';\nexport const Home = () => <Button testID="deposit-button" title={t('home.deposit')} />;\n`);
+  write('cases/other.md', '---\nid: other\n---\nsteps:\n  - app.see: Add funds\n');
+  write('.lynkeus/graph.json', '{}');
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'app');
+  write('en.json', '{"home":{"deposit":"Top up"}}');
+  const graph: ScreenGraph = {
+    app: root,
+    root,
+    extractedAt: new Date().toISOString(),
+    screens: { Home: { route: 'Home', component: 'Home', file: 'Home.tsx', declaredIn: 'Home.tsx' } },
+    files: { 'Home.tsx': { imports: ['en.json'] } } as unknown as ScreenGraph['files'],
+    warnings: [],
+  };
+  const impact = async () => (await execute(['case', 'impact', '--base', 'HEAD'], { ...base(root), graph: () => graph })).text ?? '';
+  const said = /no case names the testID of a changed element \(#deposit-button in Home\.tsx\)/;
+  const first = await impact();
+  assert.match(first, said);
+  assert.match(first, /cases to run \(1\):\n {2}other/);
+  write('cases/deposit.md', '---\nid: deposit\n---\nsteps:\n  - app.press: "#deposit-button"\n');
+  assert.doesNotMatch(await impact(), said);
+});

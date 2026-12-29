@@ -757,3 +757,16 @@ test('a refused request a target rule names carries what its body said', () => {
   assert.match(failed?.message ?? '', /GET \/api\/v1\/balance 409 \(it said "account is frozen"\) failed/);
   assert.ok(!rules(found).includes('refused-said'));
 });
+
+test('a testID cut short names the ones on screen that begin with it', () => {
+  const found = explain({
+    screen: screen([el({ testId: 'row-42' }, 0), el({ testId: 'row-43' }, 1)], 'List'),
+    requests: [],
+    inFlight: 0,
+    target: { testId: 'row-' },
+  });
+  assert.match(
+    found.map((f) => f.message).join('\n'),
+    /^#row- is not on screen: a testID is matched whole, not by how it begins; #row-42, #row-43 are there\. Name one of them$/m,
+  );
+});

@@ -743,8 +743,18 @@ export const explain = (e: Evidence): Finding[] => {
       (text ?? testId) &&
       !out.some((f) => ['near-match', 'text-changed', 'renamed', 'same-kind', 'capped-list', 'text-absent'].includes(f.rule))
     ) {
+      // `#row-` written for `#row-42`: a testID is matched whole.
+      const begun = testId && /[-_.:]$/.test(testId) ? els.filter((el) => el.testId?.startsWith(testId) && !el.hidden).map((el) => el.testId!) : [];
       const near = nearestControls(text ?? testId!, els);
-      if (near.named.length)
+      if (begun.length)
+        out.push({
+          rule: 'on-screen',
+          message: `${target} is not on screen: a testID is matched whole, not by how it begins; ${[...new Set(begun)]
+            .slice(0, 3)
+            .map((id) => `#${id}`)
+            .join(', ')}${begun.length > 3 ? ` and ${begun.length - 3} more are` : begun.length > 1 ? ' are' : ' is'} there. Name one of them`,
+        });
+      else if (near.named.length)
         out.push({
           rule: near.renamed ? 'renamed-id' : 'on-screen',
           message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}${near.renamed ? ' (the testID may have been renamed)' : ''}`,

@@ -25,6 +25,7 @@ import { DEFAULT_PORT, edgesFile, type LynkeusConfig, lynkeusDir, portFromEnv } 
 import { markHeadlessRendered } from '../cases/flakes.js';
 import { freePorts } from '../cases/portClaim.js';
 import * as edges from '../knowledge/edges.js';
+import { casesNamingIds } from '../knowledge/identifiers.js';
 import { navigatorRoutes } from '../knowledge/nesting.js';
 import { type PlanStep, plan } from '../knowledge/plan.js';
 import { type Reachability, reachability } from '../knowledge/reachability.js';
@@ -61,6 +62,31 @@ const coverageFor = (ctx: Base & { graph: () => ScreenGraph }, seenFlag: unknown
     coverage: coverageOf(cases, Object.keys(graph.screens).sort(), routes, { macros: config.macros, navigators: navigatorRoutes(graph), runs: seen }),
   };
 };
+
+/** The changed elements' testIDs still in their file that no case names; none when a case names one of them. */
+const unnamedIds = (
+  root: string,
+  cases: Parameters<typeof casesNamingIds>[0],
+  ids: Parameters<typeof casesNamingIds>[1],
+  macros?: Record<string, unknown[]>,
+): { id: string; file: string }[] => {
+  const now = ids.filter(({ id, file }) => {
+    try {
+      return fs.readFileSync(path.resolve(root, file), 'utf8').includes(id);
+    } catch {
+      return false;
+    }
+  });
+  return now.length && !casesNamingIds(cases, now, macros).length ? now : [];
+};
+
+const unnamedNote = (ids: { id: string; file: string }[]): string =>
+  `no case names the testID of a changed element (${ids
+    .slice(0, 3)
+    .map((i) => `#${i.id} in ${i.file}`)
+    .join(
+      ', ',
+    )}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''}): a case listed for a text may check another element that says the same, so look at whether one checks this one`;
 
 // The fixtures server `case init` writes, still as written: its fixtures are an example, not this app's backend.
 const isTemplateServer = (command: string, home: string): boolean =>
@@ -454,6 +480,8 @@ export const coverageCommands = [
       const placed = withTextScreens(withChangedCases(impact, own, read.coverage), affected, code, read.coverage);
       const told = withUnrecorded(placed, read.coverage, read.routes, code.length > 0);
       if (ctx.flags.files) return { text: [...new Set(told.cases.map((c) => c.file))].join('\n'), json: { ...told, notes, setupOnly } };
+      // A case picked for an old text may check another element that says the same: whether one names the changed one is said.
+      const unnamedNow = told.reason ? [] : unnamedIds(ctx.root, read.cases, ids, ctx.config.cases?.macros);
       const from = diffFrom(ctx.root, base);
       // Said when the diff does not start at base itself: a reader comparing with `git diff <base>` sees why they differ.
       const fromNote =
@@ -476,6 +504,7 @@ export const coverageCommands = [
               ...(told.unrecorded.length ? [unrecordedNote(told.unrecorded.length)] : []),
             ]
           : ['no case touches them, and no case, macro or setting of theirs changed']),
+        ...(unnamedNow.length ? [unnamedNote(unnamedNow)] : []),
         ...(told.untested.length ? [`reached, and touched by no case (${told.untested.length}):`, ...told.untested.map((r) => `  ${r}`)] : []),
         ...(told.unchecked?.length
           ? [
