@@ -5082,6 +5082,42 @@ test('an anyOf entry with a testId and a text, or part of a text, is waited for 
   );
 });
 
+test('a check within an element named by its testID looks inside it, not anywhere on screen', async () => {
+  const rows = [
+    { i: 0, kind: 'button', testId: 'back', text: 'Back' },
+    { i: 1, kind: 'view', testId: 'card' },
+    { i: 2, kind: 'text', text: 'Pay', parent: 1 },
+    { i: 3, kind: 'button', testId: 'pay', text: '$5', parent: 1 },
+    { i: 4, kind: 'button', testId: 'empty' },
+    { i: 5, kind: 'text', text: 'Pay later' },
+  ].map((e) => ({ enabled: true, depth: 0, frame: { x: 0, y: e.i * 50, w: 100, h: 40 }, ...e }));
+  const outcome = async (step: string) => {
+    const { base } = fakeApp();
+    const d = await base.device();
+    const list = await d.screen();
+    d.screen = async () => ({ ...list, elements: rows }) as never;
+    // As the app's agent answers: the nearest match, wherever it is.
+    (d.server as { call: unknown }).call = async (method: string, t: { testId?: string; text?: string }) =>
+      method === 'find' ? (rows.find((e) => (t.testId ? e.testId === t.testId : e.text === t.text)) ?? null) : null;
+    const report = await runCase(parseCase(`---\nid: in\n---\nsteps:\n  - ${step}\n`, 'in.md'), { base, config, fixtures });
+    return report.result === 'passed' ? 'passed' : (report.steps[0]?.error ?? '');
+  };
+  const quick = 'scroll: false, timeoutMs: 50';
+  for (const inside of [`text: "Pay", within: "#card"`, `text: "$5", within: "#pay"`, `testId: pay, within: "#card"`, `target: '"Pay"', within: "#card"`])
+    for (const verb of ['see', 'wait']) assert.equal(await outcome(`app.${verb}: { ${inside}, ${quick} }`), 'passed', `${verb} ${inside}`);
+  for (const outside of [
+    `text: "Back", within: "#empty"`,
+    `testId: back, within: "#card"`,
+    `target: '"Back"', within: "#card"`,
+    `text: "Back", within: "#nowhere"`,
+  ])
+    for (const verb of ['see', 'wait']) assert.match(await outcome(`app.${verb}: { ${outside}, ${quick} }`), /not on screen/, `${verb} ${outside}`);
+  assert.equal(await outcome(`app.see: { text: "Back", within: "#card", absent: true, ${quick} }`), 'passed');
+  assert.match(await outcome(`app.see: { text: "Pay", within: "#card", absent: true, ${quick} }`), /still on screen/);
+  assert.match(await outcome(`app.see: { text: "Back", nth: 1, ${quick} }`), /not on screen/);
+  assert.equal(await outcome(`app.see: { text: "Pay", within: "#card", above: "Pay later", ${quick} }`), 'passed');
+});
+
 test('an anyOf with entries the agent cannot hold refuses what it cannot read, before the run', () => {
   const steps = (value: string) => expandSteps(parseCase(`---\nid: x\n---\nsteps:\n  - app.wait: ${value}\n`, 'x.md'), {}).join('\n');
   assert.match(steps('{ anyOf: [{ testId: a, text: "A" }], gone: true }'), /gone takes one target, not anyOf/);

@@ -274,7 +274,7 @@ export const narrowStringTables = async (
             .filter(
               (e) =>
                 e.value !== text &&
-                (normalize(e.value) === normalize(text) || holdsInOrder(squash(e.value), [squash(text)])) &&
+                (normalize(e.value) === normalize(text) || holdsInOrder(squash(e.value), [{ text: squash(text), afterNumber: false }])) &&
                 !changedKeys.has(shown(e.key)) &&
                 naming_(e.key).length > 0,
             )
@@ -335,6 +335,8 @@ export const narrowStringTables = async (
 const squash = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim();
 const normalize = (t: string) => squash(t).toLowerCase();
 const PLACEHOLDER = /\{\{[^}]*\}\}|%\{[^}]*\}|\{[\w.]+\}|%[sd@]/;
+// A placeholder a number fills, by its format (`{{x, currency}}`, `%d`) or its name.
+const NUMBER_PLACEHOLDER = /,\s*(?:currency|number|percent)|%d|amount|price|total|count|balance|percent|quantity/i;
 
 const stringsIn = (value: unknown): string[] =>
   typeof value === 'string'
@@ -364,28 +366,38 @@ const mentionsPlain = (stepString: string, text: string, partial: boolean): bool
     .filter((p) => p.length >= 2);
   // Inside a longer string a screen shows the text as written, all of it: "You first need to add funds" shows no "Add
   // funds", nor does "Rewards rules" show "Rewards {{apy}}% annual".
-  const asWritten = squash(text)
-    .split(PLACEHOLDER)
-    .map((p) => p.trim())
-    .filter((p) => p.length >= 2);
+  const written = squash(text);
+  const between = written.match(new RegExp(PLACEHOLDER, 'g')) ?? [];
+  const asWritten: { text: string; afterNumber: boolean }[] = [];
+  let afterNumber = false;
+  written.split(PLACEHOLDER).forEach((p, i) => {
+    if (i > 0 && NUMBER_PLACEHOLDER.test(between[i - 1]!)) afterNumber = true;
+    if (p.trim().length < 2) return;
+    asWritten.push({ text: p.trim(), afterNumber });
+    afterNumber = false;
+  });
   return (
     parts.some((p) => p === s || (partial && s.length >= 4 && p.includes(s))) ||
-    (asWritten.some((p) => p.length >= 4) && holdsInOrder(squash(stepString), asWritten))
+    (asWritten.some((p) => p.text.length >= 4) && holdsInOrder(squash(stepString), asWritten))
   );
 };
 
-/** Whether each of `texts` stands in `string` as whole words, one after the other: "Free" is in "Free of charge", not in "Freeze card". */
-const holdsInOrder = (string: string, texts: string[]): boolean => {
+/**
+ * Whether each of `texts` stands in `string` as whole words, one after the other: "Free" is in "Free of charge", not in
+ * "Freeze card". Where a number goes between two of them, a number (or a step's own `{{…}}`) has to be there: "Send only
+ * coins via" is no "Send {{amount, currency}} via".
+ */
+const holdsInOrder = (string: string, texts: { text: string; afterNumber: boolean }[]): boolean => {
   const letter = /[\p{L}\p{N}]/u;
   let from = 0;
-  for (const text of texts) {
+  for (const { text, afterNumber } of texts) {
     let at = string.indexOf(text, from);
     const inside = (i: number) => {
       const [before, after] = [string[i - 1] ?? '', string[i + text.length] ?? ''];
       return (letter.test(before) && letter.test(text[0]!)) || (letter.test(after) && letter.test(text.at(-1)!));
     };
     while (at >= 0 && inside(at)) at = string.indexOf(text, at + 1);
-    if (at < 0) return false;
+    if (at < 0 || (afterNumber && from > 0 && !/\d|\{\{/.test(string.slice(from, at)))) return false;
     from = at + text.length;
   }
   return true;

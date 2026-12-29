@@ -331,7 +331,7 @@ Waits for something. The value decides for what.
 |---|---|---|---|
 | `target` | route or target | | What to wait for, written as a string (`"#buy"`, `"Perpetuals"`). An object here is read as the keys it holds: `target: { text: "Perpetuals" }` is `text: "Perpetuals"`, and `target: { testId: buy }` is `testId: buy`. An object with any other key is refused with the string to write. |
 | `contains` | boolean | `false` | Wait for part of a text or a testID, as [`app.see`](#appsee) matches with `contains`: `{ text: "CONFIRM", contains: true }` holds for a button that says "CONFIRM IT". It waits up to `timeoutMs` and scrolls only with `scroll: true`; `gone: true` waits until no such element is left. |
-| `within` | target | | Among several matches, take the one nearest this target. |
+| `within` | target | | A `#testId`: the match must be that element or inside it. A text: among several matches, take the one nearest it (a row's control, by what the row says). |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `gone` | boolean | `false` | Wait until it leaves the screen. For a route, until it is no longer the screen in front (nor a navigator that screen sits in): a screen left below another in a stack has gone. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
@@ -383,7 +383,7 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `target` | target | | The element must be on screen. `testId: total` is accepted in place of `target: "#total"`. |
-| `within` | target | | Among several matches, take the one nearest this target. |
+| `within` | target | | A `#testId`: the match must be that element or inside it. A text: among several matches, take the one nearest it (a row's control, by what the row says). |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `text` | string | | With a target: the element, or an element inside it, must contain this text. Alone: some element on screen must contain it. |
 | `contains` | boolean | `false` | With a target that is a text: an element whose text contains it matches, inside `within` when given; `nth` counts among those. With `testId`: the element whose `testID` contains it. A text never matches a `testID`. |

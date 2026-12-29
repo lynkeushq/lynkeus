@@ -323,7 +323,7 @@ Con una ruta o un objetivo:
 |---|---|---|---|
 | `target` | ruta u objetivo | obligatorio | Lo que se espera, como texto (`"#buy"`, `"Perpetuals"`). Un elemento también como `testId`. Si le pasas un objeto, se toman sus claves como si fueran del paso: `target: { text: "Perpetuals" }` equivale a `text: "Perpetuals"`. Solo un objeto con otras claves se rechaza, y el error dice qué texto escribir. |
 | `contains` | booleano | `false` | Espera una parte de un texto o de un testID, como `contains` en `app.see`: `{ text: "CONFIRMAR", contains: true }` se cumple con un botón que dice "CONFIRMAR PAGO". Espera hasta `timeoutMs` y solo se desplaza con `scroll: true`. Con `gone: true` espera a que no quede ninguno. |
-| `within`, `nth` | | | Eligen entre varias coincidencias. |
+| `within`, `nth` | | | Eligen entre varias coincidencias. Con `within: "#testId"`, el elemento tiene que ser ese o estar adentro: si aparece en otra parte de la pantalla, el paso falla. |
 | `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Si el objetivo está en otra página de un paginador (pestañas que se pasan de lado, un carrusel), primero se recorre la página actual y después se arrastra el paginador de a una página hacia el objetivo, hasta 10 veces; si así no aparece, el paso falla y avisa que hay que abrir esa página primero. |
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. Con una ruta, alcanza con que ya no sea la pantalla de adelante ni el navegador que la contiene: si quedó debajo de otra en una pila, ya se fue. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
@@ -367,7 +367,7 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 |---|---|---|---|
 | `target` | objetivo | ninguno | Un elemento que tiene que estar en pantalla. También como `testId`. |
 | `contains` | booleano | `false` | Con un objetivo de texto: alcanza con que el texto de un elemento lo contenga. Respeta `within`, y `nth` cuenta entre esos elementos. Con `testId`: alcanza con que el `testID` lo contenga. Un texto no se busca en los `testID`. |
-| `within`, `nth` | | | Eligen entre varias coincidencias. |
+| `within`, `nth` | | | Eligen entre varias coincidencias. Con `within: "#testId"`, el elemento tiene que ser ese o estar adentro: si aparece en otra parte de la pantalla, el paso falla. |
 | `text` | texto | ninguno | Solo: algún elemento presentado contiene ese texto. Con `target`: el texto del elemento, o el de un elemento que tiene dentro, lo contiene. |
 | `route` | texto | ninguno | La ruta actual es esta. |
 | `request` | texto | ninguno | La app hizo esa petición, con el formato `MÉTODO /ruta`, y recibió respuesta. Una petición con estado 0 (el host no tiene red, la conexión se rechazó o se cortó) hace fallar el paso, y el error lo explica. |

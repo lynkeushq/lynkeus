@@ -4,6 +4,7 @@
 
 ### Breaking
 
+- `app.see` and `app.wait` with `within: "#testId"` look only inside that element. `app.see: { text, within }` ignored `within`, and the other forms took the nearest match wherever it was, so a text elsewhere on screen passed the check. A press still takes the nearest match. `nth` with a text on its own now counts too.
 - `app.press` on a control the app lists as disabled (`~disabled` in a screen dump) passed with nothing pressed when the target was a text or an index: only a `#testId` target waited for its control to be enabled, and even that one pressed it anyway once the wait ran out. Every target that names an element now waits up to the step's `timeoutMs` (3 s by default) for it to be enabled, and a control still disabled then fails the step (`"Continue" stayed disabled for 3.0 s: …`); an `optional` press is skipped with a warning. A read-only field (`editable={false}`), a label with `disabled` and a disabled control inside one that is on are pressed as before, since the touch reaches what holds them, and a point (`"x,y"`) is still pressed at once. A case that pressed a disabled button to show that nothing happens checks it with `app.see: { target, enabled: false }`.
 - In `app.wait`, the value of a `text:` key is always a text, a capitalized word included: `app.wait: { text: Idioma }` waits for the text, not for a route called `Idioma` (it timed out while the word was on screen). A bare `app.wait: Next` is still a route; write `route:Next` or the bare word for one.
 - `app.see` with `props` (or `sdk`) but no `event` fails, in a run and in `--dry-run`: `props` checks an analytics event's properties, so `app.see: { testId: pay, props: { disabled: true } }` passed whatever the button's state. Check a control's state with `enabled: false`, below.
@@ -240,6 +241,7 @@
 
 ### Fixed
 
+- `case impact` no longer takes a step's words for the number a changed text holds: "Send only coins via the main network" is no check of "Send {{amount, currency}} via".
 - After `app.relaunch`, a request a mock answered could be reported as one that "went to the network" when it was still waiting for its answer as the case's mocks were set again. It is judged once it has its answer.
 - The screen listing writes `~disabled`, like `~covered` and `~inert`: `!disabled` read as "not disabled".
 - A failure no longer says a press "sent no request that changes data" when that request was answered a moment later.

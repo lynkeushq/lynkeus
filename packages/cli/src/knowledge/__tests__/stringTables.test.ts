@@ -255,6 +255,11 @@ test('a step names a text when it is that text, holds it, or asks for part of it
   assert.ok(!mentionsText('Freeze card', 'Free'));
   assert.ok(mentionsText('Rewards 2% annual', 'Rewards {{apy}}% annual'));
   assert.ok(!mentionsText('Rewards rules', 'Rewards {{apy}}% annual'));
+  // A number goes there: words in its place are another text.
+  assert.ok(mentionsText('Send $10 via', 'Send {{amount, currency}} via'));
+  assert.ok(mentionsText('Send {{u.amount}} via', 'Send {{amount,currency}} via'));
+  assert.ok(!mentionsText('Send only coins via the main network', 'Send {{amount,currency}} via'));
+  assert.ok(mentionsText('Sent by Ana via mail', 'Sent by {{name}} via mail'));
   assert.ok(mentionsText('Total: Add funds now', 'Add funds'));
   assert.ok(!mentionsText('Reward', 'Rewards earned'));
   assert.ok(!mentionsText('Articles', 'Community'));

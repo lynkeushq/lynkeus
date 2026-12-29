@@ -1518,7 +1518,9 @@ export const waitsLikeSee = (value: StepValue): boolean => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   const both = v.text !== undefined && (v.testId !== undefined || v.target !== undefined || v.what !== undefined);
-  return v.request === undefined && v.anyOf === undefined && (v.contains === true || both);
+  // The agent's wait takes the match nearest `within`, wherever it is: one named by its testID is a place to look in.
+  const inside = typeof v.within === 'string' && 'testId' in parseTarget(v.within) && !isRoute(String(v.what ?? v.target ?? '#'));
+  return v.request === undefined && v.anyOf === undefined && (v.contains === true || both || inside);
 };
 
 /** What `app.dump` would not read: it takes nothing, or `points: true` for where each element sits. */
@@ -2387,6 +2389,25 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       : '';
   };
 
+  /**
+   * What `within` holds a check to. A press takes the match nearest it, climbing out of it to find one; a check that did
+   * would pass on a text anywhere on screen. A testID is a place: the match is that element or inside it. A text names a
+   * row by what it says, so a control is still the nearest to it, and only a text on its own has to be inside.
+   */
+  const scopeOf = async (screen: Screen, within: unknown, textAlone: boolean): Promise<{ named: string; holds?: (e: Element) => boolean } | undefined> => {
+    if (typeof within !== 'string') return undefined;
+    const target = parseTarget(within);
+    if (!('testId' in target) && !textAlone) return undefined;
+    const scope = (await (await device()).server.call('find', target)) as Element | null;
+    const named = 'testId' in target ? `#${target.testId}` : JSON.stringify('text' in target ? target.text : within);
+    if (!scope) return { named };
+    const holds = (e: Element) => {
+      for (let at: number | undefined = e.i; at !== undefined; at = screen.elements[at]?.parent) if (at === scope.i) return true;
+      return false;
+    };
+    return { named, holds };
+  };
+
   /** `above` and `below`: whether `el` stands over or under the other element, both seen; what is wrong, or nothing. */
   const outOfOrder = async (
     d: Device,
@@ -2420,7 +2441,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const d = await device();
     const screen = await d.screen();
     onRoute(screen.route);
-    const elements = presented(screen);
+    const presentedNow = presented(screen);
+    const scope = await scopeOf(screen, params.within, params.target === undefined && params.testId === undefined);
+    if (scope && !scope.holds) return `not on screen: ${scope.named}, which within names`;
+    const elements = scope?.holds ? presentedNow.filter(scope.holds) : presentedNow;
+    const inScope = scope ? ` inside ${scope.named}` : '';
     if (typeof params.route === 'string' && screen.route !== params.route)
       return `on ${screen.route ?? 'no route'}, not ${params.route}${
         routeLeft === params.route
@@ -2470,6 +2495,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const answered = (await d.server.call('find', target)) as Element | null;
       note(answered ?? hiddenMatch(screen, target), screen.window, screen.elements);
       if (!answered || (answered.hidden && answered.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
+      if (scope?.holds && !scope.holds(answered)) return `not on screen: ${JSON.stringify(target)} (it is on screen, not${inScope})`;
       // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
       const first = elements.find((e) => (answered.tag !== undefined ? e.tag === answered.tag : e.i === answered.i)) ?? answered;
       const listed = first;
@@ -2536,13 +2562,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             : ': the screen has no field'
         }`;
     } else if (text !== undefined) {
-      const said = elements.filter((e) => says(e, text));
+      const saying = elements.filter((e) => says(e, text));
+      const said = typeof params.nth === 'number' ? saying.slice(params.nth, params.nth + 1) : saying;
       const why = said.length ? unseen(said[0]!) : undefined;
       if (!said.length || (why && said.every((e) => unseen(e))))
-        return `not on screen: ${JSON.stringify(text)}${why ? ` (${why})` : ''}${said.length ? '' : testIdHint(screen.elements, text)}`;
+        return `not on screen: ${JSON.stringify(text)}${inScope}${why ? ` (${why})` : ''}${said.length ? '' : testIdHint(screen.elements, text)}`;
       at = said.find((e) => !unseen(e));
     }
-    const misplaced = at && (await outOfOrder(d, at, elements, unseen, params));
+    const misplaced = at && (await outOfOrder(d, at, presentedNow, unseen, params));
     if (misplaced) return misplaced;
     if (typeof params.request === 'string') {
       const status = typeof params.status === 'number' ? params.status : undefined;
