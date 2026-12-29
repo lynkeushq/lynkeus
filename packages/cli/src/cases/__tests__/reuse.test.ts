@@ -155,8 +155,8 @@ test('a macro hint is named from what its steps do, and passes on an alias hande
     { 'app.login': [{ 'app.press': '#sign-in' }] },
   );
   // It goes on past Pay.Main, so it is not named as if it stopped there.
-  assert.equal(send?.macro, 'app.paySend');
-  assert.equal(macroCall(send!), '- app.paySend: { payer: payer }');
+  assert.equal(send?.macro, 'app.sendMoney');
+  assert.equal(macroCall(send!), '- app.sendMoney: { payer: payer }');
   assert.match(macroSnippet(send!), /\{"app\.login":\{"as":"\{\{param\.payer\}\}"\}\}/);
 });
 

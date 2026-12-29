@@ -28,7 +28,7 @@ export type SocketRule = { socket: string; message?: string; does: string; hits:
 export const socketRuleName = (r: Pick<SocketRule, 'socket' | 'message' | 'does'>): string =>
   `mock ${r.does} socket ${r.socket}${r.message ? ` message ${r.message}` : ''}`;
 
-/** What a route's data is called where a push names it: the last fixed part of its path (`cashback_campaigns`). */
+/** What a route's data is called where a push names it: the last fixed part of its path (`active_campaigns`). */
 export const routeWord = (route: string): string | undefined =>
   route
     .replace(/^[A-Z|*]+\s+/, '')

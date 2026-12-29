@@ -30,7 +30,7 @@ const CLOSED = 3;
 
 let rules: SocketRule[] = [];
 let held: HeldMessage[] = [];
-// Words of the routes a case mocks (`cashback_campaigns`), and the messages the app read that name one: a push that
+// Words of the routes a case mocks (`active_campaigns`), and the messages the app read that name one: a push that
 // brings what a mocked answer left out undoes it, and nothing over HTTP shows it.
 let watched = new Map<string, RegExp>();
 let named: { word: string; socket: string; messages: number }[] = [];

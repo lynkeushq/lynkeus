@@ -3569,8 +3569,8 @@ test("a case's rule on a WebSocket's messages is set again after a relaunch, cle
 
 test('a failed case that mocks a route names the WebSocket that brought messages about the same data', async () => {
   const { routeWord } = await import('../mockMisses.js');
-  assert.deepEqual(['GET /api/v3/cashback_campaigns?eligible=true', '^GET .+/loans/.+$', '/users/*', '/me'].map(routeWord), [
-    'cashback_campaigns',
+  assert.deepEqual(['GET /api/v3/active_campaigns?eligible=true', '^GET .+/loans/.+$', '/users/*', '/me'].map(routeWord), [
+    'active_campaigns',
     'loans',
     'users',
     undefined,
