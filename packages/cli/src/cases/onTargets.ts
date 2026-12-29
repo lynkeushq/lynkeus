@@ -133,11 +133,12 @@ const DUMP_ROWS = 121;
 const DUMP_REQUESTS = 12;
 
 /**
- * What each `app.dump` step of a case printed, under the case's line: the screen there and the requests since, cut to a length unless `whole`.
+ * What each `app.dump` step of a case printed, under the case's line: the screen there and the requests since, cut to a length unless `everything` or the step asked for all of it.
  * `file`: where the listing is kept, named first since whoever shows a long answer may cut it.
  */
-export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string, whole = false): string[] =>
+export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string, everything = false): string[] =>
   (report.dumps ?? []).flatMap((d) => {
+    const whole = everything || d.whole === true;
     const screen = d.screen.split('\n');
     const requests = d.requests ?? [];
     const cut = !whole && screen.length > DUMP_ROWS ? screen.length - DUMP_ROWS : 0;

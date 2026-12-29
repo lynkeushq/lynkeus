@@ -3810,8 +3810,21 @@ test('app.dump prints the screen and the requests since the last dump, and the c
   assert.match(printed, /^ {4}📋 app\.dump at step 1\/4:\n {6}Profile\.Main/);
   assert.match(printed, /\n {6}requests:\n {8}200 GET http:\/\/x\/api\/points/);
   assert.deepEqual(shapeProblems(parseCase('---\nid: d2\n---\nsteps:\n  - app.dump: { screen: all }\n', 'd2.md'), config), [
-    "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y)",
+    "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y, and verbose: true, a long listing whole)",
   ]);
+  const long = { step: 1, of: 1, screen: ['Home', ...Array.from({ length: 200 }, (_, i) => `text "${i}"`)].join('\n') };
+  assert.match(dumpLines({ dumps: [long] }).join('\n'), /… 80 more/);
+  assert.match(dumpLines({ dumps: [{ ...long, whole: true }] }).join('\n'), /text "199"$/);
+  const whole = await runCase(parseCase('---\nid: d3\n---\nsteps:\n  - app.dump: { verbose: true }\n', 'd3.md'), { base: fakeApp().base, config, fixtures });
+  assert.equal(whole.dumps?.[0]?.whole, true);
+});
+
+test('a route looked for as a text, and an optional wait, are told how each is written', async () => {
+  const c = parseCase('---\nid: r\n---\nsteps:\n  - app.see: { text: Card.Detail, scroll: false, timeoutMs: 50 }\n', 'r.md');
+  const report = await runCase(c, { base: fakeApp().base, config, fixtures });
+  assert.match(report.steps[0]!.error ?? '', /a route is app\.see: \{ route: Card\.Detail \}/);
+  const wait = parseCase('---\nid: w\n---\nsteps:\n  - app.wait: { target: "#next", optional: true }\n', 'w.md');
+  assert.match(shapeProblems(wait, config).join(), /wait has no optional \(a wait that may fail checks nothing: app\.press with optional: true/);
 });
 
 test('the kept file of a dump has every row and request the printed answer cuts', () => {

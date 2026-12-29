@@ -289,7 +289,8 @@ const isPause = (value: unknown): boolean =>
   (typeof value === 'string' && /^\d+$/.test(value.trim())) ||
   (!!value && typeof value === 'object' && Object.keys(value).every((k) => k === 'ms'));
 
-export type Dump = { step: number; of: number; screen: string; requests?: string[] };
+/** `whole`: the step asked for all of it (`verbose: true`), so an answer does not cut it. */
+export type Dump = { step: number; of: number; screen: string; requests?: string[]; whole?: boolean };
 
 /** Where a case keeps what it can show of itself: a frame per step, a film. Each is taken only where the host can. */
 /** `frames`: AVIF (lossy: a fifth of a PNG's bytes where the host writes it, about 4 % where the CLI encodes a simulator's PNG), or PNG, exact, for frames two runs are compared by. */
@@ -727,6 +728,13 @@ export const anyOfProblem = (value: StepValue): string | undefined => {
   return undefined;
 };
 
+// What does the job of a key `app.wait` has not.
+const WAIT_INSTEAD: Record<string, string> = {
+  absent: ' (gone: true waits for the target to leave)',
+  optional:
+    ' (a wait that may fail checks nothing: app.press with optional: true waits for its own target, timeoutMs included, and goes on without it; anyOf waits for whichever of several comes)',
+};
+
 /** `within` (the CLI's `--in`) names one element as a target string; an object there was sent on as its own JSON. */
 const withinText = (value: unknown): void => {
   if (typeof value !== 'object' || value === null) return;
@@ -783,8 +791,7 @@ export const argvFor = (command: Command, value: StepValue, known?: (route: stri
   }
   for (const [key, v] of Object.entries(given)) {
     const flag = FLAG_NAMES[key] ?? key;
-    if (!(flag in (command.flags ?? {})))
-      throw new Error(`${command.name} has no ${key}${command.name === 'wait' && key === 'absent' ? ' (gone: true waits for the target to leave)' : ''}`);
+    if (!(flag in (command.flags ?? {}))) throw new Error(`${command.name} has no ${key}${(command.name === 'wait' && WAIT_INSTEAD[key]) || ''}`);
     if (flag === 'in') withinText(v);
     if (v === false || v === undefined || v === null) continue;
     if (v === true) argv.push(`--${flag}`);
@@ -1526,9 +1533,12 @@ export const waitsLikeSee = (value: StepValue): boolean => {
 /** What `app.dump` would not read: it takes nothing, or `points: true` for where each element sits. */
 const dumpProblem = (value: StepValue): string | undefined => {
   if (value === null || value === undefined || value === true || value === '') return undefined;
-  if (typeof value !== 'object' || Array.isArray(value)) return `app.dump takes no value, or { points: true } (not ${JSON.stringify(value)})`;
-  const off = Object.keys(value).filter((k) => k !== 'points');
-  return off.length ? `app.dump has no ${off.join(', ')} (it takes points: true, each element's center as @x,y)` : undefined;
+  if (typeof value !== 'object' || Array.isArray(value))
+    return `app.dump takes no value, or { points: true }, { verbose: true } (not ${JSON.stringify(value)})`;
+  const off = Object.keys(value).filter((k) => k !== 'points' && k !== 'verbose');
+  return off.length
+    ? `app.dump has no ${off.join(', ')} (it takes points: true, each element's center as @x,y, and verbose: true, a long listing whole)`
+    : undefined;
 };
 
 /**
@@ -2437,6 +2447,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   /** Every condition a `see` names, read off one screen and the trace since the mark; what is missing, or nothing. */
   // The testIDs several elements carry that a check was warned about: once a case.
   const saidShared = new Set<string>();
+  // `app.wait: Home.Main` waits for a route; `app.see: Home.Main` looks for that text.
+  const routeHint = (text: string): string =>
+    isRoute(text) && (text.includes('.') || isKnownRoute(text)) ? `; app.see reads a bare word as a text: a route is app.see: { route: ${routeOf(text)} }` : '';
+
   const seen = async (params: Record<string, unknown>): Promise<string | undefined> => {
     const d = await device();
     const screen = await d.screen();
@@ -2494,7 +2508,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     } else if (target) {
       const answered = (await d.server.call('find', target)) as Element | null;
       note(answered ?? hiddenMatch(screen, target), screen.window, screen.elements);
-      if (!answered || (answered.hidden && answered.hidden !== 'inert')) return `not on screen: ${JSON.stringify(target)}`;
+      if (!answered || (answered.hidden && answered.hidden !== 'inert'))
+        return `not on screen: ${JSON.stringify(target)}${'text' in target ? routeHint(target.text) : ''}`;
       if (scope?.holds && !scope.holds(answered)) return `not on screen: ${JSON.stringify(target)} (it is on screen, not${inScope})`;
       // `find` answers one match: a listed one carries what the rules below read (its place in the tree).
       const first = elements.find((e) => (answered.tag !== undefined ? e.tag === answered.tag : e.i === answered.i)) ?? answered;
@@ -2566,7 +2581,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const said = typeof params.nth === 'number' ? saying.slice(params.nth, params.nth + 1) : saying;
       const why = said.length ? unseen(said[0]!) : undefined;
       if (!said.length || (why && said.every((e) => unseen(e))))
-        return `not on screen: ${JSON.stringify(text)}${inScope}${why ? ` (${why})` : ''}${said.length ? '' : testIdHint(screen.elements, text)}`;
+        return `not on screen: ${JSON.stringify(text)}${inScope}${why ? ` (${why})` : ''}${said.length ? '' : `${testIdHint(screen.elements, text)}${routeHint(text)}`}`;
       at = said.find((e) => !unseen(e));
     }
     const misplaced = at && (await outOfOrder(d, at, presentedNow, unseen, params));
@@ -3871,8 +3886,9 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             of: firstRun + todo.length,
             screen: listing,
             ...(requests.length ? { requests } : {}),
+            ...(params?.verbose === true ? { whole: true } : {}),
           });
-          const printed = describeScreen(screen, { limit: 120, frames: params?.points === true });
+          const printed = describeScreen(screen, { limit: params?.verbose === true ? Number.POSITIVE_INFINITY : 120, frames: params?.points === true });
           log(`  📋 app.dump at step ${firstRun + stepAt + 1}:\n${printed.replace(/^/gm, '      ')}`);
         });
         return undefined;

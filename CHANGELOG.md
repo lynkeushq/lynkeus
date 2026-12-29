@@ -35,6 +35,7 @@
 
 ### Added
 
+- `app.dump: { verbose: true }` prints a listing of more than 120 elements whole. `app.see` with a route's name as a text says how a route is checked, and `app.wait` with `optional` says what to use instead.
 - `app.call: { command: webview, params: { action: message, data } }` hands the app a message as its WebView's page would post it, and `{ action: navigate, url }` an address the page goes to, on FastSim and devices as on headless: what follows a payment or sign-in page no longer needs the page.
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
 - Runs at the same time on one machine share its cores: a case on a host of its own waits for a place, one per core over all of them. Seven agents each running their own cases used to start some 30 hosts on 10 cores, and fixtures and waits timed out.

@@ -403,6 +403,7 @@ Muestra la pantalla tal como está en ese paso y el caso sigue. Sirve mientras e
 - app.press: "#deposit-button"
 - app.dump
 - app.dump: { points: true }   # agrega el centro de cada elemento como @x,y
+- app.dump: { verbose: true }  # si hay más de 120 elementos, la respuesta los muestra todos
 ```
 
 La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado (con `--on` y `brief`, en cambio, cada caso deja una sola línea que nombra los pasos con `app.dump` y el archivo donde quedó el listado, dentro de la carpeta de `--out` o en `.lynkeus/dumps/`): el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Aunque no uses `brief`, el listado también queda en un archivo de esa carpeta y la respuesta dice cuál: si la terminal o el cliente MCP recorta una respuesta larga, ahí está completo. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
