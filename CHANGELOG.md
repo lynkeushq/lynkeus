@@ -245,6 +245,7 @@
 
 ### Fixed
 
+- A run on two targets no longer says "Another app attached on port …" when each host has a port of its own: the last app was remembered across ports.
 - A case that fails after its steps were edited says so in `case run`'s answer and in `why`, as the guide says: the line was only in the run's folder and its report.
 - The short answer of a failed case also gives the reasons its screen does not show: the backend refused the app's version, a commit changed the text it looks for, a write answered 2xx and failed. One cause under many cases is said once.
 - `case run` lists every case file whose YAML cannot be read, with the other problems found before starting a host, instead of stopping at the first. An error in the frontmatter names its file.
