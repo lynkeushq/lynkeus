@@ -5,6 +5,7 @@
  */
 import type { Element, RequestRecord, Screen, TraceEvent } from 'lynkeus-protocol';
 
+import { failureKey } from './eventChanges.js';
 import { pathOf } from './problems.js';
 
 export type Evidence = {
@@ -46,6 +47,8 @@ export type Evidence = {
    * is one of its optional steps on the way, no reason for this one, whatever the step looked for.
    */
   inCase?: boolean;
+  /** Failed requests most passing cases on this target met too ({@link failureKey}): they explain no failure. */
+  usual?: ReadonlySet<string>;
   /** The targets, as JSON, that the case's optional steps looked for and did not find: a wait for one is no reason. */
   skipped?: string[];
   /** The route's screen as Lynkeus last kept it (before this failure), where a text that is gone used to stand. */
@@ -754,7 +757,8 @@ export const explain = (e: Evidence): Finding[] => {
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
     if (missing && target) {
-      const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      const usual = (r: RequestRecord) => !r.mocked && !!e.usual?.has(failureKey(r) ?? '');
+      const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r) && !usual(r));
       // A request is this screen's when it started after the action that brought the app here (or, without one, after
       // the app got here); one an earlier screen sent says nothing about what this one lacks.
       const since = screenSince(e.trace);

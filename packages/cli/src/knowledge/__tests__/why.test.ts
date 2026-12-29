@@ -81,6 +81,18 @@ test('a request still in flight is named, with how long it has been open, even i
   assert.match(bare.find((f) => f.rule === 'in-flight')?.message ?? '', /^2 request\(s\) still in flight when the command gave up:/);
 });
 
+test('a request that fails in most passing cases explains no missing element; a mocked one still may', () => {
+  const s = screen([el({ kind: 'text', text: '$5' }, 0)], 'Pay');
+  const usual = new Set(['GET /api/check failed: 409']);
+  const checked = req(409, 'http://x/api/check?a=1');
+  const blames = (requests: ReturnType<typeof req>[]) =>
+    explain({ screen: s, requests, inFlight: 0, target: { text: 'Not enough' }, usual }).find((f) => f.rule === 'request-failed')?.message;
+  assert.equal(blames([checked]), undefined);
+  assert.match(blames([checked, req(500, 'http://x/api/orders')]) ?? '', /and GET \/api\/orders 500 failed/);
+  assert.match(blames([{ ...checked, mocked: true }]) ?? '', /check 409/);
+  assert.match(blames([req(500, 'http://x/api/check')]) ?? '', /check 500/);
+});
+
 test('a missing element next to a failed request is put down to that request, mocked or not', () => {
   const s = screen([el({ kind: 'text', text: 'Orders' }, 0)], 'Orders');
   const mocked = { ...req(500, 'http://x/api/orders'), mocked: true };

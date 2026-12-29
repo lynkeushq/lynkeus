@@ -16,6 +16,7 @@ import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
+import { usualFailures } from './knowledge/eventChanges.js';
 import { describeWhy, explain } from './knowledge/why.js';
 import { foldWhy } from './knowledge/whyNoise.js';
 import { COMPACT, screenGist } from './cases/screenGist.js';
@@ -418,6 +419,8 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
           () => [],
         )
       : [];
+    const target = targetOf(device.server.hello);
+    const usual = target ? usualFailures(base.root, target) : undefined;
     const events = since === undefined ? fromStart(trace.events, startedAt, (e) => e.t) : trace.events;
     return describeWhy(
       explain({
@@ -433,6 +436,7 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(inCase ? { inCase } : {}),
+        ...(usual?.size ? { usual } : {}),
         ...(skipped?.length ? { skipped } : {}),
         ...(textInSource === undefined ? {} : { textInSource }),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),

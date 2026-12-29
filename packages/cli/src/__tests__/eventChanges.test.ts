@@ -11,7 +11,16 @@ import { caseCommands } from '../commands/cases.js';
 import { commentOf } from '../commands/ciComment.js';
 import { driveCommands } from '../commands/drive.js';
 import { Device } from '../device/driver.js';
-import { changesFrom, compareWithLastPass, describeEventChanges, describeFlapping, keysOf, offlineHosts, steady } from '../knowledge/eventChanges.js';
+import {
+  changesFrom,
+  compareWithLastPass,
+  describeEventChanges,
+  describeFlapping,
+  keysOf,
+  offlineHosts,
+  steady,
+  usualFailures,
+} from '../knowledge/eventChanges.js';
 import { type Base, register } from '../registry.js';
 import { execute } from '../runtime.js';
 import { FakeApp, VirtualClock } from './goldens/fakeApp.js';
@@ -292,4 +301,23 @@ test('case run says what a passing case stopped sending, in its answer, run.json
     commentOf({ lanes: [{ dir: path.join(root, 'two') }], picked: 'x' }),
     /\*\*Also changed while passing\*\*\n\n- code no longer sends app: code_sent/,
   );
+});
+
+test('a request that fails in at least half of the passing cases is a usual failure, once there are enough of them', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-usual-'));
+  const passed = (id: string, statuses: number[]) =>
+    ({
+      id,
+      result: 'passed',
+      steps: [
+        { step: 'x', status: 'passed', ms: 1, requests: statuses.map((status) => ({ method: 'GET', url: `http://localhost:3000/api/s${status}`, status })) },
+      ],
+    }) as unknown as RunCase;
+  const keep = (cases: RunCase[]) => compareWithLastPass(root, 'fastsim:ios', cases, { at: '2026-12-29T00:00:00Z' });
+  keep(['a', 'b', 'c', 'd'].map((id) => passed(id, [409])));
+  assert.equal(usualFailures(root, 'fastsim:ios').size, 0);
+  keep([passed('e', [409, 500]), passed('f', [])]);
+  assert.deepEqual([...usualFailures(root, 'fastsim:ios')], ['GET /api/s409 failed: 409']);
+  assert.equal(usualFailures(root, 'fastsim:android').size, 0);
+  fs.rmSync(root, { recursive: true });
 });

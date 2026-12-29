@@ -87,6 +87,12 @@ export const offlineHosts = (cases: Pick<RunCase, 'steps'>[], hosts: ErrorHosts 
   return { hosts: [...met].sort(), cases: count };
 };
 
+/** A failed request as the ledger keeps it; undefined for one that did not fail. The status says which failure it is: kept as it is, unlike the numbers of a path or a message. */
+export const failureKey = (r: { method: string; url: string; status?: number; error?: string }): string | undefined => {
+  const failed = r.error ? steady(r.error) : (r.status ?? 0) >= 400 ? String(r.status) : undefined;
+  return failed && `${r.method} ${steady(pathOf(r.url))} failed: ${failed}`;
+};
+
 export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): EventKeys => {
   const events = new Set<string>();
   const errors = new Set<string>();
@@ -98,13 +104,12 @@ export const keysOf = (c: Pick<RunCase, 'steps'>, hosts: ErrorHosts = {}): Event
     }
     for (const l of step.logs ?? []) if (l.level === 'error') errors.add(`log: ${steady(l.text)}`);
     for (const r of step.requests ?? []) {
-      // The status says which failure it is: kept as it is, unlike the numbers of a path or a message.
-      const failed = r.error ? steady(r.error) : (r.status ?? 0) >= 400 ? String(r.status) : undefined;
+      const failed = failureKey(r);
       if (!failed) continue;
       const host = hostOf(r.url);
       if (host && listed(host, hosts.ignore)) continue;
-      if (!host || LOCAL.test(host) || listed(host, hosts.own)) errors.add(`${r.method} ${steady(pathOf(r.url))} failed: ${failed}`);
-      else if (!(hosts.offline && unanswered(r))) thirdParty.add(`${r.method} ${host}${steady(pathOf(r.url))} failed: ${failed}`);
+      if (!host || LOCAL.test(host) || listed(host, hosts.own)) errors.add(failed);
+      else if (!(hosts.offline && unanswered(r))) thirdParty.add(failed.replace(' ', ` ${host}`));
     }
     for (const b of step.backend ?? []) if (b.error) errors.add(`backend: ${steady(b.name)}`);
   }
@@ -182,6 +187,21 @@ export const changesFrom = (id: string, before: Baseline, now: EventKeys, elsewh
 type Ledger = Record<string, Record<string, Baseline>>;
 
 const ledgerFile = (root: string) => path.join(root, '.lynkeus', 'events-baseline.json');
+
+// Fewer passing cases than this say nothing about what usually fails.
+const USUAL_CASES = 5;
+
+/** The failed requests that at least half of the cases passing on a target met in their last pass: no screen is missing for them. */
+export const usualFailures = (root: string, target: string): Set<string> => {
+  let passes: Baseline[] = [];
+  try {
+    passes = Object.values((JSON.parse(fs.readFileSync(ledgerFile(root), 'utf8')) as Ledger)[target] ?? {});
+  } catch {}
+  if (passes.length < USUAL_CASES) return new Set();
+  const met = new Map<string, number>();
+  for (const b of passes) for (const e of new Set(b.errors)) met.set(e, (met.get(e) ?? 0) + 1);
+  return new Set([...met].filter(([, n]) => n * 2 >= passes.length).map(([e]) => e));
+};
 
 /**
  * Compares each case that passed with what its last pass on this target sent, then keeps this pass as the one to compare
