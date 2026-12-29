@@ -358,6 +358,7 @@ test("the app's own native version constants are read from the files that name o
       "import { NativeModules } from 'react-native'\nexport const { BUNDLE_VERSION } = NativeModules.AppUpdater\n",
     );
     fs.writeFileSync(path.join(root, 'services', 'two.ts'), 'NativeModules.A; NativeModules.B; const MIN_VERSION = 1\n');
+    fs.writeFileSync(path.join(root, 'start.ts'), "import { BUNDLE_VERSION, API } from './services/updater'\nNativeModules.Wallet.start(BUNDLE_VERSION)\n");
     execFileSync('git', ['init', '-q'], { cwd: root });
     execFileSync('git', ['add', '.'], { cwd: root });
     assert.deepEqual(ownVersionConstants(root), ['AppUpdater.BUNDLE_VERSION']);

@@ -65,9 +65,6 @@ test('a request header a FastSim host says carries a native value it does not kn
     { module: 'AppUpdater', property: 'BUNDLE_VERSION', platform: 'ios', host: 'fastsim', readAs: 'undefined' },
     { module: 'RNFoo', property: 'isTablet', platform: 'ios', host: 'fastsim', readAs: 'function' },
   ]).join('\n');
-  assert.match(
-    told,
-    /AppUpdater\.BUNDLE_VERSION on ios, which Lynkeus FastSim does not know; it read as undefined, a constant: one the app sends on .* request header/,
-  );
+  assert.match(told, /AppUpdater\.BUNDLE_VERSION on ios, which Lynkeus FastSim does not know; it read as undefined, a constant: sent on in a request header/);
   assert.match(told, /RNFoo\.isTablet on ios, .*it read as a function and was never called/);
 });

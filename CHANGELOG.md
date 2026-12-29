@@ -38,6 +38,7 @@
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
 - Runs at the same time on one machine share its cores: a case on a host of its own waits for a place, one per core over all of them. Seven agents each running their own cases used to start some 30 hosts on 10 cores, and fixtures and waits timed out.
 - A fixture the server refuses says what it was asked with, marking the params `cases.refs` added.
+- Native values a host could not answer: only a constant that looks like a version is said to reach the backend, and a version constant a file imports is no longer taken for one of that file's own module.
 - `case impact` no longer picks a case that checks another key's longer text which holds the changed one.
 - `status` names the variables the app's source reads beside `__DEV__`, which a FastSim bundle needs in `build.env`.
 - `why` names the request a backend answered 429 and what it said.

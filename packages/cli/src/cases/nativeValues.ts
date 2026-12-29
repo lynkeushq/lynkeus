@@ -256,7 +256,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
           : 'its spec declares it a constant, and it read as true (a function)'
         : r.property === undefined
           ? 'the module is not there: it read as undefined'
-          : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? ', a constant: one the app sends on (a version in a request header) reaches the backend as "undefined", which may refuse it' : ''}`;
+          : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? `, a constant${VERSIONISH.test(r.property) ? ': sent on in a request header, a version reaches the backend as "undefined", which may refuse it' : ''}` : ''}`;
     return `  • your app read ${what} on ${r.platform}, which ${HOST[r.host]} does not know; ${outcome}`;
   });
   const allProperties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];
@@ -460,7 +460,9 @@ export const ownVersionConstants = (root: string): string[] => {
     }
     const modules = [...new Set([...text.matchAll(MODULE_REF)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]).filter((n): n is string => !!n))];
     if (modules.length !== 1) continue;
-    for (const m of text.matchAll(VERSION_CONSTANT)) found.add(`${modules[0]}.${m[1]}`);
+    // One the file imports is held where it comes from, by the module of that file.
+    const imported = [...text.matchAll(/import\s*(?:\w+\s*,\s*)?\{([^}]*)\}/g)].map((m) => m[1]).join(',');
+    for (const m of text.matchAll(VERSION_CONSTANT)) if (!new RegExp(`\\b${m[1]}\\b`).test(imported)) found.add(`${modules[0]}.${m[1]}`);
   }
   return [...found].sort();
 };
