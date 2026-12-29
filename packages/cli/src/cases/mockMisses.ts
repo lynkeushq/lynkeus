@@ -74,6 +74,16 @@ export const describeWrites = (routes: string[], requests: Pick<RequestRecord, '
     ];
   });
 
+/** Patched answers the server gave with an error status: the patch changes the body, so the app still sees a failure. */
+export const describePatchedErrors = (requests: RequestRecord[]): string[] => {
+  const seen = new Map<string, RequestRecord>();
+  for (const r of requests) if (r.patched && (r.status ?? 0) >= 400) seen.set(`${r.method} ${r.url}`, r);
+  return [...seen.values()].map(
+    (r) =>
+      `the case's patch reached ${r.method} ${r.url.replace(/^\w+:\/\/[^/]*/, '').split('?')[0]}, but the server had answered ${r.status}: a patch changes the body and leaves the status, so the app takes it as a failure. Put the server in a state that answers, or mock the whole answer (status and body)`,
+  );
+};
+
 /** The warning for a rule on a socket's messages that did nothing; undefined for one that did. */
 export const describeSocketMiss = (r: SocketRule): string | undefined => {
   const messages = (n: number) => `${n} message${n === 1 ? '' : 's'}`;

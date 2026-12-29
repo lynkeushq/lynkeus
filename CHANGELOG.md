@@ -35,6 +35,7 @@
 
 ### Added
 
+- A failed case says when its `patch` reached an answer the server gave with an error status: the patch changes the body, not the status.
 - The guide on splitting an app among subagents says to split the areas with long flows, to settle shared data first and to raise `jobs` once an agent works alone.
 - `app.wait: { request, status: 4xx }` (or `"4**"`) waits for any answer of that class. A diff against a branch that exists only on the remote (`--base main`) says to pass `--base origin/main`.
 - A case's `app.mock` with `patch` or `remove` is in force before the app's first request when the run starts the host (headless, and Lynkeus FastSim from its next kit on), as its rules already were: after `app.relaunch`, the first answers could reach the app unpatched. A failure's short answer says when a mocked request went to the network as the app started.
@@ -246,6 +247,9 @@
 
 ### Fixed
 
+- `app.wait` with `scroll: true` is held to the wall clock on FastSim, as other waits are: it gave up as soon as the app's own clock had run its time, before the backend's answer arrived.
+- With pictures on, a step's requests and logs are kept with that step: those of the wait after it were told as the step's own.
+- `optional: true` on a socket rule (`app.mock: { socket }`) silences the warning that nothing matched it.
 - `app.swipe: { from, to: [201, 640] }` (or `{ x, y }`) reads as the point. It looked for the list's text and failed with "is not on screen".
 - A run on two targets no longer says "Another app attached on port …" when each host has a port of its own: the last app was remembered across ports.
 - A case that fails after its steps were edited says so in `case run`'s answer and in `why`, as the guide says: the line was only in the run's folder and its report.

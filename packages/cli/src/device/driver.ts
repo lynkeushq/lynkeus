@@ -405,8 +405,8 @@ export class Device {
   /**
    * The agent's own timeout governs, held to the wall clock: on a host with a clock of its own (Lynkeus FastSim) the
    * app's `Date.now` jumps ahead while it animates or sleeps, so a 15 s wait ran out after a few hundred real ms. A
-   * wait that gave up early is asked again for the time left. A scroll wait gives up on its own once scrolling
-   * changes nothing, which no clock decides. The transport waits a little longer so it hears the agent's answer.
+   * wait that gave up early is asked again for the time left, a scroll wait too: what it looks for may still be on
+   * its way from the backend. The transport waits a little longer so it hears the agent's answer.
    */
   async waitFor(params: CoreMethods['waitFor']['params']): Promise<CoreMethods['waitFor']['result']> {
     const timeoutMs = params.timeoutMs ?? 5000;
@@ -419,7 +419,7 @@ export class Device {
         return result && tries > 1 ? { ...result, waitedMs: Date.now() - started } : result;
       } catch (error) {
         const early = timeoutMs - (Date.now() - started) > WALL_RETRY_MS;
-        if (params.scroll || !early || !(error instanceof Error) || !error.message.startsWith('Timed out waiting for')) throw error;
+        if (!early || !(error instanceof Error) || !error.message.startsWith('Timed out waiting for')) throw error;
         await new Promise((r) => setTimeout(r, WALL_RETRY_MS));
       }
     }

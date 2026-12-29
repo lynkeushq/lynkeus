@@ -53,6 +53,7 @@ import {
   describeEscapes,
   describeGivenUp,
   describeMockMiss,
+  describePatchedErrors,
   describeSocketMiss,
   givenUpWhileHeld,
   type HeldRequest,
@@ -2099,6 +2100,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   // Rules a macro sets for whichever case needs them (`optional: true`): one the app never asks for is no warning.
   const optionalRules = new Set<string>();
+  const socketKey = (socket: string | undefined, message: string | undefined) => `socket ${socket} ${message ?? ''}`;
   // Told the routes the case mocks, the agent counts the messages a WebSocket brings about the same data.
   const watchPushes = async (d: Device, argv: string[]): Promise<void> => {
     if (['--socket', '--clear', '--list', '--release'].some((flag) => argv.includes(flag)) || !d.server.hello?.commands?.includes('socketmock')) return;
@@ -2114,7 +2116,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       (r) => r.requests,
       () => [],
     );
-    return describeWrites(routes, sent);
+    return [...describeWrites(routes, sent), ...describePatchedErrors(sent)];
   };
   const pushesOverMocks = async (d: Device | undefined): Promise<string[]> => {
     if (!mocksSet || !d?.server.connected || !d.server.hello?.commands?.includes('socketmock')) return [];
@@ -4111,6 +4113,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
           if (argv.includes('--clear')) ruleSetAt.clear();
           const key = ruleKeyOf(argv);
           if (key) maybe ? optionalRules.add(key) : optionalRules.delete(key);
+          const onSocket = argv.includes('--socket')
+            ? socketKey(argv[argv.indexOf('--socket') + 1], argv.includes('--message') ? argv[argv.indexOf('--message') + 1] : undefined)
+            : undefined;
+          if (onSocket) maybe ? optionalRules.add(onSocket) : optionalRules.delete(onSocket);
           if (key && !argv.includes('--list') && !argv.includes('--release')) {
             ruleSetAt.set(key, { from: setFrom });
             writtenAs.set(key, argv[argv.indexOf('mock') + 1]!);
@@ -4716,6 +4722,50 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       await sleep(EFFECT_POLL_MS);
     }
   };
+  // The steps whose logs and requests are already read.
+  const trafficOf = new Set<StepReport>();
+  /** What the app logged and sent since the step before: read at once for a step whose picture waits for the next one, or that one's requests would be told as this one's. */
+  const traffic = async (d: Device, report: StepReport): Promise<void> => {
+    trafficOf.add(report);
+    if (logging) {
+      const raw = (await d.command('logs', { take: true }).catch(() => [])) as Partial<LogLine>[];
+      const logs = (Array.isArray(raw) ? raw : []).flatMap((l): LogLine[] =>
+        typeof l?.text === 'string' && typeof l.at === 'number'
+          ? [
+              {
+                at: l.at,
+                level: l.level === 'debug' || l.level === 'warn' || l.level === 'error' ? l.level : 'info',
+                source: typeof l.source === 'string' ? l.source : 'js',
+                text: l.text,
+                ...(typeof l.stack === 'string' ? { stack: l.stack } : {}),
+              },
+            ]
+          : [],
+      );
+      if (logs.length > 0) report.logs = logs;
+      notePrinted(d.server.port, logs, platformOf(d));
+    }
+    const native = options.nativeLogs?.take() ?? [];
+    // In the order they were printed, whichever side printed them.
+    if (native.length > 0) report.logs = [...(report.logs ?? []), ...native].sort((x, y) => x.at - y.at);
+    if (requestsSeen !== undefined) {
+      await completeInFlight(d);
+      const made = await d.requests(requestsSeen).then(
+        (r) => r.requests,
+        () => [],
+      );
+      // A reload (app.refresh) turns the app's keeping of bodies off with everything else it held: ask again.
+      await d.command('networkBodies', { on: true }).catch(() => undefined);
+      if (made.length > 0) {
+        report.requests = made;
+        requestsSeen = made.at(-1)!.id;
+        for (const r of made) if (!answered(r)) inFlight.set(r.id, r);
+        // A JS SDK (Segment, PostHog…) never reaches a native module: what it sent is in its requests.
+        const traffic = trafficEvents(made).map((e) => ({ ...e, via: 'network' as const }));
+        if (traffic.length > 0) report.sent = [...(report.sent ?? []), ...traffic];
+      }
+    }
+  };
   // What a step leaves for a report: the frame after it and what it sent. Nothing here may fail the case.
   const record = async (...args: Parameters<typeof keep>): Promise<void> => {
     if (!evidence?.screenshots || !options.onFrames) return keep(...args);
@@ -4755,44 +4805,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // Added to what the backend told its analytics, read above for the same step, not in its place.
       if (sent.length > 0) report.sent = [...(report.sent ?? []), ...sent];
     }
-    if (logging) {
-      const raw = (await d.command('logs', { take: true }).catch(() => [])) as Partial<LogLine>[];
-      const logs = (Array.isArray(raw) ? raw : []).flatMap((l): LogLine[] =>
-        typeof l?.text === 'string' && typeof l.at === 'number'
-          ? [
-              {
-                at: l.at,
-                level: l.level === 'debug' || l.level === 'warn' || l.level === 'error' ? l.level : 'info',
-                source: typeof l.source === 'string' ? l.source : 'js',
-                text: l.text,
-                ...(typeof l.stack === 'string' ? { stack: l.stack } : {}),
-              },
-            ]
-          : [],
-      );
-      if (logs.length > 0) report.logs = logs;
-      notePrinted(d.server.port, logs, platformOf(d));
-    }
-    const native = options.nativeLogs?.take() ?? [];
-    // In the order they were printed, whichever side printed them.
-    if (native.length > 0) report.logs = [...(report.logs ?? []), ...native].sort((x, y) => x.at - y.at);
-    if (requestsSeen !== undefined) {
-      await completeInFlight(d);
-      const made = await d.requests(requestsSeen).then(
-        (r) => r.requests,
-        () => [],
-      );
-      // A reload (app.refresh) turns the app's keeping of bodies off with everything else it held: ask again.
-      await d.command('networkBodies', { on: true }).catch(() => undefined);
-      if (made.length > 0) {
-        report.requests = made;
-        requestsSeen = made.at(-1)!.id;
-        for (const r of made) if (!answered(r)) inFlight.set(r.id, r);
-        // A JS SDK (Segment, PostHog…) never reaches a native module: what it sent is in its requests.
-        const traffic = trafficEvents(made).map((e) => ({ ...e, via: 'network' as const }));
-        if (traffic.length > 0) report.sent = [...(report.sent ?? []), ...traffic];
-      }
-    }
+    if (!trafficOf.has(report)) await traffic(d, report);
     // A step that only looks (app.see, app.wait) on a screen no different from the last frame's shares that frame:
     // its wait and capture are what make a frame per step slow on a device. The shape is the route and each
     // element's id, text and place, read from the app, so a change in any of them still takes a frame.
@@ -5086,6 +5099,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       .filter((r) => r.hits && !r.patched)
       .map((r) => `${named('patch', r)} matched ${r.hits} request${r.hits === 1 ? '' : 's'} and changed none: ${r.unchanged ?? 'no answer came back'}`);
     for (const r of listed?.sockets ?? []) {
+      if (r.hits === 0 && optionalRules.has(socketKey(r.socket, r.message))) continue;
       const missed = matchedBefore.has(socketRuleName(r)) ? undefined : describeSocketMiss(r);
       if (missed) unchanged.push(missed);
     }
@@ -5326,10 +5340,15 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       log(`  ${outcome === 'skipped' ? '⏭️' : '✅'} ${text}  (${Date.now() - t0}ms${phaseNote(done)})`);
       ended(done.status);
       if ((keeping || capturing) && outcome !== 'skipped' && (step.verb.startsWith('app.') || config.macros?.[step.verb])) {
+        const waits = !!held || (await looksNext(todo[index + 1]));
+        if (waits) {
+          const d = await device().catch(() => undefined);
+          if (d?.server.connected && !away && !unreachable(d.server)) await traffic(d, done);
+        }
         if (held) {
           held.looks.push(done);
           if (evidence?.screenshots) framed.add(done);
-        } else if (await looksNext(todo[index + 1])) held = { report: done, n: steps.length, at, t0, looks: [], next: index + 1, before: commitBefore };
+        } else if (waits) held = { report: done, n: steps.length, at, t0, looks: [], next: index + 1, before: commitBefore };
         else await record(done, steps.length, at, t0, commitBefore);
       }
     } catch (error) {

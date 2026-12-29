@@ -1751,6 +1751,50 @@ test('on a host with its own clock, a wait and the looks after a step run before
   assert.match(await order([press, wait, see], ['screenshot']), /^app\.press picture /);
 });
 
+test('a step whose picture waits for the next one keeps its own requests, and the next one its own', async () => {
+  const c = parseCase('---\nid: polls\n---\nsteps:\n  - app.press: "#refresh"\n  - app.wait: { text: "25 points" }\n', 'polls.md');
+  const { base, requests } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['screenshot', 'still', 'clock', 'networkBodies'] };
+  (device as unknown as { command: unknown }).command = async (name: string, params: Record<string, unknown>) => {
+    if (name === 'screenshot') fs.writeFileSync(String(params.path), 'frame');
+    return name === 'still' ? { still: true } : name === 'screenshot' ? { path: params.path } : {};
+  };
+  const waitFor = device.waitFor.bind(device);
+  device.waitFor = async (params) => {
+    requests.push({ id: 900, method: 'GET', url: 'http://x/v1/poll', status: 500, startedAt: 0 });
+    return waitFor(params);
+  };
+  const report = await runCase(c, {
+    base,
+    config,
+    fixtures,
+    evidence: { dir: fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-polls-')), screenshots: true, frames: 'png' },
+  });
+  assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+  const polled = report.steps.map((s) => (s.requests ?? []).some((r) => r.url.endsWith('/poll')));
+  assert.deepEqual(polled, [false, true]);
+});
+
+test('a socket rule marked optional that nothing matched is no warning', async () => {
+  const run = async (more: string) => {
+    const c = parseCase(
+      `---\nid: live\n---\nsteps:\n  - app.mock: { socket: "/live", message: "balance", drop: true${more} }\n  - app.press: "#refresh"\n`,
+      'live.md',
+    );
+    const { base } = fakeApp();
+    const device = await base.device();
+    (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['socketmock', 'netmock'] };
+    (device as unknown as { command: unknown }).command = async (name: string, params: { action?: string }) =>
+      name === 'socketmock' && params?.action === 'list' ? { sockets: [{ socket: '/live', message: 'balance', does: 'drop', hits: 0, arrived: 3 }] } : {};
+    const report = await runCase(c, { base, config, fixtures });
+    assert.equal(report.result, 'passed', report.steps.map((s) => s.error).join(' '));
+    return (report.warnings ?? []).filter((w) => /never matched/.test(w)).length;
+  };
+  assert.equal(await run(''), 1);
+  assert.equal(await run(', optional: true'), 0);
+});
+
 test('a film made on another machine comes over a piece at a time, and a short one is left out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-film-'));
   const film = Buffer.from('a film the host kept where the driver cannot read it');
@@ -5233,4 +5277,13 @@ test("a swipe's ends are read as points written as text, a pair or { x, y }", ()
   const swipe = find('swipe')!;
   const want = ['swipe', '--from', '#slider', '--to', '201,640'];
   for (const to of ['201,640', [201, 640], { x: 201, y: 640 }]) assert.deepEqual(argvFor(swipe, { from: '#slider', to }), want);
+});
+
+test('a patch on an answer the server gave as an error says the app still sees the error', async () => {
+  const { describePatchedErrors } = await import('../mockMisses.js');
+  const asked = (status: number, patched: boolean) => ({ id: 1, method: 'GET', url: 'http://x/v1/orders/7?a=1', startedAt: 0, status, patched }) as never;
+  const said = describePatchedErrors([asked(500, true), asked(500, true)]);
+  assert.equal(said.length, 1);
+  assert.match(said[0]!, /reached GET \/v1\/orders\/7, but the server had answered 500/);
+  assert.deepEqual(describePatchedErrors([asked(200, true), asked(500, false)]), []);
 });
