@@ -240,6 +240,7 @@
 
 ### Fixed
 
+- After `app.relaunch`, a request a mock answered could be reported as one that "went to the network" when it was still waiting for its answer as the case's mocks were set again. It is judged once it has its answer.
 - The screen listing writes `~disabled`, like `~covered` and `~inert`: `!disabled` read as "not disabled".
 - A failure no longer says a press "sent no request that changes data" when that request was answered a moment later.
 - `case impact` takes a changed text inside a longer one only as whole words in the same letter case.

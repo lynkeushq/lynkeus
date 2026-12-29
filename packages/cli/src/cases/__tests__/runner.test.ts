@@ -3690,6 +3690,41 @@ test('a request that left before the mocks were in force again after a relaunch 
   );
 });
 
+test('a request a mock answers just after the relaunch is not said to have reached the server', async () => {
+  const { base } = fakeApp();
+  const d = await base.device();
+  let asked = 0;
+  const answers: Record<string, object[]> = {
+    // Listed before its answer came: nothing says yet that a mock gives it.
+    mocked: [{}, { status: 200, ms: 0, mocked: true }],
+    pending: [{}, {}],
+    server: [{}, { status: 200, ms: 80 }],
+  };
+  const warned: Record<string, boolean> = {};
+  for (const [name, states] of Object.entries(answers)) {
+    asked = -1;
+    Object.assign(d, {
+      requests: async () => ({
+        inFlight: 0,
+        requests: asked < 0 ? [] : [{ id: 1, method: 'GET', url: 'http://x/v1/apps', startedAt: 0, ...states[Math.min(asked++, 1)] }],
+      }),
+      command: async (command: string, params: { action?: string }) =>
+        command === 'netmock' && params.action === 'list' ? { rules: [{ method: 'GET', path: '/v1/apps', hits: 1 }], holds: [], held: [] } : {},
+    });
+    const c = parseCase('---\nid: early\n---\nsteps:\n  - app.mock: { route: "GET /v1/apps", body: {} }\n  - app.relaunch\n', 'early.md');
+    const report = await runCase(c, {
+      base,
+      config,
+      fixtures,
+      relaunch: async () => {
+        asked = 0;
+      },
+    });
+    warned[name] = (report.warnings ?? []).some((w) => /went to the network as the app started again/.test(w));
+  }
+  assert.deepEqual(warned, { mocked: false, pending: false, server: true });
+});
+
 test('a host that starts again with empty storage says so after app.relaunch', async () => {
   const { base } = fakeApp();
   const c = parseCase('---\nid: again\n---\nsteps:\n  - app.relaunch\n', 'again.md');

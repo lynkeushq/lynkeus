@@ -4130,6 +4130,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     away = false;
     requestsAfter = 0;
     const d = await device();
+    let judgeEscapes: (() => Promise<void>) | undefined;
     // A host that mounts the app again keeps the case's rules (they are sticky); a new process has none.
     if (how === 'relaunched the app' || how === 'started the host again') {
       // The new process asked for what it needs at start before the rules were back: a miss told for those is no
@@ -4152,12 +4153,19 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       }
       if (early?.length) {
         const listed = await listMocks(d);
-        const escaped = describeEscapes([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])], early, listed?.held ?? []);
-        if (escaped) warn(escaped);
+        // The app's agent marks a request as mocked only once it is answered: one still on its way is judged after the
+        // app has settled, and one that has no answer even then is not called the server's.
+        judgeEscapes = async () => {
+          const now = await d.requests().catch(() => undefined);
+          const answered = early.map((r) => now?.requests.find((n) => n.id === r.id) ?? r).filter((r) => r.status !== undefined || r.error !== undefined);
+          const escaped = describeEscapes([...(listed?.rules ?? []), ...(listed?.holds ?? []), ...(listed?.patches ?? [])], answered, listed?.held ?? []);
+          if (escaped) warn(escaped);
+        };
       }
     }
     // A remount in a kept host is the reset between cases, and takes its quiet: modules, fonts and i18n are loaded already.
     await d.idle({ quietMs: remounted ? 100 : 300, timeoutMs: 8000 }).catch(() => undefined);
+    await judgeEscapes?.();
     if (config.nativeMocks) await d.command('nativeMocks', { replace: config.nativeMocks }).catch(() => undefined);
     await sendShapes();
     if (hostFilm.start && !hostFilm.on) hostFilm.on = await hostFilm.start();
