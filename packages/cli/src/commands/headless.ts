@@ -28,7 +28,7 @@ import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } f
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
 import { DEVICE_TARGETS, declaredTargets, TARGETS } from '../cases/onTargets.js';
-import { bundlePlatform, casesIn, devGates, fastsimBundles, fastsimFacts, fastsimNeverStarted } from './cases.js';
+import { bundlePlatform, casesIn, fastsimBundles, fastsimFacts, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
 import { describeShadow, detectApiEnv, nativeMockShadows, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
@@ -517,7 +517,7 @@ export const headlessCommands = [
         ...devMenu.map((l) => `  ${l}`),
         ...(where.declared.length ? ['', 'Where a case must pass for this project (cases.targets):', ...where.declared.map(line)] : []),
         ...(nativeHttp ? [`○ ${nativeHttp}`] : []),
-        ...(installedFastsim().length ? fastsimFacts(os.availableParallelism(), devGates(ctx.root)).map((l) => `○ ${l}`) : []),
+        ...(installedFastsim().length ? fastsimFacts(os.availableParallelism()).map((l) => `○ ${l}`) : []),
         `→ ${where.advice}`,
       ].join('\n');
       return { text, json: [...all, { what: where.advice, ok: true, group: 'advice' }] };
