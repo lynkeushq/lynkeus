@@ -35,6 +35,7 @@
 
 ### Added
 
+- A case's `matrix` takes objects: `matrix: { case: [{ country: peru, button: "#a" }] }`, read as `{{matrix.case.country}}`.
 - `app.dump: { verbose: true }` prints a listing of more than 120 elements whole. `app.see` with a route's name as a text says how a route is checked, and `app.wait` with `optional` says what to use instead.
 - `app.call: { command: webview, params: { action: message, data } }` hands the app a message as its WebView's page would post it, and `{ action: navigate, url }` an address the page goes to, on FastSim and devices as on headless: what follows a payment or sign-in page no longer needs the page.
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
@@ -242,6 +243,8 @@
 
 ### Fixed
 
+- `user: p.user` in a fixture step reaches the server as that user's `user_id` without `cases.refs` too. It was sent as the text `p.user`, and a server that ignores it acted on another user.
+- `app.mock` with several methods in its route (`^(GET|PATCH) /user`) is refused, with a route for each; it matched nothing.
 - `why` no longer blames a missing element on a request that fails the same way in at least half of the cases that pass on that target.
 - `case impact` no longer takes a step's words for the number a changed text holds: "Send only coins via the main network" is no check of "Send {{amount, currency}} via".
 - After `app.relaunch`, a request a mock answered could be reported as one that "went to the network" when it was still waiting for its answer as the case's mocks were set again. It is judged once it has its answer.

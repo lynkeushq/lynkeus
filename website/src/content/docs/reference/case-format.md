@@ -905,6 +905,8 @@ This file runs four times. Each run is named after its combination: `signup[loca
 
 `{{matrix.key}}` is replaced everywhere in the file, the frontmatter included, before the file is parsed. A `{{matrix.key}}` that is not in the matrix is refused.
 
+Inputs that go together are objects: `matrix: { case: [{ country: peru, button: "#a" }, { country: chile, button: "#b" }] }`, read as `{{matrix.case.country}}`. The runs are named by the first value of each (`signup[case=peru]`), or by its place in the list when two share it.
+
 ## Macros
 
 A **macro** is a step of your own: a name, and the steps it stands for. Macros live under `cases.macros` in `lynkeus.config.json`, so every case of the project can use them.

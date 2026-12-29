@@ -5,7 +5,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { caseArtifactId, dig, duplicateIds, fullUrlRoute, interpolate, matcherOf, matches, parseCase, readCases, unanchoredRoute } from '../format.js';
+import {
+  caseArtifactId,
+  dig,
+  duplicateIds,
+  fullUrlRoute,
+  interpolate,
+  manyMethodsRoute,
+  matcherOf,
+  matches,
+  parseCase,
+  readCases,
+  unanchoredRoute,
+} from '../format.js';
 
 const CASE = `---
 id: gift
@@ -56,6 +68,17 @@ test('a mock route that ends in $ without a leading ^ is refused when the case i
   );
   assert.equal(unanchoredRoute('GET ^/membership/plans$'), undefined);
   assert.equal(unanchoredRoute('/plans'), undefined);
+});
+
+test('a mock route with several methods is refused, with a route for each', () => {
+  assert.equal(
+    manyMethodsRoute('^(GET|PATCH) .+/user(/lang)?$'),
+    'the mock route "^(GET|PATCH) .+/user(/lang)?$" would match nothing: a rule names one method before its path. Write one mock per method ("GET ^/user(/lang)?$", "PATCH ^/user(/lang)?$"), or "^/user(/lang)?$" alone for any method',
+  );
+  assert.match(manyMethodsRoute('GET|POST /user') ?? '', /"GET \/user", "POST \/user"/);
+  assert.match(manyMethodsRoute('^GET /user$') ?? '', /Write "GET \^\/user\$"$/);
+  for (const fine of ['GET /user', 'GET ^/user$', '^/(a|b) c', '* /user', '/user']) assert.equal(manyMethodsRoute(fine), undefined, fine);
+  assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "^(GET|PUT) /a", body: {} }\n', 'x.md'), /one mock per method/);
 });
 
 test('a mock times of 0 is refused when the case is read, saying to leave it out for no limit', () => {
@@ -147,6 +170,24 @@ test('a case with a matrix runs once per combination, named after it', () => {
   );
   assert.deepEqual(cases[1]!.setup, []);
   assert.deepEqual(cases[1]!.steps[0]!.value, { locale: 'fr' });
+});
+
+test('a matrix takes objects, read by their keys and named by what tells them apart', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-matrix-')), 'm.md');
+  const cases = (matrix: string, ref: string) => {
+    fs.writeFileSync(file, `---\nid: m\nmatrix: ${matrix}\n---\nsteps:\n  - create_user: { country: "{{matrix.${ref}}}" }\n`);
+    return readCases(file).map((c) => [c.id, c.steps[0]!.value]);
+  };
+  assert.deepEqual(cases('{ case: [{ country: peru, button: "#a" }, { country: chile, button: "#b" }] }', 'case.country'), [
+    ['m[case=peru]', { country: 'peru' }],
+    ['m[case=chile]', { country: 'chile' }],
+  ]);
+  assert.deepEqual(
+    cases('{ case: [{ country: peru, n: 1 }, { country: peru, n: 2 }] }', 'case.n').map(([id]) => id),
+    ['m[case=1]', 'm[case=2]'],
+  );
+  assert.throws(() => cases('{ case: [{ country: peru }] }', 'case'), /\{\{matrix\.case\}\} is an object \(it holds country\): name one of them/);
+  assert.throws(() => cases('{ case: [{ country: peru }] }', 'case.city'), /is not in its matrix/);
 });
 
 test('case ids cannot escape artifact directories', () => {

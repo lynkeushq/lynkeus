@@ -2255,11 +2255,21 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // ignores it acts on whoever it picks. Only where `u` has that very id, as a text may equal an alias.
     for (const [param, alias] of Object.entries(params)) {
       if (typeof alias !== 'string' || Object.hasOwn(config.refs ?? {}, param)) continue;
-      const held = Object.hasOwn(scope, alias) ? scope[alias] : undefined;
-      const id = [`${param}_id`, `${param}Id`].find((key) => held && typeof held === 'object' && Object.hasOwn(held, key));
-      if (!id || !held) continue;
+      const ids = [`${param}_id`, `${param}Id`];
+      // `user: p.user`: the part of what `as: p` kept that holds the user, or the id itself (`user: p.user_id`).
+      const [head = '', ...inner] = Object.hasOwn(scope, alias) || !/^[\w-]+(\.[\w-]+)+$/.test(alias) ? [alias] : alias.split('.');
+      if (!Object.hasOwn(scope, head)) continue;
+      const held: unknown = inner.length ? dig(scope[head], inner.join('.')) : scope[head];
+      const id = held && typeof held === 'object' ? ids.find((key) => Object.hasOwn(held, key)) : ids.find((key) => held !== undefined && key === inner.at(-1));
+      if (inner.length && !id) {
+        const holds = held && typeof held === 'object' ? ` (it holds ${Object.keys(held).slice(0, 8).join(', ')})` : '';
+        // Sent as the text it is, the server may act on whoever it picks.
+        if (held && typeof held === 'object') throw new Error(`${param}: ${alias} has no ${ids[0]}${holds}`);
+        if (held === undefined) warn(`${param}: ${alias} was sent as that text: \`${head}\` kept no ${inner.join('.')}`);
+      }
+      if (!id) continue;
       delete out[param];
-      out[id] = (held as Record<string, unknown>)[id];
+      out[id] = held && typeof held === 'object' ? (held as Record<string, unknown>)[id] : held;
     }
     const itself = reads && Object.entries(params).some(([param, v]) => OWN_DETAIL.test(param) && (typeof v === 'string' || typeof v === 'number') && v !== '');
     for (const [param, field] of Object.entries(config.refs ?? {})) {

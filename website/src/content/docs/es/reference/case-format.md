@@ -850,6 +850,8 @@ Este ejemplo produce cuatro ejecuciones. Cada una lleva la combinación en su id
 
 `{{matrix.clave}}` se reemplaza en todo el archivo, encabezado incluido, antes de analizarlo. Una referencia a una clave que no está en `matrix` se rechaza con `{{matrix.x}} is not in its matrix`.
 
+Si varios datos van juntos, escríbelos como objetos: `matrix: { case: [{ country: peru, button: "#a" }, { country: chile, button: "#b" }] }`, y léelos con `{{matrix.case.country}}`. Cada corrida lleva el nombre del primer valor (`signup[case=peru]`) o, si dos lo comparten, su lugar en la lista.
+
 ## Macros
 
 Un **macro** es un paso propio del proyecto: un nombre que representa una secuencia de pasos. Se declaran en `cases.macros`, en `lynkeus.config.json`, y se usan en los casos como cualquier otro verbo.

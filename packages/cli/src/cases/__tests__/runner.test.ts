@@ -191,6 +191,32 @@ test('cases.refs: a step naming no user gets the latest one, marked implied; use
   ]);
 });
 
+test('without cases.refs, a user inside what a step kept is sent as its id, and one without an id is refused', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const answering = {
+    call: async (_: string, params: Record<string, unknown>) => {
+      sent.push(params);
+      return { user: { user_id: 'u_7' }, user_id: 'u_7', plan: { name: 'gold' } };
+    },
+  } as unknown as Fixtures;
+  const run = (steps: string) =>
+    runCase(parseCase(`---\nid: in\n---\nsteps:\n  - advance: { as: p }\n  - give: ${steps}\n`, 'in.md'), {
+      base: fakeApp().base,
+      config: {},
+      fixtures: answering,
+    });
+  for (const user of ['p', 'p.user', 'p.user_id']) {
+    assert.equal((await run(`{ user: ${user} }`)).result, 'passed');
+    assert.deepEqual(sent.at(-1), { user_id: 'u_7' }, user);
+  }
+  assert.match((await run('{ user: p.plan }')).steps[1]?.error ?? '', /user: p\.plan has no user_id \(it holds name\)/);
+  const typo = await run('{ user: p.usr }');
+  assert.deepEqual(sent.at(-1), { user: 'p.usr' });
+  assert.match((typo.warnings ?? []).join(), /user: p\.usr was sent as that text: `p` kept no usr/);
+  await run('{ mail: ana.ruiz }');
+  assert.deepEqual(sent.at(-1), { mail: 'ana.ruiz' });
+});
+
 test('a wait accepts any of several targets', async () => {
   const c = parseCase('---\nid: alternatives\n---\nsteps:\n  - app.wait: { anyOf: ["Goodbye", "Hello"] }\n', 'alternatives.md');
   const { base, calls } = fakeApp();

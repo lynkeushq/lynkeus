@@ -60,7 +60,7 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
   const step = stepOf(item, where);
   const mock = step.verb === 'app.mock' && step.value && typeof step.value === 'object' ? (step.value as { route?: unknown; times?: unknown }) : undefined;
   const route = typeof step.value === 'string' ? step.value : mock?.route;
-  const url = step.verb === 'app.mock' ? (fullUrlRoute(route) ?? unanchoredRoute(route)) : undefined;
+  const url = step.verb === 'app.mock' ? (fullUrlRoute(route) ?? manyMethodsRoute(route) ?? unanchoredRoute(route)) : undefined;
   if (url) throw new Error(`${where}: ${url}`);
   const times = mockTimesProblem(mock?.times);
   if (times) throw new Error(`${where}: ${times}`);
@@ -95,6 +95,22 @@ export const unanchoredRoute = (route: unknown): string | undefined => {
   if (path.startsWith('^') || !path.endsWith('$')) return undefined;
   const lead = method ? `${method} ` : '';
   return `the mock route ${JSON.stringify(route)} ends in $ but does not start with ^: a route is a regular expression only when it starts with ^, otherwise a part of the path ($ included), so it would match nothing. Write ${JSON.stringify(`${lead}^.*${path}`)} for a path that ends there, or ${JSON.stringify(`${lead}${path.slice(0, -1)}`)} for one that contains it`;
+};
+
+/**
+ * Why a mock route with several methods (`^(GET|PATCH) /user`), or with `^` before its method, is refused: a rule holds
+ * one method, or any, on every host, and the `^` starts the path. `app.wait` and `app.see` take that form of a request.
+ */
+export const manyMethodsRoute = (route: unknown): string | undefined => {
+  if (typeof route !== 'string') return undefined;
+  const parts = /^(\^?)(\((?:\?:)?[A-Za-z]+(?:\|[A-Za-z]+)*\)|[A-Za-z]+(?:\|[A-Za-z]+)*)\s+(\S.*)$/.exec(route.trim());
+  if (!parts) return undefined;
+  const methods = parts[2]!.replace(/^\((?:\?:)?|\)$/g, '').split('|');
+  if (methods.length === 1 && !parts[1] && !parts[2]!.startsWith('(')) return undefined;
+  const path = parts[3]!.replace(/^\.[+*](?=\/)/, '');
+  const anchored = parts[1] && !path.startsWith('^') ? `^${path}` : path;
+  const each = methods.map((m) => JSON.stringify(`${m.toUpperCase()} ${anchored}`));
+  return `the mock route ${JSON.stringify(route)} would match nothing: a rule names one method before its path. Write ${each.length > 1 ? `one mock per method (${each.join(', ')}), or ${JSON.stringify(anchored)} alone for any method` : each[0]}`;
 };
 
 /**
@@ -209,16 +225,26 @@ export const readCases = (file: string): Case[] => {
   const text = fs.readFileSync(file, 'utf8');
   const variants = variantsOf(text);
   if (variants.length === 0) return [parseCase(text, file)];
+  // An input that is an object is named by its first plain value where that tells it apart, else by its place.
+  const plain = (v: unknown) => (v && typeof v === 'object' ? Object.values(v).find((x) => typeof x === 'string' || typeof x === 'number') : v);
+  const nameOf = (key: string, v: unknown): string => {
+    if (!v || typeof v !== 'object') return String(v);
+    const all = [...new Set(variants.map((o) => o[key]))];
+    const name = plain(v);
+    return name !== undefined && all.filter((o) => plain(o) === name).length === 1 ? String(name) : String(all.indexOf(v) + 1);
+  };
   return variants.map((variant) => {
-    const filled = text.replace(/\{\{\s*matrix\.(\w+)\s*\}\}/g, (ref, key: string) => {
-      if (!(key in variant)) throw new Error(`${file}: ${ref} is not in its matrix`);
-      return String(variant[key]);
+    const filled = text.replace(/\{\{\s*matrix\.([\w.-]+)\s*\}\}/g, (ref, key: string) => {
+      const value = dig(variant, key);
+      if (value === undefined) throw new Error(`${file}: ${ref} is not in its matrix`);
+      if (value && typeof value === 'object') throw new Error(`${file}: ${ref} is an object (it holds ${Object.keys(value).join(', ')}): name one of them`);
+      return String(value);
     });
     const c = parseCase(filled, file);
     return {
       ...c,
       id: `${c.id}[${Object.entries(variant)
-        .map(([k, v]) => `${k}=${String(v)}`)
+        .map(([k, v]) => `${k}=${nameOf(k, v)}`)
         .join(',')}]`,
     };
   });

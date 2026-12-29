@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { fullUrlRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
+import { fullUrlRoute, manyMethodsRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
 import { mockRuleOf, routeParts } from '../cases/netPresets.js';
 import { type Ctx, define, type Result } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
@@ -397,7 +397,7 @@ export const osCommands = [
           ? undefined
           : patchProblem(ctx.flags.patch === undefined ? '{}' : String(ctx.flags.patch), ctx.flags);
       if (patch && 'text' in patch) return patch;
-      const url = fullUrlRoute(ctx.args[0]) ?? unanchoredRoute(ctx.args[0]);
+      const url = fullUrlRoute(ctx.args[0]) ?? manyMethodsRoute(ctx.args[0]) ?? unanchoredRoute(ctx.args[0]);
       if (url) return { text: url, code: 2 };
       const times = mockTimesProblem(ctx.flags.times);
       if (times) return { text: times.replace("the mock's times", '--times').replace('Leave times out', 'Leave --times out'), code: 2 };
