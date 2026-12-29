@@ -3,7 +3,7 @@ import { lifecycleFor } from '../device/platform.js';
 import { appIdsOf } from '../device/devMenu.js';
 import { fatalJsError, hintedCall, unansweredCall } from '../cases/hostCrash.js';
 import { nativeModuleOwner } from '../cases/nativeSpecs.js';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { execFileSync, type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -462,10 +462,30 @@ export const jobsThatFit = (casesPerTarget: number[], most: number): number => {
   return jobs;
 };
 
+/** The environment variables the source reads beside `__DEV__` to show the same thing in a release bundle (`__DEV__ || process.env.QA_BUILD === '1'`). */
+export const devGates = (root: string): string[] => {
+  try {
+    const out = execFileSync(
+      'git',
+      ['grep', '-h', '-I', '-E', '__DEV__.*process\\.env|process\\.env.*__DEV__', '--', '*.ts', '*.tsx', '*.js', '*.jsx', ':!**/__tests__/**'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+    const beside =
+      /__DEV__\s*\|\|\s*!*process\.env\.(\w+)(?:\s*={2,3}\s*['"]([^'"]*)['"])?|process\.env\.(\w+)(?:\s*={2,3}\s*['"]([^'"]*)['"])?\s*\|\|\s*__DEV__/g;
+    return [...new Set([...out.matchAll(beside)].map((m) => `${m[1] ?? m[3]}=${m[2] ?? m[4] ?? '1'}`))];
+  } catch {
+    return [];
+  }
+};
+
 /** What a run on FastSim is planned with, said before it: over MCP a run's own notes come back only with its result. */
-export const fastsimFacts = (cores: number): string[] => [
+export const fastsimFacts = (cores: number, gates: string[] = []): string[] => [
   `FastSim runs about one host per core at its best: on these ${cores} cores, \`jobs\` up to ${mostHosts(cores, false)} on one target, ${jobsThatFit([cores, cores], cores)} on two at once`,
-  'FastSim runs the release bundle (`__DEV__` is false): what the app shows only in development needs the variable that also turns it on, in `build.env` of lynkeus.config.json',
+  `FastSim runs the release bundle (\`__DEV__\` is false): what the app shows only in development needs the variable that also turns it on, in \`build.env\` of lynkeus.config.json${gates.length ? `. This app's source reads ${gates.slice(0, 4).join(', ')} beside \`__DEV__\`` : ''}`,
 ];
 
 /** The share of the machine's CPU that sat idle over the next 300 ms. */

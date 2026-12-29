@@ -488,12 +488,33 @@ test('a case naming another key whose text differs from the changed one only in 
     app,
     reading({ ...screens, 'src/strings.ts': strings('Account overview') }, { 'src/strings.ts': strings('Account summary') }),
   );
-  assert.deepEqual(narrowed.texts.find((t) => t.text === 'Account summary')?.caseTwins, ['Account Summary']);
+  assert.deepEqual(narrowed.texts.find((t) => t.text === 'Account summary')?.otherTexts, ['Account Summary']);
   const home = kase('home', [{ verb: 'app.see', value: 'Account Summary' }]);
   const card = kase('card', [{ verb: 'app.see', value: 'Account summary' }]);
   const impact = withTextCases(impactOf([], coverageOf([home, card], ['Card', 'Home'])), [home, card], narrowed.texts);
   assert.deepEqual(
     impact.cases.map((c) => c.id),
     ['card'],
+  );
+});
+
+test("a case naming another key's longer text, which holds the changed one, is not counted for it", async () => {
+  const strings = (title: string) =>
+    `export const strings = {\n  pay: { title: '${title}' },\n  loan: { sent: 'Payment sent. The loan is updated soon.' },\n};\n`;
+  const app = graph(
+    { 'src/strings.ts': [], 'src/Pay.tsx': ['src/strings.ts'], 'src/Loan.tsx': ['src/strings.ts'] },
+    { Pay: 'src/Pay.tsx', Loan: 'src/Loan.tsx' },
+  );
+  const screens = { 'src/Pay.tsx': '<Text>{strings.pay.title}</Text>', 'src/Loan.tsx': '<Text>{strings.loan.sent}</Text>' };
+  const narrowed = await narrowStringTables(
+    ['src/strings.ts'],
+    app,
+    reading({ ...screens, 'src/strings.ts': strings('Payment sent') }, { 'src/strings.ts': strings('Money sent') }),
+  );
+  const pay = kase('pay', [{ verb: 'app.see', value: 'Money sent' }]);
+  const loan = kase('loan', [{ verb: 'app.see', value: 'Payment sent. The loan is updated soon.' }]);
+  assert.deepEqual(
+    casesNamingText([pay, loan], narrowed.texts).map((c) => c.case.id),
+    ['pay'],
   );
 });

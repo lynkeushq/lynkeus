@@ -243,3 +243,11 @@ test('an empty reference one level down says where the part is, and how to pass 
     /param\.as has no user_id \(its user has one: pass the macro that part, `as: <alias>\.user`\)/,
   );
 });
+
+test('a YAML error gives the line of the file and says when a text needs quotes', () => {
+  assert.throws(
+    () => parseCase('---\nid: a\ndescription: Deposit: the first one\n---\nsteps:\n  - app.wait: Home\n', 'a.md'),
+    /^Error: a\.md: Nested mappings are not allowed in compact mappings at line 3, column 14:[\s\S]*\na text with ": " in it needs quotes/,
+  );
+  assert.throws(() => parseCase('---\nid: a\n---\nsteps:\n  - app.see: { text: "x"\n', 'a.md'), / at line [56], column/);
+});

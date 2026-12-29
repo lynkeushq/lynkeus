@@ -597,10 +597,11 @@ export const explain = (e: Evidence): Finding[] => {
       message: `the backend answered ${five.status} on ${five.method} ${pathOf(five.url)}${saidOf(five) ? ` and said: ${JSON.stringify(saidOf(five))}` : ''}: a server error, not the app. Reproduce it with curl before touching the case.`,
     });
 
-  if (status(429).length)
+  const limited = status(429)[0];
+  if (limited)
     out.push({
       rule: 'rate-limited',
-      message: 'a request answered 429: the backend is rate limiting this client. Space the runs out or raise the limit locally.',
+      message: `${limited.method} ${pathOf(limited.url)} answered 429${saidOf(limited) ? ` and said: ${JSON.stringify(saidOf(limited))}` : ''}: the backend is rate limiting it. If a fixture of the case just asked for the same thing (a code already sent to that phone), leave one of the two out; else space the runs out or raise the limit locally.`,
     });
 
   const stall = e.trace

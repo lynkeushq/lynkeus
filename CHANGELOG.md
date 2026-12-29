@@ -38,6 +38,10 @@
 - `case run --left` (`left: true` over MCP) runs only the cases the last stopped run did not reach, on the targets it left them out of.
 - Runs at the same time on one machine share its cores: a case on a host of its own waits for a place, one per core over all of them. Seven agents each running their own cases used to start some 30 hosts on 10 cores, and fixtures and waits timed out.
 - A fixture the server refuses says what it was asked with, marking the params `cases.refs` added.
+- `case impact` no longer picks a case that checks another key's longer text which holds the changed one.
+- `status` names the variables the app's source reads beside `__DEV__`, which a FastSim bundle needs in `build.env`.
+- `why` names the request a backend answered 429 and what it said.
+- A YAML error in a case gives the line of the file, and says when a text needs quotes.
 - The map also follows `popTo`, `jumpTo`, `dismissTo` and the ways an app adds to its navigation object (`navigation.resetTo('Home')`): the screens they open were listed with no way in.
 - `case run --brief` says why a passed case may have passed on the wrong thing, not only which.
 - The note that a write's answer may have undone a mocked read also covers a route written as `^/path$`.

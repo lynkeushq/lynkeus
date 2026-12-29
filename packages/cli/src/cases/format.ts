@@ -163,15 +163,23 @@ export const parseCase = (text: string, file: string): Case => {
         : `${file}: no frontmatter (a case starts with --- and its id)`,
     );
   // YAML's own error names a line and column but no file, and one bad case stops the suite that reads them all.
-  const yaml = (text: string): Record<string, unknown> => {
+  // Its line counts from the part it read, so the lines above that part are added; `above` is how many.
+  const yaml = (text: string, above: number): Record<string, unknown> => {
     try {
       return (parse(text) ?? {}) as Record<string, unknown>;
     } catch (error) {
-      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+      const said = (error instanceof Error ? error.message : String(error)).replace(
+        / at line (\d+), column/,
+        (_, n) => ` at line ${Number(n) + above}, column`,
+      );
+      const quote = said.startsWith('Nested mappings are not allowed')
+        ? '\na text with ": " in it needs quotes (title: "Deposit: the first one") or a block (description: |)'
+        : '';
+      throw new Error(`${file}: ${said.trimEnd()}${quote}`);
     }
   };
-  const meta = yaml(match[1]!);
-  const body = yaml(match[2]!);
+  const meta = yaml(match[1]!, 1);
+  const body = yaml(match[2]!, match[1]!.split('\n').length + 2);
   const id = typeof meta.id === 'string' ? meta.id : file.replace(/^.*\//, '').replace(/\.md$/, '');
   return {
     file,
