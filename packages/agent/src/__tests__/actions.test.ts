@@ -236,16 +236,16 @@ describe('waiting for an enabled control', () => {
 
   it('a gone wait for a route ends once that route is no longer the focused one, and runs out while it still is', async () => {
     const { backend } = fakeBackend([]);
-    let path = ['Cash.Tabs', 'Error.Main'];
+    let path = ['App.Tabs', 'Error.Main'];
     const navigation = { ...noNavigation, currentRoute: () => ({ name: path.at(-1)! }), path: () => path };
     const handlers = createHandlers(navigation, backend);
     setTimeout(() => {
-      path = ['Cash.Tabs', 'Home.Main'];
+      path = ['App.Tabs', 'Home.Main'];
     }, 50);
     await expect(dispatch(handlers, 'waitFor', { route: 'Error.Main', gone: true, timeoutMs: 1000 })).resolves.toMatchObject({ route: 'Home.Main' });
     await expect(dispatch(handlers, 'waitFor', { route: 'Home.Main', gone: true, timeoutMs: 100 })).rejects.toThrow(/Home\.Main +to disappear/);
     // A navigator the focused screen sits in is still there.
-    await expect(dispatch(handlers, 'waitFor', { route: 'Cash.Tabs', gone: true, timeoutMs: 100 })).rejects.toThrow(/to disappear/);
+    await expect(dispatch(handlers, 'waitFor', { route: 'App.Tabs', gone: true, timeoutMs: 100 })).rejects.toThrow(/to disappear/);
   });
 
   it('a gone wait still sees an inert control as there', async () => {

@@ -557,7 +557,7 @@ test('a text no file of the app holds is said first, with the texts in its place
       el({ testId: 'activity-2-item', text: 'Cash depositCompletado+$300' }, 6),
       el({ kind: 'text', text: 'Completado', hidden: 'a11y' }, 7),
     ],
-    'Home.ActivityList',
+    'Home.History',
   );
   const found = explain({
     screen: s,
