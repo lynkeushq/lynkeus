@@ -192,6 +192,8 @@ const telling = (all: Set<string>): Set<string> => {
   return kept.size ? kept : all;
 };
 
+const SLOW_ANSWER_MS = 5000;
+
 const nearestControls = (sought: string, els: Element[]): { near: boolean; renamed: boolean; named: string[] } => {
   const want = fold(sought);
   const wanted = telling(words(want));
@@ -874,6 +876,17 @@ export const explain = (e: Evidence): Finding[] => {
       message: `${e.inFlight} request(s) still in flight when the command gave up${named.length ? ` (${named.join(', ')})` : ''}: the screen had not finished loading. A longer timeout, or wait for the request it needs.`,
     });
   }
+
+  // Many answers late at once are a busy backend, which a short timeout reads as a screen that never came.
+  const slow = done.filter((r) => !r.mocked && !!r.status && (r.ms ?? 0) >= SLOW_ANSWER_MS).sort((x, y) => y.ms! - x.ms!);
+  if (missing && slow.length >= 3)
+    out.push({
+      rule: 'slow-backend',
+      message: `the backend was slow: ${slow.length} requests took ${SLOW_ANSWER_MS / 1000} s or more (${slow
+        .slice(0, 2)
+        .map((r) => `${r.method} ${pathOf(r.url)} ${(r.ms! / 1000).toFixed(1)} s`)
+        .join(', ')}): the wait may have ended before the data came. Run it again with fewer jobs, or when the machine is less busy, before changing the case`,
+    });
 
   if (done.length === 0 && e.inFlight === 0 && e.target?.route && !e.fetchedBefore)
     out.push({

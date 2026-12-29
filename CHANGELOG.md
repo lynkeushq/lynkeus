@@ -248,6 +248,7 @@
 - `case run` lists every case file whose YAML cannot be read, with the other problems found before starting a host, instead of stopping at the first. An error in the frontmatter names its file.
 - `case impact` says when no case names the testID of the element a changed text stands on: the cases it lists for the text may check another element that says the same.
 - A failure on a testID cut short (`#row-` for `#row-42`) names the ones on screen that begin with it.
+- A step the fixtures command never answered is no longer explained with the app's requests and native modules, and `why` names a slow backend when three or more requests took 5 s or more before the wait ended.
 - `why` always gives in full what the failing step looked for: a second failure with the same words, in the same session, got `said earlier in this session, left out` in its place.
 - A missing text names the source line that changed it when the change is already committed: the source is compared with the commit the case last passed on, and not only with uncommitted changes.
 - `why`, and the reasons of a case that failed, name a write answered 2xx whose body says it failed (`"status": "canceled"`): the error the app then shows read as a bug of the app.

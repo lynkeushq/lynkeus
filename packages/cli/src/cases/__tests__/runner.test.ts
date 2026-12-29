@@ -5212,3 +5212,17 @@ test("a failure after a press names a share library's native call the host saw t
     /the app called RNShare\.open\(\) during this case, most likely at the press at step 1, app\.press #refresh: a system share sheet on a device, which this host does not draw/,
   );
 });
+
+test('a fixture the command never answered is not explained by the app', async () => {
+  const { base } = fakeApp();
+  const silent = {
+    ...fixtures,
+    call: async () => {
+      throw new Error('create_user: the fixtures command did not answer within 120000 ms (cases.fixtures.timeoutMs)');
+    },
+  } as unknown as typeof fixtures;
+  const c = parseCase('---\nid: down\n---\nsetup:\n  - create_user: { as: u }\nsteps:\n  - app.see: Hello\n', 'down.md');
+  const report = await runCase(c, { base, config, fixtures: silent });
+  assert.equal(report.result, 'failed');
+  assert.match(report.evidence?.why ?? '', /^ {2}• the step failed outside the app: the fixtures command gave no answer[^\n]*$/);
+});

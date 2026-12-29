@@ -770,3 +770,11 @@ test('a testID cut short names the ones on screen that begin with it', () => {
     /^#row- is not on screen: a testID is matched whole, not by how it begins; #row-42, #row-43 are there\. Name one of them, or match part of it: \{ testId: row-, contains: true \}$/m,
   );
 });
+
+test('a backend that answered many requests late is named, and one late answer is not', () => {
+  const late = [6000, 9000, 17400].map((ms, i) => ({ ...req(200, `http://localhost:1/${'abc'[i]}`), ms }));
+  const of = (requests: RequestRecord[]) =>
+    explain({ screen: screen([el({ testId: 'x' }, 0)], 'Home'), requests, inFlight: 0, target: { testId: 'card' } }).find((f) => f.rule === 'slow-backend');
+  assert.match(of(late)?.message ?? '', /^the backend was slow: 3 requests took 5 s or more \(GET \/c 17\.4 s, GET \/b 9\.0 s\)/);
+  assert.equal(of(late.slice(1)), undefined);
+});
