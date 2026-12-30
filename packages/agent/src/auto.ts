@@ -92,8 +92,6 @@ const lazyAdapter = () => {
   return api;
 };
 
-const isControl = (kind: string) => kind === 'button' || kind === 'input' || kind === 'switch';
-
 export type AutoOptions = Omit<LynkeusProps, 'navigation'> & {
   /** How often to look for the navigation container until it is found. Default 250 ms, for 20 s. */
   discoverEveryMs?: number;
@@ -134,17 +132,29 @@ export const auto = (options: AutoOptions = {}): void => {
       this.timer = null;
     }
 
+    // Where the finger came down, and the farthest it went from there: a drag that scrolled is not a press.
+    private down: { x: number; y: number; far: number } | undefined;
+
+    private onTouchStart = (e: { nativeEvent: { pageX: number; pageY: number } }) => {
+      this.down = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, far: 0 };
+    };
+
+    private onTouchMove = (e: { nativeEvent: { pageX: number; pageY: number } }) => {
+      if (this.down) this.down.far = Math.max(this.down.far, Math.hypot(e.nativeEvent.pageX - this.down.x, e.nativeEvent.pageY - this.down.y));
+    };
+
     // A person's touches go into the trace, resolved to the control under the finger, so
     // `lynkeus record` can turn a session into steps. Touch events bubble here from every descendant.
     private onTouchEnd = (e: { nativeEvent: { pageX: number; pageY: number } }) => {
       try {
         const { pageX: x, pageY: y } = e.nativeEvent;
-        const { snapshotElements } = require('./tree') as typeof import('./tree');
-        const hit = snapshotElements()
-          .elements.filter(
-            ({ kind, frame }) => isControl(kind) && frame.w > 0 && x >= frame.x && x <= frame.x + frame.w && y >= frame.y && y <= frame.y + frame.h,
-          )
-          .sort((a, b) => a.frame.w * a.frame.h - b.frame.w * b.frame.h)[0];
+        const down = this.down;
+        this.down = undefined;
+        const moved = down ? Math.round(Math.max(down.far, Math.hypot(x - down.x, y - down.y))) : undefined;
+        const { snapshotElements, controlAt } = require('./tree') as typeof import('./tree');
+        const { touch } = require('./native') as typeof import('./native');
+        // What the touch reached, as the native side hit-tests it: the sheet over a screen, not the screen under it.
+        const hit = controlAt(snapshotElements().elements, { x, y }, touch.hitTest([{ x, y }])?.[0]);
         record({
           kind: 'touch',
           x: Math.round(x),
@@ -152,6 +162,7 @@ export const auto = (options: AutoOptions = {}): void => {
           testId: hit?.testId,
           text: hit?.text ?? hit?.accessibilityLabel,
           route: navigation.currentRoute()?.name,
+          ...(moved !== undefined ? { moved } : {}),
         });
       } catch {
         // A touch the trace cannot resolve is not worth breaking the app for.
@@ -165,7 +176,7 @@ export const auto = (options: AutoOptions = {}): void => {
     render() {
       return createElement(
         View,
-        { style: { flex: 1 }, onTouchEnd: this.onTouchEnd },
+        { style: { flex: 1 }, onTouchStart: this.onTouchStart, onTouchMove: this.onTouchMove, onTouchEnd: this.onTouchEnd },
         createElement(Profiler, { id: 'app', onRender: this.onRender }, this.props.children),
         createElement(Lynkeus, { ...agentProps, navigation, enabled }),
       );

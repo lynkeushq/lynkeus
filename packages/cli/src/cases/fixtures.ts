@@ -11,6 +11,8 @@
  * A step of a case also says which (`"case": "<case id>"`): one connection
  * serves case after case, and a server that derives values from what it was
  * asked before can start each case afresh, as a connection opened per case would.
+ * Every request also carries `"request": "lk-<n>"`: a server that repeats it in its answer lets lynkeus tell an answer
+ * to another request apart. Without it answers are paired by order, so a connection that let one go by is not used again.
  *
  * Before the first case lynkeus asks what the server can do —
  *
@@ -34,7 +36,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 
-import type { FixtureCommand } from 'lynkeus-protocol';
+import type { FixtureCatalogEntry, FixtureCommand } from 'lynkeus-protocol';
 
 export type FixturesConfig = { command: string; cwd?: string; env?: Record<string, string>; timeoutMs?: number };
 
@@ -46,19 +48,46 @@ export const DESCRIBE = 'lynkeus.describe';
 /** What the server answers: the names, with each command's description where it gave one. */
 export type Description = { commands: string[]; details: FixtureCommand[]; down?: string; protocol?: number };
 
-/** A description as the server sent it, names and descriptions mixed, made one shape; anything else is no description. */
+/** A command as a catalog or `commands` wrote it, params as one-line descriptions made `FixtureParam`s; undefined if it is no command. */
+const commandOf = (c: unknown): FixtureCommand | undefined => {
+  if (typeof c === 'string') return c ? { name: c } : undefined;
+  if (!c || typeof c !== 'object') return undefined;
+  const entry = c as FixtureCatalogEntry;
+  if (typeof entry.name !== 'string' || !entry.name) return undefined;
+  const params = entry.params && typeof entry.params === 'object' ? entry.params : undefined;
+  const produces = Array.isArray(entry.produces) ? entry.produces.filter((p): p is string => typeof p === 'string' && !!p) : undefined;
+  return {
+    ...entry,
+    ...(params
+      ? { params: Object.fromEntries(Object.entries(params).map(([k, p]) => [k, typeof p === 'string' ? { summary: p } : (p ?? {})])) }
+      : { params: undefined }),
+    ...(produces ? { produces } : { produces: undefined }),
+  };
+};
+
+/**
+ * A description as the server sent it made one shape: `commands` (names, descriptions or both), each described by its
+ * `catalog` entry when there is one, and catalog entries `commands` did not name added. Anything else is no description.
+ */
 export const readDescription = (answer: Record<string, unknown> | undefined): Description | undefined => {
   const list = answer?.commands;
   if (!Array.isArray(list)) return undefined;
   const details: FixtureCommand[] = [];
   for (const c of list) {
-    if (typeof c === 'string' && c) details.push({ name: c });
-    else if (c && typeof c === 'object' && typeof (c as FixtureCommand).name === 'string' && (c as FixtureCommand).name) details.push(c as FixtureCommand);
-    else return undefined;
+    const command = commandOf(c);
+    if (!command) return undefined;
+    details.push(command);
   }
+  const catalog = Array.isArray(answer?.catalog) ? answer.catalog.map(commandOf).filter((c): c is FixtureCommand => !!c) : [];
+  for (const entry of catalog) {
+    const at = details.findIndex((d) => d.name === entry.name);
+    if (at === -1) details.push(entry);
+    else details[at] = { ...details[at], ...entry };
+  }
+  const clean = details.map((d) => Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) as FixtureCommand);
   const down = typeof answer?.down === 'string' && answer.down ? answer.down : undefined;
   const protocol = typeof answer?.protocol === 'number' ? answer.protocol : undefined;
-  return { commands: details.map((d) => d.name), details, ...(down ? { down } : {}), ...(protocol !== undefined ? { protocol } : {}) };
+  return { commands: clean.map((d) => d.name), details: clean, ...(down ? { down } : {}), ...(protocol !== undefined ? { protocol } : {}) };
 };
 
 /** lynkeus's second own command: this connection works ahead of the cases. */
@@ -83,11 +112,35 @@ export const lastDescription = (root: string, command: string): { at: number; de
   }
 };
 
+const REQUEST = 'lk-';
+
+/** Whether a line repeats the `request` of another request than this one; one that repeats none is taken by its order. */
+const isForAnother = (line: string, request: string): boolean => {
+  if (!line.includes(REQUEST)) return false;
+  try {
+    const said = (JSON.parse(line) as Answer).request;
+    return typeof said === 'string' && said.startsWith(REQUEST) && said !== request;
+  } catch {
+    return false;
+  }
+};
+
+/** A fixture that failed without saying why. */
+class Blank extends Error {}
+
+/** What the server was sent, for its refusal: a param Lynkeus filled in (the latest user) is not in the step to be read. */
+const askedWith = (params: Record<string, unknown>, implied: string[]): string => {
+  const said = Object.entries(params).map(([k, v]) => `${k} ${JSON.stringify(v)}${implied.includes(k) ? ' (the latest, added by cases.refs)' : ''}`);
+  const text = said.join(', ');
+  return said.length ? ` (asked with ${text.length > 300 ? `${text.slice(0, 299)}…` : text})` : '';
+};
 export class Fixtures {
   #config: FixturesConfig;
   #root: string;
   #child: ChildProcessWithoutNullStreams | null = null;
-  #lines: string[] = [];
+  #asked = 0;
+  // One request at a time: answers carry no name of their own unless the server repeats `request`.
+  #last: Promise<unknown> = Promise.resolve();
   #waiting: ((line: string | null) => void) | null = null;
   #stderr = '';
   // Ends in a row without one answer. A command that cannot start (a wrong path, a backend that is not
@@ -116,16 +169,14 @@ export class Fixtures {
     });
     const reader = readline.createInterface({ input: child.stdout });
     reader.on('line', (line) => {
-      if (!line.trim().startsWith('{')) return;
+      if (this.#child !== child || !line.trim().startsWith('{')) return;
       this.#silentEnds = 0;
-      if (this.#waiting) {
-        const resolve = this.#waiting;
-        this.#waiting = null;
-        resolve(line);
-      } else this.#lines.push(line);
+      // A line nobody waits for answers no request: kept, it would be taken for the answer to the next one.
+      this.#waiting?.(line);
     });
     child.on('close', () => {
-      if (this.#child === child) this.#silentEnds += 1;
+      if (this.#child !== child) return;
+      this.#silentEnds += 1;
       this.#child = null;
       this.#waiting?.(null);
       this.#waiting = null;
@@ -134,21 +185,59 @@ export class Fixtures {
     return child;
   }
 
-  async call(command: string, params: Record<string, unknown>, caseId?: string): Promise<Answer> {
+  /**
+   * `implied`: the params Lynkeus added that the step did not name (the latest user, by `cases.refs`). An answer that
+   * failed without saying why (`"ok": false` with no error, or one that ends before its reason, as `no output from
+   * create_user: `) is the server's, not a lost connection: under load a command can die before it prints. Asked once
+   * more, and `retried` hears how that went.
+   */
+  async call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = [], retried?: (note: string) => void): Promise<Answer> {
+    try {
+      return await this.#call(command, params, caseId, implied);
+    } catch (error) {
+      if (!(error instanceof Blank) || !retried) throw error;
+      const again = await this.#call(command, params, caseId, implied).catch((second: unknown) => second as Error);
+      const said = `${command} failed without a reason the first time (${error.message}): the fixtures server answered, so it was neither slow nor gone, and its command most likely died before it printed (a machine under load); it was asked once more`;
+      if (again instanceof Error) {
+        retried(`${said}, and failed again`);
+        throw again;
+      }
+      retried(`${said}, and answered`);
+      return again;
+    }
+  }
+
+  #call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
+    const answer = this.#last.then(() => this.#ask(command, params, caseId, implied));
+    this.#last = answer.catch(() => undefined);
+    return answer;
+  }
+
+  async #ask(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
     if (this.#broken) throw new Error(`${command}: ${this.#broken}`);
     const child = this.#start();
-    child.stdin.write(`${JSON.stringify({ command, params, env: envOf(params), ...(caseId ? { case: caseId } : {}) })}\n`);
+    this.#asked += 1;
+    const request = `${REQUEST}${this.#asked}`;
+    child.stdin.write(
+      `${JSON.stringify({ command, params, env: envOf(params), request, ...(caseId ? { case: caseId } : {}), ...(implied.length ? { implied } : {}) })}\n`,
+    );
     const timeoutMs = this.#config.timeoutMs ?? 120_000;
     const line = await new Promise<string | null>((resolve, reject) => {
-      const ready = this.#lines.shift();
-      if (ready !== undefined) return resolve(ready);
       const timer = setTimeout(() => {
         this.#waiting = null;
-        reject(new Error(`${command}: the fixtures command did not answer within ${timeoutMs} ms`));
+        // The late answer would reach the next request as its own, and so would every one after it.
+        this.close();
+        reject(
+          new Error(
+            `${command}: the fixtures command did not answer within ${timeoutMs} ms (cases.fixtures.timeoutMs); the next fixture asks on a new connection, so a late answer is never taken for another step's`,
+          ),
+        );
       }, timeoutMs);
-      this.#waiting = (answer) => {
+      this.#waiting = (said) => {
+        if (said !== null && isForAnother(said, request)) return;
+        this.#waiting = null;
         clearTimeout(timer);
-        resolve(answer);
+        resolve(said);
       };
     });
     if (line === null) {
@@ -157,7 +246,11 @@ export class Fixtures {
       throw new Error(`${command}: ${ended}`);
     }
     const answer = JSON.parse(line) as Answer;
-    if (answer.ok === false) throw new Error(`${command}: ${String(answer.error ?? answer.message ?? 'ok=false')}`);
+    if (answer.ok === false) {
+      const why = String(answer.error ?? answer.message ?? '').trim();
+      if (!why || why.endsWith(':')) throw new Blank(`${command}: ${why || 'ok=false, with no error'}`);
+      throw new Error(`${command}: ${why}${askedWith(params, implied)}`);
+    }
     return answer;
   }
 
@@ -183,6 +276,7 @@ export class Fixtures {
     const child = this.#child;
     this.#child = null;
     if (!child) return;
+    this.#waiting?.(null);
     child.stdin.end();
     try {
       if (child.pid) process.kill(-child.pid, 'SIGTERM');

@@ -2,7 +2,8 @@ import path from 'node:path';
 
 import type { Element } from 'lynkeus-protocol';
 
-import type { Device } from '../device/driver.js';
+import { type Device, startAppAgain } from '../device/driver.js';
+import { onPhone } from '../runtime.js';
 import { writeJson } from '../files.js';
 import { drainEvents, type RunEvent, writeEvents } from '../knowledge/events.js';
 import { runDir, stepFile } from './artifacts.js';
@@ -145,6 +146,11 @@ const execute = async (step: FlowStep, flow: Flow, device: Device, vars: Record<
     if (step.launch.clean && hello) await device.command('reset').catch(() => undefined);
     // A headless host has no process to relaunch; the reset was the fresh start.
     if (hello?.app?.runtime === 'headless') return;
+    // A FastSim host runs one app and starts it again itself: an app id names nothing there, and none may be known.
+    if (hello && !onPhone({ hello })) {
+      if (step.launch.fresh ?? true) await startAppAgain(device, undefined);
+      return;
+    }
     const appId = step.launch.appId ?? flow.appId ?? device.appId;
     if (!appId) throw new Error('launch needs an appId (step, flow, or --app)');
     await device.launchApp(appId, { fresh: step.launch.fresh ?? true });

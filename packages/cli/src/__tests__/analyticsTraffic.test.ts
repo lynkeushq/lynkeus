@@ -51,3 +51,16 @@ test('known analytics services are read from what the app sent them', () => {
   );
   assert.deepEqual(events[0]?.props, { method: 'google' });
 });
+
+test('a self-hosted or proxied service is known by the body it sends, its keys redacted', () => {
+  const post = (url: string, body: unknown) => ({ id: 1, method: 'POST', url, startedAt: 0, status: 200, request: { body: JSON.stringify(body) } });
+  const events = trafficEvents([
+    post('https://a.example.com/batch/', { api_key: '…', batch: [{ event: 'order_viewed', distinct_id: 'u', properties: { order: 'A-1' } }] }),
+    post('https://data.example.com/v1/b', { writeKey: '…', batch: [{ type: 'track', event: 'Checkout' }] }),
+    post('https://api.example.com/orders', { items: [{ event: 'concert' }] }),
+  ]);
+  assert.deepEqual(events, [
+    { provider: 'posthog', name: 'order_viewed', props: { order: 'A-1' } },
+    { provider: 'segment', name: 'Checkout' },
+  ]);
+});

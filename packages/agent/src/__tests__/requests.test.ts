@@ -1,6 +1,20 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { redactUrl } from '../requests';
+import type { RequestRecord } from '../protocol';
+import { dropOne, redactUrl } from '../requests';
+
+describe('dropOne', () => {
+  const log = (...methods: string[]): RequestRecord[] => methods.map((method, id) => ({ id, method, url: '/x', startedAt: 0 }));
+
+  it('drops the oldest read, and a write only when there is nothing else', () => {
+    const mixed = log('POST', 'GET', 'PUT', 'GET');
+    dropOne(mixed);
+    expect(mixed.map((r) => r.id)).toEqual([0, 2, 3]);
+    const writes = log('POST', 'PUT');
+    dropOne(writes);
+    expect(writes.map((r) => r.id)).toEqual([1]);
+  });
+});
 
 describe('redactUrl', () => {
   it('keeps the shape of a query string but hides secrets', () => {
@@ -13,6 +27,12 @@ describe('redactUrl', () => {
     );
     expect(redactUrl('https://api/x?token%3Dencoded-secret')).not.toContain('encoded-secret');
     expect(redactUrl('/x?token%3Drelative-secret')).toBe('/x?token=…');
+  });
+  it('keeps the URL as the app wrote it: no slash added, no query written twice, no empty query', () => {
+    expect(redactUrl('https://api.example.test/v1/eligibility?eligible=true')).toBe('https://api.example.test/v1/eligibility?eligible=true');
+    expect(redactUrl('https://api.example.test/v1/eligibility')).toBe('https://api.example.test/v1/eligibility');
+    expect(redactUrl('https://api.example.test/v1/eligibility?')).toBe('https://api.example.test/v1/eligibility');
+    expect(redactUrl('https://api.example.test/v1/list?page=2&&sort=asc')).toBe('https://api.example.test/v1/list?page=2&sort=asc');
   });
   it('redacts JWTs in ordinary query parameters, paths and fragments', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJxYS11cmwtc2VjcmV0In0.c2VjcmV0';
@@ -238,27 +258,27 @@ describe('a mocked answer', () => {
         const { traceSince } = require('../trace') as typeof import('../trace');
         const { host } = require('../registry') as typeof import('../registry');
         trackRequests();
-        await host.get('netmock')!({ method: 'GET', path: '/v3/limit', status: 500, times: 1 });
+        await host.get('netmock')!({ method: 'GET', path: '/v1/limit', status: 500, times: 1 });
 
         const ours = new FakeXhr();
-        ours.open('GET', 'http://localhost:3000/api/mobile/v3/limit');
+        ours.open('GET', 'http://localhost:3000/api/v1/limit');
         ours.send();
         // A layer below the app (the headless fence, a host's netmock) says so on the answer.
         const below = new FakeXhr();
-        below.open('GET', 'http://localhost:3000/api/mobile/v3/other');
+        below.open('GET', 'http://localhost:3000/api/v1/other');
         below.send();
         below.__didReceiveResponse(1, 500, { 'X-Lynkeus-Mocked': '1' });
         below.__didCompleteResponse(1, '');
         const server = new FakeXhr();
-        server.open('GET', 'http://localhost:3000/api/mobile/v3/real');
+        server.open('GET', 'http://localhost:3000/api/v1/real');
         server.send();
         server.__didReceiveResponse(2, 500);
         server.__didCompleteResponse(2, '');
         await new Promise((resolve) => setTimeout(resolve, 10));
 
-        const byPath = Object.fromEntries(recentRequests().map((r) => [r.url.split('/v3/')[1], [r.status, r.mocked ?? false]]));
+        const byPath = Object.fromEntries(recentRequests().map((r) => [r.url.split('/v1/')[1], [r.status, r.mocked ?? false]]));
         expect(byPath).toEqual({ limit: [500, true], other: [500, true], real: [500, false] });
-        const traced = Object.fromEntries(traceSince().flatMap((e) => (e.kind === 'request' ? [[e.url.split('/v3/')[1], e.mocked ?? false]] : [])));
+        const traced = Object.fromEntries(traceSince().flatMap((e) => (e.kind === 'request' ? [[e.url.split('/v1/')[1], e.mocked ?? false]] : [])));
         expect(traced).toEqual({ limit: true, other: true, real: false });
       });
     } finally {

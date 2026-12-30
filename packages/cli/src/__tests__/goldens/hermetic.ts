@@ -11,13 +11,16 @@ import path from 'node:path';
 
 const DROPPED = /^(LYNKEUS_|EXPO_|GITHUB_|RUNNER_|XDG_)|^(CI|NO_COLOR|FORCE_COLOR|TZ|LANG|LANGUAGE)$|^LC_/;
 
+const KEPT = new Set(['LYNKEUS_LOCK_DIR', 'LYNKEUS_PICK_PORTS_FROM']);
+
 let home: string | undefined;
 
 /** Makes this process (and what it spawns) a fresh machine; idempotent. Returns the temporary home. */
 export const hermetic = (): string => {
   if (home) return home;
   home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-goldens-home-')));
-  for (const key of Object.keys(process.env)) if (DROPPED.test(key)) delete process.env[key];
+  // What keeps a test run apart from real runs on the machine (isolate.ts) stays.
+  for (const key of Object.keys(process.env)) if (DROPPED.test(key) && !KEPT.has(key)) delete process.env[key];
   Object.assign(process.env, {
     HOME: home,
     USERPROFILE: home,

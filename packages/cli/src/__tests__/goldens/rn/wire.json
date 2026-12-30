@@ -1,6 +1,8 @@
 {
   "compare-run-frames": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
+      "screen",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -15,9 +17,10 @@
       "screen",
       "screen",
       "screen",
-      "idle {\"quietMs\":700,\"timeoutMs\":2800}",
+      "idle {\"quietMs\":700,\"timeoutMs\":2800,\"after\":1}",
       "screenshot {\"path\":\"<evidence>/01-app-press-increment.png\",\"inline\":true,\"sign\":true}",
       "screenshot {\"path\":\"<evidence>/01-app-press-increment.png.again.png\",\"inline\":true,\"sign\":true}",
+      "screen",
       "screen",
       "trace {}",
       "requests {}",
@@ -30,7 +33,7 @@
       "press {\"testId\":\"send\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "screen",
-      "idle {\"quietMs\":700,\"timeoutMs\":2800}",
+      "idle {\"quietMs\":700,\"timeoutMs\":2800,\"after\":2}",
       "screenshot {\"path\":\"<evidence>/04-app-press-send.png\",\"inline\":true,\"sign\":true}",
       "screenshot {\"path\":\"<evidence>/04-app-press-send.png.again.png\",\"inline\":true,\"sign\":true}",
       "screen",
@@ -48,26 +51,47 @@
         {
           "step": "app.press #increment",
           "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 56,
+            "action": 1,
+            "settle": 51
+          },
           "screenshot": "01-app-press-increment.png"
         },
         {
           "step": "app.see text: Count: 1",
           "status": "passed",
+          "phases": {
+            "look": 1
+          },
           "screenshot": "01-app-press-increment.png"
         },
         {
           "step": "app.see text: Welcome",
           "status": "passed",
+          "phases": {
+            "look": 1
+          },
           "screenshot": "01-app-press-increment.png"
         },
         {
           "step": "app.press #send",
           "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51
+          },
           "screenshot": "04-app-press-send.png"
         },
         {
           "step": "app.wait target: #resend, timeoutMs: 5000",
           "status": "passed",
+          "phases": {
+            "wait": 2001
+          },
           "screenshot": "05-app-wait-target-resend-timeoutms-5000.png"
         }
       ]
@@ -75,6 +99,7 @@
   },
   "counter-name-and-countdown": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -86,8 +111,6 @@
       "find {\"testId\":\"increment\"}",
       "screen",
       "find {\"testId\":\"increment\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"increment\"}",
       "press {\"testId\":\"increment\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "trace {}",
@@ -95,8 +118,6 @@
       "find {\"testId\":\"increment\"}",
       "find {\"testId\":\"increment\"}",
       "screen",
-      "find {\"testId\":\"increment\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"increment\"}",
       "press {\"testId\":\"increment\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -104,15 +125,13 @@
       "trace {}",
       "requests {}",
       "waitFor {\"target\":{\"testId\":\"name\"},\"timeoutMs\":5000}",
-      "idle {\"quietMs\":100,\"timeoutMs\":800}",
+      "find {\"testId\":\"name\"}",
       "type {\"text\":\"Ana\",\"target\":{\"testId\":\"name\"},\"paste\":false,\"clear\":false,\"submit\":false}",
       "trace {}",
       "requests {}",
       "find {\"testId\":\"send\"}",
       "find {\"testId\":\"send\"}",
       "screen",
-      "find {\"testId\":\"send\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"send\"}",
       "press {\"testId\":\"send\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -126,43 +145,85 @@
       "steps": [
         {
           "step": "app.call command: reset",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "action": 1
+          }
         },
         {
           "step": "app.see text: Count: 0",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.press #increment",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press #increment",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Count: 2",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.type target: #name, text: Ana",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 1,
+            "action": 2
+          }
         },
         {
           "step": "app.press #send",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Code sent to Ana",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.see text: Resend in 3",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.wait target: Resend now, timeoutMs: 6000",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 3001
+          }
         }
       ]
     }
@@ -192,17 +253,20 @@
   "events": {
     "messages": [
       "events",
+      "requests {}",
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "requests {}",
       "events",
       "screen",
       "events {\"clear\":true}",
+      "requests {}",
       "events",
       "screen",
       "trace {}",
       "requests {}",
       "waitFor {\"target\":{\"testId\":\"name\"},\"timeoutMs\":5000}",
-      "idle {\"quietMs\":100,\"timeoutMs\":800}",
+      "find {\"testId\":\"name\"}",
       "type {\"text\":\"Cy\",\"target\":{\"testId\":\"name\"},\"paste\":false,\"clear\":false,\"submit\":false}",
       "events",
       "screen",
@@ -212,14 +276,13 @@
       "find {\"testId\":\"send\"}",
       "screen",
       "find {\"testId\":\"send\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"send\"}",
       "press {\"testId\":\"send\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "events",
       "screen",
       "screen",
       "events",
+      "requests {\"since\":0}",
       "events",
       "screen"
     ],
@@ -229,19 +292,39 @@
       "steps": [
         {
           "step": "app.events clear",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "events": 2
+          }
         },
         {
           "step": "app.type target: #name, text: Cy",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 1,
+            "action": 2,
+            "events": 2
+          }
         },
         {
           "step": "app.press #send",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51,
+            "events": 2
+          }
         },
         {
           "step": "app.event name: code_sent, props: {\"to\":\"Cy\"}",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "events": 2
+          }
         }
       ],
       "events": [
@@ -258,14 +341,13 @@
   },
   "every-wait": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
       "find {\"testId\":\"open-list\"}",
       "find {\"testId\":\"open-list\"}",
       "screen",
-      "find {\"testId\":\"open-list\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"open-list\"}",
       "press {\"testId\":\"open-list\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -286,8 +368,6 @@
       "find {\"testId\":\"send\"}",
       "screen",
       "find {\"testId\":\"send\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"send\"}",
       "press {\"testId\":\"send\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "requests {\"since\":0}",
@@ -299,65 +379,115 @@
       "steps": [
         {
           "step": "app.press #open-list",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.wait List",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.back",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "action": 1
+          }
         },
         {
           "step": "app.wait route:Home",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait 250",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 250
+          }
         },
         {
           "step": "app.wait #increment",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait text: Count: 0",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait text: Home",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait what: \"Welcome\"",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait anyOf: [\"Goodbye\",{\"testId\":\"send\"},{\"text\":\"Welcome\",\"nth\":0}]",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait target: #later, enabled: true",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 101
+          }
         },
         {
           "step": "app.press #send",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.wait request: POST /api/code",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.wait request: POST /api/code/, status: 200",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         }
       ]
     }
   },
   "failure-evidence-and-continue": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -365,11 +495,8 @@
       "find {\"testId\":\"increment\"}",
       "screen",
       "find {\"testId\":\"increment\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"increment\"}",
       "press {\"testId\":\"increment\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
-      "screen",
       "screen",
       "screen",
       "screen",
@@ -392,12 +519,21 @@
       "steps": [
         {
           "step": "app.press #increment",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Count: 5, timeoutMs: 500",
           "status": "failed",
           "error": "not on screen: \"Count: 5\"",
+          "phases": {
+            "look": 605
+          },
           "looked": {
             "listing": "Home\ntext \"Welcome\"\ntext \"Count: 1\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
             "scrolls": [],
@@ -408,6 +544,9 @@
           "step": "app.wait target: #never, timeoutMs: 300",
           "status": "failed",
           "error": "waitFor timed out after 300ms: {\"target\":{\"testId\":\"never\"},\"timeoutMs\":300} (never in the tree)",
+          "phases": {
+            "wait": 304
+          },
           "looked": {
             "listing": "Home\ntext \"Welcome\"\ntext \"Count: 1\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
             "scrolls": [],
@@ -426,21 +565,25 @@
         },
         {
           "step": "app.see text: Welcome",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         }
       ],
       "evidence": {
         "screen": "Home\ntext \"Welcome\"\ntext \"Count: 1\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
         "requests": [],
-        "why": "  (nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "why": "  • #never is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       },
       "diagnosis": [
-        "(nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "#never is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       ]
     }
   },
   "failure-stops-and-tears-down": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -568,8 +711,10 @@
       "screen",
       "press {\"testId\":\"missing\"}",
       "screen",
+      "screen",
       "requests {}",
       "trace {}",
+      "screen",
       "trace {}",
       "requests {}",
       "reset",
@@ -583,7 +728,12 @@
         {
           "step": "app.press #missing",
           "status": "failed",
-          "error": "No element matches {\"testId\":\"missing\"}"
+          "error": "No element matches {\"testId\":\"missing\"}",
+          "phases": {
+            "marks": 3,
+            "target": 3522,
+            "action": 5
+          }
         },
         {
           "step": "app.see text: Welcome",
@@ -593,15 +743,16 @@
       "evidence": {
         "screen": "Home\ntext \"Welcome\"\ntext \"Count: 0\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
         "requests": [],
-        "why": "  (nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "why": "  • #missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       },
       "diagnosis": [
-        "(nothing in the evidence explains it: the screen, requests and trace look ordinary)"
+        "#missing is not on screen; its controls are: #increment (button), #name (input), #send (button), #open-list (button), #open-settings (button)"
       ]
     }
   },
   "interruptions": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -609,8 +760,6 @@
       "find {\"testId\":\"increment\"}",
       "find {\"testId\":\"increment\"}",
       "screen",
-      "find {\"testId\":\"increment\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"increment\"}",
       "press {\"testId\":\"increment\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -622,15 +771,11 @@
       "find {\"testId\":\"accept\"}",
       "screen",
       "find {\"testId\":\"accept\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"accept\"}",
       "press {\"testId\":\"accept\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "find {\"testId\":\"increment\"}",
       "find {\"testId\":\"increment\"}",
       "screen",
-      "find {\"testId\":\"increment\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"increment\"}",
       "press {\"testId\":\"increment\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -642,7 +787,7 @@
       "requests {}",
       "find {\"testId\":\"consent-sheet\"}",
       "waitFor {\"target\":{\"testId\":\"name\"},\"timeoutMs\":5000}",
-      "idle {\"quietMs\":100,\"timeoutMs\":800}",
+      "find {\"testId\":\"name\"}",
       "type {\"text\":\"Bo\",\"target\":{\"testId\":\"name\"},\"paste\":false,\"clear\":true,\"submit\":true}"
     ],
     "report": {
@@ -651,37 +796,59 @@
       "steps": [
         {
           "step": "app.press #increment",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press #increment",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 8,
+            "action": 2,
+            "settle": 102
+          }
         },
         {
           "step": "app.see text: Count: 2",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 2
+          }
         },
         {
           "step": "app.wait target: #send",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.type target: #name, text: Bo, clear: true, submit: true",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 1,
+            "action": 2
+          }
         }
       ]
     }
   },
   "list-back-and-dialog": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
       "find {\"testId\":\"open-list\"}",
       "find {\"testId\":\"open-list\"}",
       "screen",
-      "find {\"testId\":\"open-list\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"open-list\"}",
       "press {\"testId\":\"open-list\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -701,8 +868,6 @@
       "find {\"testId\":\"open-list\"}",
       "screen",
       "find {\"testId\":\"open-list\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"open-list\"}",
       "press {\"testId\":\"open-list\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "trace {}",
@@ -713,8 +878,6 @@
       "find {\"testId\":\"delete\"}",
       "find {\"testId\":\"delete\"}",
       "screen",
-      "find {\"testId\":\"delete\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"delete\"}",
       "press {\"testId\":\"delete\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -727,8 +890,6 @@
       "find {\"testId\":\"confirm\"}",
       "screen",
       "find {\"testId\":\"confirm\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
-      "find {\"testId\":\"confirm\"}",
       "press {\"testId\":\"confirm\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
       "waitFor {\"target\":{\"text\":\"Delete everything?\"},\"gone\":true,\"timeoutMs\":10000}",
@@ -740,61 +901,117 @@
       "steps": [
         {
           "step": "app.press #open-list",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Items",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.wait target: Item 40, scroll: true",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.press Item 40",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 3,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Picked Item 40",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.press #open-list",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.back",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "action": 1
+          }
         },
         {
           "step": "app.press #delete",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see layer: confirm-delete",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.see testId: increment, absent: true",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 2
+          }
         },
         {
           "step": "app.press #confirm",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.wait target: Delete everything?, gone: true",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "wait": 1
+          }
         },
         {
           "step": "app.see text: Everything was deleted",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         }
       ]
     }
   },
   "macros-blocks-and-commands": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "requests {}",
       "trace {}",
       "trace {}",
@@ -805,8 +1022,6 @@
       "find {\"testId\":\"send\"}",
       "find {\"testId\":\"send\"}",
       "screen",
-      "find {\"testId\":\"send\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"send\"}",
       "press {\"testId\":\"send\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -827,7 +1042,8 @@
       "trace {}",
       "deepLink {\"url\":\"myapp://home\"}",
       "trace {}",
-      "netmock {\"action\":\"add\",\"method\":\"GET\",\"path\":\"/v3/accounts\",\"status\":500}",
+      "requests {}",
+      "netmock {\"action\":\"add\",\"method\":\"GET\",\"path\":\"/v3/accounts\",\"status\":500,\"sticky\":true}",
       "trace {}",
       "navigate {\"name\":\"Settings\"}",
       "waitFor {\"route\":\"Settings\",\"timeoutMs\":8000}",
@@ -836,7 +1052,9 @@
       "navigate {\"name\":\"List\",\"params\":{\"from\":\"case\"}}",
       "waitFor {\"route\":\"List\",\"timeoutMs\":8000}",
       "idle {\"quietMs\":300,\"timeoutMs\":8000}",
-      "screen"
+      "screen",
+      "netmock {\"action\":\"list\"}",
+      "netmock {\"action\":\"clear\"}"
     ],
     "report": {
       "id": "macros-blocks-and-commands",
@@ -844,7 +1062,12 @@
       "steps": [
         {
           "step": "app.login wait: Home",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "action": 1,
+            "wait": 1
+          }
         },
         {
           "step": "app.press #increment",
@@ -852,23 +1075,45 @@
         },
         {
           "step": "app.press #send",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Welcome",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         },
         {
           "step": "app.call command: reset, expect: {\"ok\":true}, as: answer",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "action": 1
+          }
         },
         {
           "step": "app.swipe direction: up, target: #footer",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 1,
+            "action": 1
+          }
         },
         {
           "step": "app.swipe from: 200,600, to: 200,200",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "action": 1
+          }
         },
         {
           "step": "app.requests mark",
@@ -876,29 +1121,54 @@
         },
         {
           "step": "app.deeplink myapp://home",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 1,
+            "action": 1
+          }
         },
         {
           "step": "app.mock route: GET /v3/accounts, status: 500",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 1,
+            "action": 1
+          }
         },
         {
           "step": "app.nav Settings",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 1,
+            "action": 1,
+            "wait": 1,
+            "settle": 301
+          }
         },
         {
           "step": "app.nav route: List, params: {\"from\":\"case\"}",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 1,
+            "action": 1,
+            "wait": 1,
+            "settle": 301
+          }
         },
         {
           "step": "app.see route: List",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         }
       ]
     }
   },
   "native-window-scrolls": {
     "messages": [
+      "screen",
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -990,76 +1260,110 @@
       "steps": [
         {
           "step": "app.press #footer",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 214,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press #open-list",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press Item 13",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 161,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press #open-list",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Item 30",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "look": 1973
+          }
         },
         {
           "step": "app.press text: Item 30",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 3,
+            "action": 1,
+            "settle": 51
+          }
         }
       ]
     }
   },
   "press-by-number": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
+      "find {\"i\":2}",
+      "find {\"i\":2}",
       "screen",
-      "requests {}",
-      "trace {}",
-      "screen",
-      "trace {\"since\":0}"
+      "press {\"i\":2}",
+      "idle {\"quietMs\":50,\"timeoutMs\":400}",
+      "screen"
     ],
     "report": {
       "id": "press-by-number",
-      "result": "failed",
+      "result": "passed",
       "steps": [
         {
           "step": "app.press 2",
-          "status": "failed",
-          "error": "Cannot use 'in' operator to search for 'target' in 2"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 3,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.see text: Count: 1",
-          "status": "skipped"
+          "status": "passed",
+          "phases": {
+            "look": 1
+          }
         }
-      ],
-      "evidence": {
-        "screen": "Home\ntext \"Welcome\"\ntext \"Count: 0\"\nbutton #increment \"Increment\"\ninput #name value=\"\"\nbutton #send \"Send code\"\nbutton #open-list \"Open list\"\nbutton #open-settings \"Settings\"\nbutton #delete \"Delete everything\"\nbutton #later \"Later\"\nbutton #late \"Late\"\nbutton #footer \"Footer\"",
-        "requests": [],
-        "why": "  (nothing in the evidence explains it: the screen, requests and trace look ordinary)"
-      },
-      "diagnosis": [
-        "(nothing in the evidence explains it: the screen, requests and trace look ordinary)"
       ]
     }
   },
   "retries-until-enabled-and-listed": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",
       "find {\"testId\":\"later\"}",
       "find {\"testId\":\"later\"}",
       "screen",
-      "find {\"testId\":\"later\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"later\"}",
       "press {\"testId\":\"later\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -1070,8 +1374,6 @@
       "find {\"testId\":\"late\"}",
       "find {\"testId\":\"late\"}",
       "screen",
-      "find {\"testId\":\"late\"}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"late\"}",
       "press {\"testId\":\"late\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -1085,8 +1387,6 @@
       "find {\"testId\":\"increment\",\"within\":{\"testId\":\"name\"},\"nth\":0}",
       "find {\"testId\":\"increment\",\"within\":{\"testId\":\"name\"},\"nth\":0}",
       "screen",
-      "find {\"testId\":\"increment\",\"within\":{\"testId\":\"name\"},\"nth\":0}",
-      "idle {\"quietMs\":50,\"timeoutMs\":200}",
       "find {\"testId\":\"increment\",\"within\":{\"testId\":\"name\"},\"nth\":0}",
       "press {\"testId\":\"increment\",\"within\":{\"testId\":\"name\"},\"nth\":0}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
@@ -1104,29 +1404,61 @@
       "steps": [
         {
           "step": "app.press #later",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press testId: late, timeoutMs: 500",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 6,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press target: Nowhere, optional: true",
-          "status": "skipped"
+          "status": "skipped",
+          "phases": {
+            "marks": 2,
+            "target": 452,
+            "settle": 51
+          }
         },
         {
           "step": "app.press target: #increment, within: #name, nth: 0",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 4,
+            "action": 1,
+            "settle": 51
+          }
         },
         {
           "step": "app.press 1",
-          "status": "passed"
+          "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 3,
+            "action": 1,
+            "settle": 51
+          }
         }
       ]
     }
   },
   "screenshots-each-step": {
     "messages": [
+      "screen",
+      "netmock {\"action\":\"clear\"}",
+      "screen",
       "trace {}",
       "trace {}",
       "requests {}",
@@ -1138,7 +1470,7 @@
       "find {\"testId\":\"increment\"}",
       "press {\"testId\":\"increment\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
-      "idle {\"quietMs\":150,\"timeoutMs\":1000}",
+      "idle {\"quietMs\":150,\"timeoutMs\":1000,\"after\":1}",
       "screenshot {\"path\":\"<evidence>/01-app-press-increment.png\",\"inline\":true}",
       "screen",
       "screen",
@@ -1148,6 +1480,7 @@
       "screen",
       "idle {\"quietMs\":150,\"timeoutMs\":1000}",
       "screenshot {\"path\":\"<evidence>/03-app-see-text-welcome.png\",\"inline\":true}",
+      "screen",
       "screen",
       "trace {}",
       "requests {}",
@@ -1159,13 +1492,14 @@
       "find {\"testId\":\"open-list\"}",
       "press {\"testId\":\"open-list\"}",
       "idle {\"quietMs\":50,\"timeoutMs\":400}",
-      "idle {\"quietMs\":150,\"timeoutMs\":1000}",
+      "idle {\"quietMs\":150,\"timeoutMs\":1000,\"after\":2}",
       "screenshot {\"path\":\"<evidence>/04-app-press-open-list.png\",\"inline\":true}",
+      "screen",
       "screen",
       "trace {}",
       "requests {}",
       "back",
-      "idle {\"quietMs\":150,\"timeoutMs\":1000}",
+      "idle {\"quietMs\":150,\"timeoutMs\":1000,\"after\":4}",
       "screenshot {\"path\":\"<evidence>/05-app-back.png\",\"inline\":true}",
       "screen"
     ],
@@ -1176,26 +1510,48 @@
         {
           "step": "app.press #increment",
           "status": "passed",
+          "phases": {
+            "marks": 3,
+            "target": 56,
+            "action": 1,
+            "settle": 51
+          },
           "screenshot": "01-app-press-increment.png"
         },
         {
           "step": "app.see text: Count: 1",
           "status": "passed",
+          "phases": {
+            "look": 1
+          },
           "screenshot": "02-app-see-text-count-1.png"
         },
         {
           "step": "app.see text: Welcome",
           "status": "passed",
+          "phases": {
+            "look": 1
+          },
           "screenshot": "03-app-see-text-welcome.png"
         },
         {
           "step": "app.press #open-list",
           "status": "passed",
+          "phases": {
+            "marks": 2,
+            "target": 56,
+            "action": 1,
+            "settle": 51
+          },
           "screenshot": "04-app-press-open-list.png"
         },
         {
           "step": "app.back",
           "status": "passed",
+          "phases": {
+            "marks": 2,
+            "action": 1
+          },
           "screenshot": "05-app-back.png"
         }
       ]
@@ -1203,6 +1559,7 @@
   },
   "unsupported-command": {
     "messages": [
+      "netmock {\"action\":\"clear\"}",
       "trace {}",
       "trace {}",
       "requests {}",

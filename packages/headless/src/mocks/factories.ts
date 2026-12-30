@@ -4,6 +4,8 @@
 import type { ComponentType } from 'react';
 
 import { onReset, resolvable } from '../runtime.js';
+import { localeFacts } from './locale.js';
+import { configuredNativeValues } from './nativeValues.js';
 
 export type MockFactory = () => unknown;
 
@@ -24,9 +26,12 @@ export const mmkv: MockFactory = () => {
   const React = require('react') as typeof import('react');
   const stores = new Map<string, { values: Map<string, Value>; listeners: Set<Listener> }>();
   const storeOf = (id: string) => stores.get(id) ?? stores.set(id, { values: new Map(), listeners: new Set() }).get(id)!;
-  onReset(() => {
-    for (const store of stores.values()) store.values.clear();
-  });
+  onReset(
+    () => {
+      for (const store of stores.values()) store.values.clear();
+    },
+    { storage: true },
+  );
   class MMKV {
     private readonly store: { values: Map<string, Value>; listeners: Set<Listener> };
     constructor(config?: { id?: string }) {
@@ -147,9 +152,13 @@ export const mmkv: MockFactory = () => {
   };
 };
 
+// react-native-keychain's generic passwords, by service: one store for the process, which the `keychain` command
+// (controls.ts) fills before the app reads it.
+export const keychainItems = new Map<string, { username: string; password: string }>();
+
 export const keychain: MockFactory = () => {
-  const store = new Map<string, { username: string; password: string }>();
-  onReset(() => store.clear());
+  const store = keychainItems;
+  onReset(() => store.clear(), { storage: true });
   const service = (o?: { service?: string }) => o?.service ?? 'default';
   return {
     ACCESSIBLE: {
@@ -171,13 +180,45 @@ export const keychain: MockFactory = () => {
 
 export type DeviceVersion = { version?: string; build?: number; system?: string };
 
-// Servers gate old binaries, and the library's own mock reports 0.0.0.
+// The constants react-native-device-info's getters read off its native module, RNDeviceInfo. What the cases config's
+// nativeMocks sets one of them to is what its getter answers here, as on a device: the library is mocked whole, so
+// nothing reads the module itself.
+const DEVICE_INFO_GETTERS: Record<string, string[]> = {
+  appVersion: ['getVersion'],
+  buildNumber: ['getBuildNumber'],
+  systemName: ['getSystemName'],
+  systemVersion: ['getSystemVersion'],
+  deviceId: ['getDeviceId'],
+  model: ['getModel'],
+  brand: ['getBrand'],
+  bundleId: ['getBundleId'],
+  appName: ['getApplicationName'],
+  isTablet: ['isTablet'],
+  isLowRamDevice: ['isLowRamDevice'],
+  isDisplayZoomed: ['isDisplayZoomed'],
+  deviceType: ['getDeviceType', 'getDeviceTypeSync'],
+};
+
+// Servers gate old binaries, and the library's own mock reports 0.0.0. The entry's deviceVersion wins over nativeMocks,
+// which win over these defaults.
 export const deviceInfo =
-  ({ version = '9.9.9', build = 9999, system = 'iOS' }: DeviceVersion = {}): MockFactory =>
+  (given: DeviceVersion = {}): MockFactory =>
   () => {
+    const platform = (require('react-native') as { Platform: { OS: string } }).Platform.OS === 'android' ? 'android' : 'ios';
+    const native = configuredNativeValues('RNDeviceInfo', platform);
+    const configured = Object.fromEntries(
+      Object.entries(DEVICE_INFO_GETTERS).flatMap(([constant, getters]) =>
+        native.has(constant) ? getters.map((getter) => [getter, () => native.get(constant)]) : [],
+      ),
+    );
+    const version = given.version ?? text(native.get('appVersion')) ?? '9.9.9';
+    const build = given.build !== undefined ? String(given.build) : (text(native.get('buildNumber')) ?? '9999');
+    const system = given.system ?? text(native.get('systemName')) ?? 'iOS';
     const overrides = {
+      ...configured,
       getVersion: () => version,
-      getBuildNumber: () => String(build),
+      getBuildNumber: () => build,
+      getReadableVersion: () => `${version}.${build}`,
       getSystemName: () => system,
     };
     const libraryMock = 'react-native-device-info/jest/react-native-device-info-mock';
@@ -186,7 +227,6 @@ export const deviceInfo =
       return { ...(base.default ?? base), ...overrides };
     }
     return {
-      ...overrides,
       getSystemVersion: () => '17.0',
       getModel: () => 'Simulator',
       getBrand: () => 'Apple',
@@ -199,8 +239,11 @@ export const deviceInfo =
       isEmulatorSync: () => true,
       hasNotch: () => false,
       getDeviceType: () => 'Handset',
+      ...overrides,
     };
   };
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' || typeof value === 'number' ? String(value) : undefined);
 
 // SafeAreaProvider renders nothing until insets arrive; the library's own mock reports them at once.
 export const safeAreaContext: MockFactory = () => {
@@ -218,25 +261,30 @@ export const safeAreaContext: MockFactory = () => {
 
 export type LocaleDefault = { country?: string; languageTag?: string; languageCode?: string; timeZone?: string };
 
+// react-native-localize as a phone in the launch locale answers it (see locale.ts).
 export const localize =
-  ({ country = 'US', languageTag = 'en-US', languageCode = 'en', timeZone = 'America/New_York' }: LocaleDefault = {}): MockFactory =>
+  (base: LocaleDefault = {}): MockFactory =>
   () => {
+    const facts = localeFacts(base);
+    const { languageTag, languageCode } = facts;
+    const country = facts.regionCode ?? 'US';
+    const isRTL = facts.textDirection === 'rtl';
     // The real one answers with a tag the app supports (a plain 'fr' when that
     // is what it ships), never the device's own.
     const bestTag = (tags: string[]) => {
       const best = tags.find((t) => t === languageTag) ?? tags.find((t) => t.split('-')[0] === languageCode);
-      return best ? { languageTag: best, isRTL: false } : undefined;
+      return best ? { languageTag: best, isRTL } : undefined;
     };
     const api = {
       getCountry: () => country,
-      getLocales: () => [{ countryCode: country, languageTag, languageCode, isRTL: false }],
-      getNumberFormatSettings: () => ({ decimalSeparator: '.', groupingSeparator: ',' }),
-      getCurrencies: () => ['USD'],
+      getLocales: () => [{ countryCode: country, languageTag, languageCode, isRTL, ...(facts.scriptCode ? { scriptCode: facts.scriptCode } : {}) }],
+      getNumberFormatSettings: () => ({ decimalSeparator: facts.decimalSeparator, groupingSeparator: facts.groupingSeparator }),
+      getCurrencies: () => (facts.currencyCode ? [facts.currencyCode] : []),
       getCalendar: () => 'gregorian',
-      getTemperatureUnit: () => 'celsius',
-      getTimeZone: () => timeZone,
-      uses24HourClock: () => false,
-      usesMetricSystem: () => true,
+      getTemperatureUnit: () => facts.temperatureUnit,
+      getTimeZone: () => facts.timeZone,
+      uses24HourClock: () => facts.uses24hourClock,
+      usesMetricSystem: () => facts.measurementSystem === 'metric',
       usesAutoDateAndTime: () => undefined,
       usesAutoTimeZone: () => undefined,
       findBestLanguageTag: bestTag,
@@ -249,7 +297,21 @@ export const localize =
 
 export const reanimated: MockFactory = () => require('react-native-reanimated/mock');
 
-export const asyncStorage: MockFactory = () => require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+// The library's own mock keeps what was written in one object for the process; a reset empties it, as for MMKV.
+export const asyncStorage: MockFactory = () => {
+  const mock = require('@react-native-async-storage/async-storage/jest/async-storage-mock') as {
+    __INTERNAL_MOCK_STORAGE__?: Record<string, unknown>;
+    default?: { __INTERNAL_MOCK_STORAGE__?: Record<string, unknown> };
+  };
+  onReset(
+    () => {
+      const storage = mock.__INTERNAL_MOCK_STORAGE__ ?? mock.default?.__INTERNAL_MOCK_STORAGE__;
+      for (const key of Object.keys(storage ?? {})) delete storage![key];
+    },
+    { storage: true },
+  );
+  return mock;
+};
 
 // Nothing installs the library's own mock, and under jest the real
 // scheduleOnRN silently drops the function: every "when the animation

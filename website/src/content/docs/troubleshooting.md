@@ -33,7 +33,7 @@ The [last section](#what-why-tells-you) lists every answer `why` can give.
 **Fix.** Check these in order:
 
 1. **The build is a debug build.** The agent does not run in a release build.
-2. **`enabled` is true for this environment.** If you gate it, as in `enabled: __DEV__ && config.ENV !== 'prod'`, check what the expression gives in the build you are running.
+2. **`enabled` is true for this environment.** If you gate it, as in `enabled: enabledByDefault() && config.ENV !== 'prod'`, check what the expression gives in the build you are running. Gating on `__DEV__` alone turns the agent off on Lynkeus FastSim, which runs a release bundle.
 3. **The token reached the app.** Look in the app's log for `lynkeus: the app passed a token and it is empty`. If the line is there, the agent is off; see [the next entry](#the-app-logs-lynkeus-the-app-passed-a-token-and-it-is-empty).
 4. **The tokens match.** The token the app received when it was bundled must be the one the CLI reads: `LYNKEUS_TOKEN` in the terminal, else the project's `.lynkeus/token`. A mismatch looks like no app at all, with one difference: the error then ends with `An app connected but did not answer: its token is not this one. Start Metro with the LYNKEUS_TOKEN this driver has (.lynkeus/token or the environment), with --reset-cache.`
 5. **The app runs on a simulator, an emulator or an Android phone over USB.** An iPhone is not supported: the CLI looks for a booted simulator, or a device `adb devices` lists. For a phone, `adb` must be on your `PATH`, because the CLI runs `adb reverse` to give it the driver's port.
@@ -92,9 +92,31 @@ or, from `case run`:
 port 8123 is held by another lynkeus case run (pid 4242), which is probably still going: stop it, or give this run other --ports
 ```
 
+or, from `case run` with `--host-command`, when a port in `--ports` already has a listener:
+
+```text
+port 8123 is already in use by another process (a `lynkeus mcp` server or another run's driver?): this run's hosts would dial it. Stop that process, or give this run other --ports
+```
+
 **Why.** Only one driver can listen on a port. A `lynkeus session`, a `lynkeus mcp` server or another run is still holding it. Sharing a port would hand the app to whichever driver it dials next, and two runs' steps would mix.
 
-**Fix.** Stop the other process. To run two at once on purpose, give each pair its own port: set `LYNKEUS_PORT` for the driver and for the headless host, and the `port` option of an app on a simulator.
+**Fix.** Stop the other process. To run two at once on purpose, give each pair its own port: set `LYNKEUS_PORT` for the driver and for the headless host, and the `port` option of an app on a simulator. `lynkeus ci` needs neither: it passes over a port that is taken and says which ones its hosts use instead.
+
+`lynkeus status` names the process that holds the port, from `lsof` and `ps`, and when it is Lynkeus, its release and the project it serves:
+
+```text
+✗ port 8123 is taken by pid 13646 (npm exec lynkeus@0.7.6 mcp): Lynkeus 0.7.6 for another project, /Users/me/old-app. It cannot drive this project's app (each project has its own token) and keeps this driver from listening: stop it (`kill 13646`), or give this project another port (LYNKEUS_PORT, for the app and its driver alike)
+```
+
+A server left by another project cannot drive your app. Each project has its own `.lynkeus/token`, and the app and the driver each prove theirs to the other before anything is served. A driver with another token drops the app as soon as it proves its token, and the app drops a driver whose proof is wrong. Your app keeps dialing until the port is free. It logs one warning: `lynkeus: the driver at ws://localhost:8123 does not hold this app's token…`.
+
+### An app dialed in with another project's token
+
+**What you see.** `status` says `✗ an app is attached (port 8123): one dialed in with another project's token and was refused`. Other commands end with `An app (Other App on ios) dialed in 3 times with another token and was refused…`, naming the app as it names itself. It does not keep this project's app out: once this project's build dials in, it attaches.
+
+**Why.** An app reached this driver and proved a token that is not this project's. Either it is another project's development build, or its bundle was made before this project's token changed.
+
+**Fix.** Open this project's development build. If it is already open, restart Metro with `--reset-cache` so the bundle gets the token in `.lynkeus/token`.
 
 ### `No booted simulator matching "…"`
 
@@ -126,6 +148,36 @@ Lynkeus native module unavailable: debug builds only, and the app must be rebuil
 
 **Fix.** Rebuild a debug build. On iOS, run `pod install` first. On Android the same condition reads `Lynkeus is only available in debuggable builds`.
 
+### The app's native build fails after adding the agent
+
+**What you see.** On Android, `Execution failed for task ':lynkeus-agent:compileDebugKotlin'`, after an error in `LynkeusModule.kt` such as `Function invocation 'getCurrentActivity()' expected`. On iOS, `Unable to load contents of file list: '…/Pods-<App>-frameworks-Debug-input-files.xcfilelist'`, or an error in the `LynkeusAgent` pod.
+
+**Why.** `lynkeus-agent` is a native module, so it compiles inside your app against your React Native. A React Native release can change an API the agent calls; 0.88 did, and agents before 0.7.7 do not compile with it. Each release of the agent is compiled against React Native 0.76 and the newest release before it ships, and again every week. On iOS, the file-list error means the Pods were never installed or are older than the `Podfile`.
+
+**Fix.** Read the first error in the build log, not the last line.
+
+- Android: update `lynkeus-agent` and `lynkeus` together to the newest release, run `cd android && ./gradlew clean`, and build again.
+- iOS: run `cd ios && bundle exec pod install` (or `pod install` without Bundler), and build again.
+- React Native older than 0.76, or with the New Architecture turned off, is not supported.
+
+If the newest agent still fails, open an issue with that first error and the output of `npx react-native --version`. Patching the agent locally (for example with `patch-package`) gets a build through, but drop the patch once a release has the fix.
+
+### `init` could not install `lynkeus-agent`: the versions are quarantined
+
+**What you see.** `could not install lynkeus-agent with \`yarn add lynkeus-agent@…\`: … are quarantined; the project's package manager holds back releases newer than its minimum age`.
+
+**Why.** The project tells its package manager to skip releases younger than some age (Yarn's `npmMinimalAgeGate`, pnpm's and Bun's `minimumReleaseAge`, npm's `min-release-age`), and the Lynkeus release you run is younger. A pre-release always is.
+
+**Fix.** The line names the exception that package manager takes. For Yarn, add `npmPreapprovedPackages: ["lynkeus-agent", "lynkeus-headless"]` to `.yarnrc.yml`, or install once past the gate with `YARN_NPM_MINIMAL_AGE_GATE=0 yarn add lynkeus-agent@<version>`. Then run `lynkeus init` again: the agent is not mounted until it is installed. Or use a Lynkeus release older than the gate, the CLI and the agent at the same version. `headless init` meets the same gate for `lynkeus-headless`.
+
+### Request checks and mocks see nothing in an app with a native HTTP client
+
+**What you see.** `app.see { request: … }` fails with `not requested since the step before began`, `why` says no request was seen, and `status` names a native HTTP client the app depends on.
+
+**Why.** Some apps send their requests from native code, through a native HTTP client package (`react-native-ssl-pinning`, an app's own network client), not through `fetch` or `XMLHttpRequest`, which is where Lynkeus watches. In a development build, `lynkeus-agent` 0.7.7 and later also watches native HTTP clients: a module whose name says HTTP (`NetworkClient`, `ApiClient`, `NitroFetch` and the like) or that `cases.nativeHttp` names, and only its calls that send a request (a verb, an upload, a download), name a URL and return a Promise; a client's setup calls and its WebSocket module are left alone. Those requests are listed as any other, marked with the module method that sent them (`via ApiClient.get`). No other native module is touched.
+
+**Fix.** Update `lynkeus-agent` and rebuild the app. For `app.mock` to answer a native client's requests, give the shape of its answer in [`cases.nativeHttp`](/reference/configuration/#casesnativehttp); a mock that matches a client with no shape fails the step and says so.
+
 ## Driving the app
 
 ### A press does nothing
@@ -139,10 +191,76 @@ lynkeus screen
 | You see | Meaning | Fix |
 |---|---|---|
 | `~covered` | A touch at its center would land on something else. | Close what is over it, or press what covers it. If every control reads `~covered` on Android, see the next entry. |
+| `~system` | Words of a system alert or a native sheet in front of the app, not of the app. | Press its button by its text. See [A system alert or prompt is in front of the app](#a-system-alert-or-prompt-is-in-front-of-the-app). |
 | `!disabled` | The control will not answer a touch. | A form is not valid yet, or a request it depends on is still in flight. Wait for it. |
 | `3 hidden: 3 behind-overlay` in the header | The element is mounted but belongs to a screen the app is not showing. | Close what is open, or target something inside it. `lynkeus screen --all` lists the hidden elements. |
 
 `lynkeus press <target> --js` presses through the React handler instead of the OS. If that works where a normal press does not, something is over the element. It is a useful comparison, not a fix.
+
+### A target on another page of a pager or carousel cannot be reached
+
+**What you see.** `Timed out waiting for {"testId":"…"}: it is on another page of a pager (tabs or a carousel swiped sideways a page at a time), and turning the pager 2 pages towards it did not bring it; open that page first: press its tab, or drag across the pager itself (app.swipe: { from: "340,212", to: "60,212" }) once per page`.
+
+**Why.** The element is mounted on a page of a horizontal pager (`pagingEnabled`, a `ViewPager`) that is off to the side. On FastSim and devices, `app.press` and `app.wait { scroll: true }` handle that themselves: they scroll this page through first, then drag across the pager a page at a time towards the target (up to 10 pages) and press it once it is in the window. The message means the drags did not bring it: the pager does not turn under a drag (its own gesture is disabled, a page only changes from a button), or it ended before the target's page. An `app.swipe` with a `target` or a `direction` starts on that target or in the middle of the screen, which may be another scroll view (the screen's own, a tab bar's pager) and leave the screen.
+
+**Fix.** With tabs above the pager, or a next button, press it. Otherwise drag across the pager's own frame with the coordinates the message gives, once per page, then press:
+
+```yaml
+- app.swipe: { from: "340,212", to: "60,212" }
+- app.press: "#card-offers-slide"
+```
+
+The coordinates are the pager's middle row, from near one edge to near the other. They hold for the screen size the run used; `lynkeus screen` shows the pager's frame on another.
+
+### A system alert or prompt is in front of the app
+
+**What you see.** The header ends in `+system`, and a line starting with `!` says that a view the app did not draw is in front of it. A press of a control under it fails with `… is under a view the app did not draw`, instead of tapping the app behind the alert.
+
+**Why.** Something outside the app's React tree is showing: an alert from `Alert.alert`, a native SDK's sheet, a permission prompt, or iOS's "Save Password?" after a login form with a password field leaves the screen. Lynkeus reads what that view says when it runs in the app's process and lists it with `~system`.
+
+**Fix.**
+
+- When its words are listed, press its button by its text, as a person would: `lynkeus press "Not Now"`. To get past it in any step of any case, add it to [`cases.interruptions`](/reference/configuration/#casesinterruptions): `see` its text, `do` the press.
+- When the line says another process draws it (iOS draws "Save Password?" that way), nothing from inside the app can read or tap it. Relaunch the app, or answer it on the device. To keep a suite from meeting it, sign in through an app command (`qa.register`) rather than through the form.
+- iOS raises that sheet a moment after the form goes away, so it can appear inside the next case, after its own `reset` or sign-out. When a case has not yet pressed, typed or swiped and a step lands under a view another process draws, Lynkeus relaunches the app, runs the steps before it again (app commands, mocks, waits), runs the step again, and warns that it did. A save-password prompt whose words are listed is answered "Not Now". Each happens at most once per case, on a Simulator or device; after the case has touched the app, the step fails as before, since a relaunch would lose where it was.
+- A permission prompt the OS shows at launch, such as iOS's or Android's notifications request, leaves the app inactive, and its buttons are in no tree Lynkeus reads: `press "Don't Allow"` answers `No element matches`, now with this explanation. On Android the prompt is an activity of its own, so the app reads as gone to the background instead; a case that fails under it says an Android permission prompt was in front. When something else is in front on Android, the failure names the focused window (`in front: com.android.settings/…`), and when the step kept no screenshot it attaches a picture of the device, saved under `.lynkeus/runs/away/`. Answer it before the case: `lynkeus os permissions grant notifications` on Android (the grant lasts until the app is reinstalled or its data cleared), `grant camera`, `photos`, `location` and the like on both. The iOS Simulator cannot answer the notifications prompt beforehand; answer it once, and it is kept until the app is erased. With [AXe](https://github.com/cameroncooke/AXe) installed (`brew install cameroncooke/axe/axe`), `press "Allow"` answers it on the Simulator: Lynkeus runs your `axe` for a press by text that failed on an OS prompt, and for nothing else. Without it, answer the prompt in the Simulator by hand. When the app asks at launch and a fresh install meets it every time, have the app skip asking in a QA build: a command it registers (`qa.register`) or a debug flag it reads, so cases never meet the prompt.
+- On a development build with expo-dev-client, the same line on the first launch is usually Expo's dev-menu onboarding sheet ("This is the developer menu… Continue"), drawn natively outside React. `lynkeus setup` marks it seen after a fresh build and launches the app once more without it; otherwise `lynkeus status` marks it seen on every booted Simulator and emulator, and the next launch of the app does not show it.
+
+React Native's own development banner ("Refreshing...", "Loading from Metro..."), which a development build or the Expo dev client shows at the top while Metro sends new code, is not a system view: Lynkeus knows its window by the class that handles its touches and leaves it out, and `idle`, and so each frame of a run, waits until it has gone. An app built with an older `lynkeus-agent` still lists it as `+system` until it is rebuilt.
+
+### A press sent the app to the background
+
+**What you see.** `press` answers `! the app went to the background: it opened https://…, and the browser is in front`, or `screen` starts with that line.
+
+**Why.** The control opened a link or another app. What the agent lists then is the app's own tree, not what is on screen.
+
+**Fix.** If the case meant it, bring the app back with `lynkeus os appstate active` and go on. If it did not, the control is not the one the case wanted.
+
+In a run, the case that leaves the app in the background is the one whose failure says so: `this case left the app in the background: a press opened https://…`. The next case does not inherit it. Before a case starts on a simulator, emulator or phone, Lynkeus brings the app back to the front the way it launches it (`simctl launch`, the launcher intent), so the app keeps its state, and relaunches it only if it does not come back. That needs the app's id: `app` in `lynkeus.config.json` or `--app`. A `crawl` does the same after each such press, and lists the press as one that left the app.
+
+### A press lands but opens nothing on a screen that just appeared
+
+**What you see.** Right after a screen appears, a press answers as if it worked, but nothing opens, and the next step fails. The step's error ends with `the control moved while it was pressed (from x,y to x,y): content above it was still loading`.
+
+**Why.** Content above the control was still arriving (a banner, an image, a list that loads after the screen) and pushed it down while the finger came down. The tap landed where the control used to be. On a device, a press already waits up to a second for a screen that is still committing to stop moving. A layout that shifts later than that, or one that never goes quiet, can still move a control under the finger.
+
+**Fix.** Put `app.idle` before the press in the case (`- app.idle: { quiet: 500 }` for content that arrives in stages), or wait for what pushes the control (`app.wait` for the banner). Avoid a fixed sleep.
+
+### An in-app browser is in front of the app
+
+**What you see.** After a press that opens a link inside the app (a "How it works" page, the terms), every press fails with `is under a view the app did not draw`, and `screen` starts with `! a view the app did not draw is in front of it`.
+
+**Why.** An in-app browser (`SFSafariViewController` on iOS, a Custom Tab on Android) or a native SDK's screen sits over the app, and the app is still in the foreground. Lynkeus can neither read that view nor press its close button.
+
+**Fix.** In a case, don't press the control that opens it, or relaunch the app after it (`app.relaunch`). A `crawl` handles it on its own: it lists the press as one that left the app, relaunches the app to close the view, and goes on from where it was.
+
+### React Native's LogBox covers the app
+
+**What you see.** In a development build, a step or `press` fails and its error ends with `React Native's LogBox is up (its full-screen inspector covers the app) with an error: "…"`, or `screen` starts with that line. With the notification bar, the line says it covers the bottom of the app instead.
+
+**Why.** The app logged an error (`console.error`), threw one during render, or hit an uncaught exception, and LogBox put it on screen. The bar sits over tab bars and bottom buttons; the inspector takes the whole screen in a window of its own. The quoted text is the app's own error, and often a real bug worth reporting.
+
+**Fix.** Fix the error if you can. To keep LogBox out of runs anyway, set `"logbox": "dismiss"` in `lynkeus.config.json`: the agent closes LogBox each time it comes up, and every error it showed is still listed in the case's warnings and in the crawl's problems. There is no need for `LogBox.ignoreAllLogs` in an app command. Release builds have no LogBox.
 
 ### On Android, every control reads `~covered`
 
@@ -166,11 +284,22 @@ lynkeus screen
 
 **Fix.** Update `lynkeus-agent` and rebuild the app. The fix is in the native module, so a Metro reload is not enough.
 
+### `the app is gone (crashed or closed)` right after a relaunch or a reload
+
+**Why.** The app's connection closed and it has not dialed back in. An app that just left gets 10 seconds; after a relaunch Lynkeus made (`app.relaunch`, the relaunch before a case, bringing the app back), the commands that follow wait up to 60 seconds. Past those 10 seconds, Lynkeus asks the Simulator or emulator whether the app's process still runs: if it does, the app is loading or reloading its JavaScript (a Fast Refresh, a development build fetching its bundle from Metro), and the command waits for it, up to 60 seconds from when it left. Only an app whose process is gone fails as gone.
+
+**Fix.** When it says `the app is still running but its JavaScript has not attached again`, look at Metro and at the app: a bundle still building, a red screen, or a reload of a bundle without the agent. When it says the app is gone, the app crashed or was closed: open it again, or `lynkeus launch`.
+
 ### `No element matches …`
 
 **Why.** Nothing on screen answers the target. The most common causes are a `testID` that changed, a screen that has not arrived yet, and an element below the fold.
 
 **Fix.** Run `lynkeus screen` to see what is there. Wait for the element with `lynkeus wait <target>`, or scroll to it with `lynkeus wait <target> --scroll`.
+
+A press matches its target exactly as `wait` and `find` do, so when a press refuses what a wait just found, the message says why after a colon:
+
+- `: one is in the tree but not presented (a11y)`: an element answers the target but is hidden (behind a drawer, a sheet or a screen the app is not showing).
+- `: it was on screen 120 ms before, and left while the press waited for it to hold still`: the list it is in kept coasting, or a view animated away. On a device, the press first scrolls back to it once; the message means it did not come back. A `wait --scroll` returns only once the list it scrolled has stopped, so this is rare after one.
 
 ### A text target does not match
 
@@ -178,7 +307,7 @@ lynkeus screen
 
 A text that looks like something else is read as that. `12` is an index, and to `wait` and `see` a capitalized word is a route.
 
-**Fix.** `lynkeus why 'Log in'` says whether a text close to yours is on screen. Put a text that could be mistaken in quotes of its own, inside the shell's: `lynkeus press '"12"'`. Since 0.3.0 the quotes mean "this is a text"; before, they stayed in the text and matched nothing. Prefer a `testID` for anything a test presses.
+**Fix.** `lynkeus why 'Log in'` says whether a text close to yours is on screen. After a case fails at an `app.see` of a text, the run's `why` does it for you: `"Checkout" is not on screen; "Go to checkout" is (the text may have changed)`. When the app folder has uncommitted changes, a second line names the file and line that took the old text out and the line that replaced it, which is usually the translation or the copy someone just edited. Put a text that could be mistaken in quotes of its own, inside the shell's: `lynkeus press '"12"'`. Since 0.3.0 the quotes mean "this is a text"; before, they stayed in the text and matched nothing. Prefer a `testID` for anything a test presses.
 
 ### A wait times out on a screen that is clearly there
 
@@ -221,6 +350,17 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 
 **Fix.** For the first, keep one connection open with `lynkeus session`, or run cases with `lynkeus case run`. For the second, `lynkeus requests` shows how long each request took.
 
+### `press timed out after 20000ms and 10000ms more: …`
+
+**Why.** The app did not answer within the call's timeout, nor in the grace after it. Lynkeus waits that extra half of the timeout, up to 10 s, when the app may still be working on the call. The end of the message tells the two cases apart:
+
+- **`nothing came from the app meanwhile, not even its heartbeat`**: its JavaScript thread was blocked the whole time. Usually a long render on a loaded machine: many hosts at once, or a slow backend whose data all arrives together.
+- **`the app's JavaScript was free the whole time (its heartbeats came)`**: the command itself was still waiting for the screen to settle, a request or the host.
+
+Either way the command may have done its work: a press may have landed and changed the screen.
+
+**Fix.** Look at the screen the next step finds before blaming the press. When it happens under `--jobs`, run fewer hosts at once: a development backend often keeps up with about two apps. When the command was waiting, `lynkeus requests` shows which request was slow.
+
 ### In an Expo app, the tabs are not listed and cannot be pressed
 
 **Why.** The native tab bar of the newest Expo template is drawn by the system, not by React Native. The agent reads React's tree, so those tabs are not elements.
@@ -236,6 +376,14 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 - In cases, add it to `cases.interruptions` in `lynkeus.config.json`. See [Interruptions](/reference/case-format/#interruptions).
 - For `smoke` and `crawl`, pass `--overlay-when '#key-1' --overlay-flow flows/keypad.json`.
 - By hand, compose it from commands: `lynkeus wait '#key-1'`, `lynkeus press '#key-1'`, `lynkeus wait '#key-1' --gone`.
+
+### A changed text still passes, or the old one still shows
+
+**What you see.** You changed a string (a translation, a config value), and the case that checks the old text still passes. `case run` starts with `⚠ build/i18n/en.json is older than src/i18n/en.json, and differs from it`.
+
+**Why.** The app reads a copy of that file that a script generates, often at `postinstall`, into a folder git ignores. Until the script runs again, the app shows what the copy says. Lynkeus compares each such copy the app's JavaScript can read with the one tracked file whose path ends like it, and names the ones older than their source and different from it.
+
+**Fix.** Run the script that makes the copy (the project's `postinstall`, or the one it calls), reload the app, and run the case again.
 
 ## The map
 
@@ -333,11 +481,11 @@ give_points is not a step Lynkeus has, and the project declares no fixtures (cas
 
 ### `--video kept no film`
 
-**What you see.** The run ends with `⚠ --video kept no film: this host does not film (fastsim does; a simulator, an emulator or headless keep frames only).`
+**What you see.** The run ends with `⚠ --video kept no film: the app’s host does not film and neither xcrun simctl io recordVideo (a Simulator) nor adb shell screenrecord (an emulator or phone) gave one. Headless keeps nothing.`
 
-**Why.** A case is filmed only where the host offers a `record` command, which it names in `hello`.
+**Why.** A host that films offers a `record` command, which it names in `hello`. Lynkeus FastSim does. On a Simulator the case is filmed with `xcrun simctl io <udid> recordVideo`, and on an emulator or Android phone with `adb shell screenrecord`, pulled at the end of the case. The headless host draws nothing, and a run that starts its own hosts (`--host`, `--host-command`) never films whatever Simulator happens to be booted.
 
-**Fix.** Nothing failed. Use a host that films, such as Lynkeus FastSim, which also works from another machine: the CLI fetches the film at the end of each case. Otherwise the report has frames and no film.
+**Fix.** Nothing failed. Check that `xcrun` or `adb` is on your `PATH` and that the Simulator or emulator is the one the app is attached to. `screenrecord` stops by itself after 3 minutes, so a longer case is filmed in 3-minute segments that are joined with `ffmpeg` (copied, not encoded again) when it is on your `PATH`; without it the case keeps `video.mp4` and its later segments beside it (`video.2.mp4`, …) and says so in its warnings. A film that still has no index (`no index (moov)`) means `screenrecord` did not finish within 10 s of being told to stop. The Simulator writes a frame only when the screen changes, so a film ends at the last change.
 
 ### A case fails and its evidence shows `(mocked)` on a request
 
@@ -379,7 +527,7 @@ lynkeus headless needs a token (`lynkeus init` makes one in .lynkeus/token, or s
 
 ### `No … in …` (the headless entry is missing)
 
-**Why.** The host needs an entry file that exports your `App`. Without `entry` or `--entry`, Lynkeus uses `qa/headless.tsx` when it exists, and otherwise `<cases.dir>/headless.tsx` (`cases/headless.tsx` by default).
+**Why.** The host needs an entry file that exports your `App`. Without `entry` or `--entry`, Lynkeus uses `lynkeus.headless.tsx` at the app's root. An entry an earlier version wrote, `qa/headless.tsx` or `<cases.dir>/headless.tsx`, is still found and used.
 
 **Fix.** `lynkeus headless init` writes one. If yours lives elsewhere, pass `--entry` or set `entry` in `lynkeus.config.json`.
 
@@ -390,7 +538,19 @@ lynkeus headless needs a token (`lynkeus init` makes one in .lynkeus/token, or s
 - A native module that nothing provides. Lynkeus answers it empty, and each run and `lynkeus headless doctor` list it.
 - Node resolving `localhost` to IPv6 while your backend listens on IPv4 only.
 
+A request to a third-party host (an auth provider loading its settings, an analytics SDK) is refused by the network fence. It fails as a request with no network does on a device, a `TypeError` that starts `Network request failed`, so an SDK that handles being offline goes on. The host log names each refused host once.
+
 **Fix.** Run `lynkeus headless doctor` to list the native modules that still need a mock, and mock them in your entry (`--fix` writes stubs). Use `127.0.0.1` instead of `localhost` in the API address.
+
+### An "update required" gate on headless alone, with `nativeMocks` set
+
+**What you see.** The same case passes on Lynkeus FastSim, but on the headless host the app shows a forced-update sheet and the backend answered `417` or `426`.
+
+**Why.** The app's jest setup answers the module first with a unit-test mock: a file in the `__mocks__` folder beside `node_modules` (jest uses it for that package without any `jest.mock`), or a `moduleNameMapper` entry that sends the app's own wrapper of a native module to a mock file. Such a mock never reads the native module, so the version `nativeMocks` sets never reaches the app.
+
+**Fix.** Nothing, in most projects. When `nativeMocks` sets a module that such a mock hides, the host now takes the package mock back and runs the app's own wrapper in place of the mapped mock, and it says so as it starts. `lynkeus headless doctor` lists them under `nativeMocks the app's unit-test mocks answer first`. A line marked ⚠ means the host could not find the wrapper: mock that module in the headless entry with the same values.
+
+When a run on FastSim or headless stops on a `417` or `426`, its failure names the values the app likely sends as its version, which ones the host guessed (no value, or a stand-in's `9.9.9`), and the `nativeMocks` entry that sets them.
 
 ### The host crashed with a jest error
 
@@ -463,7 +623,7 @@ The errors it recognizes:
 
 ### `not kept on this plan: …`
 
-**Why.** The run was uploaded, but some files were left out: the Free plan does not keep films.
+**Why.** The run was uploaded, but some files were left out: the organization's plan does not keep films.
 
 **Fix.** Nothing failed. The report has frames and no film. `lynkeus report plan` shows what your plan keeps.
 
@@ -472,6 +632,20 @@ The errors it recognizes:
 **Why.** The run finished, but the upload failed. The cases still ran, and the exit code reflects the cases, not the upload.
 
 **Fix.** The run directory is intact. Upload it again with `lynkeus report push <dir>`.
+
+## Signing in to lynkeus.io
+
+### `your sign-in could not be renewed; run lynkeus login again: invalid_grant: …`
+
+**Why.** Each renewal of the sign-in that `lynkeus login` saved gets a new refresh token from lynkeus.io, and the old one stops working. When the old one is presented again, the service takes it as stolen and ends the whole sign-in. That happens when two copies of `credentials.json` hold the same token: you copied the file into another folder, or ran lynkeus with another `XDG_CONFIG_HOME`. Whichever copy renews second ends the sign-in for both. Processes that share one file are safe: lynkeus takes `credentials.json.lock` beside it while it renews, so an MCP server and a terminal on the same machine renew once between them.
+
+**Fix.** Run `lynkeus login` again, then keep a single `credentials.json`: give every process the same `XDG_CONFIG_HOME` (or none) instead of copying the file. For CI, containers and other automation, set `LYNKEUS_CLOUD_KEY` to an API key instead of a copied sign-in.
+
+### `another lynkeus process holds …/credentials.json.lock`
+
+**Why.** Another lynkeus process was renewing the sign-in and did not finish within 45 seconds. A lock whose process has exited on this machine, or older than 30 seconds, is taken over by itself.
+
+**Fix.** Try again. If no lynkeus is running, delete that `.lock` file.
 
 ## What `why` tells you
 
@@ -485,14 +659,19 @@ The errors it recognizes:
 | `the backend answered 5xx on …` | A server error, not the app. | Reproduce it with `curl` before touching the test. |
 | `a request answered 429` | The backend is rate limiting this client. | Space the runs out, or raise the limit locally. |
 | `the host broke a render loop` | A component whose effect and store feed each other. The screen is dead until a reset. | Fix the loop. |
-| `… is in the tree but not presented` | The target belongs to a screen the app is not showing. | Close what is open, or target something inside it. |
+| `… is in the tree but not presented` | Something hides the target: a screen the app is not showing, a closed drawer, a sheet over it. The step's own note says `found, hidden (a11y)`. | Open what holds it (the drawer, the tab), or close what is over it. |
 | `… is on the screen but covered` | A sheet or an overlay is over it. | Close it, or press what covers it. |
 | `… is on the screen but disabled` | A form is not valid yet, or a request it depends on is in flight. | Wait for what it depends on. |
-| `the text is not there, but "…" is` | A wording, accent or case difference. | Correct the text, or use a `testID`. |
+| `"…" is not on screen; "…" is (the text may have changed)` | A wording, accent or case difference, or the copy changed. A second line names the uncommitted change that took the text out, when there is one. | Correct the text, or use a `testID`. |
+| `"…" is not on screen, and no file of the app's source holds it: the text was likely renamed` | The text is too far from anything on screen to read as a typo, and no tracked file of the app has it (translations included): it was renamed, or it comes from the backend. The line names the texts that stand where it may have been. An error the app logged in the background is then listed after it, as likely noise, not as the cause. | Check the case's text against the app's copy. |
+| `"…" is not on screen, but others of its kind are (…)` | Items like the one sought are on screen (product cards, list rows): the data came and is shown, and the case points at another item than the one there. Said before anything the app logged, and instead of blaming the body. | Check which item the case picks: `nth`, `within`, a filter, the order. |
+| `… is not on screen; nearest there: …` | Nothing closer explains a missing target of a press, wait, type or see, so the controls sharing words or letters with it are named; with none like it, the screen's first controls (`its controls are: …`). | Update the step to the control it means. |
+| `"…" is not on screen; file:line changed it in the working tree` | An uncommitted change took the text out, and nothing close to it is on screen. | Check the change, then update the case or the app. |
 | `the list shows N near matches and yours is not among them` | The data has accumulated look-alikes and the list is capped. | Search by something unique, or reset the data. |
 | `the app was on X and moved to Y` | Something navigated after the step: a redirect, a gate, a modal. | Read the order in `lynkeus trace`. |
 | `N request(s) still in flight when the command gave up` | The screen had not finished loading. | Use a longer timeout, or wait for the request it needs. |
 | `no request left the app while this ran` | Nothing was fetched. | Check that the user is logged in and that the app talks to the backend it should. |
 | `N request(s) were refused by the host` | The headless host blocked hosts outside `networkHosts`. | Allow the host, or mock it. |
+| `this host has no network: … never left it` | A FastSim host reaches only this machine (`localhost`, `127.0.0.1`, `10.0.2.2`). A request to any other server never leaves it; the app sees `network error or aborted`, and the host log marks it `(offline)`. | Mock the request in the case: `app.mock: { route: "GET /v1/feed", body: {...} }`. |
 | `the last command that failed was …` | Nothing else explains it; this is the last error the app recorded. | Start from that error. |
 | `nothing in the evidence explains it` | The screen, requests and trace look ordinary. | Read `lynkeus screen` and `lynkeus trace --last 20` yourself. |

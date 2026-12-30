@@ -128,6 +128,7 @@ Es una conversación por la entrada y la salida estándar, una línea cada vez.
 - `command` es el nombre del paso.
 - `params` es el paso tal como está escrito en el caso, sin `as`.
 - `env` son los mismos parámetros aplanados a texto y en mayúsculas (`userId` llega como `USER_ID`). Sirve para un servidor que se los pasa a un script de shell.
+- `implied` enumera los parámetros que agregó Lynkeus sin que el paso los nombrara: el usuario más reciente, por `refs`. Si no hay ninguno, no aparece.
 - `case` es el id del caso al que pertenece el paso. Una ejecución usa la misma conexión para todos sus casos: si tu servidor cuenta lo que ya le pidieron o arma una semilla con eso, puede volver a empezar cuando cambia `case`, y el caso recibe los mismos valores corra solo o después de otros.
 - La respuesta es cualquier objeto JSON. Para decir que falló, responde `"ok": false` con un `error`: ese texto es el mensaje del paso fallido.
 
@@ -180,12 +181,33 @@ Para que quien escribe un caso sepa qué pedirle al servidor, `commands` tambié
 | `example` | Los parámetros de una llamada que funciona, tal como un caso los escribiría. |
 | `answers` | Qué campos de la respuesta lee un paso posterior (`user_id`, `api_key`…). |
 | `changes` | `false` en un comando que solo lee. |
+| `produces` | Los estados del backend en que deja las cosas, dichos como los diría una pantalla o una petición: `["historial de préstamos", "membresía vencida"]`. |
 | `protocol` (en la respuesta) | La versión del protocolo de fixtures que habla el servidor, hoy `1`. Una versión que esta Lynkeus no conoce se rechaza. |
+
+Hay otra forma, pensada para servidores que ya responden una lista de nombres y no quieren cambiarla: dejar `commands` como está y agregar al lado un `catalog`, con una entrada por comando. Cada entrada se suma al comando del mismo nombre, y en `params` alcanza con una frase por parámetro:
+
+```json
+{
+  "commands": ["create_user", "set_subscription", "inspect"],
+  "catalog": [
+    {
+      "name": "set_subscription",
+      "summary": "Deja la suscripción del usuario en el estado pedido",
+      "params": { "user": "a qué usuario se aplica", "state": "active, expired o grace" },
+      "produces": ["suscripción vencida", "suscripción en período de gracia"],
+      "example": { "state": "expired" }
+    }
+  ]
+}
+```
+
+Conviene describirlos todos. Un agente que escribe casos solo sabe lo que el servidor le cuenta, y frente a cincuenta nombres sueltos no puede adivinar cuál arma el estado que una pantalla necesita. Con `summary` y `produces`, `lynkeus case coverage` puede sugerir un fixture para una pantalla que depende de un estado del backend (compara las palabras de la ruta, de los archivos que importa la pantalla y de la petición que volvió vacía), y `lynkeus case new` muestra los más probables con lo que hace cada uno. Son sugerencias: decide quien escribe el caso.
 
 Un servidor de antes de las descripciones, que responde solo nombres, sigue siendo válido. Dos comandos del CLI sacan partido de esto:
 
 ```bash
 npx lynkeus fixtures describe   # cada comando, qué hace y sus parámetros
+npx lynkeus fixtures describe --search préstamo   # solo los que mencionan esa palabra
 npx lynkeus fixtures check      # ¿cumple el servidor el protocolo?
 ```
 
@@ -199,11 +221,19 @@ Si el servidor está en marcha pero no puede atender (su base de datos está ca�
 
 La explícita es leer un campo con llaves dobles: `{{u.user_id}}`.
 
-La cómoda es `refs`. Con `"refs": { "user": "user_id" }`, escribir `user: u` en un paso hace que el fixture reciba `user_id` con el valor que guardó `u`. Y un paso que no nombra ningún usuario recibe el más reciente. En el ejemplo, `give_points: { user: u, points: 25 }` llega al servidor así:
+La cómoda es `refs`. Con `"refs": { "user": "user_id" }`, escribir `user: u` en un paso hace que el fixture reciba `user_id` con el valor que guardó `u`. En el ejemplo, `give_points: { user: u, points: 25 }` llega al servidor así:
 
 ```text
 → {"command": "give_points", "params": {"points": 25, "user_id": "u_1"}, "env": {"POINTS": "25", "USER_ID": "u_1"}}
 ```
+
+Ojo: un paso que no nombra ningún usuario también recibe uno, el `user_id` de la última respuesta que lo traía, aunque ese fixture no tenga nada que ver con usuarios. En ese caso el pedido incluye `"implied": ["user_id"]`, para que tu servidor sepa que el paso no lo pidió y pueda ignorarlo donde elegiría el registro equivocado (por ejemplo, un fixture que busca un código enviado a un teléfono). Para que un paso no mande ningún usuario, escribe `user: false`:
+
+```yaml
+- otp: { action: read, phone: "+5215550000", user: false }
+```
+
+Sin `refs` en la configuración no se agrega nada: cada fixture recibe solo lo que nombra su paso, y `{{u.user_id}}` pasa un valor de forma explícita.
 
 ## Leer el backend: `assert`
 
@@ -243,6 +273,46 @@ steps:
 
 Si la salida no es JSON, queda como `{ out: "<texto>" }`.
 
+## Usar un servidor que ya está corriendo
+
+Lynkeus siempre arranca un comando para los fixtures: no se conecta por su cuenta a un socket ni a una URL. Si tus fixtures ya viven en un proceso levantado, por ejemplo un daemon que mantiene abierta la conexión a la base o un servicio de administración en un puerto, el comando es un puente chico. Lee cada línea que escribe Lynkeus, se la pasa al servidor y devuelve su respuesta en una línea. El servidor conserva su estado; lo único que arranca en cada ejecución es el puente.
+
+Este puente le habla a un servidor que escucha en un socket Unix:
+
+```js title="cases/fixtures.mjs"
+#!/usr/bin/env node
+import net from 'node:net';
+import readline from 'node:readline';
+
+const SOCKET = process.env.FIXTURES_SOCKET ?? '/tmp/fixtures.sock';
+
+const preguntar = (linea) =>
+  new Promise((resolve, reject) => {
+    const socket = net.createConnection(SOCKET);
+    let recibido = '';
+    socket.setEncoding('utf8');
+    socket.on('connect', () => socket.write(`${linea}\n`));
+    socket.on('data', (parte) => {
+      recibido += parte;
+      const fin = recibido.indexOf('\n');
+      if (fin >= 0) {
+        socket.destroy();
+        resolve(recibido.slice(0, fin));
+      }
+    });
+    socket.on('error', reject);
+  });
+
+for await (const linea of readline.createInterface({ input: process.stdin })) {
+  const respuesta = await preguntar(linea).catch((error) => JSON.stringify({ ok: false, error: `fixtures server: ${error.message}` }));
+  process.stdout.write(`${respuesta}\n`);
+}
+```
+
+Si el servidor atiende por HTTP, el puente manda cada línea en un POST (`fetch(url, { method: 'POST', body: linea })`) y escribe el cuerpo de la respuesta.
+
+Tu servidor también recibe `lynkeus.describe`, el pedido con el que Lynkeus averigua qué fixtures hay; si no lo conoce, conviene que el puente conteste `{"commands": []}`. Con `--jobs`, cada trabajo arranca su propio puente, así que el servidor recibe varias conexiones a la vez. Y si el servidor está caído, todos los pasos fallan con el error del puente: que ese error diga que el servidor no responde (`fixtures server: connect ENOENT /tmp/fixtures.sock`), para que nadie lo confunda con una falla del caso.
+
 ## Preparar los setups por adelantado
 
 En una suite grande, buena parte del tiempo se va en crear datos. `--ahead <n>` prepara hasta `n` setups de los casos siguientes mientras corren los actuales, y solo cuando sobra CPU (`--idle`, por defecto 0,25):
@@ -262,6 +332,8 @@ Para una suite que lanza `case run` una vez por caso existe `npx lynkeus case pr
 **`create_user: the fixtures command did not answer within 120000 ms`.** El servidor recibió la línea y no respondió. Lo habitual es que haya escrito la respuesta en varias líneas o que no haya vaciado la salida. Cada respuesta es una sola línea.
 
 **`create_user: the fixtures command ended: …`.** El proceso terminó. Lo que sigue a los dos puntos son las últimas líneas de su salida de error.
+
+No es lo mismo una cosa que la otra. Si se agota el tiempo, el servidor sigue trabajando, lento o trabado; si el proceso terminó, el servidor ya no está. Un servidor que responde `"ok": false` sí respondió, así que no es ninguno de los dos casos. Si esa respuesta no trae motivo (no hay `error`, o termina en dos puntos, como el `no output from create_user: ` de un servidor cuyo comando murió antes de escribir, algo que pasa con la máquina cargada), Lynkeus vuelve a preguntar una vez y lo advierte, diciendo si la segunda vez hubo respuesta.
 
 **`alias 'u' has no user_id`.** `refs` busca ese campo en la respuesta guardada y el fixture no lo devolvió.
 

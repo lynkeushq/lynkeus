@@ -108,7 +108,7 @@ The CLI does two kinds of things. Most go through the agent and are identical on
 
 Driving the app needs no device lookup: whichever app dials in is the app being driven. The CLI only needs to know which device to address when it acts from outside the app.
 
-When the app attaches, it says which platform it runs on. For an app on Android, the CLI then asks `adb devices` which devices are ready and picks one:
+When the app attaches, it says which platform it runs on and its application id. For an app on Android, the CLI asks `adb devices` which devices are ready and, with more than one, uses the one where the app has a process (`adb shell pidof`). A case's screenshots and film come from that device, never from an iOS Simulator booted beside it. When the attached app changes, the device is looked up again. Between several that run the app, or when the CLI cannot tell:
 
 | Source | Example |
 |---|---|
@@ -141,26 +141,24 @@ The `lynkeus os` commands available for Android are fewer:
 | `lynkeus os location <lat>,<lon>` | Yes. There is no `clear`. |
 | `lynkeus os appstate <background\|active>` | Yes. `background` presses Home; `active` brings the same task back through the app's launcher intent, and needs the application ID. |
 | `lynkeus os push` | No. |
-| `lynkeus os language` | No. |
+| `lynkeus os language [tag]` | Yes, on Android 13 (API 33) and later: it sets the app's own locale with `cmd locale set-app-locales` and the app restarts in it. Below that it fails saying so. Needs the application ID. |
 | `lynkeus os biometrics` | No. It works on the headless host, and `--available` on an iOS simulator. |
 
 Asking for one that is not available fails with:
 
 ```text
-"push" is not available on Android through lynkeus; permissions, appearance, location and appstate are
+"push" is not available on Android through lynkeus; permissions, appearance, location, language and appstate are
 ```
 
 `lynkeus mock` and a case's `app.mock` work on Android too: the agent answers a matching request inside the app. With `--lost` the request is sent and only its answer is lost. See [Driving the app](/guides/driving-the-app/#change-what-the-app-sees-mock-and-os).
 
-:::note
-Of the commands that act from outside the app, `lynkeus screenshot` is the one that has been run on the Android emulator. `lynkeus launch` and the `lynkeus os` commands in the table use the same device lookup, but they were not run on Android for this documentation. Confirm them on your setup before a suite depends on them.
-:::
+`lynkeus launch` and the `lynkeus os` commands in the table find the device the same way `lynkeus screenshot` does.
 
 `lynkeus os deeplink <url>` is not in that group. It goes through the agent and works on Android as it does everywhere.
 
 ## A phone on USB
 
-An Android phone that `adb devices` lists works as an emulator does. The address `10.0.2.2` exists only inside an emulator, so when the CLI starts listening (and when you run `lynkeus status`) it runs `adb reverse tcp:<port> tcp:<port>` for every device and emulator `adb devices` lists. That gives each one the driver's port at its own `localhost`, which the agent dials after `10.0.2.2`; an emulator whose `10.0.2.2` is blocked attaches through it too. The app's log (logcat) is kept for a phone as for an emulator. Nothing to configure, as long as `adb` is on your `PATH` and USB debugging is on. With several devices attached, name the serial with `--device`.
+An Android phone that `adb devices` lists works as an emulator does once you name it. Lynkeus never touches a device it was not asked to use, so a phone is used only when its serial is in `device` in `lynkeus.config.json`, in `LYNKEUS_DEVICE`, or in `--device`. The address `10.0.2.2` exists only inside an emulator, so when the CLI starts listening (and when you run `lynkeus status`) it runs `adb reverse tcp:<port> tcp:<port>` on the device you named, or on every emulator when you named none. That gives the device the driver's port at its own `localhost`, which the agent dials after `10.0.2.2`; an emulator whose `10.0.2.2` is blocked attaches through it too. The app's log (logcat) is kept for a phone as for an emulator. Beyond naming the phone there is nothing to configure, as long as `adb` is on your `PATH` and USB debugging is on.
 
 An `adb reverse` that fails is ignored, so if the app never attaches, run `adb -s <serial> reverse tcp:8123 tcp:8123` yourself.
 
@@ -169,7 +167,6 @@ An `adb reverse` that fails is ignored, so if the app never attaches, run `adb -
 - **System UI is not part of the screen.** Permission dialogs, the system keyboard, the notification shade and anything else drawn by Android rather than by React Native are not listed as elements.
 - **Debuggable builds only.** Lynkeus cannot drive a release build or a build installed from Google Play.
 - **An iPhone is not supported.** Android phones over USB work (see [A phone on USB](#a-phone-on-usb)), but iOS commands go through `simctl`, which drives only simulators.
-- **No video of a case.** `case run --video` films a case only where the host offers a `record` command, which it names in `hello`. An emulator session offers none, so a run keeps its screenshots and no video.
 
 ## Known problems
 

@@ -17,16 +17,16 @@ test('a request read in the step after the one it left in moves to the step whos
       step: 'app.call social',
       status: 'passed',
       ms: 40,
-      backend: [span('POST', '/api/v3/social/authentication', 5), span('GET', '/api/v3/user', 22)],
-      requests: [{ id: 1, method: 'POST', url: 'http://h/api/v3/social/authentication', startedAt: 1005 }],
+      backend: [span('POST', '/api/session', 5), span('GET', '/api/profile', 22)],
+      requests: [{ id: 1, method: 'POST', url: 'http://h/api/session', startedAt: 1005 }],
     },
     {
       step: 'app.wait #numpad-1-button',
       status: 'passed',
       ms: 300,
       requests: [
-        { id: 2, method: 'GET', url: 'http://h/api/v3/user', startedAt: 1021 },
-        { id: 3, method: 'GET', url: 'http://h/api/v3/cards', startedAt: 1100 },
+        { id: 2, method: 'GET', url: 'http://h/api/profile', startedAt: 1021 },
+        { id: 3, method: 'GET', url: 'http://h/api/orders', startedAt: 1100 },
       ],
     },
   ];

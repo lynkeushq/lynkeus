@@ -2,7 +2,7 @@ import { Dimensions } from 'react-native';
 
 import { type Backend, centre } from '../backend';
 import { touch } from '../native';
-import { commitCount, debugTree, pressHandlerFor, snapshotElements, trackCommits } from '../tree';
+import { commitCount, debugTree, followPress, openDrawerOnClose, pressHandlerFor, snapshotElements, trackCommits } from '../tree';
 
 /** The app on a device or simulator: fiber tree + Fabric measurement + native touches. */
 export const fabricBackend = (): Backend => {
@@ -26,6 +26,7 @@ export const fabricBackend = (): Backend => {
       return pressPoint(x, y, holdMs);
     },
     pressPoint,
+    followPress: (element) => (element.tag === undefined ? undefined : followPress(element.tag)),
     pressJs: async (element) => {
       if (!element.testId) throw new Error('mode "js" needs a target with a testId');
       const handler = pressHandlerFor(element.testId);
@@ -47,6 +48,12 @@ export const fabricBackend = (): Backend => {
     },
     swipe: async (from, to, durationMs) => {
       await touch.swipe(from.x, from.y, to.x, to.y, durationMs);
+    },
+    drawerOpen: () => openDrawerOnClose() !== undefined,
+    closeDrawer: () => {
+      const close = openDrawerOnClose();
+      close?.();
+      return close !== undefined;
     },
     debug: debugTree,
   };

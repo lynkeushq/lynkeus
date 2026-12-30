@@ -16,7 +16,18 @@ const MOCK_PATHS = ['jest/mock', 'mock', 'jest'];
 const SETUP_PATHS = ['jestSetup', 'jest-setup', 'jest/setup'];
 
 // Reanimated's mock lacks the newer APIs apps call; the host keeps the module real and defers its completions.
-const OWN_MOCK_FALLS_SHORT = new Set(['react-native-reanimated']);
+// An analytics SDK's own mock answers its JavaScript with stubs, so its events would never reach the host's recorders
+// (analytics.ts): the SDK stays real and its native module is stood in for.
+const OWN_MOCK_FALLS_SHORT = new Set([
+  'react-native-reanimated',
+  '@datadog/mobile-react-native',
+  '@sentry/react-native',
+  'mixpanel-react-native',
+  'react-native-appsflyer',
+  '@react-native-firebase/analytics',
+  '@react-native-firebase/crashlytics',
+  '@intercom/intercom-react-native',
+]);
 
 type Manifest = { dependencies?: Record<string, string> };
 

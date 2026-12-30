@@ -151,3 +151,34 @@ test('files each span under the step whose request set it off, and leaves out th
   assert.deepEqual(filed.get(3)![0]!.attributes, { 'http.target': '/session' });
   assert.equal(traceparent(trace, step), `00-${trace}-${step}-01`);
 });
+
+test('lists a child under its parent even when its clock started first', () => {
+  const sink = new TraceSink(0);
+  const trace = newTraceId();
+  const step = newSpanId();
+  const t0 = 1_700_000_000_000;
+  const ns = (ms: number) => String(BigInt(t0 + ms) * 1_000_000n);
+  const span = (spanId: string, parentSpanId: string, name: string, at: number) => ({
+    traceId: trace,
+    spanId,
+    parentSpanId,
+    name,
+    startTimeUnixNano: ns(at),
+    endTimeUnixNano: ns(at + 2),
+  });
+  sink.add(
+    decodeJson({
+      resourceSpans: [
+        { scopeSpans: [{ spans: [span('2222222222222222', '1111111111111111', 'middleware', 1), span('1111111111111111', step, 'POST /order', 2)] }] },
+      ],
+    }),
+  );
+  const placed = sink.take(trace, new Map([[step, { index: 0, startedMs: t0 }]])).get(0)!;
+  assert.deepEqual(
+    placed.map((s) => [s.name, s.depth]),
+    [
+      ['POST /order', 0],
+      ['middleware', 1],
+    ],
+  );
+});

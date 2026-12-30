@@ -1,0 +1,49 @@
+name: Android compatibility
+# The agent's Android module compiled against the oldest React Native the docs support and the newest one released:
+# the example app builds one release only, and a React Native that changes an API (0.88 made `currentActivity` a
+# function) would otherwise break customers' builds first. Weekly too, as a new React Native needs no change here.
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - packages/agent/android/**
+      - packages/agent/src/NativeLynkeus.ts
+      - packages/agent/scripts/**
+      - .github/workflows/android-compat.yml
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Install JDK
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Cache the compiler and React Native's classes
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: packages/agent/.android-check
+          key: ${{ runner.os }}-android-check-${{ hashFiles('packages/agent/scripts/check-android.sh') }}
+
+      - name: Compile against React Native 0.76 and the latest release
+        run: pnpm --filter lynkeus-agent check:android

@@ -12,13 +12,14 @@ class LynkeusPackage : BaseReactPackage() {
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
     mapOf(
+      // By position: the parameter names differ between React Native releases (`_name` in 0.76), the order does not.
       LynkeusModule.NAME to ReactModuleInfo(
-        name = LynkeusModule.NAME,
-        className = LynkeusModule.NAME,
-        canOverrideExistingModule = false,
-        needsEagerInit = false,
-        isCxxModule = false,
-        isTurboModule = true
+        LynkeusModule.NAME, // name
+        LynkeusModule.NAME, // className
+        false, // canOverrideExistingModule
+        false, // needsEagerInit
+        false, // isCxxModule
+        true // isTurboModule
       )
     )
   }

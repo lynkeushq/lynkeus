@@ -2,7 +2,8 @@ import { execSync } from 'node:child_process';
 
 import type { Screen } from 'lynkeus-protocol';
 
-import type { Device } from '../../device/driver.js';
+import { type Device, startAppAgain } from '../../device/driver.js';
+import { onPhone } from '../../runtime.js';
 import { runFlow } from '../../flow/runner.js';
 import type { CrawlOptions } from '../crawl.js';
 import { clearOverlayIfShown } from '../overlay.js';
@@ -49,10 +50,17 @@ export const createReturns = ({ device, options, goTo }: Context) => {
       // A host has no process to relaunch; a reset mounts the app again from scratch.
       await device.command('reset');
       if (options.login) await logIn(options.login);
+      else if (options.signIn) {
+        const failed = await options.signIn();
+        if (failed) throw new RecoveryError(`crawl.login failed after the host was reset: ${failed.split('\n')[0]}`);
+      }
       return;
     }
-    if (!options.appId) throw new RecoveryError('App disconnected and no --app to relaunch');
-    await device.launchApp(options.appId, { fresh: true });
+    const phone = onPhone({ hello: device.server.hello ?? device.lastHello });
+    if (phone && !options.appId)
+      throw new RecoveryError('App disconnected and no app id to relaunch (--app, app in lynkeus.config.json, or the agent’s hello)');
+    // FastSim runs the app over in its own process: simctl and adb know no such device.
+    await startAppAgain(device, options.appId ?? undefined);
     await clearOverlayIfShown(device, options.overlay);
   };
 

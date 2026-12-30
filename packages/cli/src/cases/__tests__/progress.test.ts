@@ -65,6 +65,30 @@ test('the time left comes from how long each case took when it last passed', () 
   assert.equal(s.etaMs, 100_000);
 });
 
+test('cases that take longer than their past runs (a backend slower under load) stretch the time left, and the status says so', () => {
+  const run = new RunState();
+  run.apply(
+    start(
+      [
+        { id: 'a', expectedMs: 10_000 },
+        { id: 'b', expectedMs: 10_000 },
+        { id: 'c', expectedMs: 10_000 },
+      ],
+      2,
+    ),
+  );
+  run.apply({ type: 'case-start', at: at(0), id: 'a', job: 0, attempt: 1, steps: 3 });
+  run.apply({ type: 'case-end', at: at(25), id: 'a', job: 0, attempt: 1, result: 'passed', ms: 25_000 });
+  const s = run.status(t(25));
+  // b and c each 10 s before, 2.5 times that now, over 2 jobs.
+  assert.equal(s.etaMs, 25_000);
+  assert.equal(s.etaSlower, 2.5);
+  assert.match(
+    describeStatus(s),
+    /about 25s left \(from past runs, ×2\.5 as this run’s cases take that much longer: a backend or machine slower under this load\)/,
+  );
+});
+
 test('with nothing to go on there is no estimate', () => {
   const run = new RunState();
   run.apply(start([{ id: 'a' }, { id: 'b' }]));

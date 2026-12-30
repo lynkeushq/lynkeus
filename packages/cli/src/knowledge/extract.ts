@@ -11,10 +11,19 @@ import { Node, Project, SyntaxKind, type JsxAttribute, type SourceFile } from 't
 
 import { packageName } from '../config.js';
 
+import { expoRouterScreens, routerRoot } from './expoRouter.js';
+import { conditionsOf, disabledWhen, type Names } from './gates.js';
+import { collectRouteMentions, devGuard, opensItsOwnScreens, registeredWhen } from './wayIn.js';
 import type { FileFacts, NavigationEdge, NavigationTrigger, ScreenGraph, ScreenNode, Selector, SourcePath } from './types.js';
 
 // Only on a receiver that looks like the navigation object: `push` and `replace` are also Array and String methods.
-const NAVIGATION_METHODS = new Set(['navigate', 'push', 'replace', 'reset']);
+const NAVIGATION_METHODS = new Set(['navigate', 'push', 'replace', 'reset', 'popTo', 'jumpTo', 'dismissTo', 'navigateDeprecated']);
+// What a navigation object takes a name for without going anywhere: an event, a parent's id, a screen made ready.
+const NOT_GOING = new Set(['addListener', 'removeListener', 'emit', 'getParent', 'preload', 'setOptions', 'setParams', 'dispatch']);
+
+// Apps add their own ways to go to the object (`navigation.resetTo('Home')`): a method given a route's name goes there.
+const goesSomewhere = (method: string, target: Node): boolean =>
+  NAVIGATION_METHODS.has(method) || (!NOT_GOING.has(method) && Node.isStringLiteral(target) && /^[A-Z(/]/.test(target.getLiteralValue()));
 
 const isNavigationReceiver = (text: string): boolean => /(^|\.)nav(igation)?$/i.test(text.trim());
 
@@ -44,19 +53,36 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
     ? project.getSourceFiles(navigatorGlobs.map((g) => path.join(root, g))).filter((f) => !f.getFilePath().includes('/node_modules/'))
     : project.getSourceFiles().filter(declaresScreens);
 
-  if (navigators.length === 0) {
+  // Expo Router's routes are files: read from the router's root, wherever the app keeps it (ExpoRoot
+  // mounted with require.context('./app/routes') would otherwise leave the map with no screen).
+  const router = usesExpoRouter(root) ? routerRoot(root) : undefined;
+  const fileRoutes = router ? expoRouterScreens(root, router) : undefined;
+  if (navigators.length === 0 && !fileRoutes?.screens.length) {
     warnings.push(
       navigatorGlobs
         ? `No navigator files matched ${navigatorGlobs.join(', ')}`
         : usesExpoRouter(root)
-          ? 'No navigator found: this app routes with Expo Router (screens are files under app/), which the map does not read yet'
+          ? "No navigator found: this app routes with Expo Router, and its routes folder was not found (the folder require.context hands ExpoRoot, expo-router's root option in app.json, or app/ with a _layout)"
           : 'No navigator found: no file outside node_modules declares a screen (<Stack.Screen name=…> or { screen: … })',
     );
   }
 
   const screens: Record<string, ScreenNode> = {};
+  // Of two files one name stands for, the shallower is kept: the root's `index`, not a tab's.
+  const depth = (s: ScreenNode) => (s.file ?? '').split('/').length;
+  for (const screen of [...(fileRoutes?.screens ?? [])].sort((a, b) => depth(a) - depth(b))) {
+    if (screens[screen.route]) {
+      warnings.push(`Route "${screen.route}" is a file in more than one layout (${screens[screen.route]!.file}, ${screen.file}); keeping the first`);
+      continue;
+    }
+    screens[screen.route] = screen;
+  }
+  warnings.push(...(fileRoutes?.warnings ?? []));
   for (const navigator of navigators) {
-    for (const { route, component } of screenDeclarations(navigator)) {
+    // A layout of Expo Router names its routes' options, not their components: the files are the screens.
+    if (router && rel(navigator).startsWith(`${router}${path.sep}`) && /(^|\/)_layout\.[jt]sx?$/.test(rel(navigator))) continue;
+    const firstOf = new Set<string>();
+    for (const { route, component, declaredBy, devOnly, byNavigator, when, nestedIn } of screenDeclarations(navigator, rel(navigator))) {
       if (!component) {
         warnings.push(`${rel(navigator)}: route "${route}" has no resolvable component`);
         continue;
@@ -72,20 +98,32 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
         warnings.push(`${rel(navigator)}: "${route}" -> <${component}> unresolved to a file`);
       }
 
+      // A navigator with no initialRouteName shows the first screen it declares.
+      const initial = !firstOf.has(declaredBy ?? '');
+      firstOf.add(declaredBy ?? '');
       screens[route] = {
         route,
         component,
         file: file ? rel(file) : null,
         declaredIn: rel(navigator),
+        ...(declaredBy ? { declaredBy } : {}),
+        ...(devOnly ? { devOnly } : {}),
+        ...(byNavigator ? { opensBy: 'navigator' as const } : {}),
+        ...(initial ? { initial: true as const } : {}),
+        ...(when ? { when } : {}),
+        ...(nestedIn ? { nestedIn } : {}),
       };
     }
   }
 
+  const routes = new Set(Object.keys(screens));
   const files: Record<SourcePath, FileFacts> = {};
   for (const source of firstParty) {
+    const mentions = TEST_FILE.test(source.getFilePath()) || source.isDeclarationFile() ? [] : collectRouteMentions(source, routes, rel(source));
     files[rel(source)] = {
       selectors: collectSelectors(source),
       navigates: collectNavigationEdges(source),
+      ...(mentions.length ? { mentions } : {}),
       ...collectImports(source, root),
     };
   }
@@ -100,9 +138,59 @@ export const extractScreenGraph = ({ root, navigatorGlobs, sourceDir = '' }: Ext
   };
 };
 
-type ScreenElement = { attr: (name: string) => JsxAttribute | undefined };
+type ScreenElement = { attr: (name: string) => JsxAttribute | undefined; node: Node; tag: string };
 
-export type ScreenDeclaration = { route: string; component: string | null };
+export type ScreenDeclaration = {
+  route: string;
+  component: string | null;
+  declaredBy?: string;
+  /** The condition that registers it only in a development build (`devGuard`). */
+  devOnly?: string;
+  /** Declared in a tab, drawer or pager navigator, whose own UI opens it. */
+  byNavigator?: boolean;
+  /** Any other condition it is declared under (`registeredWhen`). */
+  when?: string;
+  /** The routes of an object-built navigator it sits inside, outermost first (`nestedRoutes`). */
+  nestedIn?: string[];
+};
+
+// Keys of a navigator's object config that hold settings, not routes.
+const NOT_ROUTES = new Set(['screen', 'screens', 'groups', 'options', 'params', 'initialParams', 'linking', 'config', 'screenOptions']);
+const keyOf = (prop: Node): string | undefined => {
+  if (!Node.isPropertyAssignment(prop)) return undefined;
+  const name = prop.getNameNode();
+  return Node.isStringLiteral(name) ? name.getLiteralValue() : Node.isIdentifier(name) ? name.getText() : undefined;
+};
+
+/**
+ * In a navigator built from one object (`tabs: { Settings: { stack: { Profile: { screen } } } }`), the keys of the routes
+ * a route sits inside, outermost first: React Navigation reaches Profile only through Settings while that tab's stack
+ * is not mounted. A route's map is held by a settings key (`stack`), which is held by the enclosing route's object.
+ */
+const nestedRoutes = (prop: Node): string[] => {
+  const out: string[] = [];
+  for (let at = prop; ; ) {
+    const holder = at.getParent()?.getParent();
+    const outer = holder?.getParent()?.getParent();
+    if (!holder || !outer || !Node.isPropertyAssignment(holder) || !Node.isPropertyAssignment(outer)) break;
+    const key = keyOf(outer);
+    // `groups: { SignedIn: { screens } }` names a group, not a route.
+    const above = outer.getParent()?.getParent();
+    if (!key || NOT_ROUTES.has(key) || (above && keyOf(above) === 'groups')) break;
+    out.unshift(key);
+    at = outer;
+  }
+  return out;
+};
+
+/** The name of the top-level function or variable a node sits in (`function SettingsTabs()`, `const Tabs = () =>`). */
+const topLevelName = (node: Node): string | undefined => {
+  const statement = node.getAncestors().find((a) => Node.isSourceFile(a.getParent() ?? a));
+  if (!statement) return undefined;
+  if (Node.isFunctionDeclaration(statement)) return statement.getName();
+  if (Node.isVariableStatement(statement)) return statement.getDeclarations()[0]?.getName();
+  return undefined;
+};
 
 /** Routes in either of React Navigation's shapes: `<Stack.Screen name component />`, or `screens: { 'A.B': { screen: AB } }`. */
 const usesExpoRouter = (root: string): boolean => {
@@ -116,7 +204,7 @@ const usesExpoRouter = (root: string): boolean => {
 
 // Navigators are found by what they declare, wherever they live: each template names its folder differently
 // (app/navigation, app/navigators, src/routes). Tests render screens of their own and are left out.
-const SCREEN_HINT = /\.Screen\b|<Screen\b|\bscreen\s*:/;
+const SCREEN_HINT = /\.Screen\b|<Screen\b|\bscreens?\s*:/;
 const TEST_FILE = /\/(__tests__|__mocks__)\/|\.(test|spec)\.[jt]sx?$/;
 const declaresScreens = (source: SourceFile): boolean => {
   const file = source.getFilePath();
@@ -124,28 +212,75 @@ const declaresScreens = (source: SourceFile): boolean => {
   return SCREEN_HINT.test(source.getFullText()) && screenDeclarations(source).length > 0;
 };
 
-export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
+/** `{ screen: Component }`: a route's own config, where a string there is a navigate() payload naming a route. */
+const configuresScreen = (prop: Node): boolean => {
+  const value = Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+  if (!value || !Node.isObjectLiteralExpression(value)) return false;
+  const screen = value.getProperty('screen');
+  const target = screen && Node.isPropertyAssignment(screen) ? screen.getInitializer() : undefined;
+  return !!target && !Node.isStringLiteral(target) && !Node.isNoSubstitutionTemplateLiteral(target);
+};
+
+/**
+ * The component of a route in React Navigation's short form, `screens: { Home: HomeScreen }` or `{ HomeScreen }`: an entry
+ * of a navigator's `screens`, or of a map where another entry is a route's config (`stack: { A: { screen: AMain }, B: BMain }`).
+ */
+const shortScreen = (prop: Node): string | undefined => {
+  const component = Node.isShorthandPropertyAssignment(prop) ? prop.getNameNode() : Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+  if (!component || !Node.isIdentifier(component) || !/^[A-Z]/.test(component.getText())) return undefined;
+  const map = prop.getParent();
+  if (!map || !Node.isObjectLiteralExpression(map) || !map.getFirstAncestorByKind(SyntaxKind.CallExpression)) return undefined;
+  const holder = map.getParent();
+  const routes = (holder && keyOf(holder) === 'screens') || map.getProperties().some(configuresScreen);
+  return routes ? component.getText() : undefined;
+};
+
+export const screenDeclarations = (source: SourceFile, file = source.getBaseName()): ScreenDeclaration[] => {
   const out: ScreenDeclaration[] = [];
   for (const element of findScreenElements(source)) {
     const route = stringAttribute(element.attr('name'));
-    if (route) out.push({ route, component: identifierAttribute(element.attr('component')) });
+    const declaredBy = topLevelName(element.node);
+    const devOnly = devGuard(element.node, file);
+    const when = devOnly ? undefined : registeredWhen(element.node, file);
+    if (route)
+      out.push({
+        route,
+        component: identifierAttribute(element.attr('component')),
+        ...(declaredBy ? { declaredBy } : {}),
+        ...(devOnly ? { devOnly } : {}),
+        ...(when ? { when } : {}),
+        ...(opensItsOwnScreens(element.tag, source) ? { byNavigator: true } : {}),
+      });
   }
-  for (const prop of source.getDescendantsOfKind(SyntaxKind.PropertyAssignment)) {
-    const value = prop.getInitializer();
-    if (!value || !Node.isObjectLiteralExpression(value)) continue;
-    const screen = value.getProperty('screen');
-    if (!screen || !Node.isPropertyAssignment(screen)) continue;
+  for (const prop of source.getDescendants()) {
+    if (!Node.isPropertyAssignment(prop) && !Node.isShorthandPropertyAssignment(prop)) continue;
+    const short = shortScreen(prop);
+    const value = Node.isPropertyAssignment(prop) ? prop.getInitializer() : undefined;
+    const screen = value && Node.isObjectLiteralExpression(value) ? value.getProperty('screen') : undefined;
+    const target = screen && Node.isPropertyAssignment(screen) ? screen.getInitializer() : undefined;
+    if (!short && !target) continue;
     const nameNode = prop.getNameNode();
     const route = Node.isStringLiteral(nameNode) ? nameNode.getLiteralValue() : Node.isIdentifier(nameNode) ? nameNode.getText() : null;
     if (!route) continue;
     // `params: { screen, params }` is React Navigation's nested-navigate payload, never a route.
     if (route === 'params' || route === 'initialParams') continue;
-    const target = screen.getInitializer();
-    if (!target) continue;
-    if (Node.isCallExpression(target)) continue; // a nested navigator, not a screen
+    if (target && Node.isCallExpression(target)) continue; // a nested navigator, not a screen
     // `params: { screen: 'X' }` is a navigate() payload naming a route, not a declaration.
-    if (Node.isStringLiteral(target) || Node.isNoSubstitutionTemplateLiteral(target)) continue;
-    out.push({ route, component: Node.isIdentifier(target) ? target.getText() : null });
+    if (target && (Node.isStringLiteral(target) || Node.isNoSubstitutionTemplateLiteral(target))) continue;
+    const devOnly = devGuard(prop, file);
+    // `createBottomTabNavigator({ screens: { … } })`: the tab bar opens each.
+    const creator = prop.getFirstAncestorByKind(SyntaxKind.CallExpression)?.getExpression().getText() ?? '';
+    const nestedIn = nestedRoutes(prop);
+    // The variable the config is built in (`const SettingsTabs = createTabs({ … })`) is the component a parent binds.
+    const declaredBy = topLevelName(prop);
+    out.push({
+      route,
+      component: short ?? (target && Node.isIdentifier(target) ? target.getText() : null),
+      ...(declaredBy ? { declaredBy } : {}),
+      ...(devOnly ? { devOnly } : {}),
+      ...(nestedIn.length ? { nestedIn } : {}),
+      ...(/tab|drawer|pager/i.test(creator) ? { byNavigator: true } : {}),
+    });
   }
   return out;
 };
@@ -154,16 +289,16 @@ export const screenDeclarations = (source: SourceFile): ScreenDeclaration[] => {
 const findScreenElements = (source: SourceFile): ScreenElement[] => {
   const elements: ScreenElement[] = [];
 
-  const consider = (tagName: string, attributes: JsxAttribute[]) => {
+  const consider = (node: Node, tagName: string, attributes: JsxAttribute[]) => {
     if (!tagName.endsWith('.Screen') && tagName !== 'Screen') return;
-    elements.push({ attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
+    elements.push({ node, tag: tagName, attr: (name) => attributes.find((a) => a.getNameNode().getText() === name) });
   };
 
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)) {
-    consider(node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
+    consider(node, node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
   }
   for (const node of source.getDescendantsOfKind(SyntaxKind.JsxOpeningElement)) {
-    consider(node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
+    consider(node, node.getTagNameNode().getText(), node.getAttributes().filter(Node.isJsxAttribute));
   }
 
   return elements;
@@ -207,25 +342,35 @@ const collectSelectors = (source: SourceFile): Selector[] => {
     if (attr.getNameNode().getText() !== 'testID') continue;
     const id = stringAttribute(attr);
     if (!id) continue; // dynamic testID: the agent discovers it at runtime instead
-    selectors.push({ id, line: attr.getStartLineNumber() });
+    const names: Names = {};
+    const off = disabledWhen(attr, names);
+    const shown = conditionsOf(attr, 'jsx', names);
+    selectors.push({
+      id,
+      line: attr.getStartLineNumber(),
+      ...(off ? { disabledWhen: off } : {}),
+      ...(shown.length ? { shownWhen: shown } : {}),
+      ...(Object.keys(names).length ? { names } : {}),
+    });
   }
   return selectors;
 };
 
-const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
+export const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
   const handlerTriggers = mapHandlersToTriggers(source);
   const edges: NavigationEdge[] = [];
 
   for (const call of source.getDescendantsOfKind(SyntaxKind.CallExpression)) {
     const callee = call.getExpression();
     if (!Node.isPropertyAccessExpression(callee)) continue;
-    if (!NAVIGATION_METHODS.has(callee.getNameNode().getText())) continue;
     if (!isNavigationReceiver(callee.getExpression().getText())) continue;
 
     const target = call.getArguments()[0];
-    if (!target) continue;
+    if (!target || !goesSomewhere(callee.getNameNode().getText(), target)) continue;
 
     const trigger = triggerFor(call, handlerTriggers);
+    const names: Names = {};
+    const when = conditionsOf(call, 'function', names);
     edges.push({
       ...(Node.isStringLiteral(target)
         ? { to: target.getLiteralValue(), confidence: 'static' as const }
@@ -236,6 +381,8 @@ const collectNavigationEdges = (source: SourceFile): NavigationEdge[] => {
       line: call.getStartLineNumber(),
       via: trigger.via,
       ...(trigger.linkage ? { linkage: trigger.linkage } : {}),
+      ...(when.length ? { when } : {}),
+      ...(Object.keys(names).length ? { names } : {}),
     });
   }
   return edges;
@@ -289,9 +436,12 @@ const triggerFor = (call: Node, handlers: Map<string, NavigationTrigger>): { via
   const direct = owningElementTestId(call);
   if (direct) return { via: direct, linkage: 'element' };
 
-  const declaration = call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
-  const viaHandler = declaration && handlers.get(declaration.getName());
-  if (viaHandler) return { via: viaHandler, linkage: 'handler' };
+  // `const goAbout = () => …` and `function goAbout() { … }` alike, or the draft has no press.
+  for (const at of call.getAncestors()) {
+    const name = Node.isVariableDeclaration(at) || Node.isFunctionDeclaration(at) ? at.getName() : undefined;
+    const viaHandler = name ? handlers.get(name) : undefined;
+    if (viaHandler) return { via: viaHandler, linkage: 'handler' };
+  }
 
   return { via: { kind: 'unknown' } };
 };

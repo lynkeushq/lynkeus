@@ -32,10 +32,24 @@ export type FixtureCommand = {
   answers?: string[];
   /** `false` for a command that only reads: safe to call while checking a server. */
   changes?: boolean;
+  /**
+   * The backend states it leaves behind, in the words a screen or a request would use (`loan history`,
+   * `expired membership`, `empty wallet`): what lets a model pick it for a screen that needs that state.
+   */
+  produces?: string[];
 };
 
+/** A command as a catalog entry may write it: each param a one-line description, or a `FixtureParam`. */
+export type FixtureCatalogEntry = Omit<FixtureCommand, 'params'> & { params?: Record<string, string | FixtureParam> };
+
 /**
- * The answer to `lynkeus.describe`. `commands` lists names, or descriptions, or both; a server from before
- * descriptions answers names only, and that stays valid. `down` says the server runs but cannot serve.
+ * The answer to `lynkeus.describe`. `commands` lists the names (descriptions there are read too); `catalog` describes
+ * each command: what it does, its params, the states it produces, an example. A server from before descriptions
+ * answers names only, and that stays valid. `down` says the server runs but cannot serve.
  */
-export type FixturesDescription = { protocol?: number; commands: (string | FixtureCommand)[]; down?: string };
+export type FixturesDescription = {
+  protocol?: number;
+  commands: (string | FixtureCommand)[];
+  catalog?: FixtureCatalogEntry[];
+  down?: string;
+};

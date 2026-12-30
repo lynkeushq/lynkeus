@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { createContext, createElement, type ReactNode } from 'react';
 import { AppRegistry, Text } from 'react-native';
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { auto, autoWrapper } from '../auto';
 import { host } from '../registry';
+import { traceSince } from '../trace';
 
 // A stand-in for what BaseNavigationContainer provides: the ref object as a context value.
 const RefContext = createContext<unknown>(null);
@@ -62,6 +63,25 @@ describe('auto()', () => {
     });
     expect(host.navigation()?.currentRoute()?.name).toBe('Welcome.Main');
     await again.unmount();
+  });
+
+  it('traces a touch with how far the finger went, so a drag reads as one and a tap as a press', async () => {
+    auto({ enabled: true });
+    const Wrapper = autoWrapper()!;
+    const rendered = await render(createElement(Wrapper, null, createElement(App, { container: fakeContainer() }) as ReactNode));
+    // An event on the app's text bubbles up to the root view auto() wraps it in.
+    const root = rendered.getByText('hello');
+    const at = (pageX: number, pageY: number) => ({ nativeEvent: { pageX, pageY } });
+    const mark = traceSince().at(-1)?.seq ?? 0;
+    fireEvent(root, 'touchStart', at(100, 400));
+    fireEvent(root, 'touchMove', at(101, 402));
+    fireEvent(root, 'touchEnd', at(101, 402));
+    fireEvent(root, 'touchStart', at(100, 600));
+    fireEvent(root, 'touchMove', at(100, 300));
+    fireEvent(root, 'touchEnd', at(100, 590));
+    const touches = traceSince(mark).filter((e) => e.kind === 'touch') as { moved?: number }[];
+    expect(touches.map((t) => t.moved)).toEqual([2, 300]);
+    await rendered.unmount();
   });
 
   it('installs itself through AppRegistry once', () => {

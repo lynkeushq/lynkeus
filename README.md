@@ -59,8 +59,15 @@ Rebuild the app once. From then on, Metro is enough.
 ```ts
 import { auto } from 'lynkeus-agent/auto';
 
-auto({ token: process.env.LYNKEUS_TOKEN, enabled: __DEV__ });
+auto({ token: process.env.LYNKEUS_TOKEN });
 ```
+
+The agent is on in development builds and on Lynkeus FastSim (which runs a
+release bundle, where `__DEV__` is false), and off in a store build. To gate it
+further, combine the default with your own check:
+`enabled: enabledByDefault() && config.ENV !== 'prod'`, with
+`import { enabledByDefault } from 'lynkeus-agent'`. Do not write
+`enabled: __DEV__`: it turns the agent off on FastSim.
 
 React Native gives the app no environment, so the token is written into the
 bundle by a Babel plugin. Add it in `babel.config.js`; it reads the token
@@ -125,7 +132,7 @@ The runner waits out what only a device does — a pager's momentum, a screen st
 | [Concepts](docs/CONCEPTS.md) | Agent, driver, host, targets, routes, screens, flows, the graph and configuration. |
 | [Driving the app](docs/DRIVE.md) | Mounting the agent, commands, commands of your own, how the screen is read, why a step failed. |
 | [Headless](docs/HEADLESS.md) | The app in Node: init, doctor, start, OS-side controls, mocks, and what headless cannot tell you. |
-| [Architecture](docs/ARCHITECTURE.md) | The layers, the contracts between them, where a new piece goes, and the plan. |
+| [Architecture](docs/ARCHITECTURE.md) | The layers, the contracts between them, and where a new piece goes. |
 | [Fixtures](docs/FIXTURES.md) | The contract a backend's fixtures server keeps so cases can prepare and read state. |
 | [Knowledge](docs/KNOWLEDGE.md) | The screen graph, paths and plans, crawl, smoke, lint baselines, performance, snapshots and analytics funnels. |
 | [Cases](docs/CASES.md) | The case format, backend fixtures, custom steps, and what a run leaves behind. |

@@ -10,7 +10,7 @@ Las tres sirven a quien escribe tests y prefiere partir de algo observado antes 
 ## Antes de empezar
 
 - La app corre con el agente montado ([instalación](/es/getting-started/installation-react-native/)).
-- Para grabar toques, el agente está montado con `auto()` y la app corre en un simulador o un emulador.
+- Para grabar toques, el agente está montado con `auto()` y la app corre en un simulador, un emulador o Lynkeus FastSim. FastSim tiene que venir de un kit que registre toques, es decir, que incluya `touch-trace` entre sus capacidades. El host sin pantalla no registra toques.
 - Para comparar píxeles, un simulador.
 
 ## Grabar lo que hace una persona
@@ -38,7 +38,7 @@ Recorre lo que quieres grabar. Cada cosa que pasa aparece en la terminal:
   route  Onboarding.Phone
   touch  #phone-input  on Onboarding.Phone
   touch  #next-button  on Onboarding.Phone
-  req    200 POST /v3/session 142ms
+  req    200 POST /api/session 142ms
   store  session: token
   route  Settings.Main
 ```
@@ -60,7 +60,7 @@ El archivo es un flujo: un toque por cada toque tuyo y, después de cada uno, lo
     { "press": { "testId": "phone-input" } },
     { "press": { "testId": "next-button" } },
     { "waitFor": { "route": "Settings.Main", "timeoutMs": 10000 } },
-    { "note": "requests: POST /v3/session 200" },
+    { "note": "requests: POST /api/session 200" },
     { "note": "stores changed: session.token" }
   ]
 }

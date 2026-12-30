@@ -22,7 +22,7 @@ export type PlanStep = {
 
 type Move = { to: string; press?: string; hint?: string; opens?: string; source: 'observed' | 'static' };
 
-const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[]): Move[] => {
+const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[], triggered = false): Move[] => {
   const moves: Move[] = observed.map((e) => ({
     to: edgeTo(e),
     press: e.via.startsWith('text:') ? undefined : e.via,
@@ -36,6 +36,8 @@ const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[]): 
   const vocabulary = vocabularyOf(graph, route, 1);
   for (const edge of vocabulary?.navigatesTo ?? []) {
     if (edge.confidence !== 'static' || !graph.screens[edge.to]) continue;
+    // A navigation the source shows no control for (an effect, a handler elsewhere) is no step a draft can take.
+    if (triggered && edge.via.kind === 'unknown') continue;
     if (moves.some((m) => m.to === edge.to)) continue;
     moves.push({
       to: edge.to,
@@ -52,10 +54,34 @@ const movesFrom = (graph: ScreenGraph, node: string, observed: ObservedEdge[]): 
   return moves;
 };
 
-/** Breadth-first over places. A bare route as the destination accepts arriving with something open over it. */
-export const plan = (graph: ScreenGraph, from: string, to: string, observed: ObservedEdge[] = [], maxDepth = 6): PlanStep[] | null => {
-  const byNode = new Map<string, ObservedEdge[]>();
+// A control named as the way back (`header-back-button`, "Back", "Go back"): it goes where the app came from.
+const BACK = /(^|[^a-z])(go-?)?back([^a-z]|$)/i;
+
+/**
+ * The edges a plan can rely on. A back control goes where the app came from, which a press seen once records as a fixed
+ * place (`Offer.Intro --#intro-back-button--> Profile.Main`); so does any control that has led from one
+ * place to several. Neither is a way to any one of them.
+ */
+export const fixedEdges = (observed: ObservedEdge[]): ObservedEdge[] => {
+  const places = new Map<string, Set<string>>();
   for (const e of observed) {
+    const key = `${edgeFrom(e)} ${e.via}`;
+    places.set(key, (places.get(key) ?? new Set()).add(edgeTo(e)));
+  }
+  return observed.filter((e) => !BACK.test(e.via.replace(/^text:/, '')) && (places.get(`${edgeFrom(e)} ${e.via}`)?.size ?? 0) < 2);
+};
+
+/** Breadth-first over places. A bare route as the destination accepts arriving with something open over it. */
+export const plan = (
+  graph: ScreenGraph,
+  from: string,
+  to: string,
+  observed: ObservedEdge[] = [],
+  maxDepth = 6,
+  o: { triggered?: boolean } = {},
+): PlanStep[] | null => {
+  const byNode = new Map<string, ObservedEdge[]>();
+  for (const e of fixedEdges(observed)) {
     const list = byNode.get(edgeFrom(e));
     if (list) list.push(e);
     else byNode.set(edgeFrom(e), [e]);
@@ -69,7 +95,7 @@ export const plan = (graph: ScreenGraph, from: string, to: string, observed: Obs
     const node = queue.shift()!;
     const d = depth.get(node) ?? 0;
     if (d >= maxDepth) continue;
-    for (const move of movesFrom(graph, node, byNode.get(node) ?? [])) {
+    for (const move of movesFrom(graph, node, byNode.get(node) ?? [], o.triggered)) {
       if (previous.has(move.to) || move.to === from) continue;
       previous.set(move.to, { from: node, to: move.to, press: move.press, hint: move.hint, opens: move.opens, source: move.source });
       depth.set(move.to, d + 1);

@@ -14,6 +14,40 @@ export const SCREEN_CONTAINERS = new Set(['RNSScreenStack', 'RNSScreenContainer'
 export const isPressable = (name: string, p: Record<string, unknown>): boolean =>
   name === 'RNGestureHandlerButton' || typeof p.onClick === 'function' || p.accessibilityRole === 'button' || p.role === 'button';
 
+/**
+ * A container that scrolls sideways: a pager (react-native-pager-view, a horizontal ScrollView that pages) or a
+ * horizontal list. Android draws a horizontal ScrollView with a host of its own; iOS sets `horizontal` on the one.
+ */
+export const acrossOf = (name: string, p: Record<string, unknown>): { pager: boolean } | undefined => {
+  if (/ViewPager/i.test(name)) return { pager: true };
+  if (name === 'AndroidHorizontalScrollView' || (HOST_SCROLL.has(name) && p.horizontal === true)) return { pager: p.pagingEnabled === true };
+  return undefined;
+};
+
+const TOGGLE_ROLES = new Set(['switch', 'checkbox', 'radio', 'togglebutton']);
+
+/** A pressable that flips a state (a settings row's switch, a checkbox) rather than going somewhere. */
+export const isToggle = (p: Record<string, unknown>): boolean =>
+  TOGGLE_ROLES.has(String(p.accessibilityRole ?? p.role ?? '')) ||
+  (p.accessibilityState as { checked?: unknown } | undefined)?.checked !== undefined ||
+  p['aria-checked'] !== undefined;
+
+/**
+ * A component whose name says it flips a setting (an app's own `Checkbox`, `ThemeToggle`, `RadioButton`): the
+ * pressable it renders is a toggle even when it sets no role or checked state.
+ */
+export const isToggleComponent = (name: string | undefined): boolean => !!name && /(?:Check[Bb]ox|Switch|Toggle|Radio|RadioButton|ToggleButton)$/.test(name);
+
+/** The name a composite fiber's type goes by: its displayName, a function's name, or what memo or forwardRef wraps. */
+export const componentName = (type: unknown): string | undefined => {
+  if (typeof type === 'function') return (type as { displayName?: string }).displayName ?? type.name;
+  if (type && typeof type === 'object') {
+    const t = type as { displayName?: string; render?: { name?: string }; type?: unknown };
+    return t.displayName ?? t.render?.name ?? (t.type ? componentName(t.type) : undefined);
+  }
+  return undefined;
+};
+
 export const kindOf = (name: string, p: Record<string, unknown>, pressable = isPressable): ElementKind => {
   if (HOST_INPUT.has(name)) return 'input';
   if (pressable(name, p)) return 'button';

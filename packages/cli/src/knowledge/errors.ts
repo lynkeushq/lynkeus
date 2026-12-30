@@ -1,9 +1,24 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { nitroPackages } from '../commands/doctor.js';
+
 /** The usual cause and fix of a headless failure, found in jest's output so nobody reads a 300-line stack for it. */
 export type Explanation = { cause: string; fix: string; match: string };
 
-type Rule = { re: RegExp; cause: (m: RegExpMatchArray) => string; fix: (m: RegExpMatchArray) => string };
+type Rule = { re: RegExp; cause: (m: RegExpMatchArray) => string; fix: (m: RegExpMatchArray, root?: string) => string };
 
 const RULES: Rule[] = [
+  {
+    // react-native-nitro-modules installs itself through a TurboModule jest does not have; the error object it got
+    // prints as [object Object].
+    re: /Failed to install Nitro(?::[^\n]*)?/,
+    cause: () => 'a package built on Nitro (react-native-nitro-modules) created its native object as it was imported, and under jest Nitro has no native side',
+    fix: (_m, root) => {
+      const nitro = root ? nitroPackages(root, appDependencies(root)) : [];
+      return `\`lynkeus headless doctor --fix\` mocks react-native-nitro-modules in the headless entry: every hybrid object answers each method with undefined, and the packages' own JavaScript runs${nitro.length ? ` (${nitro.join(', ')} ${nitro.length === 1 ? 'is' : 'are'} built on it here)` : ''}. Where the app needs real answers, jest.mock that package with the methods it calls.`;
+    },
+  },
   {
     re: /TurboModuleRegistry\.getEnforcing\(\.\.\.\): '([^']+)' could not be found/,
     cause: (m) => `the native module ${m[1]} does not exist under jest`,
@@ -67,11 +82,20 @@ const RULES: Rule[] = [
   },
 ];
 
-export const explainError = (text: string): Explanation[] => {
+/** The causes of a headless failure the catalog knows; `root`, the app's folder, lets a fix name the app's packages. */
+const appDependencies = (root: string): string[] => {
+  try {
+    return Object.keys((JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> }).dependencies ?? {});
+  } catch {
+    return [];
+  }
+};
+
+export const explainError = (text: string, root?: string): Explanation[] => {
   const out: Explanation[] = [];
   for (const rule of RULES) {
     const m = text.match(rule.re);
-    if (m) out.push({ match: m[0], cause: rule.cause(m), fix: rule.fix(m) });
+    if (m) out.push({ match: m[0], cause: rule.cause(m), fix: rule.fix(m, root) });
   }
   return out;
 };

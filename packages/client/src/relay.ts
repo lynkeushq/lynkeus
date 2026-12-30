@@ -10,6 +10,19 @@ const FRAME_MAX_CHARS = Math.ceil((REQUEST_MAX * 4) / 3) + 64 * 1024;
 const RESPONSE_MAX = 8 * 1024 * 1024;
 const AT_ONCE = 8;
 const TIMEOUT_MS = 30_000;
+// Hop-by-hop headers belong to one connection, and fetch sets host and content-length itself.
+const NOT_FORWARDED = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'host',
+  'content-length',
+]);
 
 export type RelayOptions = {
   cloud: string;
@@ -17,7 +30,10 @@ export type RelayOptions = {
   // The CLI's own secret for the socket. The token names the run and travels in the app's URL; it does not open it.
   socketSecret: string;
   backend: string;
+  /** The path prefix requests must be under; every path when unset. */
   prefix?: string;
+  /** The request headers forwarded to the backend, by name; every header but hop-by-hop ones when unset. */
+  headers?: string[];
   fetch?: typeof fetch;
   socketFactory?: (url: string, authorization: string) => WebSocket;
 };
@@ -78,8 +94,15 @@ const bodyBytes = async (response: Response): Promise<Uint8Array> => {
   return body;
 };
 
+const relayPrefix = (value: string): string => {
+  if (!value.startsWith('/') || value.includes('..') || value.includes('\\') || value.includes('\0'))
+    throw new Error('the relay prefix must be an absolute path without .., backslashes or NUL');
+  return value;
+};
+
 export class RelayClient {
   readonly prefix: string;
+  readonly headers?: ReadonlySet<string>;
   readonly backend: URL;
   readonly socketUrl: string;
   #socket?: WebSocket;
@@ -93,9 +116,8 @@ export class RelayClient {
   constructor(options: RelayOptions) {
     if (!/^relay_[0-9a-f]{64}$/.test(options.token)) throw new Error('the relay token has an invalid shape');
     if (!/^relaysock_[0-9a-f]{64}$/.test(options.socketSecret)) throw new Error('the relay socket secret has an invalid shape');
-    this.prefix = options.prefix ?? '/api/mobile/';
-    if (!this.prefix.startsWith('/api/mobile/') || this.prefix.includes('..') || this.prefix.includes('\\') || this.prefix.includes('\0'))
-      throw new Error('the relay prefix must stay under /api/mobile/');
+    this.prefix = relayPrefix(options.prefix ?? '/');
+    if (options.headers) this.headers = new Set(options.headers.map((name) => name.toLowerCase()));
     this.backend = relayBackend(options.backend);
     this.socketUrl = relaySocketUrl(options.cloud, options.token);
     this.#socketSecret = options.socketSecret;
@@ -181,11 +203,7 @@ export class RelayClient {
       const headers = message.headers && typeof message.headers === 'object' ? (message.headers as Record<string, unknown>) : {};
       const forwarded = Object.fromEntries(
         Object.entries(headers)
-          .filter(([name]) =>
-            ['accept', 'content-type', 'x-api-key', 'x-version', 'x-bundleversion', 'user-agent', 'traceparent', 'tracestate', 'authorization'].includes(
-              name.toLowerCase(),
-            ),
-          )
+          .filter(([name]) => !NOT_FORWARDED.has(name.toLowerCase()) && (!this.headers || this.headers.has(name.toLowerCase())))
           .map(([name, value]) => [name, String(value)]),
       );
       const response = await this.#fetch(target, {

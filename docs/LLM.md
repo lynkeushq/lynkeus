@@ -1,7 +1,7 @@
 # Driving Lynkeus from a model
 
 What to put in an agent's system prompt so it tests an app without spending
-its context on it. Every number below was measured on a production React
+its context on it. Every number below was measured on a mid-size React
 Native app.
 
 ## Tools
@@ -11,7 +11,7 @@ Native app.
 ones that run and write cases (`case_run`, `case_status`, `case_init`,
 `case_coverage`, `case_impact`, `case_new`, `case_here`, `fixtures_describe`,
 `fixtures_check`) and the ones that set a project up (`init`, `status`,
-`headless_init`, `headless_doctor`), `fastsim_start` and `fastsim_stop` (explore the app on a FastSim host) and `fastsim_install`, which downloads Lynkeus FastSim (optional, part of the Team plan: https://lynkeus.io/pricing) — about 3,500 tokens of tool definitions on
+`headless_init`, `headless_doctor`), `fastsim_start` and `fastsim_stop` (explore the app on a FastSim host) and `fastsim_install`, which installs Lynkeus FastSim on this machine (optional; local FastSim is enabled by Lynkeus for an organization on request, write to admin@lynkeus.io) — about 3,500 tokens of tool definitions on
 every turn (the schemas' size over 3.8 characters a token). `lynkeus mcp --full`
 serves all 56 commands for about 7,500. Start with the core; add `--full` for an
 agent whose job is crawling, recording, snapshots or mocking the network.
@@ -21,7 +21,7 @@ agent whose job is crawling, recording, snapshots or mocking the network.
 ```
 Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 behind-overlay
 4 button #close-sheet "Close"
-5 button #delete-account-button "Delete account" !disabled
+5 button #delete-account-button "Delete account" ~disabled
 6 text "Are you sure?"
 7 button #slide-to-confirm ~inert
 ```
@@ -30,7 +30,7 @@ Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 beh
   What the platform is not presenting (another tab, the screen under a sheet)
   is left out and counted: it cannot be touched, so a model has no use for it.
 - One element per line: index, kind, `#testId`, label, then state:
-  `!disabled`, `~covered` (something is drawn over it), `~inert` (readable,
+  `~disabled`, `~covered` (something is drawn over it), `~inert` (readable,
   not touchable).
 - No coordinates. Point at controls by `#testId`; add `--frames` only when a
   control has neither a testID nor text.
