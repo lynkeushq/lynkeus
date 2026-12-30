@@ -1131,6 +1131,50 @@ test('a fixtures server that does not describe itself is left unchecked', async 
   }
 });
 
+test('a press by part of a text scrolls to it, as one by the whole text does; with scroll: false it does not', async () => {
+  for (const [scroll, result, least] of [
+    ['', 'passed', 2],
+    [', scroll: false', 'failed', 0],
+  ] as const) {
+    const c = parseCase(`---\nid: part\n---\nsteps:\n  - app.press: { text: "Terms", contains: true, timeoutMs: 4000${scroll} }\n`, 'part.md');
+    const { base } = fakeApp();
+    const device = await base.device();
+    let swipes = 0;
+    const fake = device as unknown as {
+      server: { hello?: { native: boolean }; call: (method: string, params: never) => Promise<unknown> };
+      screen: () => Promise<unknown>;
+      waitFor: () => Promise<unknown>;
+    };
+    const listed = fake.screen;
+    const call = fake.server.call;
+    fake.server.hello = { native: true };
+    fake.waitFor = async () => ({ passed: true });
+    fake.screen = async () => {
+      const screen = (await listed()) as { elements: { kind: string; text?: string; frame: { y: number } }[] };
+      const text = screen.elements.find((e) => e.kind === 'text');
+      if (text) {
+        text.text = swipes >= 2 ? 'Terms and conditions' : `Paragraph ${swipes}`;
+        text.frame.y = 50 + swipes;
+      }
+      return screen;
+    };
+    fake.server.call = async (method, params) => {
+      if (method === 'swipe') {
+        swipes += 1;
+        return {};
+      }
+      if (method === 'find' && swipes >= 2) {
+        const { elements } = (await fake.screen()) as { elements: { kind: string }[] };
+        return elements.find((e) => e.kind === 'text');
+      }
+      return call(method, params);
+    };
+    const report = await runCase(c, { base, config, fixtures });
+    assert.equal(report.result, result, report.steps.map((s) => s.error).join(' '));
+    assert.equal(swipes, least);
+  }
+});
+
 test('on a host that lists its window, what a step looks for is scrolled to', async () => {
   const c = parseCase(
     `---

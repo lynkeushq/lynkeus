@@ -1085,6 +1085,9 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
 /** How long a check that an element does not say a text waits for that element, which a new screen draws a moment late. */
 const HOLDER_ARRIVES_MS = 1500;
 
+/** How long a press by a part of a text or testID waits for it to arrive before it scrolls to look for it. */
+const PART_ARRIVES_MS = 500;
+
 /** How long an optional press waits for a target the app's tree does not hold before calling it absent. */
 const OPTIONAL_ABSENT_MS = 1000;
 // How long a press that found nothing looks once more before it fails: a control a loaded host draws a moment late.
@@ -3174,8 +3177,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const until = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : 5000);
       const holder = async () => presented(await d.screen()).find((e) => e.testId?.includes(part))?.testId;
       let whole = await timed('target', holder);
+      const scrollFrom = Date.now() + PART_ARRIVES_MS;
+      let scrolled = params.scroll === false || params.optional === true;
       while (!whole && Date.now() < until) {
-        await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
+        if (!scrolled && Date.now() >= scrollFrom) {
+          scrolled = true;
+          await timed('target', () => scrollTo(async () => !!(await holder()), false, typeof params.timeoutMs === 'number' ? until : undefined));
+        } else await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => sleep(100));
         whole = await timed('target', holder);
       }
       if (!whole) {
@@ -3378,6 +3386,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     params: Record<string, unknown>,
   ): Promise<{ target: { text: string; nth?: number } } | undefined> => {
     const until = Date.now() + (typeof params.timeoutMs === 'number' ? params.timeoutMs : 5000);
+    const scrollFrom = Date.now() + PART_ARRIVES_MS;
+    let scrolled = params.scroll === false || params.optional === true;
     for (;;) {
       const screen = await d.screen();
       // A field holding the words (a search box with what was typed) matches by its value, and has no text to press
@@ -3397,6 +3407,12 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         return { target: { text: whole, ...(nth > 0 ? { nth } : {}) } };
       }
       if (Date.now() >= until) return undefined;
+      // Further down a page that lists only its window: scrolled to, as a press by the whole text does.
+      if (!scrolled && Date.now() >= scrollFrom) {
+        scrolled = true;
+        await scrollTo(async () => (await containing(await d.screen(), target)).length > 0, false, typeof params.timeoutMs === 'number' ? until : undefined);
+        continue;
+      }
       await d.idle({ quietMs: 50, timeoutMs: 250 }).catch(() => undefined);
     }
   };
