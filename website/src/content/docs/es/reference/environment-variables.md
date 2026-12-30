@@ -23,6 +23,7 @@ Hay tres lectores posibles. El **CLI** es el proceso `lynkeus` que ejecutas en l
 | [`LYNKEUS_TIME_ZONE`](#lynkeus_locale-lynkeus_time_zone-y-lynkeus_epoch) | CLI, host sin pantalla | La zona horaria con la que arranca el host. |
 | [`LYNKEUS_EPOCH`](#lynkeus_locale-lynkeus_time_zone-y-lynkeus_epoch) | CLI, host sin pantalla | El instante en que empieza el reloj de la app. |
 | [`LYNKEUS_RECORD_SCREENS`](#lynkeus_record_screens) | CLI | Graba la estructura de cada pantalla que se lee. |
+| [`LYNKEUS_LAUNCH_ARGS_DIR`](#lynkeus_launch_args_dir) | CLI | Carpeta donde queda guardado el idioma que fijó `os language` en un simulador. |
 | [`LYNKEUS_LOCK_DIR` y `LYNKEUS_PICK_PORTS_FROM`](#lynkeus_lock_dir-y-lynkeus_pick_ports_from) | CLI | Separan un grupo de corridas del resto de las corridas de la máquina. |
 | [`LYNKEUS_REPORTS_URL`](#lynkeus_reports_url-y-lynkeus_reports_key) | CLI | La dirección del servicio de reportes. |
 | [`LYNKEUS_REPORTS_KEY`](#lynkeus_reports_url-y-lynkeus_reports_key) | CLI | La clave de API de la organización. |
@@ -184,6 +185,10 @@ LYNKEUS_RECORD_SCREENS=1 npx lynkeus screen
 ```
 
 Solo el valor exacto `1` la activa. Lo grabado es lo que después lee `lynkeus map changes`.
+
+### `LYNKEUS_LAUNCH_ARGS_DIR`
+
+La lee el CLI y solo importa en el simulador de iOS, que olvida los argumentos de arranque de una app en cuanto se cierra. Para que el idioma elegido con [`os language`](/es/reference/cli/#lynkeus-os-language) no se pierda, Lynkeus lo anota en un archivo por simulador y lo vuelve a pasar cada vez que abre la app. Por defecto esos archivos están en `~/.cache/lynkeus/launch-args` (o en `$XDG_CACHE_HOME/lynkeus/launch-args`); con esta variable eliges otra carpeta. En Android no hace falta: el sistema recuerda el idioma de cada app.
 
 ### `LYNKEUS_LOCK_DIR` y `LYNKEUS_PICK_PORTS_FROM`
 

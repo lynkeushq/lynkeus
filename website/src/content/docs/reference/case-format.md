@@ -584,7 +584,7 @@ Assert on, or clear, what the app told its analytics.
 
 ### Any other Lynkeus command
 
-Any other `app.<name>` runs the Lynkeus command of that name, with or without its `os` prefix: `app.mock` is `lynkeus mock`, `app.network` is `lynkeus os network`, `app.deeplink` is `lynkeus os deeplink`.
+Any other `app.<name>` runs the Lynkeus command of that name, with or without its `os` prefix: `app.mock` is `lynkeus mock`, `app.network` is `lynkeus os network`, `app.deeplink` is `lynkeus os deeplink`. Three of them answer what a person would do outside the app: `app.biometrics` a Face ID or fingerprint prompt, `app.scan` a code in front of the camera, `app.gallery` a photo picker. Which hosts can do each one is in the [CLI reference](/reference/cli/).
 
 ```yaml
 - app.deeplink: "myapp://pay/abc"

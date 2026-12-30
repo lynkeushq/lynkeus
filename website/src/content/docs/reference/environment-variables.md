@@ -27,6 +27,7 @@ Three parts can read the environment, and it matters which:
 | [`LYNKEUS_TIME_ZONE`](#lynkeus_locale-lynkeus_time_zone-and-lynkeus_epoch) | CLI, headless host | The time zone a run launches its host with. |
 | [`LYNKEUS_EPOCH`](#lynkeus_locale-lynkeus_time_zone-and-lynkeus_epoch) | CLI, headless host | The instant the app's clock starts at. |
 | [`LYNKEUS_RECORD_SCREENS`](#lynkeus_record_screens) | CLI | Records the structure of every screen read. |
+| [`LYNKEUS_LAUNCH_ARGS_DIR`](#lynkeus_launch_args_dir) | CLI | Where the language set with `os language` is kept for later launches. |
 | [`LYNKEUS_LOCK_DIR` and `LYNKEUS_PICK_PORTS_FROM`](#lynkeus_lock_dir-and-lynkeus_pick_ports_from) | CLI | Keep a set of runs apart from the other runs on the machine. |
 | [`LYNKEUS_REPORTS_URL`](#lynkeus_reports_url-and-lynkeus_reports_key) | CLI | The address of the hosted report service. |
 | [`LYNKEUS_REPORTS_KEY`](#lynkeus_reports_url-and-lynkeus_reports_key) | CLI | The organization's API key for that service. |
@@ -136,6 +137,10 @@ LYNKEUS_TIME_ZONE=Europe/Madrid LYNKEUS_EPOCH=2026-03-01T09:00:00Z lynkeus case 
 Read by the CLI. Set to `1`, every `lynkeus screen` read keeps the screen's structure under `.lynkeus/screens/` and reports what changed since the last read, as `lynkeus screen --record` does. `lynkeus map changes` reads what was kept.
 
 Any value other than `1` leaves it off.
+
+### `LYNKEUS_LAUNCH_ARGS_DIR`
+
+Read by the CLI. An iOS Simulator forgets an app's launch arguments when the app closes, so [`os language`](/reference/cli/#lynkeus-os-language) keeps them in a file per Simulator, and every later launch Lynkeus makes of that app passes them again. This variable moves those files. The default is `lynkeus/launch-args` under `XDG_CACHE_HOME`, or under `~/.cache` when that is not set. Android keeps an app's language itself and does not use it.
 
 ### `LYNKEUS_LOCK_DIR` and `LYNKEUS_PICK_PORTS_FROM`
 
