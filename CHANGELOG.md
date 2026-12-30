@@ -248,6 +248,9 @@
 
 ### Fixed
 
+- A press before an `app.wait: { request }` that never comes is no longer made a second time when it changed what the screen says: on a keypad it typed the digit twice.
+- `app.see: { testId, text, absent: true }` right after a screen comes waits up to 1.5 s for that element, which passed before it was drawn; when it never comes the step passes with a warning that says so.
+- A failing `assert` whose path reads nothing names what the answer holds where the path stops (`loans is undefined (the answer has cash_advance, wallet)`).
 - `case coverage` no longer counts a screen as walked when the only step that names it checks that it is absent.
 - A `case run` stopped (its budget, `case stop`, a cancelled call) while it made a FastSim host ready no longer starts that host. It stayed up, belonged to no case and dialed the driver of the next run on its port, whose steps then landed on another case's app.
 - The app's own native version constants are found in source written without semicolons.

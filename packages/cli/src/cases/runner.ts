@@ -75,6 +75,7 @@ import {
   type Case,
   configKeyProblem,
   dig,
+  pathHint,
   fillParams,
   interpolate,
   matcherOf,
@@ -1080,6 +1081,9 @@ const hiddenMatch = (screen: Screen, target: Target): Element | null => {
     ) ?? null
   );
 };
+
+/** How long a check that an element does not say a text waits for that element, which a new screen draws a moment late. */
+const HOLDER_ARRIVES_MS = 1500;
 
 /** How long an optional press waits for a target the app's tree does not hold before calling it absent. */
 const OPTIONAL_ABSENT_MS = 1000;
@@ -2341,12 +2345,14 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const sent = withRefs({ ...rest, section: params.path.split('.')[0] }, written, true);
     const ask = sent.params;
     const key = JSON.stringify(ask);
+    let answered: unknown;
     const read = async (fresh: boolean) => {
       let answer = fresh ? undefined : inspected.get(key);
       if (!answer) {
         answer = await options.fixtures!.call(config.inspect ?? 'inspect', ask, c.id, sent.implied);
         inspected.set(key, answer);
       }
+      answered = answer;
       return dig(answer, params.path);
     };
     // A backend that settles a moment after the screen says so (a credit a job books): read again until it holds.
@@ -2358,7 +2364,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       got = await read(true);
       reads += 1;
     }
-    if (!matches(got, matcher)) throw new Error(`${params.path} is ${JSON.stringify(got)}${timeoutMs ? ` (read ${reads} times in ${timeoutMs} ms)` : ''}`);
+    if (!matches(got, matcher))
+      throw new Error(
+        `${params.path} is ${JSON.stringify(got)}${got === undefined ? pathHint(answered, params.path) : ''}${timeoutMs ? ` (read ${reads} times in ${timeoutMs} ms)` : ''}`,
+      );
   };
 
   const targetIn = (params: Record<string, unknown>): Target | undefined => {
@@ -2804,6 +2813,13 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
         `app.see ${wanted} absent passed, but the app made ${last.method} ${urlPath(last.url)} earlier in the case, before ${markedByHand ? 'the mark' : 'the action before this step'}: a request check counts only what started after that. To check it was never made on this screen, put \`app.requests: mark\` before the screen opens`,
       );
   };
+  /** For a check of a text inside an element named by testID: whether no element carries that testID. */
+  const holderMissing = async (params: Record<string, unknown>): Promise<boolean> => {
+    const { testId, text } = params;
+    if (typeof testId !== 'string' || typeof text !== 'string') return false;
+    const screen = await (await device()).screen().catch(() => undefined);
+    return !!screen && !screen.elements.some((e) => e.testId === testId || (params.contains === true && e.testId?.includes(testId)));
+  };
   const see = async (value: StepValue): Promise<void> => {
     if (value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Record<string, unknown>).browser === 'string')
       return seeBrowser(value as Record<string, unknown>);
@@ -2820,10 +2836,27 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     // wait (a carousel shows it a few seconds from now, and a host with its own clock gets there fast).
     const what = targetIn(params) ?? (typeof params.text === 'string' ? ({ text: params.text } as Target) : undefined);
     let looks = absent || !what || !(await device()).server.hello?.native ? 3 : 0;
+    let lookedForHolder = false;
     while (true) {
       await interrupted(value);
       const missing = await seen(params);
       if (absent && missing !== undefined && typeof params.request === 'string') await absentButEarlier(params.request);
+      if (absent && missing !== undefined && !lookedForHolder && (await holderMissing(params))) {
+        // The text is not there because the element that would say it is not: right after a screen comes, its rows may
+        // not be drawn yet, and a check that passes then says nothing.
+        lookedForHolder = true;
+        const until = Date.now() + HOLDER_ARRIVES_MS;
+        let still = true;
+        while (still && Date.now() < until) {
+          await (await device()).idle({ quietMs: 100, timeoutMs: 300 }).catch(() => undefined);
+          await sleep(50);
+          still = await holderMissing(params);
+        }
+        if (!still) continue;
+        warn(
+          `${label({ verb: 'app.see', value })} passed because #${String(params.testId)} itself is not on screen, whatever it would say: wait for it first (app.wait: "#${String(params.testId)}"), or leave the text out if it is the element that must be gone`,
+        );
+      }
       if (absent ? missing !== undefined : missing === undefined) return;
       if (looks < 3 && what && missing?.startsWith('not on screen')) {
         const d = await device();
@@ -3669,6 +3702,11 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     if (sent.requests.length >= MOST_REQUESTS_KEPT) return undefined;
     // Before a request wait, a press that sent anything at all did something: only one that sent nothing is lost.
     if (also.request && sent.requests.length) return undefined;
+    // One that changed what the screen says (a digit typed on a keypad) did too: made again, it would type it twice.
+    if (also.request && last.shown) {
+      const now = await d.screen().catch(() => undefined);
+      if (now && reworded(last.shown, wordsOf(now))?.length && !(await changedAlone(d, last.shown, now))) return undefined;
+    }
     if (also.still) {
       // Without a new screen, only a press after which nothing rendered, or only what renders on its own, is known to
       // be lost: one that changed a count or a highlight did its work, and a second press would do it twice.

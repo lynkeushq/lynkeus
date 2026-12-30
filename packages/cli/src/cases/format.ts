@@ -269,6 +269,21 @@ export const duplicateIds = (cases: Pick<Case, 'id' | 'file'>[]): string | undef
   return `case files share an id, so their results could not be told apart: ${listed}. Give each its own id (the frontmatter's id, else the file name)`;
 };
 
+/** For a path that reads nothing: what the answer holds where the path stops, by name only. */
+export const pathHint = (json: unknown, dotted: string): string => {
+  if (dotted.includes('*')) return '';
+  const keys = dotted.split('.');
+  let held = 0;
+  while (held < keys.length && dig(json, keys.slice(0, held + 1).join('.')) !== undefined) held += 1;
+  if (held === keys.length) return '';
+  const at = held ? dig(json, keys.slice(0, held).join('.')) : json;
+  const where = held ? keys.slice(0, held).join('.') : 'the answer';
+  if (Array.isArray(at)) return ` (${where} is a list of ${at.length}, counted from 0)`;
+  if (!at || typeof at !== 'object') return ` (${where} is ${at === null ? 'null' : `a ${typeof at}`})`;
+  const names = Object.keys(at);
+  return names.length ? ` (${where} has ${names.slice(0, 20).join(', ')}${names.length > 20 ? ', …' : ''})` : ` (${where} is empty)`;
+};
+
 /** `a.b.0.c` into a value; `a.*.b` collects b from every element of the list a. */
 export const dig = (json: unknown, dotted: string): unknown => {
   const star = dotted.indexOf('.*.');
