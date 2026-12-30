@@ -50,14 +50,18 @@ test('every allowed difference names a key the goldens have', () => {
 });
 
 // The runner's own cost per step against an app that answers at once, in units of a fixed piece of work on the same
-// machine, so a laptop and a CI runner compare. Twice main's is a regression worth a look before it reaches a device.
+// machine, so a laptop and a CI runner compare. They compare roughly: main's figure is a Mac's, and unchanged code costs
+// 2 to 2.5 times it on GitHub's machines (0.0017 to 0.0021 units against 0.00083, December 2026). Three times is over
+// that spread, and a runner that got twice as slow still fails there.
 // Load only adds time, so up to five fresh measurements are taken and the cheapest counts: a real regression is
 // slower in every one of them.
-test('the runner costs no more per step than twice what it did on main', { timeout: 300_000 }, () => {
+const COST_LIMIT = 3;
+
+test('the runner costs no more per step than three times what it did on main', { timeout: 300_000 }, () => {
   const baseline = readJson<StepCost>(sectionFile(GOLDENS, 'perf'));
-  const now = cheapestStepOverhead(5, baseline.units * 2);
+  const now = cheapestStepOverhead(5, baseline.units * COST_LIMIT);
   assert.ok(
-    now.units <= baseline.units * 2,
+    now.units <= baseline.units * COST_LIMIT,
     `the runner now costs ${now.msPerStep.toFixed(4)} ms a step (${now.units.toFixed(5)} units), main ${baseline.msPerStep.toFixed(4)} ms (${baseline.units.toFixed(5)} units)`,
   );
 });
