@@ -249,6 +249,7 @@
 
 ### Fixed
 
+- `app.biometrics: { next: [success] }` in a case gives the prompt that answer: the list reached the host as one text, so every prompt was refused.
 - `app.press` with `contains: true` scrolls to look for the text or testID, as a press by the whole one does. It failed when the element was further down the page.
 - The website documents `case run --left`, `LYNKEUS_LAUNCH_ARGS_DIR` and the steps that answer Face ID, scanners and photo pickers.
 - The coverage guide no longer calls a Face ID prompt or a QR scanner a blocker: it names the steps that answer them (`app.biometrics`, `app.scan`), and the capabilities page names them too.

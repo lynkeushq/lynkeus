@@ -82,6 +82,10 @@ const agent =
  * The URI the image picker hands the app. A host that draws (FastSim: native, with its own clock) loads it, so a file on
  * this machine named by its path goes as a `file://` URI; headless hands the app the path as given.
  */
+/** The answers of the next prompts, `success,cancel` as typed in a shell or the JSON list a case's `next: [success]` is sent as. */
+export const outcomesOf = (next: string): string[] =>
+  (next.trim().startsWith('[') ? (JSON.parse(next) as unknown[]).map(String) : next.split(',')).map((outcome) => outcome.trim());
+
 export const pickedUri = (given: string | undefined, hello: { native?: boolean; commands?: string[] } | null | undefined, root: string): string | undefined => {
   if (!given || /^[a-z][a-z0-9+.-]*:/i.test(given) || !hello?.native || !hello.commands?.includes('clock')) return given;
   const file = [path.resolve(given), path.resolve(root, given)].find((f) => fs.existsSync(f));
@@ -239,7 +243,7 @@ export const osCommands = [
       const device = await ctx.device();
       const params = {
         available: ctx.flags.available || undefined,
-        next: ctx.flags.next ? (ctx.flags.next as string).split(',') : undefined,
+        next: ctx.flags.next ? outcomesOf(ctx.flags.next as string) : undefined,
         fallback: ctx.flags.fallback || undefined,
       };
       try {
