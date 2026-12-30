@@ -202,7 +202,12 @@ take an unquoted `12:00` as a number. The case's host starts with that clock
 case), on FastSim and on headless, a shared `--host` included; the app's
 relaunches start there again. A Simulator, emulator or phone keeps the device's
 own clock: the case runs on the device's time, with a warning under its line
-(`brief` too). Only the clock is a case's own: the seed, locale and time zone
+(`brief` too).
+
+`launch: { locale: es-AR }` starts one case's app in that language, over the run's
+`--locale`, so a suite can hold cases written for different languages. It needs a
+host of the case's own; a shared `--host`, a Simulator, an emulator or a phone
+keeps its language and the case says so in a warning. The seed and the time zone
 hold for the whole run.
 
 On a device, and on a host that lists only what its window shows, `app.see`
