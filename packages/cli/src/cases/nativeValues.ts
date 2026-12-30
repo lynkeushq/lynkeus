@@ -427,7 +427,7 @@ const LIBRARY_VERSIONS: Record<string, string[]> = {
 };
 
 const MODULE_REF =
-  /NativeModules\.(\w+)|NativeModules\[['"](\w+)['"]\]|TurboModuleRegistry\.get(?:Enforcing)?\s*(?:<[^>]*>)?\(\s*['"](\w+)['"]|\{\s*(\w+)\s*\}\s*=\s*NativeModules(?!\s*[.[\w])/g;
+  /NativeModules\.(\w+)|NativeModules\[['"](\w+)['"]\]|TurboModuleRegistry\.get(?:Enforcing)?\s*(?:<[^>]*>)?\(\s*['"](\w+)['"]|\{\s*(\w+)\s*\}\s*=\s*NativeModules(?!\s*[.[]|\w)/g;
 const VERSION_CONSTANT = /\b([A-Z][A-Z0-9_]*VERSION[A-Z0-9_]*)\b/g;
 
 /**

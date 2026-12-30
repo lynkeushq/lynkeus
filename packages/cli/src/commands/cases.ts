@@ -1585,6 +1585,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               let host: ChildProcess | undefined;
               // Between stopping a host for a relaunch and starting the next, the old one has exited on purpose.
               let swapping = false;
+              // The attempt ended, and its host was stopped with it.
+              let over = false;
               const ended = () => {
                 const mine = keepHosts ? kept[index] : host;
                 return mine && !swapping && port !== undefined ? hostGone(mine, port) : undefined;
@@ -1644,7 +1646,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               const presets = hostCommand && port !== undefined && !keepHosts && !dry ? firstMocks(c, config) : [];
               if (hostCommand && port !== undefined && !keepHosts && !halt.signal.aborted) {
                 const env = await caseEnv().catch(async (error: unknown) => void (await laneDown((error as Error).message)));
-                if (env) host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, clock));
+                // The run may have been stopped while the environment was made (a FastSim grant renewed over the network): a
+                // host started then belongs to no case, stays up, and dials the driver of the next run on its port.
+                if (env && !halt.signal.aborted)
+                  host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, clock));
               }
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
               if (halt.signal.aborted) {
@@ -1784,6 +1789,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                           swapping = true;
                           try {
                             const env = { ...(await caseEnv()), ...extra };
+                            // As at the case's start: nothing would stop a host started after its attempt ended.
+                            if (over || halt.signal.aborted) throw new Error('the case ended before its host started again');
                             if (keepHosts) {
                               if (kept[index]) await stopHost(kept[index]!);
                               kept[index] = spawnHost(hostCommand, port, index, ctx.root, env, clock ? { ...launch, epoch: clockInstant(clock) } : launch);
@@ -1793,6 +1800,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                                 await stopHost(host);
                                 perCase.delete(host);
                               }
+                              if (over || halt.signal.aborted) throw new Error('the case ended before its host started again');
                               host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n, clock));
                               perCase.add(host);
                               hostPids.add(host);
@@ -1844,6 +1852,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 }
                 return { report, startedAt, hello: answered };
               } finally {
+                over = true;
                 if (host) {
                   await stopHost(host);
                   perCase.delete(host);

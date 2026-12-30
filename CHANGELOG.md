@@ -35,6 +35,7 @@
 
 ### Added
 
+- On FastSim and headless, a command that fails after the backend refused the app as too old (417, 426) says so first, with the native constants whose value the host guessed and the `nativeMocks` that set them. Only a failed case said it.
 - A failed case says when its `patch` reached an answer the server gave with an error status: the patch changes the body, not the status.
 - The guide on splitting an app among subagents says to split the areas with long flows, to settle shared data first and to raise `jobs` once an agent works alone.
 - `app.wait: { request, status: 4xx }` (or `"4**"`) waits for any answer of that class. A diff against a branch that exists only on the remote (`--base main`) says to pass `--base origin/main`.
@@ -247,6 +248,9 @@
 
 ### Fixed
 
+- `case coverage` no longer counts a screen as walked when the only step that names it checks that it is absent.
+- A `case run` stopped (its budget, `case stop`, a cancelled call) while it made a FastSim host ready no longer starts that host. It stayed up, belonged to no case and dialed the driver of the next run on its port, whose steps then landed on another case's app.
+- The app's own native version constants are found in source written without semicolons.
 - `app.wait` with `scroll: true` is held to the wall clock on FastSim, as other waits are: it gave up as soon as the app's own clock had run its time, before the backend's answer arrived.
 - With pictures on, a step's requests and logs are kept with that step: those of the wait after it were told as the step's own.
 - `optional: true` on a socket rule (`app.mock: { socket }`) silences the warning that nothing matched it.

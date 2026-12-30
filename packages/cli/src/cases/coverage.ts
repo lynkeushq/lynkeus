@@ -18,6 +18,8 @@ export const SEEN_DIR = '.lynkeus/seen';
  */
 export const routeOf = (step: Step, known?: ReadonlySet<string>): string | undefined => {
   const v = step.value;
+  // A check that a screen is not there says the case never reached it.
+  if (v && typeof v === 'object' && (v as Record<string, unknown>).absent === true) return undefined;
   // `route:Welcome` names a route as much as `Welcome` (a macro that waits for route:Welcome must have
   // a known landing, or case new drafts a press of Sign in with empty fields instead of calling it).
   const named = (x: unknown) => (typeof x === 'string' ? (x.startsWith('route:') && x.length > 6 ? x.slice(6) : ROUTE.test(x) ? x : undefined) : undefined);

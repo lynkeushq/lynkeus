@@ -209,3 +209,21 @@ test('a run with a locale on a FastSim kit that does not apply it says so once a
   });
   assert.ok(!quiet.some((l) => l.startsWith('launch:')), quiet.join('\n'));
 });
+
+test('a run stopped while it makes a host ready starts none: it would stay up and dial the next run on its port', async () => {
+  const [port] = await freePorts(1, 21_100 + (process.pid % 200));
+  const p = project('echo started >> "$1/starts"; exec sleep 5');
+  const halt = new AbortController();
+  const base: Base = {
+    ...p.base,
+    signal: halt.signal,
+    // Lands while the host's environment is awaited, the last wait before it is spawned.
+    err: (line) => {
+      if (line.includes('▶ one')) queueMicrotask(() => halt.abort('stopped'));
+    },
+  };
+  const outcome = await execute(['case', 'run', '--once', '--ports', String(port), '--host-command', p.command], base);
+  assert.match(outcome.text ?? '', /stopped/);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(fs.existsSync(path.join(p.root, 'bundle', 'starts')), false, 'a host was started and left running');
+});

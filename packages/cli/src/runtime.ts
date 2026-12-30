@@ -12,6 +12,7 @@ import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
 import { withoutModule, isEditedNote, runTargetOf } from './cases/flakes.js';
+import { appFacts, ownVersionConstants, versionGateNote } from './cases/nativeValues.js';
 import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
@@ -446,7 +447,9 @@ export const whyFor = async (
     const target = runTargetOf(device.server.hello ?? undefined);
     const usual = target ? usualFailures(base.root, target) : undefined;
     const events = since === undefined ? fromStart(trace.events, startedAt, (e) => e.t) : trace.events;
-    return describeWhy(
+    // A refusal at the app's start explains every command after it, so all its requests count. A case's run says it itself.
+    const gate = inCase ? undefined : versionGate(base, device.server.hello, requests.requests);
+    const read = describeWhy(
       explain({
         screen,
         requests: during.slice(-40),
@@ -468,9 +471,23 @@ export const whyFor = async (
         ...(nativeHttpClients(base.root).length ? { nativeHttp: nativeHttpNote(nativeHttpClients(base.root)) } : {}),
       }),
     );
+    // Told the refusal, "nothing explains it" is no longer so.
+    return [gate && `  • ${gate}`, gate && !read.includes('•') ? undefined : read].filter(Boolean).join('\n');
   } catch {
     return '';
   }
+};
+
+/** The app refused as too old by its backend, on a host that guessed the version it sent; undefined when neither. */
+const versionGate = (base: Base, hello: (HelloLane & { app?: { runtime?: string } }) | null | undefined, requests: Parameters<typeof versionGateNote>[0]) => {
+  const host = hello?.app?.runtime === 'headless' ? 'headless' : hello?.native && hello.commands?.includes('clock') ? 'fastsim' : undefined;
+  if (!host || !requests.some((r) => r.status === 417 || r.status === 426)) return undefined;
+  return versionGateNote(requests, {
+    own: ownVersionConstants(base.root),
+    dependencies: appFacts(base.root, base.config.app).dependencies,
+    nativeMocks: base.config.cases?.nativeMocks,
+    host,
+  });
 };
 
 /**
