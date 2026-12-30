@@ -248,6 +248,7 @@
 
 ### Fixed
 
+- The coverage guide no longer calls a Face ID prompt or a QR scanner a blocker: it names the steps that answer them (`app.biometrics`, `app.scan`), and the capabilities page names them too.
 - A press before an `app.wait: { request }` that never comes is no longer made a second time when it changed what the screen says: on a keypad it typed the digit twice.
 - `app.see: { testId, text, absent: true }` right after a screen comes waits up to 1.5 s for that element, which passed before it was drawn; when it never comes the step passes with a warning that says so.
 - A failing `assert` whose path reads nothing names what the answer holds where the path stops (`loans is undefined (the answer has cash_advance, wallet)`).

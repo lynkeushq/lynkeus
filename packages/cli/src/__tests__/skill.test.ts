@@ -227,6 +227,7 @@ test('the capabilities section names real tools and commands, and leaves no core
   // Words in backticks that are a tool, a command or one of a tool's arguments.
   for (const [, word] of text.matchAll(/`([^`]+)`/g)) {
     if (word!.startsWith('lynkeus ')) assert.ok(cli.has(word!.slice(8)), `${word} is not a command`);
+    else if (word!.startsWith('app.')) assert.ok(cli.has(`os ${word!.slice(4)}`), `${word} is not a step`);
     else if (word !== 'lynkeus-agent' && word !== 'traces') assert.ok(served.has(word!), `${word} is not an MCP tool`);
   }
   // Each core tool is said, or is a step of one that is: a new one lands in the section or here on purpose.
