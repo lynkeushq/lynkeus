@@ -1180,6 +1180,7 @@ Opciones que deciden qué queda guardado:
 | `--video` | Con `--out`: filma cada caso. Si el host filma (lo dice en `hello` con su comando `record`), filma él. Un simulador se filma con `xcrun simctl io recordVideo`, y un emulador o un teléfono Android con `adb shell screenrecord` (hasta 3 minutos), y el archivo se trae al terminar el caso. El host sin pantalla incluido no dibuja nada, así que ahí no hay video. Si el host está en otra máquina, filma allá y el CLI trae la película al directorio de la ejecución. Cada paso indica en qué segundo empezó. Si hay ffmpeg instalado, cada película se vuelve a codificar en H.264 con 804 px de ancho como máximo y se guarda solo si queda más liviana (las de un simulador quedan en cerca de un décimo). |
 | `--video-fps <n>` | Cuadros por segundo del video. Por defecto `30`. |
 | `--video-scale <n>` | Píxeles por punto del video, donde el host puede elegirlo. En FastSim, de 1 a 3; si no lo indicas, 2. |
+| `--video-touches` | Con `--video`, guarda dónde tocó o deslizó cada paso, para que el reporte lo marque sobre el video. |
 | `--report <file>` | Agrega al archivo una línea de JSON por caso. |
 | `--events <dir>` | Guarda lo que la app envió a su analítica, por caso, en `<dir>/<id del caso>/events.jsonl`. |
 | `--seen <dir>` | Dónde escribir `<id del caso>.json` con las pantallas por las que pasó cada caso aprobado y la pantalla después de cada paso. Lo leen `case coverage` y `case new`. Por defecto `.lynkeus/seen`. |

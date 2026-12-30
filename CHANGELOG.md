@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.7
+
 ### Breaking
 
 - `app.see` and `app.wait` with `within: "#testId"` look only inside that element. `app.see: { text, within }` ignored `within`, and the other forms took the nearest match wherever it was, so a text elsewhere on screen passed the check. A press still takes the nearest match. `nth` with a text on its own now counts too.
