@@ -753,7 +753,7 @@ steps:
 | `headless` | La app corre en el host sin pantalla, en Node. |
 | `fastsim` | La app corre en un host de Lynkeus FastSim. |
 | `host` | La app corre en cualquiera de los dos hosts, el sin pantalla o FastSim. |
-| `ios`, `android` | La app corre en un dispositivo de esa plataforma: el simulador de iOS o un iPhone, el emulador de Android o un teléfono Android. Nunca en un host, aunque dibuje para esa plataforma. |
+| `ios`, `android` | La app corre en un dispositivo de esa plataforma: el simulador de iOS, el emulador de Android o un teléfono Android. Nunca en un host, aunque dibuje para esa plataforma. |
 | `fastsim:ios`, `fastsim:android` | La app corre en un host de FastSim de esa plataforma. |
 | `headless:ios`, `headless:android` | La app corre en el host sin pantalla, con el diseño de esa plataforma. |
 | `platform:ios`, `platform:android` | La app informa esa plataforma, corra donde corra. |

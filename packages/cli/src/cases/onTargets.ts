@@ -38,7 +38,7 @@ const NAMES: Record<string, TargetName> = {
   headless: 'headless',
 };
 const NAMED =
-  'headless, fastsim:ios, fastsim:android, ios (the app on the iOS Simulator or an iPhone), android (the app on the Android emulator or a phone), fastsim (the last bundle, either platform), simulator (the attached app on either platform; emulator and device stand for it)';
+  'headless, fastsim:ios, fastsim:android, ios (the app on the iOS Simulator), android (the app on the Android emulator or a phone), fastsim (the last bundle, either platform), simulator (the attached app on either platform; emulator and device stand for it)';
 
 /** A target as a file or folder name: `fastsim:ios` would not survive every file system. */
 export const targetSlug = (t: TargetName): string => t.replace(':', '-');

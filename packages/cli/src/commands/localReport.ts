@@ -227,7 +227,7 @@ const d=document.querySelector('dialog');document.querySelectorAll('[data-zoom]'
 `;
 
 const TARGET_SAID: Record<string, string> = {
-  ios: 'iOS Simulator or iPhone',
+  ios: 'iOS Simulator',
   android: 'Android emulator or phone',
   'fastsim-ios': 'Lynkeus FastSim, iOS',
   'fastsim-android': 'Lynkeus FastSim, Android',

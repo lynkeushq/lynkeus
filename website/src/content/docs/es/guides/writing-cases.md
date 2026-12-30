@@ -342,7 +342,7 @@ Eso lo decide el proyecto, una sola vez, en `lynkeus.config.json`:
 { "cases": { "targets": ["fastsim:ios", "fastsim:android"] } }
 ```
 
-Los destinos posibles son `headless` (la app en Node, sin pantalla), `fastsim:ios` y `fastsim:android` (Lynkeus FastSim dibujando cada plataforma), `ios` (tu app en el simulador de iOS o en un iPhone) y `android` (tu app en el emulador de Android o en un teléfono). Un equipo con Lynkeus FastSim habilitado puede declarar solo esos dos; otro puede preferir `["headless", "ios"]`. Si un caso necesita algo que solo da un dispositivo real, lleva su propia lista en el encabezado (`targets: [ios, android]`) y esa lista reemplaza la del proyecto para ese caso.
+Los destinos posibles son `headless` (la app en Node, sin pantalla), `fastsim:ios` y `fastsim:android` (Lynkeus FastSim dibujando cada plataforma), `ios` (tu app en el simulador de iOS) y `android` (tu app en el emulador de Android o en un teléfono). Un equipo con Lynkeus FastSim habilitado puede declarar solo esos dos; otro puede preferir `["headless", "ios"]`. Si un caso necesita algo que solo da un dispositivo real, lleva su propia lista en el encabezado (`targets: [ios, android]`) y esa lista reemplaza la del proyecto para ese caso.
 
 Una ejecución en un destino con nombre (`--on headless`, o `--host`) también la respeta: un caso cuyos `targets:` no incluyen ese destino se omite con una línea (`skipped on headless: login, its targets are ios, android`), no falla.
 

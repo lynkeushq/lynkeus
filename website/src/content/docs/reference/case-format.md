@@ -813,7 +813,7 @@ steps:
 | `headless` | The app runs on the headless host, in Node. |
 | `fastsim` | The app runs on a Lynkeus FastSim host. |
 | `host` | The app runs on either host, headless or FastSim. |
-| `ios` | The app runs on the iOS Simulator or an iPhone. Never on a host, even one that lays out for iOS. |
+| `ios` | The app runs on the iOS Simulator. Never on a host, even one that lays out for iOS. |
 | `android` | The app runs on the Android emulator or an Android phone. Never on a host. |
 | `fastsim:ios`, `fastsim:android` | The app runs on a FastSim host for that platform. |
 | `headless:ios`, `headless:android` | The app runs on the headless host, laying out for that platform. |

@@ -65,7 +65,7 @@ Si un caso falla y se reintenta, el segundo intento deja su evidencia en una car
 | `schema` | La versión del formato. |
 | `startedAt`, `finishedAt` | Cuándo empezó y terminó. |
 | `git` | El commit y la rama desde los que se ejecutó. |
-| `target` | Dónde corrió la app: `ios` (un Simulator o un iPhone), `android` (un emulador o un teléfono), `fastsim-ios`, `fastsim-android` o `headless`. El servicio compara ejecuciones, ordena los intermitentes y lista la historia de un caso por destino, así que un caso que falla en FastSim y pasa en el Simulator no se toma por una regresión ni por un intermitente. |
+| `target` | Dónde corrió la app: `ios` (un Simulator), `android` (un emulador o un teléfono), `fastsim-ios`, `fastsim-android` o `headless`. El servicio compara ejecuciones, ordena los intermitentes y lista la historia de un caso por destino, así que un caso que falla en FastSim y pasa en el Simulator no se toma por una regresión ni por un intermitente. |
 | `platform`, `native` | La plataforma de la app y si corrió en un dispositivo o simulador. |
 | `launch` | La `seed`, el idioma, la zona horaria y el `epoch` que la ejecución pidió al arrancar (ver [Datos de arranque](/es/reference/cli/#datos-de-arranque)); `launch.unsupported` nombra los que el host no pudo aplicar. Falta si no pidió ninguno. |
 | `totals` | Cuántos casos hubo y cuántos pasaron, fallaron, no pudieron correr en este host o necesitaron reintento. |
