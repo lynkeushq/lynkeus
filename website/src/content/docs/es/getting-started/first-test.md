@@ -42,7 +42,7 @@ Cómo se lee:
 - **La primera línea** es la ruta actual (`Home`) y, entre paréntesis, los navegadores que llevan hasta ella.
 - **Cada línea siguiente** es un elemento: su tipo (`button`, `input`, `text`, `scroll`, `switch`, `image`, `view`), su `testID` con `#` adelante y su texto.
 - **El número al principio** aparece solo cuando hace falta: cuando el elemento no tiene nombre propio o lo comparte con otro, como los dos botones "Open". Es su índice en este listado.
-- **El estado va al final**: `!disabled` si el control no responde a un toque, `~covered` si hay algo dibujado encima.
+- **El estado va al final**: `~disabled` si el control no responde a un toque, `~covered` si hay algo dibujado encima.
 
 Lo que la app tiene montado pero no está mostrando (otra pestaña, la pantalla que quedó debajo de una hoja) no se lista. La primera línea lo cuenta, por ejemplo `· 12 hidden: 12 behind-overlay`.
 

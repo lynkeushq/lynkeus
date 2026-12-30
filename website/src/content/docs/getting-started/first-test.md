@@ -40,7 +40,7 @@ Each following line is one **element**: something a user could see or touch. Fro
 
 | Marker | Meaning |
 |---|---|
-| `!disabled` | The control will not answer a touch. |
+| `~disabled` | The control will not answer a touch. |
 | `~covered` | Something is drawn on top of it; a touch at its center would land on something else. |
 | `~inert` | It can be read but not touched. |
 

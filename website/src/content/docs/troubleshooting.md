@@ -192,7 +192,7 @@ lynkeus screen
 |---|---|---|
 | `~covered` | A touch at its center would land on something else. | Close what is over it, or press what covers it. If every control reads `~covered` on Android, see the next entry. |
 | `~system` | Words of a system alert or a native sheet in front of the app, not of the app. | Press its button by its text. See [A system alert or prompt is in front of the app](#a-system-alert-or-prompt-is-in-front-of-the-app). |
-| `!disabled` | The control will not answer a touch. | A form is not valid yet, or a request it depends on is still in flight. Wait for it. |
+| `~disabled` | The control will not answer a touch. | A form is not valid yet, or a request it depends on is still in flight. Wait for it. |
 | `3 hidden: 3 behind-overlay` in the header | The element is mounted but belongs to a screen the app is not showing. | Close what is open, or target something inside it. `lynkeus screen --all` lists the hidden elements. |
 
 `lynkeus press <target> --js` presses through the React handler instead of the OS. If that works where a normal press does not, something is over the element. It is a useful comparison, not a fix.

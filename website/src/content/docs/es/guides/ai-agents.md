@@ -86,10 +86,10 @@ Cada herramienta que ofreces le cuesta tokens al modelo en cada turno, la use o 
 
 | Comando | Herramientas | Costo aproximado por turno |
 |---|---|---|
-| `lynkeus mcp` | 34 | 7700 tokens |
-| `lynkeus mcp --full` | las 64 | 11 500 tokens |
+| `lynkeus mcp` | 42 | 13 500 tokens |
+| `lynkeus mcp --full` | las 69 | 16 500 tokens |
 
-Empieza con el conjunto básico. Agrega `--full` solo para un agente cuyo trabajo sea grabar o tomar snapshots.
+Empieza con el conjunto básico. Agrega `--full` solo para un agente cuyo trabajo sea tomar snapshots o medir el rendimiento.
 
 Las herramientas básicas son:
 
@@ -106,6 +106,7 @@ Las herramientas básicas son:
 | `case_run` | Corre casos, de a uno o en paralelo. Uno que pasa ocupa una línea; uno que falla vuelve con su paso, su pantalla y su motivo (con `verbose`, completo). Con `on: targets` y `brief`, una suite en varios destinos devuelve solo lo que no pasó, con las primeras líneas de la pantalla donde falló cada caso, y el conteo de cada destino. |
 | `evidence` | Corre casos con una captura por paso, un video por caso y `report.html`, y responde solo con la ruta del reporte, el resultado de cada caso en cada destino y las capturas sospechosas (una acción que no cambió la pantalla, una vista del sistema delante de la app). |
 | `case_status` | En qué va una corrida: casos terminados, qué corre cada trabajo y en qué sección, cuánto falta. |
+| `case_stop` | Detiene una corrida en marcha y apaga los hosts que arrancó. |
 | `case_here` | Arma un caso con la pantalla que la app muestra ahora, con verificaciones que ya pasan. |
 | `case_new` | Arma el borrador de un caso para una pantalla: cómo llegar (el camino de un caso que ya llega, si lo hay), qué preparar, qué falta verificar. |
 | `case_coverage` | A qué pantallas llegan los casos, a cuáles ninguno, cuáles nombra un caso aunque la app ya no las tenga, y qué pasos repiten varios casos y convendría reunir en una macro. Si la cobertura es baja, termina con las pantallas que conviene cubrir después, de la más barata a la más cara. Cuando le piden cubrir una app, el agente la alterna con escribir casos hasta que solo quedan pantallas que necesitan datos que no puede generar. |
@@ -115,14 +116,20 @@ Las herramientas básicas son:
 | `record` | Te mira usar la app en un simulador, un emulador o un Lynkeus FastSim cuyo kit registra toques (`start` y después `stop`) y arma el borrador de un caso con lo que hiciste. |
 | `case_impact` | Qué casos alcanza el cambio de una rama, para correr solo esos. |
 | `reports` | Configura la subida a lynkeus.io (`setup`: la configuración y un archivo vacío donde pegas la clave), sube una carpeta de ejecución y lee los reportes del proyecto (`list`, `history`, `flaky`). La clave nunca pasa por el agente. Mira [reportes](/es/guides/reports/#con-un-agente-de-ia). |
+| `report_html` | Rehace el `report.html` de una corrida; si se lo pides, con las capturas adentro. |
+| `cloud` | Le consulta a lynkeus.io las tendencias del proyecto o un reporte ya subido. |
 | `fixtures_describe` | Qué puede preparar y leer el servidor de fixtures del proyecto, con los parámetros de cada comando. |
 | `fixtures_check` | Si el servidor de fixtures cumple el protocolo. |
 | `screen` | Lee la pantalla: ruta y elementos. |
 | `press` | Toca un elemento. |
 | `type` | Escribe en un campo. |
+| `swipe` | Arrastra el dedo por la pantalla o sobre un elemento. |
+| `back` | Cierra lo que esté abierto encima o vuelve a la pantalla anterior. |
 | `wait` | Espera una ruta o un elemento. |
 | `why` | Explica por qué falló lo último. |
 | `call` | Ejecuta un comando que la app registró con `qa.register`. |
+| `mock` | Responde una petición en lugar del servidor, cambia su respuesta o la retiene. |
+| `os_notification`, `os_appstate`, `os_language` | Abren la app desde una notificación, la mandan al fondo y la traen de vuelta, le cambian el idioma. |
 | `os_deeplink` | Abre una URL en la app, como se la entregaría el sistema. |
 | `map_show` | Según el código, para una o varias pantallas: qué botones tienen, a dónde lleva cada uno, qué lo habilita o lo muestra, y desde dónde se abre la pantalla. |
 | `map_plan` | Indicaciones para ir de una ruta a otra. |
@@ -146,14 +153,14 @@ Esto es lo que recibe el modelo cuando llama a `screen`:
 ```text
 Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 behind-overlay
 4 button #close-sheet "Close"
-5 button #delete-account-button "Delete account" !disabled
+5 button #delete-account-button "Delete account" ~disabled
 6 text "Are you sure?"
 7 button #slide-to-confirm ~inert
 ```
 
 - El encabezado trae la ruta, el camino de navegadores y la capa que está encima, si la hay.
 - Lo que la plataforma no está presentando (otra pestaña, la pantalla bajo una hoja) no se lista: solo se cuenta. No se puede tocar, así que al modelo no le sirve.
-- Hay un elemento por línea: índice, tipo, `#testId`, texto y estado. `!disabled` no responde, `~covered` tiene algo dibujado encima, `~inert` se lee pero no se toca.
+- Hay un elemento por línea: índice, tipo, `#testId`, texto y estado. `~disabled` no responde, `~covered` tiene algo dibujado encima, `~inert` se lee pero no se toca.
 - No hay coordenadas. El modelo señala los controles por `#testId`.
 - Un ícono dentro de un botón es parte del botón y no se lista aparte.
 
@@ -260,5 +267,5 @@ Lo anterior es un agente que maneja la app; con su herramienta `reports` y la cl
 ## Siguientes pasos
 
 - [Manejar la app](/es/guides/driving-the-app/): los mismos comandos, a mano.
-- [Referencia de la CLI](/es/reference/cli/): los 60 comandos que sirve `--full`.
+- [Referencia de la CLI](/es/reference/cli/): los 69 comandos que sirve `--full`.
 - [Seguridad](/es/security/): qué expone el agente y por qué solo en depuración.

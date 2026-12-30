@@ -51,7 +51,7 @@ A name matches when the simulator's name contains it. If you name a simulator th
 No booted simulator matching "iPhone 16".
 ```
 
-Boot the simulator first; Lynkeus does not boot one for you.
+Boot the simulator first. Only [`lynkeus setup`](/reference/cli/#lynkeus-setup) boots one for you, and only the one `device` names.
 
 Commands that launch the app or change its permissions also need its bundle identifier. Give it once in the configuration so you do not repeat it:
 
@@ -182,7 +182,7 @@ The agent dials `localhost:8123` and keeps retrying, so the order in which you s
 
 ### A press does nothing
 
-Read the screen first. The element may be covered (`~covered`), disabled (`!disabled`), or not presented at all, in which case the header counts it as hidden and `lynkeus screen --all` lists it. `lynkeus press <target> --js` calls the element's `onPress` handler directly instead of synthesizing a touch. If that works where the touch did not, something is intercepting the touch; it is a comparison to diagnose with, not a fix to keep.
+Read the screen first. The element may be covered (`~covered`), disabled (`~disabled`), or not presented at all, in which case the header counts it as hidden and `lynkeus screen --all` lists it. `lynkeus press <target> --js` calls the element's `onPress` handler directly instead of synthesizing a touch. If that works where the touch did not, something is intercepting the touch; it is a comparison to diagnose with, not a fix to keep.
 
 ### A step lands on the previous screen
 

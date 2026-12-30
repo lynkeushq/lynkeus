@@ -58,7 +58,7 @@ Tres estados importan más que el resto:
 
 | Estado | En el listado | Qué significa |
 |---|---|---|
-| deshabilitado | `!disabled` | El control no va a responder a un toque. |
+| deshabilitado | `~disabled` | El control no va a responder a un toque. |
 | tapado | `~covered` | Un toque en su centro caería sobre otra cosa. Lo determina la propia plataforma, y solo cuenta lo que detendría el toque. |
 | oculto | no se lista; se cuenta en la primera línea | La app no lo está presentando: pertenece a otra pestaña o a la pantalla que una hoja cubre. |
 

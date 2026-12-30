@@ -175,6 +175,7 @@ Muchos verbos reciben un **objetivo**: el elemento sobre el que actúan. Se escr
 | `Continuar` o `'"Continuar"'` | Un control cuya etiqueta es ese texto y, si no hay, uno que lo contenga. Un párrafo solo coincide por texto exacto. |
 | `12` | El elemento con ese índice en el listado de la pantalla. |
 | `"100,200"` | Un punto de la ventana. |
+| `"#row[2]"` | La tercera coincidencia, contando desde 0. |
 
 En YAML, `#` empieza un comentario, así que un objetivo por `testID` va siempre entre comillas.
 
@@ -287,8 +288,8 @@ Arrastra el dedo.
 |---|---|---|---|
 | `direction` | `up`, `down`, `left`, `right` | ninguno | Hacia dónde se mueve el dedo. |
 | `target` | objetivo | toda la ventana | El elemento sobre el que se arrastra: un deslizador, una hoja inferior. También como `testId`. |
-| `distance` | número (puntos) | el 60 % de la ventana en esa dirección | Cuánto se mueve el dedo. |
-| `from`, `to` | `"x,y"` | ninguno | Los dos extremos del arrastre, en lugar de una dirección. |
+| `distance` | número (puntos) | el 60 % de la ventana en esa dirección | Cuánto se mueve el dedo, si hay `target`. |
+| `from`, `to` | `"x,y"` u objetivo | ninguno | Los dos extremos del arrastre, en lugar de una dirección. Si das un objetivo, vale su centro. |
 | `durationMs` | número (ms) | `250` | Cuánto dura el arrastre. |
 
 `app.swipe` no recibe `timeoutMs`: con esa clave el paso falla con `swipe has no timeoutMs`. La espera es automática cuando hay un objetivo: hasta 5 s para que aparezca y reciba toques, hasta 3 s para que se quede quieto y hasta 1 s para que nada lo tape. Así, un control deslizante dentro de una hoja que todavía se está abriendo se arrastra recién cuando llegó a su lugar.
@@ -337,7 +338,7 @@ Con una petición:
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Si le agregas `?` con parámetros, la consulta de la petición tiene que incluirlos todos, en cualquier orden y aunque traiga otros: `GET /api/rates?to=USD` sirve para `/api/rates?from=ARS&to=USD`. Con `to=*` vale cualquier valor, y un `*` dentro de un valor reemplaza cualquier texto (`window=7d*`). Un `**` en la consulta no pide nada aparte de los parámetros que nombraste. Admite comodines (ver abajo). |
-| `status` | número o `any` | cualquier `2xx` | El estado HTTP esperado. Con `any` alcanza con que responda, sea lo que sea. |
+| `status` | número, clase o `any` | cualquier `2xx` | El estado HTTP esperado. Con `4xx` (o `"4**"`) sirve cualquiera de esa clase. Con `any` alcanza con que responda, sea lo que sea. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. Si al vencer hay una petición que coincide y ya salió pero todavía no tiene respuesta, la espera sigue hasta que llegue. Si la app sigue ocupada con el paso anterior, le da hasta 3 s para quedarse quieta y mandarla: con la máquina cargada pasa seguido. |
 
 Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. También puedes escribir la línea entera como una sola expresión, con el método adelante: en `^GET .+/cards$`, `GET` es el método y lo que sigue es la expresión de la ruta. Para aceptar varios métodos, sepáralos con `|` entre paréntesis: `^(PUT|POST|PATCH) .+/cards/.+/pin` coincide con cualquiera de los tres. `app.see` con `request` funciona igual.
@@ -592,7 +593,7 @@ Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con 
 - app.mock: { route: "GET /api/user", patch: { can_serve: "no" } }
 ```
 
-Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo. Ese aviso, y el de un patch que nunca coincidió, aparecen debajo de la línea del caso en `case run --on`; el segundo también figura entre los motivos de una falla.
+Los objetos se combinan clave por clave, así que un campo anidado se alcanza anidando; cualquier otro valor, incluidas las listas y `null`, reemplaza al que había. Si solo quieres sumar o sacar elementos de una lista, escribe en su lugar `{ $add: [...] }` o `{ $remove: [...] }`: con `patch: { items: { $add: [{ id: "x1" }] } }` llegan los del servidor y uno más. El estado y los encabezados quedan como los mandó el servidor. `patch` no se combina con `status`, `body`, `delay`, `lost`, `hold` ni `release`. Lo aplica el agente dentro de la app, en un dispositivo, en FastSim o en el host headless, y por eso pide `lynkeus-agent` 0.7.7 o posterior. Las peticiones que cambió quedan marcadas `patched`. Si un patch coincidió pero no cambió nada (la respuesta no era un objeto JSON, o la había contestado un mock), el caso lo avisa al final con el motivo. Ese aviso, y el de un patch que nunca coincidió, aparecen debajo de la línea del caso en `case run --on`; el segundo también figura entre los motivos de una falla.
 
 Un `null` en el patch deja el campo en `null`, no lo saca. Para quitar campos de la respuesta, nómbralos en `remove` como rutas con puntos; un elemento de una lista se nombra por su índice. Funciona con o sin `patch` y se aplica después de combinar:
 
@@ -631,7 +632,9 @@ Con `lost: true`, la petición sale y el servidor la recibe y actúa; lo que se 
 
 Una petición que contestó un mock (o cuya respuesta se perdió) queda marcada como `mocked` en el registro de peticiones y en la traza de la app, y la evidencia de un caso fallido la lista con `(mocked)`. Las reglas que explican un fallo, como «el backend respondió 500 (error del servidor, no de la app)», leen solo lo que respondió el servidor: un 500 que puso el propio caso no se le atribuye al backend.
 
-Si al terminar el caso una regla no coincidió con ninguna petición, el resultado lo avisa y dice qué pidió la app a la red desde el primer mock: `mock rule GET /api/products never matched; GET /api/v2/products went to the network`. Casi siempre es una ruta mal escrita; `lynkeus requests` muestra lo que la app pide de verdad. El aviso dice en qué difiere: la ruta coincide pero el método es otro, la regla incluye un host (solo se compara la ruta con su query), o la app pidió esa ruta antes de que existiera la regla, por ejemplo al abrir o después de un reinicio, y el mock llegó en un paso posterior. En ese último caso el aviso dice `the app asked for … before the rule was set`. Una regla coincide con cualquier petición cuya ruta contenga la suya, y no importa si una de las dos termina en barra: la ruta `/v1/eligibility/` copiada de un dispositivo sirve igual para `/v1/eligibility?eligible=true` en el host headless. Desde 0.7.7 el dispositivo guarda la URL tal como la escribió la app, sin la barra extra ni los parámetros repetidos que agregaba el polyfill de URL de React Native.
+A veces una macro pone una regla que solo algunos casos usan. Márcala con `optional: true` y Lynkeus no avisa si nadie la necesitó; también vale para las reglas de `socket`.
+
+En las demás, si al terminar el caso una regla no coincidió con ninguna petición, el resultado lo avisa y dice qué pidió la app a la red desde el primer mock: `mock rule GET /api/products never matched; GET /api/v2/products went to the network`. Casi siempre es una ruta mal escrita; `lynkeus requests` muestra lo que la app pide de verdad. El aviso dice en qué difiere: la ruta coincide pero el método es otro, la regla incluye un host (solo se compara la ruta con su query), o la app pidió esa ruta antes de que existiera la regla, por ejemplo al abrir o después de un reinicio, y el mock llegó en un paso posterior. En ese último caso el aviso dice `the app asked for … before the rule was set`. Una regla coincide con cualquier petición cuya ruta contenga la suya, y no importa si una de las dos termina en barra: la ruta `/v1/eligibility/` copiada de un dispositivo sirve igual para `/v1/eligibility?eligible=true` en el host headless. Desde 0.7.7 el dispositivo guarda la URL tal como la escribió la app, sin la barra extra ni los parámetros repetidos que agregaba el polyfill de URL de React Native.
 
 Una clave que el comando no reconoce hace fallar el paso con `<comando> has no <clave>`. Un verbo que no corresponde a ningún comando ni a ningún macro falla con `app.<nombre> is not a step: Lynkeus has no command <nombre>, and the project declares no macro for it`.
 
@@ -704,7 +707,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 | `gte` | El valor es un número mayor o igual. |
 | `lte` | El valor es un número menor o igual. |
 | `includes` | El texto contiene al esperado. En una lista, algún elemento lo contiene. También se puede escribir `contains`, como en `app.see`. |
-| `matches` | El valor, como texto, coincide con la expresión regular. Una lista o un objeto se lee como su JSON: `["usd","eur"]`, `{"state":"approved"}`. |
+| `matches` | El valor, como texto, coincide con la expresión regular. Empiézala con `(?i)` para que no distinga mayúsculas: `"(?i)paid"`. Una lista o un objeto se lee como su JSON: `["usd","eur"]`, `{"state":"approved"}`. |
 | `present` | Con `true`, el campo existe y no es `null`. |
 | `absent` | Con `true`, el campo no existe o es `null`. |
 

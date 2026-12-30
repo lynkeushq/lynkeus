@@ -26,7 +26,7 @@ You should see something like this:
 ```text
 Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 behind-overlay
 button #close-sheet "Close"
-button #delete-account-button "Delete account" !disabled
+button #delete-account-button "Delete account" ~disabled
 text "Are you sure?"
 button #slide-to-confirm ~inert
 9 button "Learn more"
@@ -39,7 +39,7 @@ Each line is an element: its kind (`button`, `input`, `text`, `scroll`, `switch`
 
 | State | Meaning |
 |---|---|
-| `!disabled` | The control will not answer a touch. |
+| `~disabled` | The control will not answer a touch. |
 | `~covered` | Something is drawn over it. A touch at its center would land on something else. |
 | `~inert` | Readable, not touchable. |
 | `~system` | Not the app's: words of a system alert or a native sheet in front of it. Press its buttons by their text. |
@@ -253,7 +253,7 @@ Reading the value from the native field needs the native module of `lynkeus-agen
 
 ## Common problems
 
-**A press does nothing.** Read the screen. The element may be `~covered`, `!disabled`, or not presented at all (the header counts those, and `screen --all` lists them). `press --js` calls the React handler directly instead of synthesizing a touch. That is a useful comparison, not a fix.
+**A press does nothing.** Read the screen. The element may be `~covered`, `~disabled`, or not presented at all (the header counts those, and `screen --all` lists them). `press --js` calls the React handler directly instead of synthesizing a touch. That is a useful comparison, not a fix.
 
 **You do not know why a step failed.** After a failed `press`, `wait`, `type`, `swipe` or `nav`, Lynkeus prints why: the target is covered or disabled, the text is a wording or an accent away, requests were still in flight, the backend answered 5xx. Ask again at any moment:
 

@@ -96,7 +96,7 @@ steps:
   - app.see: "#camera-preview"
 ```
 
-`on:` accepts `android`, `ios`, `device` (a simulator or emulator, as opposed to the headless host), `headless`, and `has:<command>` for a build whose app registered that command. A `!` in front reverses any of them: `on: "!android"`.
+`on: android` holds on an emulator or a phone, never on a host. `on:` also accepts `ios`, `device`, `headless`, `fastsim`, `platform:android` (that platform on a device or a host) and `has:<command>`, and a `!` in front reverses any of them: `on: "!android"`. The full list is in [Conditions with `on:`](/reference/case-format/#conditions-with-on).
 
 On a device, a case does some waiting that the headless host does not need, and it applies to Android as it does to iOS: after a swipe it waits for the screen to stop moving, since a pager keeps going after the finger lifts; and after `app.wait` on a route it waits for the new screen to finish sliding in.
 
@@ -188,7 +188,7 @@ Check that the build is a debug build, that `enabled` is true for this environme
 
 ### A press does nothing
 
-Read the screen first. The element may be covered (`~covered`), disabled (`!disabled`), or not presented at all, in which case the header counts it as hidden and `lynkeus screen --all` lists it. `lynkeus press <target> --js` calls the element's `onPress` handler directly instead of synthesizing a touch, which tells you whether the touch or the handler is the problem. It is a comparison to diagnose with, not a fix to keep.
+Read the screen first. The element may be covered (`~covered`), disabled (`~disabled`), or not presented at all, in which case the header counts it as hidden and `lynkeus screen --all` lists it. `lynkeus press <target> --js` calls the element's `onPress` handler directly instead of synthesizing a touch, which tells you whether the touch or the handler is the problem. It is a comparison to diagnose with, not a fix to keep.
 
 More symptoms and fixes are in [Troubleshooting](/troubleshooting/).
 

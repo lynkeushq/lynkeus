@@ -391,7 +391,7 @@ With `all` or a list of names, a target the machine does not have is listed with
 
 ### Several cases at once: jobs
 
-`--jobs <n>` runs n cases at the same time, each on its own host. Each job needs its own driver port, given with `--ports`.
+`--jobs <n>` runs n cases at the same time, each on its own host. Each job needs its own driver port: Lynkeus picks free ones and prints them, or you name them with `--ports`.
 
 ```bash
 npx lynkeus case run --jobs 3 --ports 8123,8124,8125

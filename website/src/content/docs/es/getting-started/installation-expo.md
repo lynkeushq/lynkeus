@@ -35,6 +35,7 @@ npx lynkeus case run --host
 ## Antes de empezar
 
 - Un proyecto de Expo que ya puedas compilar con `npx expo run:ios` o `npx expo run:android`.
+- React Native 0.76 o posterior, con la Nueva Arquitectura activada.
 - Node 22 o posterior.
 - Un simulador de iOS o un emulador de Android. Un teléfono Android por USB también sirve; un iPhone físico no está soportado.
 

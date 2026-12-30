@@ -149,7 +149,7 @@ Si actualizaste el CLI pero no recompilaste la app, Lynkeus avisa que las versio
 ## Límites
 
 - **Un iPhone físico no está soportado.** El CLI busca un simulador encendido, y abrir la app, tomar capturas de pantalla y los comandos `os` pasan por `simctl`, que solo maneja simuladores.
-- **Video.** `case run --video` filma solo donde el host ofrece un comando `record`. Una sesión de simulador no lo ofrece: la ejecución conserva sus capturas y no tiene película.
+- **Video.** `case run --out <dir> --video` filma el simulador con `xcrun simctl io recordVideo`, una película por caso.
 - **Builds de producción.** No hay forma de activar el agente en uno, y es intencional.
 
 ## Próximos pasos

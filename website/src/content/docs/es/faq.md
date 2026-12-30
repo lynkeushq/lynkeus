@@ -35,7 +35,7 @@ No. `lynkeus case run` imprime el resultado en la terminal y, con `--out <dir>`,
 
 ### ¿Qué versiones de React Native admite?
 
-React Native 0.76 o posterior. En iOS, con la Nueva Arquitectura. El CLI y el host sin pantalla necesitan Node 22 o posterior.
+React Native 0.76 o posterior, con la Nueva Arquitectura. El CLI y el host sin pantalla necesitan Node 22 o posterior.
 
 ### ¿Funciona con Expo?
 
@@ -151,7 +151,7 @@ Sí. `lynkeus mcp` sirve los comandos como herramientas MCP. El modelo recibe el
 
 ### ¿Qué registra Lynkeus de las peticiones de mi app?
 
-Por defecto, el método, la ruta, el código de respuesta y la duración, con los valores sensibles de la consulta ocultos. Cuando `case run` guarda evidencia con `--out`, guarda además las cabeceras y los cuerpos, con los valores de las claves que parecen secretos reemplazados por `…` y cada cuerpo cortado a 16 KB. El valor de un campo con `secureTextEntry` aparece siempre enmascarado. Más en [Seguridad](/es/security/).
+Por defecto, el método, la ruta, el código de respuesta y la duración, con los valores sensibles de la consulta ocultos. Cuando `case run` guarda evidencia con `--out`, guarda además las cabeceras y los cuerpos, con los valores de las claves que parecen secretos reemplazados por `…` y cada cuerpo cortado a 16 000 caracteres. El valor de un campo con `secureTextEntry` aparece siempre enmascarado. Más en [Seguridad](/es/security/).
 
 ### ¿Lynkeus sabe algo de mi producto?
 

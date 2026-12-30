@@ -237,7 +237,7 @@ It returns a function that stops observing.
 Two things follow from observing a store:
 
 - Every change adds a line to the trace with the top-level keys that changed, each with its value before and after. The values are kept short, as the table below shows, because a trace is part of what a report uploads.
-- `lynkeus call stores '{"name":"session"}'` reads the store's state, in full: none of the shortening below applies to it. The state is cut only to four levels deep and 50 items per array, and functions are left out.
+- `lynkeus call stores '{"name":"session"}'` reads the store's state: none of the shortening below applies to it, but values named like a secret still read `…`. The state is cut only to four levels deep and 50 items per array, and functions are left out.
 
 | A top-level value that is | Appears in the trace as |
 |---|---|
