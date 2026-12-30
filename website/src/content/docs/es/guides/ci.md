@@ -120,7 +120,7 @@ report: https://lynkeus.io/r/…
 newly failing (1): checkout-gift
 ```
 
-El paso termina con código 1 si algún caso falló, y eso marca el job como fallido. Un caso que el host no puede ejecutar (`unsupported`) no hace fallar la ejecución. Si la subida del reporte falla, el resultado de los casos no cambia.
+El paso termina con código 1 si algún caso falló, y eso marca el job como fallido. Un caso que el host no puede ejecutar (`unsupported`) no hace fallar la ejecución. Tampoco lo hace uno marcado con [`knownBug`](/es/reference/case-format/#errores-conocidos) mientras siga fallando. Si la subida del reporte falla, el resultado de los casos no cambia.
 
 El reporte lleva la rama y el commit de la ejecución. En GitHub Actions, la rama se toma del pull request.
 

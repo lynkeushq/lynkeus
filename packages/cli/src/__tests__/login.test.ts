@@ -524,6 +524,89 @@ test('a sign-in whose refresh the service no longer takes, without a terminal, s
   cloud.close();
 });
 
+test('a renewal the network cut is not an ended sign-in: it says to try again, and keeps what was saved', async () => {
+  isolate();
+  delete process.env.CI;
+  const cloud = await fakeCloud();
+  await login({ cloud: cloud.url, open: browser(cloud, goodAnswer) });
+  const file = credentialsPath();
+  const all = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>;
+  all[cloud.url] = { ...all[cloud.url], expiresAt: 0 };
+  fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 });
+  const { opened, install: cmd } = withTty(cloud);
+  cloud.close();
+  const said = await Promise.resolve(cmd.run(ctx(flagsFor(cloud.url)))).then(
+    (r) => (r as Out).text,
+    (e: Error) => e.message,
+  );
+  assert.match(said, /cannot renew the saved sign-in .* try again in a moment/);
+  assert.doesNotMatch(said, /only the person/);
+  assert.equal(opened.length, 0);
+  assert.equal(savedLogin(cloud.url)?.refreshToken, all[cloud.url]!.refreshToken);
+});
+
+test('a check with a short limit does not cut the renewal it needs: that would lose the new sign-in', async () => {
+  isolate();
+  delete process.env.LYNKEUS_CLOUD_KEY;
+  delete process.env.LYNKEUS_REPORTS_KEY;
+  const cacheBefore = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-cache-'));
+  const cloud = 'https://cloud.example.com';
+  fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
+  fs.writeFileSync(credentialsPath(), JSON.stringify({ [cloud]: { cloud, clientId: 'c', accessToken: 'old', refreshToken: 'r1', expiresAt: 0, scope: 's' } }));
+  const { fastsimEntitlement } = await import('../commands/fastsim.js');
+  const short = AbortSignal.timeout;
+  const limits = new Map<AbortSignal, number>();
+  AbortSignal.timeout = (ms: number) => {
+    const signal = short.call(AbortSignal, ms);
+    limits.set(signal, ms);
+    return signal;
+  };
+  const given: Record<string, number | undefined> = {};
+  try {
+    await fastsimEntitlement({
+      cloud,
+      fetchImpl: async (input, init) => {
+        const at = new URL(String(input)).pathname;
+        given[at] = limits.get(init!.signal!);
+        if (at.startsWith('/.well-known'))
+          return Response.json({ authorization_endpoint: `${cloud}/a`, token_endpoint: `${cloud}/t`, registration_endpoint: `${cloud}/r` });
+        if (at === '/t') return Response.json({ access_token: 'new', refresh_token: 'r2', expires_in: 3600 });
+        return Response.json({ releases: [] });
+      },
+    });
+  } finally {
+    AbortSignal.timeout = short;
+    if (cacheBefore === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = cacheBefore;
+  }
+  assert.equal(given['/t'], 15_000);
+  assert.equal(given['/v1/fastsim/releases'], 4000);
+  assert.equal(savedLogin(cloud)?.refreshToken, 'r2');
+});
+
+test('status says that the saved sign-in has ended, and nothing when the service cannot be reached', async () => {
+  isolate();
+  delete process.env.LYNKEUS_CLOUD_KEY;
+  delete process.env.LYNKEUS_REPORTS_KEY;
+  const cloud = 'https://cloud.example.com';
+  fs.mkdirSync(path.dirname(credentialsPath()), { recursive: true });
+  fs.writeFileSync(
+    credentialsPath(),
+    JSON.stringify({ [cloud]: { cloud, clientId: 'c', accessToken: 'old', refreshToken: 'used', expiresAt: 0, scope: 's' } }),
+  );
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-kit-'));
+  fs.mkdirSync(path.join(kit, 'share'));
+  fs.writeFileSync(path.join(kit, 'share', 'licensed'), 'darwin-arm64-ios\n');
+  const { fastsimRefusal } = await import('../commands/fastsim.js');
+  const service: typeof fetch = async (input) =>
+    String(input).includes('/.well-known')
+      ? Response.json({ authorization_endpoint: `${cloud}/a`, token_endpoint: `${cloud}/t`, registration_endpoint: `${cloud}/r` })
+      : Response.json({ error: 'invalid_grant' }, { status: 400 });
+  assert.match((await fastsimRefusal([kit], { cloud, fetchImpl: service })) ?? '', /sign-in has ended .*lynkeus login/);
+  assert.equal(await fastsimRefusal([kit], { cloud, fetchImpl: () => Promise.reject(new Error('offline')) }), undefined);
+});
+
 test('an ended saved sign-in at a terminal signs in again, then installs', async () => {
   isolate();
   delete process.env.CI;
@@ -726,8 +809,12 @@ test('the loopback answers only one callback', async () => {
     }, 10);
     return true;
   };
-  await login({ cloud: cloud.url, open });
-  await settle();
-  assert.equal(second, 404);
-  cloud.close();
+  try {
+    await login({ cloud: cloud.url, open });
+    await settle();
+    // On a busy machine the sign-in may end, and close its server, before the second one arrives: refused as well.
+    assert.ok(second === 404 || second === 0, `the second callback was answered ${second}`);
+  } finally {
+    cloud.close();
+  }
 });

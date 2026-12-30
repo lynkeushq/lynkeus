@@ -10,6 +10,7 @@ import path from 'node:path';
 import { RUN_SCHEMA, type RunCase, type RunEventChange, type RunLaunch, type RunManifest, type RunNativeValue, type RunStep } from 'lynkeus-protocol';
 
 import { caseArtifactId, type Case } from './format.js';
+import { type Outcome, outcomeOf } from './knownBug.js';
 import type { CaseReport } from './runner.js';
 
 export type Attempt = { report: CaseReport; attempt: number; startedAt: Date };
@@ -70,6 +71,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
     attempt,
     ...(report.version ? { version: report.version } : {}),
     result: report.result,
+    ...(report.knownBug ? { knownBug: report.knownBug } : {}),
     startedAt: startedAt.toISOString(),
     ms: report.ms,
     steps,
@@ -158,7 +160,7 @@ export const webOf = (url: string | undefined): string | undefined => {
 
 export class RunFile {
   private readonly manifest: RunManifest;
-  private readonly last = new Map<string, { result: RunCase['result']; attempt: number }>();
+  private readonly last = new Map<string, { outcome: Outcome; attempt: number }>();
 
   constructor(
     private readonly dir: string,
@@ -185,7 +187,7 @@ export class RunFile {
   add(c: Case, attempt: Attempt): RunCase {
     const line = toRunCase(c, attempt, this.root, this.dir);
     fs.appendFileSync(path.join(this.dir, 'cases.jsonl'), `${JSON.stringify(line)}\n`);
-    this.last.set(line.id, { result: line.result, attempt: line.attempt });
+    this.last.set(line.id, { outcome: outcomeOf(line), attempt: line.attempt });
     return line;
   }
 
@@ -210,6 +212,7 @@ export class RunFile {
     finishedAt = new Date(),
   ): void {
     const cases = [...this.last.values()];
+    const knownBugs = cases.filter((c) => c.outcome === 'knownBug').length;
     this.manifest.finishedAt = finishedAt.toISOString();
     if (app.platform) this.manifest.platform = app.platform;
     if (app.native !== undefined) this.manifest.native = app.native;
@@ -218,11 +221,12 @@ export class RunFile {
     if (app.eventChanges?.length) this.manifest.eventChanges = app.eventChanges;
     this.manifest.totals = {
       cases: cases.length,
-      passed: cases.filter((c) => c.result === 'passed').length,
-      failed: cases.filter((c) => c.result === 'failed').length,
-      unsupported: cases.filter((c) => c.result === 'unsupported').length,
+      passed: cases.filter((c) => c.outcome === 'passed').length,
+      failed: cases.filter((c) => c.outcome === 'failed').length,
+      unsupported: cases.filter((c) => c.outcome === 'unsupported').length,
       retried: cases.filter((c) => c.attempt > 1).length,
       ...(app.skipped?.length ? { skipped: app.skipped.length } : {}),
+      ...(knownBugs ? { knownBugs } : {}),
     };
     if (app.skipped?.length) this.manifest.skipped = app.skipped;
     this.save();

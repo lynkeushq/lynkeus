@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
+import { ownNativeConstantsNote } from '../cases/nativeValues.js';
 import { packageName } from '../config.js';
 import { describeShadow, nativeMockShadows } from './appEnv.js';
 
@@ -328,6 +329,26 @@ export const allowLynkeus = (text: string): string | undefined => {
   return `${text.slice(0, list + 3)}lynkeus-[^/]+/|${text.slice(list + 3)}`;
 };
 
+const jestConfigOf = (root: string): string | undefined =>
+  ['jest.config.js', 'jest.config.ts', 'jest.config.cjs', 'jest.config.mjs'].map((f) => path.join(root, f)).find((f) => fs.existsSync(f));
+
+/** The app's jest config when its transformIgnorePatterns leaves Lynkeus's packages untransformed. */
+const closedJest = (root: string): { file: string; text: string } | undefined => {
+  const file = jestConfigOf(root);
+  if (!file) return undefined;
+  const text = fs.readFileSync(file, 'utf8');
+  return /transformIgnorePatterns/.test(text) && !/lynkeus/.test(text) ? { file, text } : undefined;
+};
+
+/** Lets Lynkeus's packages through in the app's jest config: its file name, or undefined when there was nothing to do or no list to add them to. */
+export const openJest = (root: string): string | undefined => {
+  const closed = closedJest(root);
+  const fixed = closed && allowLynkeus(closed.text);
+  if (!closed || !fixed) return undefined;
+  fs.writeFileSync(closed.file, fixed);
+  return path.basename(closed.file);
+};
+
 export const doctor = (root: string, entry: string, options: { fix?: boolean; nativeMocks?: Record<string, unknown> } = {}): string[] => {
   let pkg: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } = {};
   try {
@@ -392,23 +413,19 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean; na
   }
 
   // The agent ships ESM; a jest config that only transforms react-native-* never parses it.
-  const jestConfig = ['jest.config.js', 'jest.config.ts', 'jest.config.cjs', 'jest.config.mjs'].map((f) => path.join(root, f)).find((f) => fs.existsSync(f));
-  if (jestConfig) {
-    const text = fs.readFileSync(jestConfig, 'utf8');
-    if (/transformIgnorePatterns/.test(text) && !/lynkeus/.test(text)) {
-      const fixed = options.fix ? allowLynkeus(text) : undefined;
-      if (fixed) {
-        fs.writeFileSync(jestConfig, fixed);
-        changed.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${path.basename(jestConfig)}.`);
-      } else {
-        lines.push(`jest: ${path.basename(jestConfig)} has transformIgnorePatterns without lynkeus in its allow-list.`);
-        lines.push(
-          `  Add 'lynkeus-[^/]+' next to react-native, or the host stops at "Unexpected token 'export'" in lynkeus-agent.${options.fix ? ' --fix found no (?! allow-list to add it to.' : ' `--fix` adds it.'}`,
-        );
-      }
-      lines.push('');
+  const closed = closedJest(root);
+  if (closed) {
+    const opened = options.fix ? openJest(root) : undefined;
+    if (opened) changed.push(`jest: --fix added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${opened}.`);
+    else {
+      lines.push(`jest: ${path.basename(closed.file)} has transformIgnorePatterns without lynkeus in its allow-list.`);
+      lines.push(
+        `  Add 'lynkeus-[^/]+' next to react-native, or the host stops at "Unexpected token 'export'" in lynkeus-agent.${options.fix ? ' --fix found no (?! allow-list to add it to.' : ' `--fix` adds it.'}`,
+      );
     }
+    lines.push('');
   }
+  const jestConfig = jestConfigOf(root);
   const jestText = jestConfig ? fs.readFileSync(jestConfig, 'utf8') : '';
   const shadows = nativeMockShadows(root, jestText, options.nativeMocks);
   if (shadows.length) {
@@ -436,6 +453,9 @@ export const doctor = (root: string, entry: string, options: { fix?: boolean; na
   } else if (refs.length) {
     lines.push('Every referenced native module appears covered. ✓');
   }
+
+  const constantsNote = ownNativeConstantsNote(root, options.nativeMocks);
+  if (constantsNote) lines.push('', ...constantsNote);
 
   const nitroStub = nitroThrows.length > 0;
   if (options.fix && (uncovered.length || nitroStub)) {

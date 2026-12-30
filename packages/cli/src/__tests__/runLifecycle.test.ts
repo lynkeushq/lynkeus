@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { freeProgressFile, runsGoingOn } from '../cases/progress.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { caseCommands, describe } from '../commands/cases.js';
+import { caseCommands, describe, hostLost, spawnHost } from '../commands/cases.js';
 import { driveCommands } from '../commands/drive.js';
 import { osCommands } from '../commands/os.js';
 import { AgentError } from 'lynkeus-client';
@@ -169,8 +170,15 @@ test('a run held to a budget stops when it runs out and names the cases it did n
   assert.ok(took >= 900 && took < 3000, `the run took ${took} ms`);
   assert.equal(outcome.code, 130);
   assert.match(outcome.text ?? '', /⏹ stopped \(the run's budget of 1 s ran out\) after 0 of 2 cases/);
-  assert.match(outcome.text ?? '', /not run: slow, later; run them in another call \(name their files\), or give budget more seconds/);
+  assert.match(outcome.text ?? '', /not run: slow, later; run them with `--left`/);
   p.free();
+  // Only what the stopped run left: a case added since is not in it.
+  for (const id of ['slow', 'later', 'added']) fs.writeFileSync(path.join(p.root, 'cases', `${id}.md`), `---\nid: ${id}\n---\nsteps:\n  - app.press: "#x"\n`);
+  const rest = await execute(['case', 'run', '--once', '--left'], p.base);
+  assert.equal(rest.code ?? 0, 0, JSON.stringify(rest));
+  assert.match(rest.text ?? '', /2\/2 passed/);
+  assert.doesNotMatch(rest.text ?? '', /added/);
+  assert.match((await execute(['case', 'run', '--left'], p.base)).text ?? '', /^nothing left/);
 });
 
 test('case_run over MCP is held to 1500 s unless the caller gives a budget', async () => {
@@ -178,6 +186,22 @@ test('case_run over MCP is held to 1500 s unless the caller gives a budget', asy
   const run = caseCommands.find((c) => c.name === 'case run')!;
   assert.deepEqual(argvFor(run, {}).slice(-2), ['--budget', '1500']);
   assert.deepEqual(argvFor(run, { budget: 0 }).slice(-2), ['--budget', '0']);
+});
+
+test('runs side by side each keep a progress file, and case status names the others', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-beside-'));
+  const first = freeProgressFile(root);
+  fs.mkdirSync(path.dirname(first), { recursive: true });
+  const began = (id: string) =>
+    `${JSON.stringify({ type: 'run-start', at: new Date().toISOString(), pid: process.pid, total: 3, jobs: 1, cases: [{ id }] })}\n${JSON.stringify({ type: 'case-start', at: new Date().toISOString(), id, job: 0, attempt: 1, steps: 2 })}\n`;
+  fs.writeFileSync(first, began('mine'));
+  const second = freeProgressFile(root);
+  assert.notEqual(second, first);
+  fs.writeFileSync(second, began('theirs'));
+  assert.deepEqual(runsGoingOn(root), [first, second]);
+  fs.appendFileSync(first, `${JSON.stringify({ type: 'run-end', at: new Date().toISOString(), passed: 3, failed: 0, unsupported: 0, ms: 1 })}\n`);
+  assert.equal(freeProgressFile(root), first, 'a file whose run ended is used again');
+  assert.deepEqual(runsGoingOn(root), [second]);
 });
 
 test('case status of a run that goes on says how to stop it', async () => {
@@ -393,11 +417,13 @@ test('case run refuses cases it cannot run as written before any host starts or 
     path.join(p.root, 'cases', 'bad.md'),
     '---\nid: bad\n---\nsteps:\n  - app.wait: { target: "#a", shiny: true }\n  - app.see: { text: "{{nobody.name}}" }\n',
   );
+  fs.writeFileSync(path.join(p.root, 'cases', 'unread.md'), '---\nid: unread\ntitle: Deposit: the first\n---\nsteps: []\n');
   const t0 = Date.now();
   const outcome = await execute(['case', 'run', '--once', '--host-command', `/nowhere/bin/fastsim-run ${bundle} {port}`, '--ports', String(p.port)], p.base);
   assert.equal(outcome.code, 2);
   assert.ok(Date.now() - t0 < 1000);
-  assert.match(outcome.text ?? '', /^✗ nothing run: 2 problem\(s\) found before starting any host/);
+  assert.match(outcome.text ?? '', /\n {2}cases\/unread\.md: Nested mappings are not allowed.* at line 3/);
+  assert.match(outcome.text ?? '', /^✗ nothing run: 3 problem\(s\) found before starting any host/);
   assert.match(outcome.text ?? '', /\n {2}cases\/bad\.md \(bad\) step 1 app\.wait .*: wait has no shiny/);
   assert.match(outcome.text ?? '', /\n {2}cases\/bad\.md \(bad\) app\.see .*reads alias 'nobody'/);
   assert.equal(fs.existsSync(path.join(bundle, 'hosts')), false);
@@ -1159,6 +1185,19 @@ test('a host that exits says why, from what it wrote to stderr, when it keeps no
   assert.match(outcome.text ?? '', /exited \(1\): Error: Cannot find module 'yoga-layout'/);
 });
 
+test('a host that keeps a log and exits says what stopped it and the fix, read off that log', async () => {
+  const p = project();
+  const log = path.join(p.root, 'host.log');
+  const printed = path.join(p.root, 'printed.txt');
+  fs.writeFileSync(
+    printed,
+    '● Test suite failed to run\n\n    Failed to install Nitro\n\nlynkeus: what this looks like\n  Failed to install Nitro\n  fix headless doctor --fix\n',
+  );
+  const host = spawnHost(`cat ${printed}; exit 1`, p.port, 0, p.root, process.env, undefined, log);
+  await new Promise((resolve) => host.on('exit', resolve));
+  assert.match((await hostLost(host, undefined)) ?? '', /^exited \(1\): Failed to install Nitro · fix headless doctor --fix \(its log: .*host\.log\)$/);
+});
+
 test('a dry run says each case parsed, opens only a case that cannot run as written, and runs nothing', async () => {
   const p = project();
   fs.writeFileSync(path.join(p.root, 'cases', 'bad.md'), '---\nid: bad\n---\nsteps:\n  - app.nope: 1\n');
@@ -1474,6 +1513,13 @@ test('a case checks the in-app browser the app opened from its FastSim host’s 
   const passed = await run('  - app.see: { browser: old.example.org, absent: true }\n  - app.press: "#go"\n  - app.see: { browser: auth.example.com/login }\n');
   assert.equal(passed.result, 'passed', JSON.stringify(passed.steps));
   assert.deepEqual(passed.browsers, ['https://auth.example.com/login?client=app']);
+
+  const back = await run('  - app.press: "#go"\n  - app.back\n  - app.back\n');
+  assert.deepEqual(
+    (back.warnings ?? []).filter((w) => w.startsWith('app.back went back in the app')).map((w) => /\((https[^)]+)\)/.exec(w)?.[1]),
+    ['https://auth.example.com/login?client=app'],
+    JSON.stringify(back),
+  );
 
   fs.writeFileSync(log, '');
   const missed = await run('  - app.press: "#go"\n  - app.see: { browser: pay.example.com, timeoutMs: 50 }\n');

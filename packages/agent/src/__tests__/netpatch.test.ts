@@ -77,6 +77,16 @@ describe('netpatch', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  it('adds items to the list that is there, or takes some out, with $add and $remove', () => {
+    const user = { user: { capabilities: ['usdc', 'cards'], tags: [{ id: 1 }] } };
+    expect(mergePatch(user, { user: { capabilities: { $add: ['payout', 'usdc'], $remove: ['cards'] } } })).toEqual({
+      user: { capabilities: ['usdc', 'payout'], tags: [{ id: 1 }] },
+    });
+    expect(mergePatch(user, { user: { tags: { $remove: [{ id: 1 }] } } })).toEqual({ user: { capabilities: ['usdc', 'cards'], tags: [] } });
+    expect(mergePatch({}, { a: { b: { $add: [1] } } })).toEqual({ a: { b: [1] } });
+    expect(mergePatch({ a: 1 }, { a: { $add: 'x' } })).toEqual({ a: { $add: 'x' } });
+  });
+
   it('deletes the keys a rule removes after the merge, a list item by its index, and leaves a missing path alone', () => {
     const rule: PatchRule = {
       method: '*',
@@ -97,6 +107,23 @@ describe('netpatch', () => {
     const body = { a: { b: 1 } };
     removePath(body, 'a.b.c');
     expect(body).toEqual({ a: { b: 1 } });
+  });
+
+  it("starts with the host's patches, keeps them as the case starts, and takes the same patch from the driver as that one", async () => {
+    await jest.isolateModulesAsync(async () => {
+      const env = globalThis as Record<string, unknown>;
+      env.__lynkeusNetPatches = JSON.stringify([{ action: 'add', method: 'GET', path: '/api/user', patch: { plan: 'pro' }, remove: ['user'] }]);
+      const { host } = require('../registry') as typeof import('../registry');
+      const { installNetpatch, patchFor } = require('../netpatch') as typeof import('../netpatch');
+      installNetpatch();
+      expect(env.__lynkeusNetPatches).toBeUndefined();
+      expect(patchFor('GET', 'https://x.test/api/user')?.patch).toEqual({ plan: 'pro' });
+      const netpatch = host.get('netpatch')!;
+      await netpatch({ method: 'GET', path: '/api/old', patch: { a: 1 } });
+      expect(await netpatch({ action: 'clear', keep: 'preset' })).toEqual({ patches: 1 });
+      expect(await netpatch({ action: 'add', method: 'GET', path: '/api/user', patch: { plan: 'pro' }, remove: ['user'] })).toEqual({ patches: 1, removes: 1 });
+      expect(await netpatch({ action: 'clear', keep: 'preset' })).toEqual({ patches: 0 });
+    });
   });
 
   it('takes remove alone, says it kept it, and refuses a path that is no dotted path', async () => {

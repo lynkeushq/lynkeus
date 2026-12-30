@@ -711,7 +711,7 @@ lynkeus os gallery ./fixtures/id.jpg --name id.jpg --mime image/jpeg
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--socket <url part>] [--message <text>] [--drop] [--clear] [--list]
 ```
 
 Answers a request before it reaches the network, or holds it there until you let it go. On the headless host, the host stands in for the network. On a device, a simulator or an emulator, the agent answers inside the app. A rule without `--sticky` is dropped by the app's `reset` command.
@@ -734,6 +734,9 @@ A request that a rule answered, or lost, is marked `mocked`: `lynkeus requests` 
 | `--remove <paths>` | | With or without `--patch`: let the request reach the server and delete these keys from the JSON of its answer, dotted paths separated by commas or a JSON list (`user,data.items.0`). A `null` in `--patch` sets null and does not delete. An agent that predates it fails the command. |
 | `--hold` | | Hold the requests that match the route (required) where they are, until `--release`. Takes no answer to shape: `--status`, `--body`, `--delay` and `--lost` with it are refused (exit 2). With `--times n` only the first `n` are held. With `--sticky` the gate survives an app reset on the headless host. |
 | `--release` | | Let the held requests go on: all of them, or those that match the route. They go to a rule or to the network, oldest first. The gate stays, so the next matching request is held again. |
+| `--socket <url part>` | | Instead of a route: act on the messages a WebSocket brings the app, on the sockets whose URL holds this (a regular expression with a leading `^`). Goes with one of `--drop`, `--hold`, `--release`, or `--patch` and `--remove`. |
+| `--message <text>` | | With `--socket`: only the messages whose text holds this, as the server sent it (a regular expression with a leading `^`). |
+| `--drop` | | With `--socket`: the app never gets the matching messages. |
 | `--clear` | | Drop every rule and gate, and let whatever is held go on. |
 | `--list` | | Show the rules and gates, and what is held and for how long. |
 
@@ -845,14 +848,16 @@ Lists every route in the graph, and every route a run has actually opened.
 ### `lynkeus map show`
 
 ```bash
-lynkeus map show <route>
+lynkeus map show <route>...
 ```
 
 Lists the `testID`s and navigations a screen is likely to have, as read from source. It also says how often the screen was read on a running app, or, when it was not, which cases went through it on their last passing run. A screen that `crawl` stood on counts as read, with the `testID`s it found there.
 
+Two more lists come quoted from the source, with the file and line where they help: what each control waits for (its `disabled` expression, the conditions it is rendered under), and every call that opens the screen, with its conditions. A `where:` list says what the names in those conditions are. A condition set in another file stays a name.
+
 | Argument | Meaning |
 |---|---|
-| `route` | The route, such as `Settings.Main`. |
+| `route` | One or several routes, such as `Settings.Main Settings.Security`. |
 
 ### `lynkeus map paths`
 
@@ -1079,7 +1084,7 @@ Opens every route not known to require params (or only the routes under the pref
 ### `lynkeus crawl`
 
 ```bash
-lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]
+lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--read-only] [--press-anything] [--toggles] [--verbose]
 ```
 
 Presses every control it finds and learns where each one leads. What it learns feeds `map paths` and `map plan`.
@@ -1127,6 +1132,7 @@ Over MCP, `crawl` is one of the default tools. A call there stops after one leve
 | `--login-flow <a.json,b.json>` | | Flows that log in again after a reset, comma-separated. |
 | `--var <k=v>` | | A flow variable. Repeatable. |
 | `--var-cmd <name='cmd'>` | | A variable produced by a shell command when it is needed. Repeatable. |
+| `--read-only` | | Answer every `POST`, `PUT`, `PATCH` and `DELETE` with a 403 before it leaves the app, so no press changes anything on the backend. `crawl.login` still signs in. |
 | `--press-anything` | | Keep exploring past a press that wrote. For a disposable environment only. |
 | `--toggles` | | Press switches, checkboxes and other toggles too, each flipped back right after. Same as `crawl.toggles: true`. |
 | `--verbose` | | Print every recovery and decision. |
@@ -1241,6 +1247,7 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--brief` | | With `--on`: only the cases that did not pass (or passed on a retry), each target's count, and each target's notes cut to their first line, a long one to its first clause, and under each failure the first line of the screen it stopped on. For a suite on several targets, where thirty green lines say nothing. With or without it, a note that several targets give word for word (a library's warning) is said once, for all of them. |
 | `--verbose` | | Print a failed case whole: its full error, the whole screen at the failure and every request. Without it the screen is cut to what a check can name (rows of a list counted, testIDs and controls first), only requests that failed, never answered or were mocked are listed, and a notice the last run in the same process gave word for word is one line. `cases.jsonl`, `--report` and `--json` always keep everything. |
 | `--budget <s>` | | Stop the run after this many seconds, as `case stop` does: no case starts after it, and the answer names the cases it didn't reach. Over MCP it is 1500 unless the caller passes another value; `0` means no limit. |
+| `--left` | | Run only the cases that the last stopped run did not reach, each on the targets it was left out of. A run counts as stopped when its budget ran out, or after `case stop` or Ctrl-C. |
 | `--progress <json\|none>` | | How the run says where it is, besides `progress.ndjson`. `json` prints one event per line on stdout, and the summary then goes to stderr. `none` leaves out the live status line. See [Progress](#progress). |
 
 With `--on targets`, a case whose `targets:` leave out one of the run's targets is skipped there, not run. Skipped cases are not part of a target's count: its line reads `12/14 passed, 3 skipped (not among their targets, out of the count)`, and `run.json` keeps them apart under `totals.skipped` and `skipped`, each with the reason. The local `report.html` shows the number too.
@@ -1383,7 +1390,7 @@ lynkeus case coverage [--route <Route>] [--seen <dir>]
 
 Says which of the app's screens the cases walk to, which they only jump to, which none touches, and which screens a case names that the app no longer has.
 
-A screen counts as touched when a case goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (kept by `case run` in `.lynkeus/seen`). A case whose last run failed counts only what it reached before the step it failed at: a screen it names only from that step on (a wait that timed out) was never reached, is not counted, and is listed apart with the case. The screens come from the route graph, which is built or rebuilt first when it is missing or older than the source.
+A screen counts as touched when a case goes to it (`app.nav`), waits for it (`app.wait`), checks it (`app.see: { route }`), or went through it on its last passing run (kept by `case run` in `.lynkeus/seen`). A run on a target the case does not have to pass on (headless, when [`cases.targets`](/reference/configuration/) or the case's `targets:` names only others) counts for nothing here, passed or failed, and the answer says how many cases have passed only there. A case whose last run failed counts only what it reached before the step it failed at: a screen it names only from that step on (a wait that timed out) was never reached, is not counted, and is listed apart with the case. The screens come from the route graph, which is built or rebuilt first when it is missing or older than the source.
 
 The figure it leads with is the screens walked to: reached after something a person does, such as a press, a swipe, typing, back, the app starting or a sign-in macro. It reads that from the steps and from the screen after each step of the last passing run. A screen that every case reaches only as the target of `app.nav`, with only looks after it, is jumped to. It gets a line of its own and `jumped` in `--json` (beside `walked`), because opening a screen directly shows that it renders, not that a person can get there. An `app.nav` to the screen where a flow begins is fine: the screens that the presses after it reach are walked.
 
@@ -1408,7 +1415,7 @@ Lists the cases a branch's changes reach, so that you can run only those, and th
 
 It takes the screens that the diff against `--base` touches or imports, as [`map check`](#lynkeus-map-check) finds them, and crosses them with what each case covers, as [`case coverage`](#lynkeus-case-coverage) finds it.
 
-A changed string table (a file of object literals of strings, lists of strings in them included, such as the app's translations) reaches only the cases whose steps (or the macros they call) name a changed text, old or new, or a testID written on the element that shows a changed key. The other cases on the screens that show it are not listed; a screen showing it that no such case is on is listed as reached and touched by no case. A key counts as named when a file writes it whole (`t('screens.profile.title')`, `t('screens:profile.title')`), or writes the rest of it under a namespace or key prefix the same file binds: `useTranslation('screens.profile')`, `withTranslation('screens')` or `{ keyPrefix: 'profile' }`, then `t('title')`. When a changed key is not named anywhere, whole or under such a prefix, or the file holds a value that is not a string (a number, a computed value), every importer counts and a line says why. A file whose change is only testIDs, accessibility labels, comments or formatting reaches no screen; it reaches the cases whose steps (or macros) name a changed testID, old or new, or a changed label's text. `map check`, `map impact` and `ci --affected` narrow string tables and testIDs the same way. Under a case listed for a changed text, a line names another key of the same table that holds exactly that text and is shown on the same screen (named in a file that also shows the changed key): `another key on this screen shows the same text: books.again`. The case may then pass whatever the changed key says.
+A changed string table (a file of object literals of strings, lists of strings in them included, such as the app's translations) reaches only the cases whose steps (or the macros they call) name a changed text, old or new, or a testID written on the element that shows a changed key. A step names a text when it looks for it on screen (`app.see`, `app.wait`, `app.press`, `app.swipe`, or the `target` of `app.type`) as the whole text or inside a longer one, or asks for part of it with `contains: true`. A push's `title`, a mock's body or what `app.type` types is data the case hands the app, so "Reward" sent as a push title does not reach a changed "Rewards earned". The other cases on the screens that show it are not listed; a screen showing it that no such case is on is listed as reached and touched by no case. A key counts as named when a file writes it whole (`t('screens.profile.title')`, `t('screens:profile.title')`), or writes the rest of it under a namespace or key prefix the same file binds: `useTranslation('screens.profile')`, `withTranslation('screens')` or `{ keyPrefix: 'profile' }`, then `t('title')`. When a changed key is not named anywhere, whole or under such a prefix, or the file holds a value that is not a string (a number, a computed value), every importer counts and a line says why. A file whose change is only testIDs, accessibility labels, comments or formatting reaches no screen; it reaches the cases whose steps (or macros) name a changed testID, old or new, or a changed label's text. `map check`, `map impact` and `ci --affected` narrow string tables and testIDs the same way. Under a case listed for a changed text, a line names another key of the same table that holds exactly that text and is shown on the same screen (named in a file that also shows the changed key): `another key on this screen shows the same text: books.again`. The case may then pass whatever the changed key says.
 
 When git cannot make the diff (a `--base` that is not a ref in the checkout, or a shallow checkout that does not hold where the branch left its base), `case impact`, `map check` and `ci --affected` fail with exit code 1 and say why: git's own message, then the fix (`git fetch origin <branch>`, `git fetch --unshallow`, or `fetch-depth: 0` in `actions/checkout`). Over MCP, `case_impact` answers with that error. They never report that nothing changed, which would pass a branch nobody tested.
 

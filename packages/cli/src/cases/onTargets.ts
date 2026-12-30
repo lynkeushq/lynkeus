@@ -12,6 +12,8 @@ import type { FlagValues } from '../args.js';
 import type { Base, Ctx, Result } from '../registry.js';
 import type { ProgressEvent } from './progress.js';
 import { writeLastRun } from './progress.js';
+import { editedGist, isEditedNote } from './flakes.js';
+import { isAnotherFailure, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from './knownBug.js';
 import type { CaseReport } from './runner.js';
 import { screenGist } from './screenGist.js';
 
@@ -88,6 +90,15 @@ export const declaredTargets = (meta: Record<string, unknown>, project: readonly
   return targetList(project, 'cases.targets in lynkeus.config.json');
 };
 
+/**
+ * Whether a run on `ran` (as run.json names it: `fastsim-ios`) is one of the targets a case must pass on. True when
+ * none is declared, or the app did not say where it ran.
+ */
+export const isDeclared = (ran: string | undefined, declared: readonly TargetName[] | undefined): boolean =>
+  !ran ||
+  !declared ||
+  declared.some((t) => targetSlug(t) === ran || (t === 'simulator' && (ran === 'ios' || ran === 'android')) || (t === 'fastsim' && ran.startsWith('fastsim')));
+
 /** One line for a case its own `targets:` leave out of `target`, or undefined when it runs there. */
 export const skippedOn = (meta: Record<string, unknown>, target: TargetName, label: string = target): string | undefined => {
   const own = declaredTargets(meta, undefined);
@@ -118,13 +129,47 @@ const screenRows = (report: CaseReport): string[] => {
   return [...shown, ...(left > 0 && rows.length > 0 ? [`… ${left} more (verbose shows the whole screen)`] : [])];
 };
 
-/** What each `app.dump` step of a case printed, under the case's line: the screen there in full, and the requests since. */
-export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    '): string[] =>
-  (report.dumps ?? []).flatMap((d) => [
-    `${by}📋 app.dump at step ${d.step}/${d.of}:`,
-    ...d.screen.split('\n').map((l) => `${by}  ${l}`),
-    ...(d.requests?.length ? [`${by}  requests:`, ...d.requests.map((r) => `${by}    ${r}`)] : []),
-  ]);
+// What an answer prints of a dump: the kept file has all of it.
+const DUMP_ROWS = 121;
+const DUMP_REQUESTS = 12;
+
+/**
+ * What each `app.dump` step of a case printed, under the case's line: the screen there and the requests since, cut to a length unless `everything` or the step asked for all of it.
+ * `file`: where the listing is kept, named first since whoever shows a long answer may cut it.
+ */
+export const dumpLines = (report: Pick<CaseReport, 'dumps'>, by = '    ', file?: string, everything = false): string[] =>
+  (report.dumps ?? []).flatMap((d) => {
+    const whole = everything || d.whole === true;
+    const screen = d.screen.split('\n');
+    const requests = d.requests ?? [];
+    const cut = !whole && screen.length > DUMP_ROWS ? screen.length - DUMP_ROWS : 0;
+    const before = whole ? 0 : Math.max(0, requests.length - DUMP_REQUESTS);
+    return [
+      `${by}📋 app.dump at step ${d.step}/${d.of}${file ? ` (kept in ${file})` : ''}:`,
+      ...(cut ? screen.slice(0, DUMP_ROWS) : screen).map((l) => `${by}  ${l}`),
+      ...(cut ? [`${by}  … ${cut} more`] : []),
+      ...(requests.length
+        ? [`${by}  requests:`, ...(before ? [`${by}    … ${before} earlier`] : []), ...requests.slice(before).map((r) => `${by}    ${r}`)]
+        : []),
+    ];
+  });
+
+/** Writes a case's dumps to `dir`, one file per case and target; the file, or undefined when there is nothing to keep or no way to. */
+export const keepDumps = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: string, dir: string | undefined): string | undefined => {
+  if (!dir || !report.dumps?.length) return undefined;
+  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${dumpLines(report, '', undefined, true).join('\n')}\n`);
+    return file;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Said at the end of an answer that printed listings: the folder that has them whole. */
+export const dumpsKeptNote = (reports: Pick<CaseReport, 'dumps'>[], dir: string): string[] =>
+  reports.some((r) => r.dumps?.length) ? [`· each app.dump listing is kept whole in ${dir}`] : [];
 
 /**
  * `brief`: each `app.dump` of a case as one line, its listing written to `dir` (one file per case and target) for
@@ -135,15 +180,8 @@ export const briefDumpLine = (report: Pick<CaseReport, 'id' | 'dumps'>, lane: st
   if (!dumps.length) return [];
   const steps = dumps.map((d) => d.step).join(', ');
   const head = `${by}📋 ${dumps.length === 1 ? 'app.dump' : `${dumps.length} app.dump`} at step${dumps.length === 1 ? '' : 's'} ${steps}/${dumps[0]!.of}`;
-  if (!dir) return [`${head}: left out by brief (a run without it prints the screen)`];
-  const file = path.join(dir, `${report.id.replace(/[^\w.=-]+/g, '_')}.${lane.replace(/[^\w.-]+/g, '-')}.txt`);
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, `${dumpLines(report, '').join('\n')}\n`);
-  } catch {
-    return [`${head}: left out by brief (a run without it prints the screen)`];
-  }
-  return [`${head}: left out by brief, the screen is in ${file}`];
+  const file = keepDumps(report, lane, dir);
+  return [`${head}: left out by brief${file ? `, the screen is in ${file}` : ' (a run without it prints the screen)'}`];
 };
 
 let saidDumpHint = false;
@@ -182,6 +220,11 @@ export type OnTargetsOptions = {
    * incomplete, and the run fails, instead of being named and passed over.
    */
   declared?: boolean;
+  /**
+   * The project's own list (`cases.targets`). A target only some cases ask for in their frontmatter and this machine
+   * lacks is said, and leaves the rest of the check complete. Without it, every declared target counts.
+   */
+  project?: readonly TargetName[];
   plan: (target: TargetName) => Promise<TargetPlan>;
   run: (ctx: Ctx, target: TargetName) => Promise<SuiteResult>;
   /** A failed case in full, for verbose. */
@@ -200,14 +243,19 @@ export type OnTargetsOptions = {
   jsonProgress?: boolean;
   /** The whole run's time: past `ms` every target stops, with `stop` as the reason. */
   budget?: { ms: number; stop: string };
+  /** `cases` are only some of those the command's arguments name (`--left`). */
+  partial?: boolean;
+  /** Told what a stopped run did not reach, each case with its target. */
+  onStopped?: (left: { id: string; target: TargetName }[]) => void;
 };
 
 /** What to do about the cases a run held to a budget did not reach. */
 export const budgetAdvice = (left: string[]): string =>
   left.length
-    ? `not run: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}; run them in another call (name their files), or give budget more seconds`
+    ? `not run: ${left.slice(0, 8).join(', ')}${left.length > 8 ? ` and ${left.length - 8} more` : ''}; run them with \`--left\` (\`left: true\` over MCP), or give budget more seconds`
     : 'every case ran; give budget more seconds if its last one was cut short';
 
+const MARK_KNOWN = '🐞';
 const MARK = { passed: '✅', failed: '❌', unsupported: '🚫' } as const;
 // From this many cases failing alike on a target, they are said on one line.
 const GROUP_FAILED = 3;
@@ -220,6 +268,7 @@ const UNMATCHED_MOCK = /^mock (rule|hold|patch) .* never matched/;
 // What a passing case still has to say in a summary of one line per case: it may have passed on the wrong thing.
 const TELLING = [
   UNMATCHED_MOCK,
+  / went to the network as the app started again, /,
   /^mock patch .* changed none: /,
   /^app\.press .* matched only part of /,
   /^app\.wait anyOf .* matched only part of /,
@@ -230,6 +279,22 @@ const TELLING = [
 // A teardown step that failed leaves the backend or the device as the case changed it, for every case after: said under
 // the case's line on every target, brief or not.
 const UNDONE = /^teardown .* failed: /;
+// The lines of a failure's `why` its error and screen never tell: a push undid a mocked answer, the backend refused the
+// app's version, the app's own text changed, a write answered 2xx and failed.
+const DECISIVE = [
+  /^the WebSocket \S+ brought the app /,
+  / refused the app as too old /,
+  /:\d+ changed it (since this case last passed|on this branch|in the working tree): /,
+  /, and its body says .+: accepted and not done/,
+];
+const REASON_CHARS = 400;
+const decisive = (report: SuiteReport): string[] =>
+  report.result === 'failed'
+    ? (report.evidence?.why ?? '').split('\n').flatMap((l) => {
+        const said = /^\s*• (.+)$/.exec(l)?.[1];
+        return said && DECISIVE.some((d) => d.test(said)) ? [clip(said, REASON_CHARS)] : [];
+      })
+    : [];
 
 /**
  * How the first try of a case that passed on its retry failed, and what differed between the two when the steps tell:
@@ -255,7 +320,9 @@ export const onRetry = (reports: SuiteReport[]): string => {
 
 /** One case on one target, on one line: the result, and for a case that did not pass the step and the first line of its error. */
 export const caseLine = (report: SuiteReport, label: string): string => {
-  const head = `${MARK[report.result]} ${label}  ${report.id}`;
+  const outcome = outcomeOf(report);
+  const head = `${outcome === 'knownBug' ? MARK_KNOWN : MARK[outcome]} ${label}  ${report.id}`;
+  if (report.knownBug && outcome === 'failed') return `${head} — ${markOutOfDate(report.knownBug)}`;
   if (report.result === 'passed') return `${head}${report.retried ? `  ⚠ passed on retry${report.firstTry ? ` (${report.firstTry})` : ''}` : ''}`;
   const at = report.steps.findIndex((s) => s.status === report.result);
   const step = report.steps[at];
@@ -264,7 +331,10 @@ export const caseLine = (report: SuiteReport, label: string): string => {
   const why = report.result === 'unsupported' ? 'not on this host' : (step?.error?.split('\n')[0] ?? report.diagnosis?.[0] ?? 'failed, with no error given');
   const where = step ? `step ${at + 1}/${report.steps.length} ${clip(step.step, STEP_CHARS)}: ` : '';
   // An error's first line can carry its whole advice (a navigation error is 500 characters); the line keeps its start.
-  return `${head} — ${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}`;
+  const known = outcome === 'knownBug' ? `known bug (${clip(report.knownBug!, STEP_CHARS)}): ` : '';
+  const another = report.diagnosis?.find(isAnotherFailure);
+  const edited = outcome === 'failed' ? report.diagnosis?.find(isEditedNote) : undefined;
+  return `${head} — ${known}${where}${clip(why, WHY_CHARS)}${lost ? ` (${lost})` : ''}${another ? ` — ${another}` : ''}${edited ? ` — ${clip(editedGist(edited), WHY_CHARS)}` : ''}`;
 };
 
 const indent = (text: string, by: string) =>
@@ -299,7 +369,7 @@ export const skippedEverywhere = (ran: { label: string; reports: Pick<CaseReport
     const named = [...cases];
     const where =
       on === 'device' ? 'on: host, or fastsim' : `on: platform:${on} for any ${on === 'ios' ? 'iOS' : 'Android'} target, or fastsim:${on} for FastSim alone`;
-    return `ℹ on: ${on} held on no target of this run (${labels.join(', ')}), so its ${steps} step${steps === 1 ? '' : 's'} in ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''} never ran: ${on} means a Simulator, emulator or phone. Write ${where}`;
+    return `⚠ on: ${on} held on no target of this run (${labels.join(', ')}), so its ${steps} step${steps === 1 ? '' : 's'} in ${named.slice(0, 3).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''} never ran: ${on} means a Simulator, emulator or phone. Write ${where}`;
   });
 };
 
@@ -313,7 +383,8 @@ const BRIEF_NOTE = 160;
 /** A note in `brief`: its first line, and of a long one its first clause, the rest left for a run without brief. */
 export const briefNote = (note: string): string => {
   if (note.length <= BRIEF_NOTE) return note;
-  const clause = note.indexOf(': ');
+  // A colon in the first words belongs to them (`on: ios`), not to the clause's end.
+  const clause = note.indexOf(': ', 40);
   return `${clause > 0 && clause < BRIEF_NOTE ? note.slice(0, clause) : `${note.slice(0, BRIEF_NOTE).replace(/\s+\S*$/, '')}`} … (in full without brief)`;
 };
 
@@ -335,7 +406,22 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   const missing = planned.flatMap(({ target, plan }) =>
     'unavailable' in plan ? [`${o.declared ? '✖' : '○'} ${target} not available: ${plan.unavailable}`] : [],
   );
-  const unchecked = planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} (${casesOn(target).length} case(s))`] : []));
+  const absent = planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [target] : []));
+  const ownOnly = o.declared && o.project ? absent.filter((t) => !o.project!.includes(t)) : [];
+  const unchecked = absent.filter((t) => !ownOnly.includes(t)).map((t) => `${t} (${casesOn(t).length} case(s))`);
+  // A case with another target that did run was checked there.
+  const nowhere = o.cases.filter(
+    (c) => c.targets?.some((t) => ownOnly.includes(t)) && !planned.some(({ target, plan }) => !('unavailable' in plan) && wants(c, target)),
+  );
+  if (nowhere.length)
+    missing.push(
+      `⚠ not checked here: ${nowhere
+        .slice(0, 5)
+        .map((c) => c.id)
+        .join(
+          ', ',
+        )}${nowhere.length > 5 ? ` and ${nowhere.length - 5} more` : ''}, whose own targets (${ownOnly.join(', ')}) this machine does not have. The rest of the check stands`,
+    );
   const incomplete =
     o.declared && unchecked.length > 0
       ? `⚠ check incomplete: ${unchecked.join(', ')} declared but not available here, so not checked there; run on a machine that has ${unchecked.length === 1 ? 'it' : 'them'}, or change the declared targets`
@@ -346,7 +432,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     if ('unavailable' in plan) return [];
     const own = casesOn(target);
     // Only the files of the cases this target takes; every case wanting it leaves the caller's arguments alone.
-    const files = own.length < o.cases.length && own.every((c) => c.file) ? [...new Set(own.map((c) => c.file as string))] : undefined;
+    const files = (o.partial || own.length < o.cases.length) && own.every((c) => c.file) ? [...new Set(own.map((c) => c.file as string))] : undefined;
     const lane = { target, label: plan.label ?? target, flags: plan.flags, jobs: plan.jobs, offset, base: plan.base, cases: own, files };
     offset += plan.jobs;
     return [lane];
@@ -386,6 +472,11 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     ctx.progress?.(e);
   };
   const named = (id: string, target: string) => `${id} (${target})`;
+  // Ctrl-C ends the process from inside a lane, before any result comes back: what is left is told on the way out.
+  const finished = new Set<string>();
+  const cutShort = () =>
+    o.onStopped?.(lanes.flatMap((lane) => lane.cases.filter((c) => !finished.has(named(c.id, lane.label))).map((c) => ({ id: c.id, target: lane.target }))));
+  process.once('exit', cutShort);
   emit({
     type: 'run-start',
     at: new Date().toISOString(),
@@ -418,12 +509,13 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           ...(lane.files ? { args: lane.files } : {}),
           skippedHere: skippedOnTarget(lane.target),
           // The run's budget is kept here, for every target at once.
-          flags: { ...ctx.flags, on: undefined, bundle: undefined, budget: undefined, progress: 'none', ...lane.flags },
+          flags: { ...ctx.flags, on: undefined, bundle: undefined, budget: undefined, left: undefined, progress: 'none', ...lane.flags },
           err: (line) => ctx.err(indent(line, `${lane.label}: `)),
           // A target's own start and end are not the run's: the run starts and ends once, for all of them.
           progress: (e) => {
             if (e.type === 'run-start' || e.type === 'run-end') return;
             if (e.type === 'report') return emit(e);
+            if (e.type === 'case-end' && !e.retrying) finished.add(named(e.id, lane.label));
             emit({ ...e, id: named(e.id, lane.label), job: lane.offset + e.job, lane: lane.label });
           },
           signal: halt.signal,
@@ -435,6 +527,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       }),
     );
   } finally {
+    process.off('exit', cutShort);
     if (watching) clearInterval(watching);
     clearTimeout(budget);
     ctx.signal?.removeEventListener('abort', cancelled);
@@ -449,7 +542,7 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   for (const c of o.cases)
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
-      if (report?.result !== 'failed') continue;
+      if (report?.result !== 'failed' || report.knownBug) continue;
       const line = caseLine(report, lane.label.padEnd(width));
       const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
       failedAlike.set(key, [...(failedAlike.get(key) ?? []), report.id]);
@@ -457,6 +550,10 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   const grouped = new Set<string>();
   // Passing with a warning that it may have passed on the wrong thing: in brief, counted on one line.
   const warned: string[] = [];
+  const doubt = (report: CaseReport, label: string, telling: string[]) => {
+    const said = telling.find((w) => !UNDONE.test(w));
+    if (said) warned.push(`${results.length > 1 ? `${report.id} (${label})` : report.id}: ${clip(said.split('\n')[0]!, 160)}`);
+  };
   for (const c of o.cases)
     for (const { lane, result } of results) {
       const report = result.reports?.find((r) => r.id === c.id);
@@ -464,14 +561,14 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
       // A mock no request matched, or a press on a label that only contained the text: said under its line, passed or not.
       const telling = (report.warnings ?? []).filter((w) => TELLING.some((t) => t.test(w)) || UNDONE.test(w));
       const undone = telling.some((w) => UNDONE.test(w));
-      if (o.brief && report.result === 'passed' && !report.retried && !undone) {
+      if (o.brief && outcomeOf(report) === 'passed' && !report.retried && !undone) {
         lines.push(...(report.dumps?.length ? [caseLine(report, lane.label.padEnd(width)), ...briefDumpLine(report, lane.label, o.dumpsDir)] : []));
-        if (telling.length) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+        doubt(report, lane.label, telling);
         continue;
       }
       const line = caseLine(report, lane.label.padEnd(width));
       const key = `${lane.label}\u0000${line.slice(line.indexOf(' — '))}`;
-      const alike = report.result === 'failed' ? (failedAlike.get(key) ?? []) : [];
+      const alike = report.result === 'failed' && !report.knownBug ? (failedAlike.get(key) ?? []) : [];
       if (alike.length >= GROUP_FAILED) {
         if (grouped.has(key)) continue;
         grouped.add(key);
@@ -501,24 +598,32 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
           else
             for (const [at, ids] of screens)
               lines.push(`    screen: ${at} (${ids.length > 3 ? `${ids.slice(0, 3).join(', ')} and ${ids.length - 3} more` : ids.join(', ')})`);
+          // One cause under all of them (a version gate) is said once.
+          const reasons = new Set(alike.flatMap((id) => result.reports?.find((r) => r.id === id) ?? []).flatMap(decisive));
+          lines.push(...[...reasons].slice(0, 3).map((w) => `    ⚠ ${w}`));
         }
         continue;
       }
       lines.push(line);
-      if (o.brief && report.result === 'passed' && !report.retried) {
+      if (outcomeOf(report) === 'knownBug' && !o.verbose) {
+        // Expected: its line says it all.
+      } else if (o.brief && report.result === 'passed' && !report.retried) {
         lines.push(...telling.filter((w) => UNDONE.test(w)).map((w) => `    ⚠ ${w}`));
-        if (telling.some((w) => !UNDONE.test(w))) warned.push(results.length > 1 ? `${report.id} (${lane.label})` : report.id);
+        doubt(report, lane.label, telling);
       } else if (o.verbose && report.result !== 'passed') lines.push(indent(o.detail(report), '    '));
       else {
         // Where the app stood when it failed, in one line: the route, the layer over it.
         if (report.result === 'failed' && screenLine(report)) lines.push(`    screen: ${screenLine(report)}`, ...screenRows(report).map((l) => `      ${l}`));
         lines.push(...telling.map((w) => `    ⚠ ${w}`));
+        lines.push(...decisive(report).map((w) => `    ⚠ ${w}`));
       }
-      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report)));
+      lines.push(...(o.brief ? briefDumpLine(report, lane.label, o.dumpsDir) : dumpLines(report, '    ', keepDumps(report, lane.label, o.dumpsDir))));
     }
   if (warned.length)
     lines.push(
-      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing (a mock no request matched, a press or an anyOf on part of a label): ${warned.slice(0, 5).join(', ')}${warned.length > 5 ? ` and ${warned.length - 5} more` : ''}; without brief, each says which`,
+      `⚠ ${warned.length} passed with a warning that they may have passed on the wrong thing:`,
+      ...warned.slice(0, 5).map((w) => `    ${w}`),
+      ...(warned.length > 5 ? [`    and ${warned.length - 5} more; without brief, each says which`] : []),
     );
   for (const { lane, result } of results)
     if (!result.reports) {
@@ -543,12 +648,12 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     if (notes.length === 1) lines.push(`${lane.label}: ${notes[0]}`);
     else if (notes.length > 1) lines.push(`${lane.label}:`, ...notes.map((n) => `  ${n}`));
   }
-  const count = (reports: SuiteReport[] | undefined, result: CaseReport['result']) => (reports ?? []).filter((r) => r.result === result).length;
+  const count = (reports: SuiteReport[] | undefined, outcome: Outcome) => (reports ?? []).filter((r) => outcomeOf(r) === outcome).length;
   lines.push(
     [
       ...results.map(({ lane, result }) =>
         result.reports
-          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
+          ? `${lane.label} ${count(result.reports, 'passed')}/${result.reports.length} passed${onRetry(result.reports)}${knownBugsNote(count(result.reports, 'knownBug'))}${result.reports.length < lane.cases.length ? `, ${lane.cases.length - result.reports.length} not run` : ''}${skippedNote(skippedOnTarget(lane.target).length)}`
           : `${lane.label} could not run`,
       ),
       ...planned.flatMap(({ target, plan }) => ('unavailable' in plan ? [`${target} not available`] : [])),
@@ -556,16 +661,24 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
   );
   if (incomplete) lines.push(incomplete);
   const failed = results.some(({ result }) => (result.code ?? 0) !== 0 || !result.reports) || incomplete !== undefined;
-  if (failed && !o.verbose && results.some(({ result }) => count(result.reports, 'failed') > 0))
+  if (failed && !o.verbose && results.some(({ result }) => result.reports?.some((r) => r.result === 'failed' && !r.knownBug)))
     lines.push(
       results.length > 1
         ? "a failure's whole screen and requests: run that target again alone, or with verbose"
         : "a failure's whole screen and requests: run it again with verbose",
     );
+  if (!o.brief && o.dumpsDir)
+    lines.push(
+      ...dumpsKeptNote(
+        results.flatMap(({ result }) => result.reports ?? []),
+        o.dumpsDir,
+      ),
+    );
   const hint = dumpHint(results.flatMap(({ result }) => result.reports ?? []));
   if (hint) lines.push(hint);
 
   // `case stop` in this process stops each target's run itself, not this one.
+  const known = results.reduce((n, { result }) => n + count(result.reports, 'knownBug'), 0);
   const stoppedBy = halt.signal.aborted ? String(halt.signal.reason) : results.some(({ result }) => result.code === 130) ? 'stopped with case stop' : undefined;
   emit({
     type: 'run-end',
@@ -573,10 +686,17 @@ export const runOnTargets = async (ctx: Ctx, o: OnTargetsOptions): Promise<Resul
     passed: results.reduce((n, { result }) => n + count(result.reports, 'passed'), 0),
     failed: results.reduce((n, { result }) => n + count(result.reports, 'failed'), 0),
     unsupported: results.reduce((n, { result }) => n + count(result.reports, 'unsupported'), 0),
+    ...(known ? { knownBugs: known } : {}),
     ms: Date.now() - startedAt,
     ...(stoppedBy ? { stopped: stoppedBy } : {}),
   });
   if (stoppedBy) lines.push(`⏹ stopped (${stoppedBy}): no step starts after it, and every host a target started is stopped`);
+  if (stoppedBy)
+    o.onStopped?.(
+      results.flatMap(({ lane, result }) =>
+        lane.cases.filter((c) => !result.reports?.some((r) => r.id === c.id)).map((c) => ({ id: c.id, target: lane.target })),
+      ),
+    );
   if (stoppedBy && stoppedBy === o.budget?.stop) {
     const left = results.flatMap(({ lane, result }) =>
       lane.cases.filter((c) => !result.reports?.some((r) => r.id === c.id)).map((c) => `${c.id} (${lane.label})`),

@@ -11,6 +11,8 @@
  * A step of a case also says which (`"case": "<case id>"`): one connection
  * serves case after case, and a server that derives values from what it was
  * asked before can start each case afresh, as a connection opened per case would.
+ * Every request also carries `"request": "lk-<n>"`: a server that repeats it in its answer lets lynkeus tell an answer
+ * to another request apart. Without it answers are paired by order, so a connection that let one go by is not used again.
  *
  * Before the first case lynkeus asks what the server can do —
  *
@@ -110,14 +112,35 @@ export const lastDescription = (root: string, command: string): { at: number; de
   }
 };
 
+const REQUEST = 'lk-';
+
+/** Whether a line repeats the `request` of another request than this one; one that repeats none is taken by its order. */
+const isForAnother = (line: string, request: string): boolean => {
+  if (!line.includes(REQUEST)) return false;
+  try {
+    const said = (JSON.parse(line) as Answer).request;
+    return typeof said === 'string' && said.startsWith(REQUEST) && said !== request;
+  } catch {
+    return false;
+  }
+};
+
 /** A fixture that failed without saying why. */
 class Blank extends Error {}
 
+/** What the server was sent, for its refusal: a param Lynkeus filled in (the latest user) is not in the step to be read. */
+const askedWith = (params: Record<string, unknown>, implied: string[]): string => {
+  const said = Object.entries(params).map(([k, v]) => `${k} ${JSON.stringify(v)}${implied.includes(k) ? ' (the latest, added by cases.refs)' : ''}`);
+  const text = said.join(', ');
+  return said.length ? ` (asked with ${text.length > 300 ? `${text.slice(0, 299)}…` : text})` : '';
+};
 export class Fixtures {
   #config: FixturesConfig;
   #root: string;
   #child: ChildProcessWithoutNullStreams | null = null;
-  #lines: string[] = [];
+  #asked = 0;
+  // One request at a time: answers carry no name of their own unless the server repeats `request`.
+  #last: Promise<unknown> = Promise.resolve();
   #waiting: ((line: string | null) => void) | null = null;
   #stderr = '';
   // Ends in a row without one answer. A command that cannot start (a wrong path, a backend that is not
@@ -146,16 +169,14 @@ export class Fixtures {
     });
     const reader = readline.createInterface({ input: child.stdout });
     reader.on('line', (line) => {
-      if (!line.trim().startsWith('{')) return;
+      if (this.#child !== child || !line.trim().startsWith('{')) return;
       this.#silentEnds = 0;
-      if (this.#waiting) {
-        const resolve = this.#waiting;
-        this.#waiting = null;
-        resolve(line);
-      } else this.#lines.push(line);
+      // A line nobody waits for answers no request: kept, it would be taken for the answer to the next one.
+      this.#waiting?.(line);
     });
     child.on('close', () => {
-      if (this.#child === child) this.#silentEnds += 1;
+      if (this.#child !== child) return;
+      this.#silentEnds += 1;
       this.#child = null;
       this.#waiting?.(null);
       this.#waiting = null;
@@ -186,23 +207,37 @@ export class Fixtures {
     }
   }
 
-  async #call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
+  #call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
+    const answer = this.#last.then(() => this.#ask(command, params, caseId, implied));
+    this.#last = answer.catch(() => undefined);
+    return answer;
+  }
+
+  async #ask(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
     if (this.#broken) throw new Error(`${command}: ${this.#broken}`);
     const child = this.#start();
+    this.#asked += 1;
+    const request = `${REQUEST}${this.#asked}`;
     child.stdin.write(
-      `${JSON.stringify({ command, params, env: envOf(params), ...(caseId ? { case: caseId } : {}), ...(implied.length ? { implied } : {}) })}\n`,
+      `${JSON.stringify({ command, params, env: envOf(params), request, ...(caseId ? { case: caseId } : {}), ...(implied.length ? { implied } : {}) })}\n`,
     );
     const timeoutMs = this.#config.timeoutMs ?? 120_000;
     const line = await new Promise<string | null>((resolve, reject) => {
-      const ready = this.#lines.shift();
-      if (ready !== undefined) return resolve(ready);
       const timer = setTimeout(() => {
         this.#waiting = null;
-        reject(new Error(`${command}: the fixtures command did not answer within ${timeoutMs} ms`));
+        // The late answer would reach the next request as its own, and so would every one after it.
+        this.close();
+        reject(
+          new Error(
+            `${command}: the fixtures command did not answer within ${timeoutMs} ms (cases.fixtures.timeoutMs); the next fixture asks on a new connection, so a late answer is never taken for another step's`,
+          ),
+        );
       }, timeoutMs);
-      this.#waiting = (answer) => {
+      this.#waiting = (said) => {
+        if (said !== null && isForAnother(said, request)) return;
+        this.#waiting = null;
         clearTimeout(timer);
-        resolve(answer);
+        resolve(said);
       };
     });
     if (line === null) {
@@ -214,7 +249,7 @@ export class Fixtures {
     if (answer.ok === false) {
       const why = String(answer.error ?? answer.message ?? '').trim();
       if (!why || why.endsWith(':')) throw new Blank(`${command}: ${why || 'ok=false, with no error'}`);
-      throw new Error(`${command}: ${why}`);
+      throw new Error(`${command}: ${why}${askedWith(params, implied)}`);
     }
     return answer;
   }
@@ -241,6 +276,7 @@ export class Fixtures {
     const child = this.#child;
     this.#child = null;
     if (!child) return;
+    this.#waiting?.(null);
     child.stdin.end();
     try {
       if (child.pid) process.kill(-child.pid, 'SIGTERM');

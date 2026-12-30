@@ -144,7 +144,7 @@ An automated test pointed at production by accident is exactly what this prevent
 
 Two commands press things without a script: `smoke` and `crawl`.
 
-`crawl` is read-only by default. Every press happens, but the moment one makes the app write (a `POST`, `PUT`, `PATCH` or `DELETE`), the crawl reports it, stops exploring past it and never presses that control again. `--press-anything` turns that off and is for a disposable environment only.
+`crawl` is careful by default. Every press happens, but the moment one makes the app write (a `POST`, `PUT`, `PATCH` or `DELETE`), the crawl reports it, stops exploring past it and never presses that control again. That first press did write: `--read-only` answers every write with a 403 instead, before it leaves the app. `--press-anything` turns that off and is for a disposable environment only.
 
 Lynkeus ships no list of dangerous controls, because which controls are irreversible depends on your app. List yours under `crawl.never` in `lynkeus.config.json`. See [Configuration](/reference/configuration/#smoke-and-crawl).
 

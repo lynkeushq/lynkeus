@@ -124,7 +124,7 @@ Las herramientas básicas son:
 | `why` | Explica por qué falló lo último. |
 | `call` | Ejecuta un comando que la app registró con `qa.register`. |
 | `os_deeplink` | Abre una URL en la app, como se la entregaría el sistema. |
-| `map_show` | Qué botones tiene una pantalla y a dónde llevan, según el código. |
+| `map_show` | Según el código, para una o varias pantallas: qué botones tienen, a dónde lleva cada uno, qué lo habilita o lo muestra, y desde dónde se abre la pantalla. |
 | `map_plan` | Indicaciones para ir de una ruta a otra. |
 | `crawl` | Recorre la pantalla actual: toca cada control y anota a dónde lleva. Por MCP es corto: un nivel y 12 toques. |
 | `guide` | Una sección del [skill de Lynkeus](#el-skill-de-lynkeus), o la lista de secciones de un tema, para un cliente que no carga skills. |

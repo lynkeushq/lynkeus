@@ -666,7 +666,7 @@ En el host sin pantalla y en Lynkeus FastSim. Define qué responde el próximo s
 ### `lynkeus mock`
 
 ```bash
-lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--clear] [--list]
+lynkeus mock [route] [--status <code>] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] [--patch <json>] [--remove <paths>] [--hold] [--release] [--socket <url part>] [--message <text>] [--drop] [--clear] [--list]
 ```
 
 Responde una petición antes de que llegue a la red. Con esto, un estado de error, una espera larga o una lista vacía se consiguen con una línea, sin preparar nada en el backend.
@@ -691,6 +691,9 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--remove <rutas>` | Con o sin `--patch`: la petición llega al servidor y se quitan de su JSON las claves nombradas, como rutas con puntos separadas por comas o en una lista JSON (`user,data.items.0`). Un `null` en `--patch` deja el valor en `null`, no lo quita. Pide un agente que lo conozca; uno anterior hace fallar el comando. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
 | `--release` | Deja seguir a las peticiones retenidas: todas, o las que coinciden con la ruta. Siguen hacia una regla o hacia la red, de la más antigua a la más nueva. El filtro se mantiene, así que la próxima petición que coincida se retiene de nuevo. |
+| `--socket <parte de la URL>` | En lugar de una ruta: actúa sobre los mensajes que llegan por un WebSocket cuya URL contiene este texto (con `^` al principio, una expresión regular). Va con `--drop`, `--hold`, `--release`, o `--patch` y `--remove`. |
+| `--message <texto>` | Con `--socket`: solo los mensajes que contienen este texto, tal como lo mandó el servidor (con `^` al principio, una expresión regular). |
+| `--drop` | Con `--socket`: la app nunca recibe esos mensajes. |
 | `--clear` | Borra todas las reglas y filtros, y deja seguir a lo que estuviera retenido. |
 | `--list` | Muestra las reglas y los filtros vigentes, y qué hay retenido y desde hace cuánto. |
 
@@ -800,14 +803,16 @@ Lista todas las rutas del grafo y todas las que alguna ejecución abrió de verd
 ### `lynkeus map show`
 
 ```bash
-lynkeus map show <route>
+lynkeus map show <route>...
 ```
 
 Muestra los `testID` y las navegaciones que una pantalla probablemente tiene, según el código fuente. También dice cuántas veces se leyó la pantalla con la app corriendo o, si nunca se leyó, qué casos pasaron por ella en su última ejecución aprobada. Una pantalla por la que pasó `crawl` cuenta como leída, con los `testID` que encontró ahí.
 
+Además cita del código dos cosas: qué espera cada control (su `disabled` y las condiciones para que aparezca) y qué llamadas abren la pantalla, con archivo, línea y condiciones. La lista `where:` aclara qué es cada nombre que aparece en ellas; si se define en otro archivo, queda solo el nombre.
+
 | Argumento | Qué es |
 |---|---|
-| `route` | Por ejemplo `Settings.Main`. |
+| `route` | Una pantalla o varias a la vez, por ejemplo `Settings.Main Settings.Security`. |
 
 ### `lynkeus map paths`
 
@@ -1030,7 +1035,7 @@ Abre todas las rutas de las que no consta que exijan parámetros, o solo las que
 ### `lynkeus crawl`
 
 ```bash
-lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--press-anything] [--toggles] [--verbose]
+lynkeus crawl [Route] [--depth <n>] [--max <n>] [--to <Route>] [--fresh] [--overlay-when <target>] [--overlay-flow <flow.json>] [--login-flow <a.json,b.json>] [--var <k=v>] [--var-cmd <name='cmd'>] [--read-only] [--press-anything] [--toggles] [--verbose]
 ```
 
 Pulsa todos los controles que encuentra y aprende adónde lleva cada uno. Lo que aprende alimenta a `map paths` y `map plan`.
@@ -1080,6 +1085,7 @@ Por defecto, el recorrido es de solo lectura. En cuanto una pulsación hace que 
 | `--login-flow <a.json,b.json>` | Los flows que vuelven a iniciar sesión después de un reinicio, separados por comas. |
 | `--var <k=v>` | Una variable de flow. Se puede repetir. |
 | `--var-cmd <name='cmd'>` | Una variable que se obtiene ejecutando un comando de shell cuando hace falta. Se puede repetir. |
+| `--read-only` | Responde con un 403 a cada `POST`, `PUT`, `PATCH` y `DELETE` antes de que salga de la app: ninguna pulsación cambia nada en el backend. `crawl.login` puede iniciar sesión igual. |
 | `--press-anything` | Sigue explorando después de una pulsación que escribió. Solo para un entorno descartable. |
 | `--toggles` | Pulsa también interruptores, casillas y demás toggles, y deshace cada cambio enseguida. Equivale a `crawl.toggles: true`. |
 | `--verbose` | Imprime cada recuperación y cada decisión. |
@@ -1194,6 +1200,7 @@ Opciones para seguir una ejecución larga:
 | Opción | Qué hace |
 |---|---|
 | `--budget <s>` | Detiene la ejecución pasados estos segundos, igual que `case stop`: no arranca ningún caso más y la respuesta nombra los que no llegaron a correr. Por MCP vale 1500 salvo que se pase otro valor; `0` es sin límite. |
+| `--left` | Retoma la última corrida que se detuvo, ya sea por `--budget`, por `case stop` o con Ctrl-C: ejecuta solo los casos a los que no llegó, en los destinos que le quedaron pendientes. |
 | `--progress <json\|none>` | Cómo dice la ejecución dónde va, además del archivo `progress.ndjson` que escribe siempre. `json` imprime los eventos por la salida estándar, uno por línea, y el resumen pasa a la salida de error. `none` quita la línea de estado de la terminal. Ver [Seguir una ejecución larga](#seguir-una-ejecución-larga). |
 
 Opciones para ejecutar en paralelo:
@@ -1400,7 +1407,7 @@ lynkeus case coverage [--route <Route>] [--seen <dir>]
 
 Dice a qué pantallas de la app llegan caminando los casos, a cuáles solo saltan, cuáles no toca ninguno y cuáles nombra algún caso que la app ya no tiene.
 
-Una pantalla cuenta como tocada cuando un caso va a ella (`app.nav`), la espera (`app.wait`), la comprueba (`app.see: { route }`), o pasó por ella en su última ejecución aprobada (lo guarda `case run` en `.lynkeus/seen`). Si la última ejecución de un caso falló, de ese caso cuenta solo lo que alcanzó antes del paso que falló. Una pantalla que nombra recién desde ese paso (por ejemplo, una espera que se agotó) nunca se alcanzó: no suma y aparece aparte, junto al caso. Las pantallas salen del grafo de rutas, que se arma solo la primera vez y se rehace cuando el código cambia.
+Una pantalla cuenta como tocada cuando un caso va a ella (`app.nav`), la espera (`app.wait`), la comprueba (`app.see: { route }`), o pasó por ella en su última ejecución aprobada (lo guarda `case run` en `.lynkeus/seen`). Solo cuentan las ejecuciones en los destinos del caso (`cases.targets`, o el `targets:` del propio caso): si pasó o falló en otro, como headless en un proyecto que declara solo dispositivos, no suma ni resta, y la respuesta dice cuántos casos pasaron únicamente ahí. Si la última ejecución de un caso falló, de ese caso cuenta solo lo que alcanzó antes del paso que falló. Una pantalla que nombra recién desde ese paso (por ejemplo, una espera que se agotó) nunca se alcanzó: no suma y aparece aparte, junto al caso. Las pantallas salen del grafo de rutas, que se arma solo la primera vez y se rehace cuando el código cambia.
 
 La cifra con la que empieza son las pantallas a las que se llega caminando, es decir, después de algo que haría una persona: tocar, deslizar, escribir, volver atrás, abrir la app o pasar por una macro de inicio de sesión. Lo deduce de los pasos y de la pantalla en que quedó la app tras cada paso de la última ejecución aprobada. Si todos los casos llegan a una pantalla solo como destino de `app.nav`, y después solo miran, esa pantalla está alcanzada con un salto: va en una línea aparte y en `jumped` dentro de `--json` (junto a `walked`). Abrirla de golpe demuestra que se dibuja, no que alguien sepa llegar. Saltar con `app.nav` a la pantalla donde empieza un recorrido no es problema: las pantallas a las que llevan los toques siguientes cuentan como caminadas.
 
@@ -1425,7 +1432,7 @@ Dice qué casos alcanzan los cambios de una rama, para ejecutar solo esos, y qu�
 
 Cruza las pantallas que toca o importa el diff contra `--base` (las mismas que encuentra `map check`) con lo que cubre cada caso (lo que encuentra `case coverage`).
 
-Si lo que cambió es una tabla de textos (un archivo de objetos literales de textos, con listas de textos o sin ellas, como las traducciones), solo cuentan los casos cuyos pasos (o las macros que llaman) nombran un texto cambiado, el viejo o el nuevo, o un testID escrito en el elemento que muestra una clave cambiada. Los demás casos de las pantallas que lo muestran no aparecen, y una de esas pantallas por la que no pase ninguno de esos casos figura como alcanzada y sin caso que la toque. Una clave se da por nombrada si algún archivo la escribe entera (`t('screens.profile.title')` o `t('screens:profile.title')`), o si escribe solo el final y el mismo archivo fija el resto como espacio de nombres o prefijo: `useTranslation('screens.profile')`, `withTranslation('screens')` o `{ keyPrefix: 'profile' }`, seguido de `t('title')`. Cuando ninguna fuente nombra una clave cambiada de ninguna de esas formas, o el archivo tiene un valor que no es un texto (un número, algo calculado), cuentan todos los que importan el archivo y una línea explica por qué. Si en un archivo solo cambiaron testIDs, etiquetas de accesibilidad, comentarios o formato, no alcanza ninguna pantalla: alcanza los casos cuyos pasos (o macros) nombran un testID cambiado, viejo o nuevo, o el texto de una etiqueta cambiada. `map check`, `map impact` y `ci --affected` hacen lo mismo.
+Si lo que cambió es una tabla de textos (un archivo de objetos literales de textos, con listas de textos o sin ellas, como las traducciones), solo cuentan los casos cuyos pasos (o las macros que llaman) nombran un texto cambiado, el viejo o el nuevo, o un testID escrito en el elemento que muestra una clave cambiada. Un paso nombra un texto si lo busca en la pantalla (`app.see`, `app.wait`, `app.press`, `app.swipe` o el `target` de `app.type`): entero, dentro de uno más largo, o una parte con `contains: true`. El `title` de una push, el cuerpo de un mock o lo que escribe `app.type` son datos que el caso le da a la app y no cuentan: "Reward" como título de una push no alcanza un "Rewards earned" cambiado. Los demás casos de las pantallas que lo muestran no aparecen, y una de esas pantallas por la que no pase ninguno de esos casos figura como alcanzada y sin caso que la toque. Una clave se da por nombrada si algún archivo la escribe entera (`t('screens.profile.title')` o `t('screens:profile.title')`), o si escribe solo el final y el mismo archivo fija el resto como espacio de nombres o prefijo: `useTranslation('screens.profile')`, `withTranslation('screens')` o `{ keyPrefix: 'profile' }`, seguido de `t('title')`. Cuando ninguna fuente nombra una clave cambiada de ninguna de esas formas, o el archivo tiene un valor que no es un texto (un número, algo calculado), cuentan todos los que importan el archivo y una línea explica por qué. Si en un archivo solo cambiaron testIDs, etiquetas de accesibilidad, comentarios o formato, no alcanza ninguna pantalla: alcanza los casos cuyos pasos (o macros) nombran un testID cambiado, viejo o nuevo, o el texto de una etiqueta cambiada. `map check`, `map impact` y `ci --affected` hacen lo mismo.
 
 Si git no puede hacer el diff (porque `--base` no es una referencia de ese checkout, o porque el checkout es superficial y no tiene el punto donde la rama se separó de la base), `case impact`, `map check` y `ci --affected` fallan con código de salida 1. El error trae el mensaje de git y cómo resolverlo: `git fetch origin <rama>`, `git fetch --unshallow`, o `fetch-depth: 0` en `actions/checkout`. Por MCP, `case_impact` responde con ese error. Nunca informan que no cambió nada, porque eso daría por buena una rama que nadie probó.
 

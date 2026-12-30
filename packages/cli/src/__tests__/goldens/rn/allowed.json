@@ -16,20 +16,20 @@
     "now": "7eff205bb7eb11db"
   },
   "surface/help/crawl": {
-    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges. A control named as a toggle (its component, a testID word) is left alone too.",
-    "now": "9c720e0d544069cc"
+    "why": "crawl treats an in-app browser or another view the app did not draw as leaving the app, reports LogBox after a press as that press's problem, and leaves switches and checkboxes alone unless --toggles; every screen it stood on counts as read for map show; after every relaunch it runs cases.interruptions and crawl.login A plain button that changed the screen only in place is pressed again to restore it and listed; presses on an interruption screen are not learned as edges. A control named as a toggle (its component, a testID word) is left alone too. Crawl takes --read-only, which blocks every write",
+    "now": "856334b60529d0bf"
   },
   "surface/mcp/instructions": {
-    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs. They point an agent asked to cover an app to guide coverage, and list coverage among the guide topics; they tell an agent to look at a screen mid-case with an app.dump step, not a failing check (a few words trimmed elsewhere to stay within the 5000-byte budget).",
-    "now": "482bf318c3bef83c"
+    "why": "the instructions say LogBox is named with its error and that \"logbox\": \"dismiss\" keeps it closed in runs; they tell an agent asked to cover an app to loop case_coverage and writing until only screens needing data it cannot produce remain, and when to use smoke and record \"logbox\": \"dismiss\" is said to keep LogBox off whenever Lynkeus drives the app, not only in runs. They point an agent asked to cover an app to guide coverage, and list coverage among the guide topics; they tell an agent to look at a screen mid-case with an app.dump step, not a failing check (a few words trimmed elsewhere to stay within the 5000-byte budget). The instructions name map_show and say to send independent calls together",
+    "now": "60698e7f56624203"
   },
   "surface/mcp/tool/crawl": {
-    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles, known also by a toggle component's name or a testID word. It says in-place presses are restored and interruption screens are not learned.",
-    "now": "94d025072022a332"
+    "why": "crawl treats an in-app browser as leaving the app, reports LogBox as the press's problem, and gains toggles, known also by a toggle component's name or a testID word. It says in-place presses are restored and interruption screens are not learned. Crawl takes --read-only, which blocks every write",
+    "now": "bc3568e5f6376ab6"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker.",
-    "now": "f9b95044e39d2b66"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker. Crawl gains --read-only; map show takes several routes. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.",
+    "now": "1eaf4343447225d3"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -61,51 +61,51 @@
   },
   "surface/help/case run": {
     "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
-    "now": "0103419521aca3eb"
+    "now": "284f536a67c9554b"
   },
   "surface/mcp/tool/case_run": {
     "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.",
-    "now": "8319c25cfcb529cb"
+    "now": "d351177717ded518"
   },
   "surface/help/evidence": {
     "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.",
-    "now": "b90b41257bcdcb9f"
+    "now": "4cfa6e6505fa7684"
   },
   "surface/mcp/tool/evidence": {
     "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.",
-    "now": "e752ffc8c45f95f6"
+    "now": "56e9e818d3b8c083"
   },
   "surface/help/map show": {
-    "why": "map show says a screen crawl stood on counts as read",
-    "now": "334f69e085d4cedb"
+    "why": "map show says a screen crawl stood on counts as read Map show takes several routes and lists testIDs compactly; it says what each control waits for and what opens the screen",
+    "now": "24da95b2aa244dbe"
   },
   "surface/mcp/tool/map_show": {
-    "why": "map show says a screen crawl stood on counts as read",
-    "now": "d8ad44037b000d1a"
+    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source; it says what each control waits for and what opens the screen",
+    "now": "b579649c581927df"
   },
   "wire/screenshots-each-step": {
-    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
-    "now": "0e70ed4a390a11aa"
+    "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "5afeaa6c7796c610"
   },
   "report/answer": {
-    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
-    "now": "7b671aa323072010"
+    "why": "the run takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "93e6775eeae20750"
   },
   "report/file/cases.jsonl": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
-    "now": "6aa5665d26da3e13"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step's phases add up to its ms: what the runner's own reads take between them is `other`. A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "70c6d18eb01d4c31"
   },
   "report/file/progress.ndjson": {
-    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
-    "now": "bdc6b245a98cd62e"
+    "why": "each case takes a few virtual ms longer: an acting step's frame reads the screen before and after the step, once more when only a text changed A press whose target is missing reads the trace once more, a virtual ms. the run timing moves by the extra requests call per press A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "ba9c4b3d26e6ff78"
   },
   "surface/help/case coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
-    "now": "052f6afdab7c8aec"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked. A run on a target the case need not pass on (cases.targets, or its own targets) does not count.",
+    "now": "899e595528310b29"
   },
   "surface/mcp/tool/case_coverage": {
-    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked.",
-    "now": "362a3f9c04f55b1b"
+    "why": "under 80 % case coverage ends with the screens to cover next, cheapest first, and points at smoke Its figure is the screens walked to; screens reached only as an app.nav target are counted apart as jumped, and the hint gives the presses that walk to each. The figure is out of the screens a person can reach: dead, dev-only and dev-menu screens are listed apart with their evidence, cases.coverage includes or excludes routes, and screens behind a backend state name the request that answered empty or failed with fixtures that may build it. case_coverage takes json, to answer the whole result as JSON. A case whose last run failed counts only what it reached before the step it failed at (case run keeps failing runs in .lynkeus/seen with that step), so a failing wait no longer counts its screen as walked. A run on a target the case need not pass on (cases.targets, or its own targets) does not count.",
+    "now": "f4d1a1cafb806436"
   },
   "surface/mcp/tool/record": {
     "why": "record says it turns a flow the agent drives into a case in one call It also says target swipes and a press made right before start are recorded.",
@@ -120,8 +120,8 @@
     "now": "37255c9ad7ea7d6b"
   },
   "wire/native-window-scrolls": {
-    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A scroll search swipes in a column clear of controls and sideways lists, here the right edge (x 359, not the middle).",
-    "now": "f643c3e3a2b35673"
+    "why": "A scroll search reads the screen once per swipe instead of twice (it also checks the screen's route and sheet did not change), and inside a sheet it scrolls back up no further than it scrolled down. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A scroll search swipes in a column clear of controls and sideways lists, here the right edge (x 359, not the middle). A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "988bb77537c205fa"
   },
   "surface/help/ci setup": {
     "why": "The time estimate counts only cases whose targets include a CI target, and the help says so.",
@@ -132,16 +132,16 @@
     "now": "70b6d84155aba6b3"
   },
   "wire/retries-until-enabled-and-listed": {
-    "why": "An optional press whose target did not show reads the screen once more, to tell a target that is moving (waited for, as a plain press waits) from one that is absent (skipped at once). A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "93d0164c4679abb7"
+    "why": "An optional press whose target did not show reads the screen once more, to tell a target that is moving (waited for, as a plain press waits) from one that is absent (skipped at once). A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "eb230c50d00333a0"
   },
   "surface/help/record": {
     "why": "The help says touches are named after the control the native hit test reached (a sheet before what it covers), a touch past 10 points is a drag, a tool's target swipe becomes app.swipe, a press just before start is kept, and the drafted way only goes through pressable controls.",
     "now": "84ef32e9c6a51b37"
   },
   "wire/interruptions": {
-    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
-    "now": "baacdd9e2daaba73"
+    "why": "cases.interruptions are checked once more right after every app.wait ends (an idle and a find of the interruption), so a sheet a screen opens on arrival is handled before the next step. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "8697d5e675bae565"
   },
   "surface/help/os language": {
     "why": "os language says that a language the app stores itself wins over it.",
@@ -168,8 +168,8 @@
     "now": "f4c1e8c699c4a901"
   },
   "wire/macros-blocks-and-commands": {
-    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. The case report counts each on: condition that held nowhere (onSkipped) and names those that held (onHeld), so a run can say once that an on: ios block never ran on any of its targets.",
-    "now": "bd6681157982ee16"
+    "why": "a step under on: ios is skipped on a host that reports ios: ios now means a device, as in targets: After the route wait of a macro, the runner reads the trace once before the next action to warn when the app left that screen. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. The case report counts each on: condition that held nowhere (onSkipped) and names those that held (onHeld), so a run can say once that an on: ios block never ran on any of its targets. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "96612d14c5addbed"
   },
   "surface/help/fastsim install": {
     "why": "A FastSim refusal names the credential used and its organization, and the person's other organizations with FastSim; a sign-in is for the one organization picked, and lynkeus login again picks another.",
@@ -200,20 +200,20 @@
     "now": "be535e5caa001a2e"
   },
   "surface/help/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does.",
-    "now": "2579c9ad7c475029"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.",
+    "now": "f504a2c818773591"
   },
   "surface/mcp/tool/mock": {
-    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does.",
-    "now": "4c8e04d8aeb7a0d2"
+    "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.",
+    "now": "790b7c6eca653ce0"
   },
   "wire/every-wait": {
-    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next).",
-    "now": "89dc80e95477d4d7"
+    "why": "After a route wait the runner reads the trace since the action before it, once at the next step and once before the next action, to warn when the app left the screen the wait passed on. An anyOf naming a capitalized word the route map does not know reads the screen once first, so the route on show counts as a route (as a target already did) A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.wait's text: key is always a text, a capitalized word included: { text: Next } waits for the text Next, not a route (a case that means the route writes it bare or route:Next). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "7946aa291f5c273b"
   },
   "wire/failure-stops-and-tears-down": {
-    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
-    "now": "db9cd8aa0c007c6d"
+    "why": "A press that found its target gone reads the trace since the step began, to say which screen the app went to before the touch (or to count a press whose known destination the app already reached). A press whose target is not there waits up to 2 s more for it once (a target that arrives late on a loaded machine is pressed then, with a warning), so a failing press now sends a waitFor and reads the trace again. A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A target that is missing reads the screen once before the wait, to tell whether a sheet or modal is open: with one open the search does not scroll the page behind it. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "f5cc715105519378"
   },
   "devices/reverse/phones only": {
     "why": "adb reverse runs only on the device named (--device, LYNKEUS_DEVICE, device in the config), else on the emulators: Lynkeus leaves alone a phone nobody asked it to use",
@@ -268,92 +268,92 @@
     "now": "8af1c859266a8dc5"
   },
   "detect/empty/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md.",
-    "now": "d235220793f6fca0"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "c6522c2aaa50a06d"
   },
   "detect/expo app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "266ff49a2eedd988"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "b2e45171929a0905"
   },
   "detect/node package, no react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "52b084ddb7cfa8c8"
   },
   "detect/pubspec.yaml app beside a broken package.json/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "8d45ff8ebe98d605"
   },
   "detect/pubspec.yaml app beside a package.json without react-native/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "8d45ff8ebe98d605"
   },
   "detect/pubspec.yaml app with a tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "45e17ea20eb62bf1"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "5e8dda133bdd3614"
   },
   "detect/pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "1cb5fec32143dbdb"
   },
   "detect/pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "1cb5fec32143dbdb"
   },
   "detect/pubspec.yaml package without an sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "1cb5fec32143dbdb"
   },
   "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "a3e32bb7d500fcdc"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "1cb5fec32143dbdb"
   },
   "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "8d45ff8ebe98d605"
   },
   "detect/react-native beside a pubspec.yaml app/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "7851029aa09b24e3"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "8d45ff8ebe98d605"
   },
   "detect/react-native dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "52b084ddb7cfa8c8"
   },
   "detect/react-native dev dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "52b084ddb7cfa8c8"
   },
   "detect/react-native peer dependency/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "6db5e81d15fc7cec"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "52b084ddb7cfa8c8"
   },
   "detect/react-native with tsconfig/init": {
-    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app).",
-    "now": "db57b156f56361e9"
+    "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
+    "now": "4f561681ae108d4b"
   },
   "wire/compare-run-frames": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`.",
-    "now": "79e68b5894f7a814"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "d30b2f253a8ffe57"
   },
   "wire/counter-name-and-countdown": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
-    "now": "53b0a47f1b69fd88"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "58b790261a50bcde"
   },
   "wire/events": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout).",
-    "now": "94c0d7e3b88df270"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. app.type no longer waits for its field to be pressable before typing: it reads it with find until it is listed (an inert code input behind its digit boxes takes keys, and a wait for it to hold still cost its whole timeout). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "964bc2076bdb4d3c"
   },
   "wire/failure-evidence-and-continue": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again.",
-    "now": "b2e0d8dcde289017"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step that fails after a press reads the trace and the request log since that press, once, to tell whether the press was lost (nothing rendered, no screen, nothing sent) and press it once more; a press that did anything is not pressed again. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "bb4b7edab549033d"
   },
   "wire/list-back-and-dialog": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "504cc8e59ae01329"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "32c900b19a43c0fe"
   },
   "wire/press-by-number": {
-    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase).",
-    "now": "46c852f43c4ca427"
+    "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own.",
+    "now": "7e363187c7a4a85a"
   },
   "surface/help/guide": {
     "why": "The guide gains a coverage topic: how to ask an AI client to cover a whole app (screen list, data context, real blockers, checks, cost).",
@@ -370,5 +370,29 @@
   "surface/help/os gallery": {
     "why": "Lynkeus FastSim now answers react-native-image-picker from the queue gallery fills, so the command is no longer headless-only, and a path on this machine goes to FastSim as its file:// URI; headless gets the same parameters as before",
     "now": "dc0b5bd64c77c055"
+  },
+  "surface/help/back": {
+    "why": "back says it closes an open sheet too: with one open it went back on the screen under it and left the sheet up.",
+    "now": "040cac5fe352f965"
+  },
+  "surface/mcp/tool/back": {
+    "why": "back says it closes an open sheet too: with one open it went back on the screen under it and left the sheet up.",
+    "now": "7ca09dda80bcdce4"
+  },
+  "surface/help/swipe": {
+    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does",
+    "now": "378580971c64c494"
+  },
+  "surface/mcp/tool/swipe": {
+    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does",
+    "now": "bce0da57f40f5034"
+  },
+  "surface/help/screen": {
+    "why": "screen writes ~disabled, like its other states: !disabled read as not disabled",
+    "now": "c75ec13423cb9a82"
+  },
+  "surface/mcp/tool/screen": {
+    "why": "screen writes ~disabled, like its other states: !disabled read as not disabled",
+    "now": "1137cd566ab119fd"
   }
 }

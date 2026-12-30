@@ -5,6 +5,7 @@
  */
 import type { Element, RequestRecord, Screen, TraceEvent } from 'lynkeus-protocol';
 
+import { failureKey } from './eventChanges.js';
 import { pathOf } from './problems.js';
 
 export type Evidence = {
@@ -26,6 +27,8 @@ export type Evidence = {
   sourceDiff?: string;
   /** `sourceDiff` is against the branch's base (CI), not the working tree alone. */
   sinceBase?: boolean;
+  /** `sourceDiff` is against the commit the case last passed on. */
+  sincePass?: boolean;
   /** What the app wrote to its console while the command ran (warnings and errors are read), oldest first. */
   /** `at` on the requests' clock: what was logged before an answer is not about it. */
   logs?: { level: string; text: string; at?: number }[];
@@ -46,6 +49,10 @@ export type Evidence = {
    * is one of its optional steps on the way, no reason for this one, whatever the step looked for.
    */
   inCase?: boolean;
+  /** Failed requests most passing cases on this target met too ({@link failureKey}): they explain no failure. */
+  usual?: ReadonlySet<string>;
+  /** The targets, as JSON, that the case's optional steps looked for and did not find: a wait for one is no reason. */
+  skipped?: string[];
   /** The route's screen as Lynkeus last kept it (before this failure), where a text that is gone used to stand. */
   lastSeen?: { elements: Element[]; frames: Record<string, { x: number; y: number; w: number; h: number }> };
 };
@@ -184,6 +191,8 @@ const telling = (all: Set<string>): Set<string> => {
   const kept = new Set([...all].filter((w) => !CONTROL_WORDS.has(w)));
   return kept.size ? kept : all;
 };
+
+const SLOW_ANSWER_MS = 5000;
 
 const nearestControls = (sought: string, els: Element[]): { near: boolean; renamed: boolean; named: string[] } => {
   const want = fold(sought);
@@ -514,6 +523,24 @@ const screenSince = (trace: TraceEvent[] | undefined): number | undefined => {
   return trace!.findLast((t) => t.kind === 'touch' && t.t <= arrived)?.t ?? arrived;
 };
 
+const FAILED_OUTCOME = /^(failed|failure|cancell?ed|rejected|declined|denied|reversed|expired|error|errored)$/i;
+
+/** What a 2xx body says when what was asked failed: its own `status` or `state`, not one of a record inside it. */
+const failedOutcome = (body: unknown): string | undefined => {
+  if (typeof body !== 'string') return undefined;
+  const said = (key: string, value: unknown) => (typeof value === 'string' && FAILED_OUTCOME.test(value) ? `"${key}": "${value}"` : undefined);
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    return said('status', parsed.status) ?? said('state', parsed.state);
+  } catch {
+    // Kept cut short: only what comes before the first record inside it is the body's own.
+    const own = /^\s*\{[^{[]*/.exec(body)?.[0] ?? '';
+    const found = /"(status|state)"\s*:\s*"([^"]*)"/.exec(own);
+    return found ? said(found[1]!, found[2]) : undefined;
+  }
+};
+
 export const explain = (e: Evidence): Finding[] => {
   const out: Finding[] = [];
   // Said after the rest: what the app reported meanwhile, when something on screen explains the failure better.
@@ -547,9 +574,14 @@ export const explain = (e: Evidence): Finding[] => {
     (r) => !r.mocked && (r.status ?? 0) >= 400 && (r.status ?? 0) < 500 && r.status !== 401 && (screenBegan === undefined || r.startedAt >= screenBegan),
   );
   const refusalSaid = refusal ? saidOf(refusal) : undefined;
+  // As the agent kept it, with its secrets already masked.
+  const sentBy = (r: RequestRecord) => (r.mocked || !r.request?.body ? undefined : cut(r.request.body));
   const describeSaying = (r: RequestRecord) => {
-    const said = (r.status ?? 0) >= 400 ? saidOf(r) : undefined;
-    return `${describeRequest(r)}${said ? ` (it said ${JSON.stringify(said)})` : ''}`;
+    const bad = (r.status ?? 0) >= 400;
+    const said = bad ? saidOf(r) : undefined;
+    const sent = bad ? sentBy(r) : undefined;
+    const more = [...(sent ? [`it sent ${sent}`] : []), ...(said ? [`it said ${JSON.stringify(said)}`] : [])];
+    return `${describeRequest(r)}${more.length ? ` (${more.join('; ')})` : ''}`;
   };
 
   if (!e.screen.route && els.length === 0) {
@@ -590,10 +622,11 @@ export const explain = (e: Evidence): Finding[] => {
       message: `the backend answered ${five.status} on ${five.method} ${pathOf(five.url)}${saidOf(five) ? ` and said: ${JSON.stringify(saidOf(five))}` : ''}: a server error, not the app. Reproduce it with curl before touching the case.`,
     });
 
-  if (status(429).length)
+  const limited = status(429)[0];
+  if (limited)
     out.push({
       rule: 'rate-limited',
-      message: 'a request answered 429: the backend is rate limiting this client. Space the runs out or raise the limit locally.',
+      message: `${limited.method} ${pathOf(limited.url)} answered 429${saidOf(limited) ? ` and said: ${JSON.stringify(saidOf(limited))}` : ''}: the backend is rate limiting it. If a fixture of the case just asked for the same thing (a code already sent to that phone), leave one of the two out; else space the runs out or raise the limit locally.`,
     });
 
   const stall = e.trace
@@ -621,7 +654,9 @@ export const explain = (e: Evidence): Finding[] => {
     });
   }
 
-  const sought = e.target ? els.find((el) => isTarget(el, e.target!)) : undefined;
+  // Of several with that testID or text, the one a person sees: the others sit on a screen or behind a sheet not in use.
+  const named = e.target ? els.filter((el) => isTarget(el, e.target!)) : [];
+  const sought = named.find((el) => !el.hidden && !el.covered) ?? named.find((el) => !el.hidden) ?? named[0];
   const missing = !sought || (sought.hidden !== undefined && sought.hidden !== 'inert');
   const target = e.target?.testId ? `#${e.target.testId}` : e.target?.text !== undefined ? JSON.stringify(e.target.text) : undefined;
 
@@ -649,13 +684,15 @@ export const explain = (e: Evidence): Finding[] => {
         rule: 'disabled',
         message: `${testId ? `#${testId}` : JSON.stringify(text)} is on the screen but disabled: a form is not valid yet, or a request it depends on is in flight.`,
       });
+    // An amount that differs may well be the refused request's doing; other words are not.
+    let reworded = false;
     if (!sought && text) {
       const want = fold(text);
       const near = closestText(text, els);
       const change = e.sourceDiff ? textChangeIn(e.sourceDiff, text) : undefined;
       const where =
         change &&
-        `${change.file}:${change.line} changed it ${e.sinceBase ? 'on this branch' : 'in the working tree'}: ${change.before}${change.after ? ` → ${change.after}` : ''}`;
+        `${change.file}:${change.line} changed it ${e.sinceBase ? 'on this branch' : e.sincePass ? 'since this case last passed' : 'in the working tree'}: ${change.before}${change.after ? ` → ${change.after}` : ''}`;
       // Several of its kind on screen is a list showing other items: no text changed, the case picked another one.
       const kin = where
         ? []
@@ -666,11 +703,12 @@ export const explain = (e: Evidence): Finding[] => {
       // Only a list is of items to pick among: one text of its kind is the same one reworded.
       const alike = kin.length >= 2 ? kin : [];
       const amount = near || kin.length ? undefined : closestAmount(text, els);
-      const reworded = near ?? (kin.length === 1 ? { text: kin[0]! } : amount);
-      if (reworded && !alike.length)
+      const nearest = near ?? (kin.length === 1 ? { text: kin[0]! } : amount);
+      reworded = !!nearest && !amount && !alike.length;
+      if (nearest && !alike.length)
         out.push({
           rule: 'near-match',
-          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(reworded.text)}${reworded.testId ? ` (#${reworded.testId})` : ''} is (the ${amount ? 'amount' : 'text'} may have changed)${where ? `\n    ${where}` : ''}`,
+          message: `${JSON.stringify(text)} is not on screen; ${JSON.stringify(nearest.text)}${nearest.testId ? ` (#${nearest.testId})` : ''} is (the ${amount ? 'amount' : 'text'} may have changed)${where ? `\n    ${where}` : ''}`,
         });
       else if (where) out.push({ rule: 'text-changed', message: `${JSON.stringify(text)} is not on screen; ${where}` });
       else if (alike.length)
@@ -707,8 +745,20 @@ export const explain = (e: Evidence): Finding[] => {
       (text ?? testId) &&
       !out.some((f) => ['near-match', 'text-changed', 'renamed', 'same-kind', 'capped-list', 'text-absent'].includes(f.rule))
     ) {
+      // `#row-` written for `#row-42`: a testID is matched whole.
+      const begun = testId && /[-_.:]$/.test(testId) ? els.filter((el) => el.testId?.startsWith(testId) && !el.hidden).map((el) => el.testId!) : [];
       const near = nearestControls(text ?? testId!, els);
-      if (near.named.length)
+      if (begun.length)
+        out.push({
+          rule: 'on-screen',
+          message: `${target} is not on screen: a testID is matched whole, not by how it begins; ${[...new Set(begun)]
+            .slice(0, 3)
+            .map((id) => `#${id}`)
+            .join(
+              ', ',
+            )}${begun.length > 3 ? ` and ${begun.length - 3} more are` : begun.length > 1 ? ' are' : ' is'} there. Name one of them, or match part of it: { testId: ${testId}, contains: true }`,
+        });
+      else if (near.named.length)
         out.push({
           rule: near.renamed ? 'renamed-id' : 'on-screen',
           message: `${target} is not on screen; ${near.near ? 'nearest there' : 'its controls are'}: ${near.named.join(', ')}${near.renamed ? ' (the testID may have been renamed)' : ''}`,
@@ -741,7 +791,23 @@ export const explain = (e: Evidence): Finding[] => {
     // A screen shows its empty or error state when its data did not come: a missing row next to a failed request is
     // that request's doing, whoever answered it.
     if (missing && target) {
-      const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r));
+      // A write answered 2xx with an outcome that failed (a payment no provider takes on a local backend) reads as a
+      // success in a list of requests, and the error the app then rightly shows as a bug of the app.
+      const undone = done.findLast(
+        (r) =>
+          !/^(GET|HEAD)$/i.test(r.method) &&
+          (r.status ?? 0) >= 200 &&
+          (r.status ?? 0) < 300 &&
+          (screenBegan === undefined || r.startedAt >= screenBegan) &&
+          !!failedOutcome(r.response?.body),
+      );
+      if (undone)
+        out.push({
+          rule: 'answered-failed',
+          message: `${undone.method} ${pathOf(undone.url)} answered ${undone.status}${undone.mocked ? ' (mocked)' : ''}, and its body says ${failedOutcome(undone.response?.body)}: accepted and not done, so an error the app shows after it is no bug of the app. Find out why ${undone.mocked ? 'the mock says so' : 'the backend says so (a provider with no sandbox here?)'}.`,
+        });
+      const usual = (r: RequestRecord) => !r.mocked && !!e.usual?.has(failureKey(r) ?? '');
+      const failing = done.filter((r) => ((r.status ?? 0) >= 400 || (r.error && !refusedByHost(r))) && !offline.includes(r) && !usual(r));
       // A request is this screen's when it started after the action that brought the app here (or, without one, after
       // the app got here); one an earlier screen sent says nothing about what this one lacks.
       const since = screenSince(e.trace);
@@ -759,7 +825,7 @@ export const explain = (e: Evidence): Finding[] => {
       const refusals = (blamed || shown) && failed.length > 0 && failed.every((r) => (r.status ?? 0) >= 400 && (r.status ?? 0) < 500);
       // A testID or text the case names that the app no longer has (renamed, changed on the branch) explains the miss on
       // its own: a refusal beside it is noise the reader chases.
-      const stale = out.some((f) => ['renamed-id', 'renamed', 'text-changed', 'text-absent'].includes(f.rule));
+      const stale = reworded || out.some((f) => ['renamed-id', 'renamed', 'text-changed', 'text-absent'].includes(f.rule));
       if (refusals) {
         if (!stale || blamed)
           out.push({
@@ -811,6 +877,17 @@ export const explain = (e: Evidence): Finding[] => {
     });
   }
 
+  // Many answers late at once are a busy backend, which a short timeout reads as a screen that never came.
+  const slow = done.filter((r) => !r.mocked && !!r.status && (r.ms ?? 0) >= SLOW_ANSWER_MS).sort((x, y) => y.ms! - x.ms!);
+  if (missing && slow.length >= 3)
+    out.push({
+      rule: 'slow-backend',
+      message: `the backend was slow: ${slow.length} requests took ${SLOW_ANSWER_MS / 1000} s or more (${slow
+        .slice(0, 2)
+        .map((r) => `${r.method} ${pathOf(r.url)} ${(r.ms! / 1000).toFixed(1)} s`)
+        .join(', ')}): the wait may have ended before the data came. Run it again with fewer jobs, or when the machine is less busy, before changing the case`,
+    });
+
   if (done.length === 0 && e.inFlight === 0 && e.target?.route && !e.fetchedBefore)
     out.push({
       rule: 'no-requests',
@@ -842,16 +919,19 @@ export const explain = (e: Evidence): Finding[] => {
   const aboutBody = complaints.filter((t) => !NOT_ABOUT_DATA.test(t) && BODY_TROUBLE.test(t));
   // A refusal the target rules above already quoted is not said twice.
   const refusalNamed = refusal && out.some((f) => f.message.includes(`${refusal.method} ${pathOf(refusal.url)} ${refusal.status}`));
+  const refusalSent = refusal ? sentBy(refusal) : undefined;
   const refusedLast = !!refusal && answered.every((r) => r.startedAt <= refusal.startedAt);
   if (refusal && refusedLast && !refusalNamed && (refusalSaid || aboutBody.length))
     out.push({
       rule: 'refused-said',
-      message: refusalSaid
-        ? `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status} and said: ${JSON.stringify(refusalSaid)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`
-        : `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status}, and then the app logged ${aboutBody
-            .slice(-1)
-            .map((t) => JSON.stringify(t))
-            .join('')}: the error is about that refusal. Its body likely says why: a run with out keeps the bodies, and why quotes them`,
+      message: `${
+        refusalSaid
+          ? `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status} and said: ${JSON.stringify(refusalSaid)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`
+          : `${refusal.method} ${pathOf(refusal.url)} answered ${refusal.status}, and then the app logged ${aboutBody
+              .slice(-1)
+              .map((t) => JSON.stringify(t))
+              .join('')}: the error is about that refusal. Its body likely says why: a run with out keeps the bodies, and why quotes them`
+      }${refusalSent ? `. The request sent ${refusalSent}` : ''}`,
     });
   if (
     missing &&
@@ -898,7 +978,8 @@ export const explain = (e: Evidence): Finding[] => {
         t.error &&
         !OWN_PROBES.has(t.method) &&
         (sinceScreen === undefined || (failedFor.length === 0 && !e.inCase) || t.t >= sinceScreen) &&
-        !failedFor.some((s) => t.error!.includes(s)),
+        !failedFor.some((s) => t.error!.includes(s)) &&
+        !e.skipped?.some((s) => t.error!.includes(s)),
     );
   if (lastCommand && lastCommand.kind === 'command' && out.length === 0)
     out.push({ rule: 'last-error', message: `the last command that failed was ${lastCommand.method}: ${lastCommand.error}` });

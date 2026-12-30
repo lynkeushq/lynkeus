@@ -11,7 +11,16 @@ export type RouteName = string;
 export type SourcePath = string;
 
 /** A testID written as a literal; one built at runtime is only found on the device. */
-export type Selector = { id: string; line: number };
+export type Selector = {
+  id: string;
+  line: number;
+  /** What its `disabled` holds, quoted. Read since graph format 5, as the two below. */
+  disabledWhen?: string;
+  /** The conditions its element is rendered under, nearest first. */
+  shownWhen?: string[];
+  /** What the names in those conditions are, as the same file defines them. */
+  names?: Record<string, string>;
+};
 
 /** What the user touches to cause a navigation. */
 export type NavigationTrigger =
@@ -29,6 +38,9 @@ export type NavigationEdge = {
   via: NavigationTrigger;
   /** `element` when the call sits in the element's own handler, `handler` when it was reached through a named function. */
   linkage?: 'element' | 'handler';
+  /** The conditions the call sits under, nearest first, and what the names in them are; read since graph format 5. */
+  when?: string[];
+  names?: Record<string, string>;
 };
 
 /**

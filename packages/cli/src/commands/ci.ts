@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { coverageOf, impactOf, readSeen, SEEN_DIR, unrecordedNote, withChangedCases, withIdCases, withTextCases, withUnrecorded } from '../cases/coverage.js';
+import { knownBugsNote, markOutOfDate, outcomeOf } from '../cases/knownBug.js';
+import type { RunCase } from 'lynkeus-protocol';
 import { BASE_FRAMES_DIR } from '../cases/baseFrames.js';
 import { readCases } from '../cases/format.js';
 import { readJson } from '../files.js';
@@ -23,40 +25,40 @@ import { REPORT_FILE } from './localReport.js';
 import { changedCases } from '../cases/changedCases.js';
 import { pushes } from '../reportsConfig.js';
 import { COMMENT_FILE, commentOf, type CommentChange } from './ciComment.js';
-import { changedSources, DiffError, reachOfChanges } from './map.js';
+import { changedSources, DiffError, reachOfChanges, setupOnlyNote } from './map.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The case results of a run folder, by each case's last attempt. */
-export const resultsOf = (dir: string): { id: string; result: string; title?: string }[] => {
+type CaseResult = { id: string; result: RunCase['result']; title?: string; knownBug?: string };
+
+export const resultsOf = (dir: string): CaseResult[] => {
   const file = path.join(dir, 'cases.jsonl');
   if (!fs.existsSync(file)) return [];
-  const last = new Map<string, { id: string; result: string; title?: string }>();
+  const last = new Map<string, CaseResult>();
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    const c = JSON.parse(line) as { id: string; result: string; title?: string };
+    const c = JSON.parse(line) as CaseResult;
     last.set(c.id, c);
   }
   return [...last.values()];
 };
 
 /** The summary a CI job shows: how many passed, which failed, and the report (one per target when the run had several). */
-export const summaryOf = (
-  results: { id: string; result: string; title?: string }[],
-  report: string | { label: string; url: string }[] | undefined,
-  picked: string,
-  local?: string,
-): string => {
-  const failed = results.filter((r) => r.result === 'failed');
-  const passed = results.filter((r) => r.result === 'passed').length;
+export const summaryOf = (results: CaseResult[], report: string | { label: string; url: string }[] | undefined, picked: string, local?: string): string => {
+  const failed = results.filter((r) => outcomeOf(r) === 'failed');
+  const passed = results.filter((r) => outcomeOf(r) === 'passed').length;
+  const known = results.filter((r) => outcomeOf(r) === 'knownBug');
+  const said = (r: CaseResult) => (r.knownBug ? markOutOfDate(r.knownBug) : (r.title ?? '')).replace(/\|/g, '\\|');
   const reports = typeof report === 'string' ? [`[Open the report](${report})`] : (report ?? []).map((r) => `[Open the ${r.label} report](${r.url})`);
   return [
-    `### lynkeus: ${passed}/${results.length} cases passed${failed.length ? `, ${failed.length} failed` : ''}`,
+    `### lynkeus: ${passed}/${results.length} cases passed${failed.length ? `, ${failed.length} failed` : ''}${knownBugsNote(known.length)}`,
     '',
     picked,
     ...(reports.length ? ['', reports.join(' · ')] : []),
     ...(local ? ['', `\`${local}\` in the run folder is a report to open offline: upload the folder as an artifact to keep it.`] : []),
-    ...(failed.length ? ['', '| Failed | |', '|---|---|', ...failed.map((f) => `| \`${f.id}\` | ${f.title ?? ''} |`)] : []),
+    ...(failed.length ? ['', '| Failed | |', '|---|---|', ...failed.map((f) => `| \`${f.id}\` | ${said(f)} |`)] : []),
+    ...(known.length ? ['', '| Known bugs, still there | |', '|---|---|', ...known.map((f) => `| \`${f.id}\` | ${f.knownBug!.replace(/\|/g, '\\|')} |`)] : []),
     '',
   ].join('\n');
 };
@@ -316,9 +318,10 @@ export const ciCommands = [
       if (onDiffError !== 'fail' && onDiffError !== 'all') return { text: `--on-diff-error takes fail or all, not ${onDiffError}`, code: 2 };
       // A diff git could not make is no change: picking no case from it would pass the branch untested.
       let changed: string[] | undefined;
+      const setupOnly: string[] = [];
       if (ctx.flags.affected && !blind) {
         try {
-          changed = changedSources(ctx.root, String(ctx.flags.base), (await runtimeAt(ctx.root)).sources);
+          changed = changedSources(ctx.root, String(ctx.flags.base), (await runtimeAt(ctx.root)).sources, setupOnly);
         } catch (error) {
           if (!(error instanceof DiffError)) throw error;
           if (onDiffError === 'fail') {
@@ -354,6 +357,7 @@ export const ciCommands = [
         picked = impact.reason
           ? `All ${files.length} case files: ${impact.reason}.`
           : `${files.length} of ${all.length} case files: the ones the ${changed.length} changed source file(s) against ${ctx.flags.base} reach${own.cases.length ? `, and ${own.cases.length} the diff edits (case files or macros)` : ''}.`;
+        if (setupOnly.length) picked += ` ${setupOnlyNote(setupOnly)}.`;
         if (!impact.reason && impact.unrecorded.length) picked += ` ${unrecordedNote(impact.unrecorded.length)}.`;
         const running = new Set(impact.cases.map((c) => c.id));
         change = {

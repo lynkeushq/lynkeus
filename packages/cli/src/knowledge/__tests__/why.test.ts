@@ -31,6 +31,13 @@ test('a covered target, a near text and a capped list', () => {
   assert.ok(rules(explain({ screen: list, requests: [req(200, 'http://x/search')], inFlight: 0, target: { text: 'itemabc' } })).includes('capped-list'));
 });
 
+test('of two controls with one testID, the one on screen is explained, not the one behind a sheet', () => {
+  const s = screen([el({ testId: 'confirm', hidden: 'inert' }, 0), el({ testId: 'confirm', enabled: false }, 1)], 'Home');
+  const said = rules(explain({ screen: s, requests: [], inFlight: 0, target: { testId: 'confirm' } }));
+  assert.ok(said.includes('disabled'), said.join());
+  assert.ok(!said.includes('hidden'), said.join());
+});
+
 test('backend and loading conditions', () => {
   const s = screen([el({}, 0)], 'Home');
   assert.ok(rules(explain({ screen: s, requests: [req(500, 'http://x/api/a')], inFlight: 0 })).includes('backend-error'));
@@ -72,6 +79,34 @@ test('a request still in flight is named, with how long it has been open, even i
   // Without the records, the count alone, as before.
   const bare = explain({ screen: screen([el({}, 0)], 'Home'), requests: [], inFlight: 2 });
   assert.match(bare.find((f) => f.rule === 'in-flight')?.message ?? '', /^2 request\(s\) still in flight when the command gave up:/);
+});
+
+test('a request that fails in most passing cases explains no missing element; a mocked one still may', () => {
+  const s = screen([el({ kind: 'text', text: '$5' }, 0)], 'Pay');
+  const usual = new Set(['GET /api/check failed: 409']);
+  const checked = req(409, 'http://x/api/check?a=1');
+  const blames = (requests: ReturnType<typeof req>[]) =>
+    explain({ screen: s, requests, inFlight: 0, target: { text: 'Not enough' }, usual }).find((f) => f.rule === 'request-failed')?.message;
+  assert.equal(blames([checked]), undefined);
+  assert.match(blames([checked, req(500, 'http://x/api/orders')]) ?? '', /and GET \/api\/orders 500 failed/);
+  assert.match(blames([{ ...checked, mocked: true }]) ?? '', /check 409/);
+  assert.match(blames([req(500, 'http://x/api/check')]) ?? '', /check 500/);
+});
+
+test('a write accepted with an outcome that failed explains the error on screen; the state of a record inside it does not', () => {
+  const s = screen([el({ kind: 'text', text: 'Something went wrong' }, 0)], 'Transfer');
+  const sent = (body: string, method = 'POST') => ({ ...req(201, 'http://x/api/transfers'), method, response: { body } }) as ReturnType<typeof req>;
+  const said = (r: ReturnType<typeof req>) =>
+    explain({ screen: s, requests: [r], inFlight: 0, target: { testId: 'done-button' } }).find((f) => f.rule === 'answered-failed')?.message;
+  assert.match(
+    said(sent('{"id":"1","status":"canceled"}')) ?? '',
+    /^POST \/api\/transfers answered 201, and its body says "status": "canceled": accepted and not done/,
+  );
+  // A long body is kept cut short.
+  assert.match(said(sent('{\n  "id": "1",\n  "state": "failed",\n  "amount": {\n    "cur')) ?? '', /"state": "failed"/);
+  assert.equal(said(sent('{"id":"1","amount":{"status":"failed"},"no')), undefined);
+  assert.equal(said(sent('{"id":"1","status":"pending","last_attempt":{"status":"failed"}}')), undefined);
+  assert.equal(said(sent('{"status":"canceled"}', 'GET')), undefined);
 });
 
 test('a missing element next to a failed request is put down to that request, mocked or not', () => {
@@ -550,7 +585,7 @@ test('a text no file of the app holds is said first, with the texts in its place
       el({ testId: 'activity-2-item', text: 'Cash depositCompletado+$300' }, 6),
       el({ kind: 'text', text: 'Completado', hidden: 'a11y' }, 7),
     ],
-    'Home.ActivityList',
+    'Home.History',
   );
   const found = explain({
     screen: s,
@@ -627,6 +662,10 @@ test("a case's step that looked for nothing (a request wait, an absent check) bl
   const arrived: TraceEvent = { seq: 3, t: 25, kind: 'route', route: 'Profile.Main', path: ['Profile.Main'] };
   const failed = { screen: s, requests: [req(200, 'http://x/api/profile')], inFlight: 0, trace: [optional, touch, arrived] };
   assert.ok(!rules(explain({ ...failed, inCase: true })).includes('last-error'));
+  // On this same screen too, when the case says that was a step it could skip.
+  const here = { ...failed, trace: [touch, arrived, { ...optional, seq: 4, t: 30 }], inCase: true };
+  assert.ok(rules(explain(here)).includes('last-error'));
+  assert.ok(!rules(explain({ ...here, skipped: ['{"testId":"numpad-1-button"}'] })).includes('last-error'));
   // A bare why after a command still names the last one that failed, wherever it was.
   assert.ok(rules(explain(failed)).includes('last-error'));
 });
@@ -639,6 +678,10 @@ test('a refusal is not said beside a testID the app renamed, which explains the 
   const amount = screen([el({ testId: 'balance', text: '$50.00001729' }, 0)], 'Home.Main');
   const near = explain({ screen: amount, requests: [req(403, 'http://x/api/membership/enrollment')], inFlight: 0, target: { text: '$500' } });
   assert.ok(rules(near).includes('request-refused'), rules(near).join(', '));
+  // Beside the same row in other words, it is not.
+  const row = screen([el({ testId: 'activity-1-item', text: 'Card used5565' }, 0)], 'Home.Main');
+  const other = explain({ screen: row, requests: [req(409, 'http://x/api/risk/reference')], inFlight: 0, target: { text: 'Card used5555' } });
+  assert.deepEqual(rules(other), ['near-match']);
 });
 
 const post = (status: number, path: string, at: number, body?: string): RequestRecord => ({
@@ -667,6 +710,12 @@ test('a refusal whose body says why is quoted in full, not blamed on the shape o
     found[0]?.message,
     `POST /api/v1/cards answered 422 and said: ${JSON.stringify(reason)}. That is the backend's own reason (or a service's it passed on): check it against what the case set up and the request sent, before the screen or the case's steps`,
   );
+  // With the body the request sent, both sides are there to compare: cut, and as the agent masked it.
+  const sending = (sent: string) => requests.map((r) => (r.status === 422 ? { ...r, request: { body: sent } } : r));
+  const both = explain({ screen: s, requests: sending('{"number":"[redacted]","country":"AR"}'), inFlight: 0, logs, inCase: true });
+  assert.match(both[0]!.message, /before the screen or the case's steps\. The request sent \{"number":"\[redacted\]","country":"AR"\}$/);
+  const long = explain({ screen: s, requests: sending('x'.repeat(5000)), inFlight: 0, logs, inCase: true });
+  assert.ok(long[0]!.message.length < 1200);
   // Without the body (a run that kept none), the error the app logged after the refusal is quoted from its JSON on.
   const unkept = explain({ screen: s, requests: requests.map((r) => ({ ...r, response: undefined })), inFlight: 0, logs, inCase: true });
   assert.equal(unkept[0]?.rule, 'refused-said');
@@ -707,4 +756,25 @@ test('a refused request a target rule names carries what its body said', () => {
   const failed = found.find((f) => f.rule === 'request-failed');
   assert.match(failed?.message ?? '', /GET \/api\/v1\/balance 409 \(it said "account is frozen"\) failed/);
   assert.ok(!rules(found).includes('refused-said'));
+});
+
+test('a testID cut short names the ones on screen that begin with it', () => {
+  const found = explain({
+    screen: screen([el({ testId: 'row-42' }, 0), el({ testId: 'row-43' }, 1)], 'List'),
+    requests: [],
+    inFlight: 0,
+    target: { testId: 'row-' },
+  });
+  assert.match(
+    found.map((f) => f.message).join('\n'),
+    /^#row- is not on screen: a testID is matched whole, not by how it begins; #row-42, #row-43 are there\. Name one of them, or match part of it: \{ testId: row-, contains: true \}$/m,
+  );
+});
+
+test('a backend that answered many requests late is named, and one late answer is not', () => {
+  const late = [6000, 9000, 17400].map((ms, i) => ({ ...req(200, `http://localhost:1/${'abc'[i]}`), ms }));
+  const of = (requests: RequestRecord[]) =>
+    explain({ screen: screen([el({ testId: 'x' }, 0)], 'Home'), requests, inFlight: 0, target: { testId: 'card' } }).find((f) => f.rule === 'slow-backend');
+  assert.match(of(late)?.message ?? '', /^the backend was slow: 3 requests took 5 s or more \(GET \/c 17\.4 s, GET \/b 9\.0 s\)/);
+  assert.equal(of(late.slice(1)), undefined);
 });

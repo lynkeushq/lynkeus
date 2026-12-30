@@ -33,6 +33,7 @@ type Fiber = {
   type: unknown;
   stateNode: unknown;
   memoizedProps: Record<string, unknown> | string | null;
+  memoizedState?: unknown;
   child: Fiber | null;
   sibling: Fiber | null;
   return: Fiber | null;
@@ -586,6 +587,22 @@ export const snapshotElements = (): Snapshot => {
   return { elements, presenting, ...(system ? { system } : {}), ...(aside.length ? { aside } : {}) };
 };
 
+/** The props the app gave each mounted WebView, in the order of the tree: those of the component that takes its `source`. */
+export const webViewProps = (): Record<string, unknown>[] => {
+  const found: Record<string, unknown>[] = [];
+  const visit = (fiber: Fiber | null) => {
+    for (let node = fiber; node; node = node.sibling) {
+      if (node.tag === HOST_COMPONENT && node.type === 'RNCWebView') {
+        let owner: Fiber | null = node.return;
+        while (owner && !('source' in props(owner))) owner = owner.return;
+        found.push(props(owner ?? node));
+      } else visit(node.child);
+    }
+  };
+  for (const root of rootFibers()) visit(root.child);
+  return found;
+};
+
 type Pressable = {
   onPress?: (event: unknown) => void;
   onClick?: (event: unknown) => void;
@@ -613,6 +630,60 @@ export const pressHandlerFor = (testId: string): ((event: unknown) => void) | un
     if (typeof p.onClick === 'function') return p.onClick;
   }
   return undefined;
+};
+
+type Pressability = { _receiveSignal: (signal: string, event?: { nativeEvent?: { contentOffset?: unknown } }) => void };
+
+const asPressability = (value: unknown): Pressability | undefined =>
+  typeof (value as Pressability | null | undefined)?._receiveSignal === 'function' ? (value as Pressability) : undefined;
+
+/** The React Native press recognizer a component owns: a function component's in a ref, a class component's in its state. */
+const pressabilityOf = (fiber: Fiber): Pressability | undefined => {
+  if (fiber.tag === HOST_COMPONENT || fiber.tag === HOST_TEXT) return undefined;
+  const ofClass = asPressability((fiber.stateNode as { state?: { pressability?: unknown } } | null)?.state?.pressability);
+  if (ofClass) return ofClass;
+  let hookState = fiber.memoizedState as { memoizedState?: { current?: unknown } | null; next?: unknown } | null | undefined;
+  for (let hooks = 0; hookState && typeof hookState === 'object' && hooks < 100; hooks++) {
+    const found = asPressability(hookState.memoizedState?.current);
+    if (found) return found;
+    hookState = hookState.next as typeof hookState;
+  }
+  return undefined;
+};
+
+/**
+ * Follows what React Native makes of the touch about to go to this view. `taken`: a scroll event that arrived while the
+ * finger was down (an autoplaying carousel) handed the touch to the scroll view around, so `onPress` never ran. A touch
+ * the system or a gesture cancelled is not told apart from one a gesture answered, so it is not reported.
+ */
+export const followPress = (tag: number): { outcome: () => 'down' | 'released' | 'taken' | undefined; stop: () => void } | undefined => {
+  let found = null as Fiber | null;
+  const visit = (fiber: Fiber | null) => {
+    for (let node = fiber; node && !found; node = node.sibling) {
+      if (node.tag === HOST_COMPONENT && instanceOf(node)?.canonical?.nativeTag === tag) found = node;
+      else visit(node.child);
+    }
+  };
+  for (const root of rootFibers()) visit(root.child);
+  let recognizer: Pressability | undefined;
+  for (let node = found; node && !recognizer; node = node.return) recognizer = pressabilityOf(node);
+  if (!recognizer || Object.isFrozen(recognizer)) return undefined;
+  const watched = recognizer;
+  let outcome: 'down' | 'released' | 'taken' | undefined;
+  const receive = watched._receiveSignal;
+  watched._receiveSignal = function (this: Pressability, signal, event) {
+    if (signal === 'RESPONDER_GRANT') outcome = 'down';
+    else if (signal === 'RESPONDER_RELEASE') outcome = 'released';
+    else if (signal === 'RESPONDER_TERMINATED') outcome = event?.nativeEvent?.contentOffset ? 'taken' : undefined;
+    return receive.call(this, signal, event);
+  };
+  return {
+    outcome: () => outcome,
+    stop: () => {
+      // The method lives on the prototype: the instance goes back to it.
+      delete (watched as Partial<Pressability>)._receiveSignal;
+    },
+  };
 };
 
 /** The `onClose` of the innermost open drawer in the tree (`isOpenDrawer`), composite components included. */

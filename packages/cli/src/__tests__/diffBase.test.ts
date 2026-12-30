@@ -88,6 +88,11 @@ test('a diff against a ref that is not there throws, naming the base, what git s
   );
 });
 
+test('a branch that is only on the remote is named as such', () => {
+  const root = checkout(upstream());
+  assert.throws(() => changedSources(root, 'main', SOURCES), /main is not a ref in this checkout, and origin\/main is: pass --base origin\/main/);
+});
+
 test('a shallow checkout that does not hold where the branch left its base says to fetch the history', () => {
   const root = checkout(upstream(), '--depth', '1', '--no-single-branch');
   assert.equal(git(root, 'rev-parse', '--is-shallow-repository').trim(), 'true');
@@ -182,4 +187,70 @@ test("a file changed only by Lynkeus's own setup is not a change: the agent's mo
   assert.deepEqual(changedSources(root, 'origin/main', SOURCES), ['index.js']);
   assert.equal(onlyLynkeusSetup('-const a = 1\n+const a = 2\n'), false);
   assert.equal(onlyLynkeusSetup(''), false);
+});
+
+test('ci --affected and case impact pick the same cases on a tree with nothing committed, and both name what they left out', async () => {
+  const root = checkout(upstream());
+  fs.writeFileSync(path.join(root, 'cases', 'other.md'), '---\nid: other\n---\nsteps:\n  - app.wait: Other\n');
+  fs.writeFileSync(path.join(root, 'index.js'), "import { AppRegistry } from 'react-native'\nAppRegistry.registerComponent('app', () => App)\n");
+  git(root, 'add', 'cases', 'index.js');
+  git(root, 'commit', '-q', '-m', 'entry and another case');
+  const picks = async () => {
+    const ci = await execute(['ci', '--affected', '--base', 'HEAD', '--dry-run'], base(root));
+    const impact = await execute(['case', 'impact', '--base', 'HEAD', '--files'], base(root));
+    const files = (ci.json as { files: string[] }).files.map((f) => path.basename(f)).sort();
+    const listed = (impact.text ?? '').split('\n').filter(Boolean);
+    assert.deepEqual(files, listed.map((f) => path.basename(f)).sort(), ci.text);
+    return { files, ci: ci.text ?? '' };
+  };
+  assert.deepEqual((await picks()).files, []);
+
+  fs.writeFileSync(
+    path.join(root, 'index.js'),
+    "import { AppRegistry } from 'react-native'\nimport { auto } from 'lynkeus-agent/auto'\nauto({ token: process.env.LYNKEUS_TOKEN })\nAppRegistry.registerComponent('app', () => App)\n",
+  );
+  const mounted = await picks();
+  assert.deepEqual(mounted.files, []);
+  assert.match(mounted.ci, /not counted, changed only by Lynkeus's own setup .*: index\.js/);
+
+  fs.appendFileSync(path.join(root, 'cases', 'other.md'), '  - app.press: "#x"\n');
+  assert.deepEqual((await picks()).files, ['other.md']);
+
+  // The headless entry, never added to git: every case runs on it.
+  fs.mkdirSync(path.join(root, '.lynkeus'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'qa'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'qa', 'headless.tsx'), 'export const entry = 1\n');
+  assert.deepEqual((await picks()).files, ['home.md', 'other.md']);
+});
+
+test('case impact says when no case names the element a changed text stands on', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-diff-unnamed-')));
+  const write = (file: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), body);
+  };
+  write('package.json', '{"name":"app","dependencies":{"react-native":"0.80.0"}}');
+  write('en.json', '{"home":{"deposit":"Add funds"}}');
+  write('Home.tsx', `import en from './en.json';\nexport const Home = () => <Button testID="deposit-button" title={t('home.deposit')} />;\n`);
+  write('cases/other.md', '---\nid: other\n---\nsteps:\n  - app.see: Add funds\n');
+  write('.lynkeus/graph.json', '{}');
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'app');
+  write('en.json', '{"home":{"deposit":"Top up"}}');
+  const graph: ScreenGraph = {
+    app: root,
+    root,
+    extractedAt: new Date().toISOString(),
+    screens: { Home: { route: 'Home', component: 'Home', file: 'Home.tsx', declaredIn: 'Home.tsx' } },
+    files: { 'Home.tsx': { imports: ['en.json'] } } as unknown as ScreenGraph['files'],
+    warnings: [],
+  };
+  const impact = async () => (await execute(['case', 'impact', '--base', 'HEAD'], { ...base(root), graph: () => graph })).text ?? '';
+  const said = /no case names the testID of a changed element \(#deposit-button in Home\.tsx\)/;
+  const first = await impact();
+  assert.match(first, said);
+  assert.match(first, /cases to run \(1\):\n {2}other/);
+  write('cases/deposit.md', '---\nid: deposit\n---\nsteps:\n  - app.press: "#deposit-button"\n');
+  assert.doesNotMatch(await impact(), said);
 });

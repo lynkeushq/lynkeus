@@ -233,6 +233,11 @@ A native module that neither the library's own jest mock nor your entry provides
 resolves `undefined`. Each run and `lynkeus headless doctor` list those modules and how to give a real answer: a
 `jest.mock` in the headless entry, or `cases.nativeMocks`.
 
+`doctor` also lists, before any run, the version-like constants the app's own native modules hold (a bundle version
+read from `NativeModules.<Module>`), which no host provides: a backend that refuses an app whose version header reads
+`undefined` otherwise shows up only as failed requests. It prints a `nativeMocks` entry with a placeholder value; the
+value comes from the app's native code or from you, and nothing is written to your config.
+
 ### Native values the host does not know
 
 Under jest a native property nothing answers reads as `undefined`: `NativeModules.RNFoo.isTablet` is undefined, a
@@ -271,7 +276,7 @@ swipe is driven through the gesture handler, not a finger), push delivery
 (no notification is shown; `app.notification` opens one, with the app running or
 launching it, and a simulator can show one from outside with `lynkeus os push`), what a
 WebView renders (the seam is testable: what the app sends it and what it
-does with the messages back), native crashes, and pixels (`lynkeus snapshot
+does with the messages back: `app.call: { command: webview, params: { action: message, data: … } }`), native crashes, and pixels (`lynkeus snapshot
 --pixels` needs a simulator; the tree baseline works under the host). For
 those, the same cases run on a simulator; only the way the host starts
 differs.

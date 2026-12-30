@@ -45,7 +45,7 @@ const regionsOf = (text: string): Region[] => {
 
 type Gate = { line: number; env: string[] };
 
-// The build-time values a gate also accepts (`__DEV__ || process.env.QA_BUILD === '1'`), as NAME=value, so a release
+// The build-time values a gate also accepts (`__DEV__ || process.env.TEST_BUILD === '1'`), as NAME=value, so a release
 // bundle can be made with them through build.env.
 const buildValues = (gate: string): string[] => [
   ...new Set(
@@ -142,7 +142,10 @@ export const devOnlyReason = (appRoot: string, failure: string): string | undefi
   const testId = /\{"testId":"([^"]+)"/.exec(failure)?.[1];
   const gate = testId ? devOnlyGate(appRoot, testId) : undefined;
   if (gate?.env.length) {
-    const values = gate.env.map((v) => v.split('=')).map(([name, value]) => `"${name}": "${value}"`).join(', ');
+    const values = gate.env
+      .map((v) => v.split('='))
+      .map(([name, value]) => `"${name}": "${value}"`)
+      .join(', ');
     return `${gate.where}, which also accepts ${gate.env.join(', ')} from the bundle's environment: Lynkeus FastSim runs a release bundle, where __DEV__ is false, so set it in lynkeus.config.json (build: { env: { ${values} } }) and run again; Lynkeus bundles the app again with it`;
   }
   const where = gate?.where;

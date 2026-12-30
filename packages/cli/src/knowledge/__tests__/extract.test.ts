@@ -123,6 +123,28 @@ test('a navigation in a named function handler is traced to the control that cal
   );
 });
 
+test('a method the app added to the navigation object goes to the route it is given; one that goes nowhere does not', () => {
+  const edges = collectNavigationEdges(
+    file(`export const Pay = ({ navigation }) => {
+      const send = () => navigation.resetTo('Pay.Sent', { id: 1 })
+      navigation.popTo('Home')
+      navigation.preload('Card.Main')
+      navigation.addListener('focus', load)
+      navigation.getParent('Tabs')
+      navigation.setOptions({ title: 'Pay' })
+      navigation.track('opened')
+      return <Button testID="send-button" onPress={send} />
+    }`),
+  );
+  assert.deepEqual(
+    edges.map((e) => [e.to, e.via.kind]),
+    [
+      ['Pay.Sent', 'testId'],
+      ['Home', 'unknown'],
+    ],
+  );
+});
+
 test('a tab navigator in the root navigator’s own file is the parent of its screens, and only of those', async () => {
   const { extractScreenGraph } = await import('../extract.js');
   const { routeChain, nestedNavigate } = await import('../nesting.js');
@@ -231,9 +253,32 @@ test('a route in the stack of a tab of an object-built navigator names that tab,
   );
   assert.deepEqual(decls, [
     { route: 'Orders.Main', component: 'OrdersMain', declaredBy: 'ShopTabs', nestedIn: ['Shop.Orders'], byNavigator: true },
+    { route: 'Orders.Detail', component: 'OrdersDetail', declaredBy: 'ShopTabs', nestedIn: ['Shop.Orders'], byNavigator: true },
     { route: 'Shop.Cart', component: 'CartMain', declaredBy: 'ShopTabs', byNavigator: true },
     { route: 'Home', component: 'HomeMain', declaredBy: 'Root' },
   ]);
+});
+
+test("React Navigation's short form declares a route: its key and its component, or a component by its own name", () => {
+  const decls = screenDeclarations(
+    file(`
+    const Root = createNativeStackNavigator({
+      initialRouteName: 'Home',
+      screenOptions: { header: AppHeader },
+      screens: { Home: HomeScreen, Profile: { screen: ProfileScreen, options: { header: ProfileHeader } }, SettingsScreen },
+    })
+    const linking = { config: { screens: { Home: 'home' } } }
+    const theme = makeTheme({ icon: Icon, colors: Colors })
+  `),
+  );
+  assert.deepEqual(
+    decls.map((d) => [d.route, d.component]),
+    [
+      ['Home', 'HomeScreen'],
+      ['Profile', 'ProfileScreen'],
+      ['SettingsScreen', 'SettingsScreen'],
+    ],
+  );
 });
 
 test('a JSX screen declared under a condition says which', () => {

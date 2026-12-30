@@ -44,6 +44,12 @@ test('why --run explains a failure an earlier run kept in its folder, by case an
   assert.match(named.text ?? '', /\(as out\/rep-6 kept it\)/);
   const last = await execute(['why', '--run', run, '--on', 'fastsim:ios'], base);
   assert.match(last.text ?? '', /advance-banner-intro/);
+  // A later failure that is the case's known bug, on another target, is not the one asked about.
+  fs.mkdirSync(path.join(run, 'fastsim-android'));
+  const marked = { ...JSON.parse(line('advance-banner-intro', 'failed', '2026-12-07T14:36:00Z', 'the known one')), knownBug: 'the banner is broken' };
+  fs.writeFileSync(path.join(run, 'fastsim-android', 'cases.jsonl'), JSON.stringify(marked));
+  const news = await execute(['why', '--run', 'out/rep-6', '--case', 'advance-banner-intro'], base);
+  assert.match(news.text ?? '', /on FastSim iOS in/);
   const passed = await execute(['why', '--run', 'out/rep-6', '--case', 'other'], base);
   assert.equal(passed.code, 1);
   assert.match(passed.text ?? '', /other did not fail in .*rep-6/);

@@ -32,6 +32,7 @@ const normalized = (text: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/.*$/gm, '')
     .replace(/\s+/g, ' ')
+    .replace(/= \| /g, '= ') // the formatter decides whether a union opens with a bar
     .trim();
 
 const hash = createHash('sha1')

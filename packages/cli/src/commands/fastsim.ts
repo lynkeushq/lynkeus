@@ -13,7 +13,18 @@ import { nativeValuesEnv } from '../cases/nativeValues.js';
 import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { appBuildEnv } from './appEnv.js';
-import { cloudUrl, credentialsPath, fastsimCloud, login, openInBrowser, savedLogin, signedInToken, type Credential, type LoginOptions } from './login.js';
+import {
+  cloudUrl,
+  credentialsPath,
+  fastsimCloud,
+  login,
+  openInBrowser,
+  savedLogin,
+  SignInEnded,
+  signedInToken,
+  type Credential,
+  type LoginOptions,
+} from './login.js';
 import { fatalJsError } from '../cases/hostCrash.js';
 import { bundlePlatform, fastsimBundles, platformInName, stopHost } from './cases.js';
 import { serviceBase } from './report.js';
@@ -530,8 +541,9 @@ export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchI
   if (!variant || process.env.FASTSIM_GRANT) return undefined;
   const cloud = o.cloud ?? fastsimCloud(undefined);
   let refused = false;
+  // A renewal keeps its own longer limit: cut after the service turned the token over, it would end the sign-in.
   const asked: typeof fetch = async (input, init) => {
-    const response = await (o.fetchImpl ?? fetch)(input, { ...init, signal: AbortSignal.timeout(4000) });
+    const response = await (o.fetchImpl ?? fetch)(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(4000) });
     refused = response.status >= 401 && response.status <= 403;
     return response;
   };
@@ -541,6 +553,7 @@ export const fastsimRefusal = async (kits: string[], o: { cloud?: string; fetchI
     await fetchGrant({ cloud, key, variant, fetchImpl: asked });
     return undefined;
   } catch (error) {
+    if (error instanceof SignInEnded) return 'the saved sign-in has ended (the person runs `lynkeus login`; CI sets LYNKEUS_CLOUD_KEY)';
     return refused ? (error as Error).message.split('\n')[0] : undefined;
   }
 };
@@ -573,7 +586,7 @@ export const fastsimEntitlement = async (o: { cloud?: string; fetchImpl?: typeof
   } catch {
     // not asked yet, or a file this cannot read: ask
   }
-  const asked: typeof fetch = (input, init) => (o.fetchImpl ?? fetch)(input, { ...init, signal: AbortSignal.timeout(4000) });
+  const asked: typeof fetch = (input, init) => (o.fetchImpl ?? fetch)(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(4000) });
   try {
     const key = environmentKey(cloud) ?? (await signedInToken(cloud, asked));
     if (!key) return undefined;
@@ -677,6 +690,11 @@ const withCredentials = async <T>(
   if (envKey) return attempt(envKey, false);
   // A sign-in past its 30 days, or whose refresh the service no longer takes, is signed in again the same way.
   const saved = await signedInToken(cloud).catch((error: unknown) => {
+    // Offline, or the service down for a moment: the sign-in is still good, and trying again is enough.
+    if (!(error instanceof SignInEnded))
+      throw new Error(
+        `cannot renew the saved sign-in for ${cloud} (${(error as Error).message.split('\n')[0]}): the service did not answer as it should, so try again in a moment`,
+      );
     if (!mayAsk) throw new PersonOnly(cloud, (error as Error).message);
     ctx.err(`The saved sign-in for ${cloud} has ended (${(error as Error).message}): signing in again (lynkeus login)…`);
     return null;
@@ -1035,7 +1053,11 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       if (exploring?.port === port) exploring.mark = logSize(log);
       const lane = scoped.base.lane?.() ?? `FastSim ${platform === 'android' ? 'Android' : 'iOS'}`;
       const offered = d.server.hello?.commands ?? [];
+      // A native constant FastSim does not know goes out with the app's first requests, which the backend may refuse:
+      // the host says so in its log, where nobody looks while the screen shows only what the app made of the refusal.
+      await d.idle({ quietMs: 300, timeoutMs: 3000 }).catch(() => undefined);
       const notes = [
+        ...nativeValueNotes(log, mark),
         fresh.note,
         launched.note,
         offered.includes('screenshot')
@@ -1067,6 +1089,16 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     },
   }),
 ];
+
+/** What the host logged since `from` about requests that carry a native constant it does not know, one line for each. */
+export const nativeValueNotes = (log: string, from: number): string[] => {
+  let text = '';
+  try {
+    text = fs.readFileSync(log).subarray(from).toString('utf8');
+  } catch {}
+  const said = [...text.matchAll(/^\[native-values\] (a request to .+)$/gm)].map((m) => `⚠ ${m[1]}`);
+  return [...new Set(said)].slice(0, 3);
+};
 
 /**
  * What an explorer host starts with of lynkeus.config.json's `launch` (locale, time zone, seed, epoch), as a case run's

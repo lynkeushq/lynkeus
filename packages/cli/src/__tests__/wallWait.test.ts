@@ -29,12 +29,15 @@ test('a wait the agent gave up on early, by its own clock, goes on for the time 
   assert.ok(server.asked.length > 1 && server.asked.every((ms, i) => i === 0 || ms < server.asked[i - 1]!), `${server.asked}`);
 });
 
-test('a wait still fails once its whole timeout passed on the wall clock, and a scroll wait is not asked again', async () => {
+test('a wait still fails once its whole timeout passed on the wall clock', async () => {
   const { device } = fastClockApp(60_000);
   const started = Date.now();
   await assert.rejects(device.waitFor({ route: 'Pay.Success', timeoutMs: 400 }), /Timed out waiting for Pay.Success/);
   assert.ok(Date.now() - started >= 300, `${Date.now() - started}`);
-  const scroll = fastClockApp(60_000);
-  await assert.rejects(scroll.device.waitFor({ target: { testId: 'x' }, scroll: true, timeoutMs: 5000 }), /Timed out/);
-  assert.equal(scroll.server.asked.length, 1);
+});
+
+test('a scroll wait is held to the wall clock too: its target may still be on its way from the backend', async () => {
+  const { server, device } = fastClockApp(300);
+  await device.waitFor({ target: { testId: 'x' }, scroll: true, timeoutMs: 2000 });
+  assert.ok(server.asked.length > 1, `${server.asked}`);
 });

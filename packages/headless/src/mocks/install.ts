@@ -1,3 +1,4 @@
+import { mockSocketMessages } from 'lynkeus-agent';
 import { installRuntime, log, onMounted, resolvable } from '../runtime.js';
 import { installAnalytics } from './analytics.js';
 import { installNativeMocks } from './native.js';
@@ -320,6 +321,7 @@ const fencedWebSocket = (Real: SocketClass, hosts: string[]) => {
       if (connectivityControls.offline()) return SilentWebSocket.offline(url) as unknown as FencedWebSocket;
       const socket = new Real(url, protocols, { ...(options as object | undefined), maxRedirects: 0 }) as FencedWebSocket;
       connectivityControls.track(socket);
+      mockSocketMessages(socket);
       return socket;
     }
     // biome-ignore-end lint/correctness/noConstructorReturn: the fence hands back the real socket, a stub or a dead one

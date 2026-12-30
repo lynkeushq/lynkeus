@@ -65,7 +65,7 @@ const phoneApp = (options: {
       if (method === 'press' && screen.system && params?.testId !== 'community-slack')
         throw new Error(`press ${String(params?.testId)}: it is under a view the app did not draw`);
       if (method === 'screen') return structuredClone(screen);
-      if (method === 'find') return screen.elements.find((e) => e.testId === params?.testId || e.text === params?.text) ?? null;
+      if (method === 'find') return screen.elements.find((e) => (params?.testId !== undefined ? e.testId === params.testId : e.text === params?.text)) ?? null;
       if (method === 'trace') return { last: 0, events: [] };
       if (method === 'requests') return { inFlight: 0, requests: [] };
       if (method === 'waitFor') return { passed: true };
@@ -187,7 +187,7 @@ const phoneApp = (options: {
     appId: 'com.example.ignite',
     lifecycle,
   });
-  return { device, server, calls, launches, goAway };
+  return { device, server, calls, launches, goAway, screen };
 };
 
 const outDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-crawl-'));
@@ -319,6 +319,25 @@ test('a crawl never opens by name a route that needs params: it neither resumes 
     crawl({ device, outDir: outDir(), depth: 1, maxActions: 1, from: 'Pay.Request', nav: async () => undefined, needsParams }),
     /Pay\.Request is not opened by name: it needs params \(its screen reads route\.params\.amount with no default\); only a press leads there/,
   );
+});
+
+test('a crawl that starts while the app is still launching waits for a screen with something to press', async () => {
+  const { device, screen } = phoneApp({ opensWith: 'url' });
+  const ready = screen.elements;
+  screen.elements = ready.filter((e) => e.kind !== 'button');
+  screen.route = 'Demo.Splash';
+  setTimeout(() => Object.assign(screen, { elements: ready, route: 'Demo.Community' }), 300);
+  const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 1 });
+  assert.equal(transitions[0]?.fromRoute, 'Demo.Community');
+});
+
+test('a crawl whose first screen never offers a control gives up and says which one it was', async () => {
+  const { device, screen } = phoneApp({ opensWith: 'url' });
+  screen.elements = screen.elements.filter((e) => e.kind !== 'button');
+  const { transitions } = await crawl({ device, outDir: outDir(), depth: 1, maxActions: 1, startMs: 300 });
+  assert.deepEqual(transitions, []);
+  const text = describeCrawl({ transitions, learned: [], reinforced: 0, seconds: 1, spent: false, outDir: '/tmp/crawl', stoodOn: ['Demo.Community'] });
+  assert.match(text, /nothing left to press on Demo\.Community: start from another screen/);
 });
 
 test("a crawl's answer names what a press opened outside the app", () => {
@@ -758,4 +777,45 @@ test('an absent check that spells its timeout as the command flag does is held t
   const r = await runCase(c, { base: baseFor(device), config: {}, log: () => undefined });
   assert.equal(r.result, 'failed');
   assert.ok(Date.now() - t0 < 800, `${Date.now() - t0} ms`);
+});
+
+test('a crawl from a layer as the map names it opens its screen and presses the control that opens it', async () => {
+  const { device, calls } = phoneApp({ opensWith: 'url' });
+  const went: string[] = [];
+  await crawl({
+    device,
+    outDir: outDir(),
+    depth: 1,
+    maxActions: 1,
+    from: 'Community#community-about',
+    nav: async (route) => {
+      went.push(route);
+    },
+    signIn: async () => 'never needed',
+  });
+  assert.deepEqual(went.slice(0, 1), ['Community']);
+  assert.ok(calls.includes('press community-about'));
+});
+
+test('a press that changed what the screen says is not made again when the request waited for never comes', async () => {
+  const { device, calls, screen } = phoneApp({ opensWith: 'appstate', withEye: 'counter' });
+  const balance = screen.elements.find((e) => e.testId === 'balance')!;
+  balance.text = '1';
+  const c = parseCase('---\nid: a\n---\nsteps:\n  - app.press: "#balance-eye"\n  - app.wait: { request: "POST /quotes", timeoutMs: 200 }\n', 'a.md');
+  const r = await runCase(c, { base: baseFor(device), config: {}, log: () => undefined });
+  assert.equal(r.result, 'failed');
+  assert.equal(calls.filter((call) => call === 'press balance-eye').length, 1, calls.join(' '));
+  assert.equal(balance.text, '2');
+});
+
+test('a check that a row does not say a text waits for a row a new screen draws late, and says when the row never came', async () => {
+  const c = parseCase('---\nid: a\n---\nsteps:\n  - app.see: { testId: loan, text: GMT, contains: true, absent: true, timeoutMs: 300 }\n', 'a.md');
+  const late = phoneApp({ opensWith: 'appstate' });
+  setTimeout(() => late.screen.elements.push({ ...late.screen.elements[2]!, i: 99, testId: 'loan', text: 'Due 00:00:00 GMT-0300' }), 250);
+  const drawn = await runCase(c, { base: baseFor(late.device), config: {}, log: () => undefined });
+  assert.equal(drawn.result, 'failed', JSON.stringify(drawn.steps));
+
+  const never = await runCase(c, { base: baseFor(phoneApp({ opensWith: 'appstate' }).device), config: {}, log: () => undefined });
+  assert.equal(never.result, 'passed');
+  assert.match(JSON.stringify(never), /passed because #loan itself is not on screen/);
 });

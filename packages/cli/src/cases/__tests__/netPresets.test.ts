@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { osCommands, pickedUri } from '../../commands/os.js';
 import { find, parseFor, register } from '../../registry.js';
 import { parseCase } from '../format.js';
-import { hostPathOf, mockRuleOf, netMocksEnv, rulesOf } from '../netPresets.js';
+import { hostPathOf, mockRuleOf, netMocksEnv, patchesOf, rulesOf } from '../netPresets.js';
 import { argvFor, firstMocks } from '../runner.js';
 
 register(osCommands);
@@ -41,8 +41,24 @@ steps:
   // What the mock command sends for the same line, so the host takes the step's rule for the one it started with.
   const parsed = parseFor(find('mock')!, lines[0]!.slice(1));
   assert.deepEqual(mockRuleOf(parsed.args, parsed.flags), rules[0]);
-  assert.deepEqual(JSON.parse(netMocksEnv(rules).LYNKEUS_NET_MOCKS!), JSON.parse(JSON.stringify(rules)));
+  assert.deepEqual(JSON.parse(netMocksEnv(lines).LYNKEUS_NET_MOCKS!), JSON.parse(JSON.stringify(rules)));
   assert.deepEqual(netMocksEnv([]), {});
+});
+
+test('a host starts with the patches in force too, apart from the rules', () => {
+  const mock = find('mock')!;
+  const lines = [
+    argvFor(mock, { route: 'GET /v1/user', patch: { plan: 'pro' }, times: 2 }),
+    argvFor(mock, { route: '/v1/feed', remove: ['items.0'] }),
+    argvFor(mock, { route: '/v1/flags' }),
+  ];
+  assert.deepEqual(patchesOf(lines), [
+    { action: 'add', method: 'GET', path: '/v1/user', patch: { plan: 'pro' }, times: 2 },
+    { action: 'add', method: '*', path: '/v1/feed', patch: {}, remove: ['items.0'], times: undefined },
+  ]);
+  assert.deepEqual(Object.keys(netMocksEnv(lines)), ['LYNKEUS_NET_MOCKS', 'LYNKEUS_NET_PATCHES']);
+  assert.deepEqual(Object.keys(netMocksEnv(lines.slice(0, 2))), ['LYNKEUS_NET_PATCHES']);
+  assert.deepEqual(netMocksEnv([...lines, ['mock', '--clear']]), {});
 });
 
 test('only steps that read the same at launch: none under a condition, with a {{…}} value, a patch or after a clear', () => {
@@ -60,6 +76,19 @@ test('only steps that read the same at launch: none under a condition, with a {{
   );
 });
 
+test('a bare word app.mock takes as a flag stays that flag; a bare route becomes a sticky rule', () => {
+  const mock = find('mock')!;
+  const lines = firstMocks(caseOf('steps:\n  - app.mock: "/a"\n  - app.mock: clear\n  - app.mock: list\n  - app.mock: release\n'), {});
+  assert.deepEqual(lines, [
+    ['mock', '/a', '--sticky'],
+    ['mock', '--clear'],
+    ['mock', '--list'],
+    ['mock', '--release'],
+  ]);
+  assert.deepEqual(rulesOf(lines), []);
+  assert.deepEqual(argvFor(mock, 'clear'), ['mock', '--clear']);
+});
+
 test('the image picker hands FastSim a file on this machine as its file URI, headless the path as given', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-gallery-'));
   fs.mkdirSync(path.join(dir, 'fixtures'));
@@ -68,7 +97,7 @@ test('the image picker hands FastSim a file on this machine as its file URI, hea
   assert.equal(pickedUri('./fixtures/id.jpg', fastsim, dir), pathToFileURL(path.join(dir, 'fixtures', 'id.jpg')).href);
   assert.equal(pickedUri('./fixtures/id.jpg', { native: false, commands: ['clock'] }, dir), './fixtures/id.jpg');
   assert.equal(pickedUri('https://example.com/a.png', fastsim, dir), 'https://example.com/a.png');
-  assert.equal(pickedUri('./missing.jpg', fastsim, dir), './missing.jpg');
+  assert.throws(() => pickedUri('./missing.jpg', fastsim, dir), /gallery: no such file: \.\/missing\.jpg/);
   assert.equal(pickedUri(undefined, fastsim, dir), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
 });

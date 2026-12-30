@@ -69,6 +69,7 @@ const OBSERVING = new Set([
   'nativeValues',
   'netmock',
   'netpatch',
+  'socketmock',
   'nativeMocks',
   'nativeHttp',
 ]);
@@ -404,8 +405,8 @@ export class Device {
   /**
    * The agent's own timeout governs, held to the wall clock: on a host with a clock of its own (Lynkeus FastSim) the
    * app's `Date.now` jumps ahead while it animates or sleeps, so a 15 s wait ran out after a few hundred real ms. A
-   * wait that gave up early is asked again for the time left. A scroll wait gives up on its own once scrolling
-   * changes nothing, which no clock decides. The transport waits a little longer so it hears the agent's answer.
+   * wait that gave up early is asked again for the time left, a scroll wait too: what it looks for may still be on
+   * its way from the backend. The transport waits a little longer so it hears the agent's answer.
    */
   async waitFor(params: CoreMethods['waitFor']['params']): Promise<CoreMethods['waitFor']['result']> {
     const timeoutMs = params.timeoutMs ?? 5000;
@@ -418,7 +419,7 @@ export class Device {
         return result && tries > 1 ? { ...result, waitedMs: Date.now() - started } : result;
       } catch (error) {
         const early = timeoutMs - (Date.now() - started) > WALL_RETRY_MS;
-        if (params.scroll || !early || !(error instanceof Error) || !error.message.startsWith('Timed out waiting for')) throw error;
+        if (!early || !(error instanceof Error) || !error.message.startsWith('Timed out waiting for')) throw error;
         await new Promise((r) => setTimeout(r, WALL_RETRY_MS));
       }
     }
@@ -458,7 +459,7 @@ export const describeTrace = (events: TraceEvent[]): string => {
     .map((e) => {
       if (e.kind === 'route') return `${rel(e.t)}  route    ${e.route ?? '?'}  (${e.path.join(' > ')})`;
       if (e.kind === 'request')
-        return `${rel(e.t)}  request  ${String(e.status ?? '…').padStart(3)} ${e.method.padEnd(5)} ${withoutHost(e.url)}${e.error ? `  (${e.error})` : ''}${e.mocked ? '  (mocked)' : ''}`;
+        return `${rel(e.t)}  request  ${String(e.status ?? '…').padStart(3)} ${e.method.padEnd(5)} ${withoutHost(e.url)}${e.error ? `  (${e.error})` : ''}${e.mocked ? '  (mocked)' : e.patched ? '  (patched)' : ''}`;
       if (e.kind === 'stall')
         return `${rel(e.t)}  stall    render loop broken: ${e.renders} updates${e.component ? ` to ${e.component}` : ''} in ${e.windowMs}ms`;
       if (e.kind === 'touch')
@@ -587,7 +588,7 @@ export const describeScreen = (screen: Screen, options: DescribeOptions = {}): s
         : e.value !== undefined
           ? ` value=${quote(e.value)}` // a QR's encoded string, say
           : '';
-    const state = `${e.enabled ? '' : ' !disabled'}${e.covered ? ' ~covered' : ''}${e.hidden ? ` ~${e.hidden}` : ''}${e.system ? ' ~system' : ''}`;
+    const state = `${e.enabled ? '' : ' ~disabled'}${e.covered ? ' ~covered' : ''}${e.hidden ? ` ~${e.hidden}` : ''}${e.system ? ' ~system' : ''}`;
     const at = frames ? ` @${Math.round(e.frame.x + e.frame.w / 2)},${Math.round(e.frame.y + e.frame.h / 2)}` : '';
     return `${index}${e.kind}${id}${label ? ` ${quote(shortened(label))}` : ''}${value}${state}${at}`;
   });

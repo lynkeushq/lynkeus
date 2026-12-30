@@ -1,6 +1,6 @@
 # Case format: frontmatter, setup, steps, teardown, expected
 
-A case is a markdown file in the cases folder (`cases.dir` in `lynkeus.config.json`, default `cases/`). `lynkeus case init` writes the folder once, with an example, a fixtures server and a `README.md` holding the whole format.
+A case is a markdown file in `cases.dir` of `lynkeus.config.json` (default `cases/`). `case init` writes it, with a `README.md` of the whole format.
 
 ```markdown
 ---
@@ -25,7 +25,7 @@ expected: |
 ```
 
 - A comment starting with a number (`# 2 Sign out`) opens a section; reports group steps by it. Number them like `expected`.
-- `teardown` runs whether the steps passed or failed; a failing teardown step is a warning. Use it to put back what the case changed outside the app.
-- `exclusive: true` runs the case alone under `--jobs` and across `--on` targets (it changes something every case sees).
-- `matrix: { locale: [en, fr] }` runs it once per value; `{{matrix.locale}}` reads it.
-- `case run --dry-run` lists each case's steps with macros opened and marks a step that is not one.
+- `teardown` runs whether the steps passed or failed; a failing teardown step is a warning. It puts back what the case changed outside the app.
+- `exclusive: true` runs the case alone under `--jobs` and across `--on` targets (shared state).
+- `matrix: { locale: [en, fr] }` runs it once per value (`{{matrix.locale}}`), and several keys in every combination. Inputs that go together: `{ case: [{ country: peru, button: "#pe" }] }`, `{{matrix.case.country}}`.
+- `case run --dry-run` lists each case's steps with macros opened.

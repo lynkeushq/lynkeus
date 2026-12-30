@@ -5,7 +5,7 @@ After any failed `press`, `wait`, `type` or `nav`, Lynkeus already prints why;
 `lynkeus why <target>` asks again at any moment.
 
 **A press does nothing.** Read the screen first: the element may be covered
-(`~covered` in the listing), disabled (`!disabled`), or not presented at all:
+(`~covered` in the listing), disabled (`~disabled`), or not presented at all:
 the header counts those (`3 hidden: 3 behind-overlay`) and `lynkeus screen --all`
 lists them — they are in the tree but belong to a screen the app is not
 showing, so close what is open or target something inside it. `--js` presses through the React

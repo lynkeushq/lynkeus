@@ -17,7 +17,20 @@ import { foldWhy } from '../knowledge/whyNoise.js';
 import * as screens from '../knowledge/screens.js';
 import { screenTree } from '../knowledge/tree.js';
 import { type Base, type Ctx, define } from '../registry.js';
-import { awayNote, describeKept, keptCaseFailure, keptFailure, laneLabel, onPhone, platformOf, runFailure, targetLane, whyFor, whyScope } from '../runtime.js';
+import {
+  awayNote,
+  describeKept,
+  failureBeforePass,
+  keptCaseFailure,
+  keptFailure,
+  laneLabel,
+  onPhone,
+  platformOf,
+  runFailure,
+  targetLane,
+  whyFor,
+  whyScope,
+} from '../runtime.js';
 import { bareWordNote, expectedOf, isRoute, parseTarget, partMatchNote, routeOf, scopedTarget, TARGET_HELP } from '../targets.js';
 import { type LintBaseline, newFindings } from './check.js';
 import { AXE_INSTALL, axeTap, findAxe } from '../device/axe.js';
@@ -95,7 +108,7 @@ const look = (device: Device, ms: number) => device.idle({ quietMs: ms, timeoutM
  * A control still under what covers it (a screen sliding in, the app coming back from a reset) takes no tap: a press
  * is lost and typing finds no focused input. Waited for as a case's steps wait: there, then not covered.
  */
-export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000): Promise<Element | null | undefined> => {
+export const untilUncovered = async (device: Device, target: Target, timeoutMs = 3000, typing = false): Promise<Element | null | undefined> => {
   // A point is pressed where it is, whatever covers it: the agent never lists one, so a wait would only run out.
   if ('x' in target) return undefined;
   const deadline = Date.now() + timeoutMs;
@@ -104,7 +117,10 @@ export const untilUncovered = async (device: Device, target: Target, timeoutMs =
   // the app did not draw stays until someone answers it, and the press then says so.
   const stuck = async (e: Element) => {
     const screen = await device.screen();
-    return !!screen.system || (e.kind !== 'input' && screen.elements.some((x) => x.focused));
+    // Typing into the next field of a form: what covers it is the keyboard the last one left up, or a footer that rides
+    // on it. The agent closes the keyboard and waits for the field itself, so a wait here would only run out.
+    if (e.kind === 'input') return !!screen.system || (typing && screen.elements.some((x) => x.focused && x.i !== e.i));
+    return !!screen.system || screen.elements.some((x) => x.focused);
   };
   let found = await find();
   if (!found) {
@@ -251,16 +267,19 @@ const DEVICE_LANES = ['ios', 'android'];
 const WHY_LANES = [...DEVICE_LANES, 'fastsim:ios', 'fastsim:android', 'headless'];
 const HOST_LANE_NAMES: Record<string, string> = { 'fastsim:ios': 'FastSim iOS', 'fastsim:android': 'FastSim Android', headless: 'headless' };
 
+// How long an end of a swipe given as a target is waited for.
+const SWIPE_END_MS = 5000;
+
 export const driveCommands = [
   define({
     name: 'screen',
     mcp: 'core',
     mcpOmit: ['record', 'tree', 'verbose', 'frames'],
-    mcpDetails: 'One line per element: index, kind, #testId, label, value, state (!disabled ~covered ~inert). The header counts what is not presented.',
+    mcpDetails: 'One line per element: index, kind, #testId, label, value, state (~disabled ~covered ~inert). The header counts what is not presented.',
     group: 'drive',
     summary: 'Route, path and every element on screen, in ms',
     details:
-      'One line per element: index, kind, #testId, label, value and state (`!disabled`, `~covered`, `~inert`). What the platform is not presenting is left out and counted in the header; `--all` lists it. `--frames` adds each centre in points; `--verbose` the commit count and cost. `--tree` prints nested lines with no geometry: the form to diff. `--record` keeps the structure under .lynkeus/screens/ and notes what changed since the last read.',
+      'One line per element: index, kind, #testId, label, value and state (`~disabled`, `~covered`, `~inert`). What the platform is not presenting is left out and counted in the header; `--all` lists it. `--frames` adds each centre in points; `--verbose` the commit count and cost. `--tree` prints nested lines with no geometry: the form to diff. `--record` keeps the structure under .lynkeus/screens/ and notes what changed since the last read.',
     flags: {
       tree: { type: 'boolean', help: 'as a tree of meaning, without frames' },
       record: { type: 'boolean', help: 'keep it under .lynkeus/screens/ and report changes (or LYNKEUS_RECORD_SCREENS=1)' },
@@ -360,7 +379,7 @@ export const driveCommands = [
     run: async (ctx) => {
       const device = await ctx.device();
       const target = ctx.args[1] ? scopedTarget(ctx.args[1], ctx.flags) : undefined;
-      if (target) await untilUncovered(device, target);
+      if (target) await untilUncovered(device, target, undefined, true);
       return {
         json: await device.type({ text: ctx.args[0]!, target, paste: !!ctx.flags.paste, clear: !!ctx.flags.clear, submit: !!ctx.flags.submit }),
       };
@@ -372,29 +391,39 @@ export const driveCommands = [
     group: 'drive',
     summary: 'A drag; on a target, drives its gesture (a slider, a sheet)',
     details:
-      'On a target the drag starts at its centre, which a wide control cannot always afford: a slider needing 80% of its width would end off-screen, and a touch that leaves the screen is cancelled. `--from`/`--to` place both ends, in points.',
+      'On a target the finger lands just inside the edge the drag moves away from (a slider dragged right, at its left end) and travels 60% of the screen, or `--distance`: the same command works on both platforms, with no coordinates. `--from`/`--to` place both ends instead, each a point (x,y) or a target, whose centre is used.',
     positionals: [
       { name: 'direction', help: 'up | down | left | right (omit when giving --from/--to)' },
       { name: 'target', help: TARGET_HELP },
     ],
     flags: {
       distance: { type: 'number', help: 'how far, in points', value: 'pt' },
-      from: { type: 'string', help: 'where the finger lands, as x,y', value: 'x,y' },
-      to: { type: 'string', help: 'where it lifts, as x,y', value: 'x,y' },
+      from: { type: 'string', help: 'where the finger lands: x,y or a target', value: 'x,y|target' },
+      to: { type: 'string', help: 'where it lifts: x,y or a target', value: 'x,y|target' },
       duration: { type: 'number', help: 'how long the drag takes, ms', value: 'ms' },
     },
     needs: 'app',
     run: async (ctx) => {
       const device = await ctx.device();
       const durationMs = ctx.flags.duration as number | undefined;
-      const point = (flag: 'from' | 'to') => {
-        const [x, y] = (ctx.flags[flag] as string).split(',').map((n) => Number(n.trim()));
-        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`--${flag} must be two numbers, as x,y`);
-        return { x: x!, y: y! };
+      const point = async (flag: 'from' | 'to') => {
+        const given = ctx.flags[flag] as string;
+        const parts = given.split(',').map((n) => (n.trim() === '' ? Number.NaN : Number(n.trim())));
+        if (parts.length === 2 && parts.every(Number.isFinite)) return { x: parts[0]!, y: parts[1]! };
+        // Numbers that make no point are a mistake in the point, not the text of a target.
+        if (/^[\d\s.,-]+$/.test(given)) throw new Error(`--${flag} must be two numbers, as x,y, or a target`);
+        const target = parseTarget(given);
+        const until = Date.now() + SWIPE_END_MS;
+        for (;;) {
+          const found = (await device.server.call('find', target).catch(() => null)) as Element | null;
+          if (found) return { x: found.frame.x + found.frame.w / 2, y: found.frame.y + found.frame.h / 2 };
+          if (Date.now() >= until) throw new Error(`--${flag}: ${given} is not on screen`);
+          await device.idle({ quietMs: 50, timeoutMs: 200 }).catch(() => undefined);
+        }
       };
       if (ctx.flags.from || ctx.flags.to) {
         if (!ctx.flags.from || !ctx.flags.to) throw new Error('--from and --to go together');
-        return { json: await device.swipe({ from: point('from'), to: point('to'), durationMs }) };
+        return { json: await device.swipe({ from: await point('from'), to: await point('to'), durationMs }) };
       }
       const direction = ctx.args[0] as 'up' | 'down' | 'left' | 'right';
       if (!['up', 'down', 'left', 'right'].includes(direction)) throw new Error('swipe needs a direction (up, down, left or right), or --from and --to');
@@ -409,7 +438,7 @@ export const driveCommands = [
   define({
     name: 'back',
     group: 'drive',
-    summary: 'Back, as a person goes back: an open drawer or menu closes first, else the current route pops',
+    summary: 'Back, as a person goes back: an open drawer, menu or sheet closes first, else the current route pops',
     needs: 'app',
     mcp: 'core',
     run: async (ctx) => {
@@ -576,7 +605,7 @@ export const driveCommands = [
         `in flight: ${result.inFlight}${result.held ? `, held: ${result.held}` : ''}`,
         ...list.map(
           (r) =>
-            `${String(r.status ?? '…').padStart(4)} ${String(r.ms ?? '').padStart(6)}ms ${r.method.padEnd(6)} ${r.url}${r.error ? `  (${r.error})` : ''}${r.mocked ? '  (mocked)' : ''}`,
+            `${String(r.status ?? '…').padStart(4)} ${String(r.ms ?? '').padStart(6)}ms ${r.method.padEnd(6)} ${r.url}${r.error ? `  (${r.error})` : ''}${r.mocked ? '  (mocked)' : r.patched ? '  (patched)' : ''}`,
         ),
       ];
       return { text: lines.join('\n'), json: { inFlight: result.inFlight, held: result.held ?? 0, requests: list } };
@@ -682,6 +711,12 @@ export const driveCommands = [
       if (caseId !== undefined) {
         const kept = keptCaseFailure(caseId, on);
         if (kept && kept !== 'passed') return { text: describeKept(kept, true, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
+        const before = kept ? failureBeforePass(caseId, on) : undefined;
+        if (before)
+          return {
+            text: `${caseId} passed when it last ran${on ? ` on ${on}` : ''}; the attempt before that failed:\n${describeKept(before, true, ctx.config.cases?.knownNoise)}`,
+            ...(before.lane ? { lane: before.lane } : {}),
+          };
         return {
           text: kept
             ? `${caseId} passed when it last ran${on ? ` on ${on}` : ''}: there is no failure of it to explain here; an earlier run's failure is read from its folder (run: <name or folder>)`

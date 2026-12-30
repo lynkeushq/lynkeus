@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import { fastsimRecord, headlessRecord } from '../cases/flakes.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { createRequire } from 'node:module';
@@ -27,7 +28,7 @@ import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } f
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
 import { DEVICE_TARGETS, declaredTargets, TARGETS } from '../cases/onTargets.js';
-import { bundlePlatform, casesIn, fastsimBundles, fastsimNeverStarted } from './cases.js';
+import { bundlePlatform, casesIn, devGates, fastsimBundles, fastsimFacts, fastsimNeverStarted } from './cases.js';
 import { installSkill } from './skill.js';
 import { headlessEntryOf } from './appEntry.js';
 import { describeShadow, detectApiEnv, nativeMockShadows, projectBuildEnv, setupMocks, transformIgnorePattern } from './appEnv.js';
@@ -438,7 +439,7 @@ export const headlessCommands = [
           const check = attachedCheck(hello, runtime.attachFix);
           if (check.ok) {
             attached = String(hello?.app?.name ?? hello?.platform);
-            check.what = check.what.replace(/\)$/, `, port ${port})`);
+            check.what = check.what.replace(/\)$/, `, port ${device.server.port ?? port})`);
           }
           const up = machine ? await machine : undefined;
           const devices = up ? [...up.simulators, ...up.android] : [];
@@ -516,6 +517,7 @@ export const headlessCommands = [
         ...devMenu.map((l) => `  ${l}`),
         ...(where.declared.length ? ['', 'Where a case must pass for this project (cases.targets):', ...where.declared.map(line)] : []),
         ...(nativeHttp ? [`○ ${nativeHttp}`] : []),
+        ...(installedFastsim().length ? fastsimFacts(os.availableParallelism(), devGates(ctx.root)).map((l) => `○ ${l}`) : []),
         `→ ${where.advice}`,
       ].join('\n');
       return { text, json: [...all, { what: where.advice, ok: true, group: 'advice' }] };
@@ -612,6 +614,9 @@ export const headlessCommands = [
             testFile,
             '--runInBand',
             '--watchAll=false',
+            // An app that throws as it loads fails the suite, and what it had started (a request, a timer) would keep
+            // jest alive: whoever waits for the app would wait for nothing. The host's own test never ends while it serves.
+            '--forceExit',
             ...jestDefaults(ctx.root),
             hostTestFlag(ctx.root),
             cache,

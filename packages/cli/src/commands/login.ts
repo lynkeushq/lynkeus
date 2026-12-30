@@ -342,6 +342,9 @@ export const login = async (o: LoginOptions): Promise<Credential> => {
   }
 };
 
+/** The saved sign-in itself is over: signing in again is the only way on. A renewal the network cut is not this. */
+export class SignInEnded extends Error {}
+
 const fresh = (credential: Credential) => credential.expiresAt - Date.now() > REFRESH_MARGIN_MS;
 
 /**
@@ -357,7 +360,7 @@ export const signedInToken = async (cloud: string, fetchImpl: Fetch = fetch): Pr
     const saved = savedLogin(cloud);
     if (!saved) return undefined;
     if (fresh(saved)) return saved.accessToken;
-    if (!saved.refreshToken) throw new Error('your sign-in expired: run lynkeus login again');
+    if (!saved.refreshToken) throw new SignInEnded('your sign-in expired: run lynkeus login again');
     const signal = AbortSignal.timeout(RENEW_TIMEOUT_MS);
     const meta = await metadata(serviceBase(cloud), fetchImpl, signal);
     let renewed: Awaited<ReturnType<typeof tokenRequest>>;
@@ -373,6 +376,7 @@ export const signedInToken = async (cloud: string, fetchImpl: Fetch = fetch): Pr
       // A process that does not take the lock (an older lynkeus) may have renewed meanwhile and made ours the used token.
       const now = savedLogin(cloud);
       if (error instanceof OAuthError && error.code === 'invalid_grant' && now && now.refreshToken !== saved.refreshToken && fresh(now)) return now.accessToken;
+      if (error instanceof OAuthError && error.code === 'invalid_grant') throw new SignInEnded(error.message);
       throw error;
     }
     saveLogin({ ...saved, ...renewed, refreshToken: renewed.refreshToken ?? saved.refreshToken });

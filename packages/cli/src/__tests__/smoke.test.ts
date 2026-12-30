@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { smoke } from '../commands/smoke.js';
+import { letWrite, smoke } from '../commands/smoke.js';
 import type { Device } from '../device/driver.js';
 
 test('a phone’s smoke picture is taken once the screen stops moving', async () => {
@@ -978,4 +978,18 @@ test('a view in front that a relaunch does not take away is the app’s own: it 
   const { results } = await smoke({ device, graph: graph as never, appRoot: outDir, outDir, routeParams: [] });
   assert.equal(launches, 1);
   assert.ok(results.every((r) => r.problems.some((p) => p.includes('#consent-accept'))));
+});
+
+test('letWrite lets writes through while it runs, and blocks them again even when it throws', async () => {
+  const calls: string[] = [];
+  const device = { command: async (_: string, p: { action: string; method?: string }) => void calls.push(p.method ?? p.action) } as unknown as Device;
+  const blocked = ['clear', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  assert.equal(await letWrite(device, async () => calls.push('sign in')), 2);
+  assert.deepEqual(calls, ['clear', 'sign in', ...blocked]);
+  calls.length = 0;
+  await assert.rejects(
+    letWrite(device, async () => Promise.reject(new Error('refused'))),
+    /refused/,
+  );
+  assert.deepEqual(calls, ['clear', ...blocked]);
 });

@@ -341,6 +341,28 @@ test('init proposes cases.targets and writes them only when told, keeping the re
   assert.equal(after.cases.dir, 'cases');
 });
 
+test('case init names the configured folder in what it says, the reference it writes and the fixtures command', async () => {
+  const root = tmp('lynkeus-case-init-dir-');
+  write(root, { 'package.json': '{}', 'lynkeus.config.json': JSON.stringify({ cases: { dir: 'qa/e2e' } }) });
+  const { text } = await execute(['case', 'init'], {
+    root,
+    config: loadConfig(root),
+    attached: true,
+    err: () => undefined,
+    graph: () => {
+      throw new Error('no graph');
+    },
+    device: async () => {
+      throw new Error('no app');
+    },
+  });
+  assert.match(text ?? '', /next: `lynkeus case run qa\/e2e\/example\.md --dry-run`/);
+  assert.match(fs.readFileSync(path.join(root, 'qa/e2e/README.md'), 'utf8'), /`lynkeus case run qa\/e2e\/example\.md` runs one/);
+  const { cases } = JSON.parse(fs.readFileSync(path.join(root, 'lynkeus.config.json'), 'utf8'));
+  assert.equal(cases.dir, 'qa/e2e');
+  assert.equal(cases.fixtures.command, 'node qa/e2e/fixtures.mjs');
+});
+
 test('the dev menu is found by expo-dev-client, and the app’s ids from app.json, app.config or the native projects', () => {
   const root = tmp('lynkeus-devmenu-');
   write(root, { 'package.json': JSON.stringify({ dependencies: { 'expo-dev-client': '~55.0.11' } }) });

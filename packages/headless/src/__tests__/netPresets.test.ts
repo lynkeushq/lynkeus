@@ -15,11 +15,17 @@ beforeAll(() => {
     { action: 'add', method: '*', path: '/v1/user', status: 401, sticky: true },
     { action: 'hold', method: 'GET', path: '/v1/feed' },
   ]);
+  process.env.LYNKEUS_NET_PATCHES = '[{"path":"/v1/me","patch":{"a":1}}]';
   installControls();
   delete process.env.LYNKEUS_NET_MOCKS;
+  delete process.env.LYNKEUS_NET_PATCHES;
 });
 
 describe('rules a host starts with', () => {
+  it('leaves the patches where the agent takes them as it starts', () => {
+    expect((globalThis as Record<string, unknown>).__lynkeusNetPatches).toBe('[{"path":"/v1/me","patch":{"a":1}}]');
+  });
+
   it('answer the first requests, are kept when the case starts, and are taken over by the same rule from the driver', async () => {
     expect(netControls.match('GET', 'https://api.test/v1/flags')?.body).toBe('{"on":true}');
     expect(netControls.match('GET', 'https://api.test/v1/flags')).toBeNull();

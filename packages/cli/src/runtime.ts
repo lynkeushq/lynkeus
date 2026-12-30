@@ -11,11 +11,13 @@ import path from 'node:path';
 import type { AgentServer } from 'lynkeus-client';
 
 import { UsageError } from './args.js';
-import { withoutModule } from './cases/flakes.js';
+import { withoutModule, isEditedNote, runTargetOf } from './cases/flakes.js';
+import { appFacts, ownVersionConstants, versionGateNote } from './cases/nativeValues.js';
 import { GRAPH_FORMAT, graphFile, lynkeusDir, saveGraph } from './config.js';
 import { readJson } from './files.js';
 import * as screens from './knowledge/screens.js';
 import type { ScreenGraph } from './knowledge/types.js';
+import { passedCommit, usualFailures } from './knowledge/eventChanges.js';
 import { describeWhy, explain } from './knowledge/why.js';
 import { foldWhy } from './knowledge/whyNoise.js';
 import { COMPACT, screenGist } from './cases/screenGist.js';
@@ -142,6 +144,8 @@ export type KeptFailure = {
   at: number;
   case: string;
   failed: string;
+  /** That its steps changed since it last passed, and which. */
+  edited?: string;
   /** How an answer names the lane (`FastSim iOS`), and its `--on` name (`fastsim:ios`). */
   lane?: string;
   target?: string;
@@ -162,6 +166,8 @@ let lastRun: KeptRun | undefined;
 // Each case's last outcome on each lane, across runs: on a server several agents share, the last run may be another
 // agent's, and `why` with a case names whose failure to explain. A pass drops the case's failure on that lane.
 const byCase = new Map<string, KeptFailure | 'passed'>();
+// The failure a case's last pass came after (its first attempt, or the run before), for `why` to show when asked by name.
+const failedBefore = new Map<string, KeptFailure>();
 const CASES_KEPT = 500;
 const caseKey = (id: string, target: string | undefined) => `${id}\n${target ?? ''}`;
 
@@ -191,10 +197,32 @@ export const noteCaseEnd = (
   lastRun.failed = lastRun.failed.filter((f) => f.case !== c.case || f.target !== c.target);
   if (failure) lastRun.failed.push({ ...failure, ...c });
   const key = caseKey(c.case, c.target);
+  const last = byCase.get(key);
+  if (failure) failedBefore.delete(key);
+  else if (last && last !== 'passed') failedBefore.set(key, last);
+  else failedBefore.delete(key);
   byCase.delete(key);
   byCase.set(key, failure ? { ...failure, ...c } : 'passed');
-  if (byCase.size > CASES_KEPT) byCase.delete(byCase.keys().next().value!);
+  if (byCase.size > CASES_KEPT) {
+    const oldest = byCase.keys().next().value!;
+    byCase.delete(oldest);
+    failedBefore.delete(oldest);
+  }
 };
+
+/** A case's failure on a lane came after its steps were edited: `why` says so first, as the edit is the likeliest cause. */
+export const noteEdited = (id: string, target: string | undefined, edited: string): void => {
+  const kept = byCase.get(caseKey(id, target));
+  for (const f of [...(kept && kept !== 'passed' ? [kept] : []), ...(lastRun?.failed.filter((l) => l.case === id && l.target === target) ?? [])])
+    f.edited = edited;
+};
+
+/** The failure right before a case's last pass on `on` (any lane without it): its first attempt when it passed on a retry. */
+export const failureBeforePass = (id: string, on?: string): KeptFailure | undefined =>
+  [...failedBefore.entries()]
+    .filter(([key]) => key.split('\n')[0] === id && (!on || key.split('\n')[1] === on))
+    .map(([, f]) => f)
+    .sort((a, b) => b.at - a.at)[0];
 
 /**
  * The last failure of one case, on `on` when given (else on whichever lane failed last), from any run on this server;
@@ -254,6 +282,7 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
   type Line = {
     id: string;
     result: string;
+    knownBug?: string;
     startedAt?: string;
     steps?: { step: string; status: string; error?: string }[];
     evidence?: { screen?: string; requests?: string[]; why?: string };
@@ -272,14 +301,21 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
         }
       }),
   );
-  const last = failed.reduce<(typeof failed)[number] | undefined>((a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a), undefined);
+  // A known bug failing as its mark says is no news: the failure asked about is the other one, on whichever target.
+  const news = failed.filter((f) => !f.c.knownBug);
+  const last = (news.length ? news : failed).reduce<(typeof failed)[number] | undefined>(
+    (a, f) => (!a || (f.c.startedAt ?? '') >= (a.c.startedAt ?? '') ? f : a),
+    undefined,
+  );
   if (!last) return `${id ? `${id} did not fail` : 'no case failed'} in ${dir}${on ? ` on ${on}` : ''}: there is no failure there to explain`;
   const { c, target } = last;
   const rel = path.relative(root, dir);
   // A folder outside the project (`/tmp/…`) reads better whole than as a climb of `../`.
   const where = !rel ? dir : rel.startsWith('..') ? dir : rel;
   const broke = c.steps?.find((s) => s.status === 'failed');
-  const why = c.evidence?.why ?? (c.diagnosis?.length ? c.diagnosis.map((d) => `  • ${d}`).join('\n') : undefined);
+  const edited = c.diagnosis?.find(isEditedNote);
+  const rest = c.diagnosis?.filter((d) => d !== edited);
+  const why = c.evidence?.why ?? (rest?.length ? rest.map((d) => `  • ${d}`).join('\n') : undefined);
   return {
     at: Date.parse(c.startedAt ?? '') || 0,
     case: c.id,
@@ -287,6 +323,7 @@ export const runFailure = (root: string, run: string, id?: string, on?: string):
     ...(target ? { target: target.replace('-', ':'), lane: `${SLUG_LANES[target] ?? target} in ${where}` } : { lane: where }),
     ...(broke?.error ? { error: broke.error } : {}),
     ...(c.evidence?.screen ? { screen: c.evidence.screen } : {}),
+    ...(edited ? { edited } : {}),
     ...(why ? { why } : {}),
     ...(c.evidence?.requests?.length ? { requests: c.evidence.requests } : {}),
   };
@@ -309,6 +346,7 @@ export const describeKept = (kept: KeptFailure, asked?: boolean, noise?: readonl
     ...shownCause.map((l) => `    ${l}`),
     ...(cause.length > shownCause.length ? [`    … ${cause.length - shownCause.length} more lines`] : []),
     ...screen,
+    ...(kept.edited ? [`  • ${kept.edited}`] : []),
     why,
     ...(kept.hostHints?.length ? ['  the host answered nothing for (its log):', ...kept.hostHints.map((h) => `    ${h}`)] : []),
     ...(kept.nativeRequests?.length
@@ -372,9 +410,18 @@ const printedSince = async (device: Awaited<ReturnType<Base['device']>>, started
 
 /**
  * The screen, requests and trace after a failure, read as rules; empty when there is nothing to read. Only what
- * happened from `startedAt` on (from trace sequence `since` on, where given) counts.
+ * happened from `startedAt` on (from trace sequence `since` on, where given) counts. `skipped`: the targets the case's
+ * optional steps looked for and did not find. `caseId`: the case, whose last pass says since when the source may have changed.
  */
-export const whyFor = async (base: Base, expected?: Expected, startedAt?: number, since?: number, inCase?: boolean): Promise<string> => {
+export const whyFor = async (
+  base: Base,
+  expected?: Expected,
+  startedAt?: number,
+  since?: number,
+  inCase?: boolean,
+  skipped?: string[],
+  caseId?: string,
+): Promise<string> => {
   try {
     const device = await base.device();
     // Each read would wait out its whole timeout.
@@ -382,7 +429,9 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
     if (away) return `  • ${away}: nothing on its screen can be read`;
     const [screen, requests, trace] = await Promise.all([device.screen(), device.requests(), device.trace(since)]);
     const branch = diffBase();
-    const sourceDiff = expected?.text ? changesSinceBase(base.root, branch) : undefined;
+    // Locally a change is often committed on a branch whose base nobody named: the commit the case last passed on is one.
+    const passedOn = !branch && caseId ? passedCommit(base.root, runTargetOf(device.server.hello ?? undefined), caseId) : undefined;
+    const sourceDiff = expected?.text ? changesSinceBase(base.root, branch ?? passedOn) : undefined;
     const lastSeen = expected?.text && screen.route ? screens.lastRead(lynkeusDir(base.root), screen.route) : undefined;
     const textInSource = expected?.text && !expected.contains ? sourceHolds(base.root, expected.text) : undefined;
     const during = duringCommand(requests.requests, startedAt);
@@ -394,8 +443,13 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
           () => [],
         )
       : [];
+    // The name a run keeps its passes under (`fastsim-ios`), not the one `--on` takes.
+    const target = runTargetOf(device.server.hello ?? undefined);
+    const usual = target ? usualFailures(base.root, target) : undefined;
     const events = since === undefined ? fromStart(trace.events, startedAt, (e) => e.t) : trace.events;
-    return describeWhy(
+    // A refusal at the app's start explains every command after it, so all its requests count. A case's run says it itself.
+    const gate = inCase ? undefined : versionGate(base, device.server.hello, requests.requests);
+    const read = describeWhy(
       explain({
         screen,
         requests: during.slice(-40),
@@ -406,18 +460,34 @@ export const whyFor = async (base: Base, expected?: Expected, startedAt?: number
         target: expected,
         fetchedBefore: during.length < requests.requests.length,
         ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
-        ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : {}) } : {}),
+        ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : passedOn ? { sincePass: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(inCase ? { inCase } : {}),
+        ...(usual?.size ? { usual } : {}),
+        ...(skipped?.length ? { skipped } : {}),
         ...(textInSource === undefined ? {} : { textInSource }),
         ...(logs.length ? { logs: logs.slice(-40) } : {}),
         ...(sdkEvents.length ? { sdkEvents: sdkEvents.slice(-40) } : {}),
         ...(nativeHttpClients(base.root).length ? { nativeHttp: nativeHttpNote(nativeHttpClients(base.root)) } : {}),
       }),
     );
+    // Told the refusal, "nothing explains it" is no longer so.
+    return [gate && `  • ${gate}`, gate && !read.includes('•') ? undefined : read].filter(Boolean).join('\n');
   } catch {
     return '';
   }
+};
+
+/** The app refused as too old by its backend, on a host that guessed the version it sent; undefined when neither. */
+const versionGate = (base: Base, hello: (HelloLane & { app?: { runtime?: string } }) | null | undefined, requests: Parameters<typeof versionGateNote>[0]) => {
+  const host = hello?.app?.runtime === 'headless' ? 'headless' : hello?.native && hello.commands?.includes('clock') ? 'fastsim' : undefined;
+  if (!host || !requests.some((r) => r.status === 417 || r.status === 426)) return undefined;
+  return versionGateNote(requests, {
+    own: ownVersionConstants(base.root),
+    dependencies: appFacts(base.root, base.config.app).dependencies,
+    nativeMocks: base.config.cases?.nativeMocks,
+    host,
+  });
 };
 
 /**

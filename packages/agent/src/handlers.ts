@@ -2,7 +2,7 @@ import { Linking } from 'react-native';
 
 import { openNotification } from './notifications';
 
-import { type Backend, centre } from './backend';
+import { type Backend, type Snapshot, centre } from './backend';
 import type { NavigationAdapter } from './navigation';
 import { lastSheet, openedSince, sheetSince } from './opened';
 import type { CoreMethods, Element, PressOptions, Scope, Screen, Target } from './protocol';
@@ -13,6 +13,9 @@ import { host } from './registry';
 import { forgetRequests, recentRequests, requestsHeld, requestsInFlight } from './requests';
 import { lastSeq, traceSince } from './trace';
 
+/** How many touches a scroll may take from a control before the press is left as it is, and how long an animated scroll lasts. */
+const TAKEN_PRESSES = 3;
+const SCROLL_OVER_MS = 400;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 // 30 looks 40 ms apart: 1.2 s on a real clock, inside settle's 3 s deadline.
 const MIN_SETTLE_LOOKS = 30;
@@ -109,6 +112,62 @@ const pickWithin = (elements: Element[], { within, ...target }: Target & { withi
 };
 
 /**
+ * What closes the open sheet or modal when a person taps beside it: a large control of that layer, drawn before the
+ * layer's content and with nothing of its own inside (one that wraps the content does something else). A sheet may
+ * also leave it only the strip above its card: across the window from its top, wordless, with everything else below.
+ */
+const backdropOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>, window: { w: number; h: number }): Element | undefined => {
+  if (!presenting) return undefined;
+  const shown = elements.filter((e) => !e.hidden && insideOf(elements, e, presenting.i));
+  const above = (e: Element) =>
+    !e.text &&
+    e.frame.y <= 1 &&
+    e.frame.w >= window.w * 0.95 &&
+    e.frame.h >= STRIP_HEIGHT &&
+    shown.every((other) => other === e || other.frame.y >= e.frame.y + e.frame.h - STRIP_OVERLAP);
+  return shown.find(
+    (e) =>
+      e.kind === 'button' &&
+      e.enabled &&
+      !e.covered &&
+      (e.frame.w * e.frame.h >= window.w * window.h * BACKDROP_SHARE || above(e)) &&
+      shown.some((other) => other.i > e.i) &&
+      !shown.some((other) => insideOf(elements, other, e.i)),
+  );
+};
+
+/**
+ * The handle a sheet that covers the whole window is dragged down by: nothing beside it is left to tap. Everything else
+ * of the sheet is below it.
+ */
+const handleOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>, window: { w: number; h: number }): Element | undefined => {
+  if (!presenting) return undefined;
+  const shown = elements.filter((e) => !e.hidden && e.i !== presenting.i && insideOf(elements, e, presenting.i));
+  return shown.find(
+    (e) =>
+      e.kind === 'view' &&
+      !e.text &&
+      !e.covered &&
+      e.frame.h > 0 &&
+      e.frame.h <= HANDLE.h &&
+      e.frame.w <= HANDLE.w &&
+      e.frame.w > e.frame.h &&
+      Math.abs(centre(e).x - window.w / 2) <= HANDLE.offCentre &&
+      shown.length > 1 &&
+      shown.every((other) => other === e || other.frame.y >= e.frame.y),
+  );
+};
+
+/** Where everything of the open sheet or modal is, to tell whether it is still moving. */
+const framesOf = ({ elements, presenting }: Pick<Snapshot, 'elements' | 'presenting'>): string =>
+  presenting
+    ? elements
+        .filter((e) => !e.hidden && insideOf(elements, e, presenting.i))
+        .map((e) => [e.frame.x, e.frame.y, e.frame.w, e.frame.h].map(Math.round).join())
+        .join(' ')
+    : '';
+
+/**
  * Best match for a target. Reachable elements win; a covered one is returned
  * only when nothing reachable matches: an input under the pressable box that
  * focuses it is still on screen, and a tap at its centre reaches the box, as a
@@ -145,8 +204,10 @@ const describeTarget = (target: Target): string => JSON.stringify(target);
  * A wait for what can be touched is a wait to act on it: an inert one (under a view that takes no touches, on a pager
  * page that has not landed) is not there yet, as a press or a swipe would refuse it. That is anything but a text or an
  * image, which are read: a slider drawn by a gesture handler is a plain view, and a swipe on it is refused all the same.
+ * An input is typed into, and `type` fills an inert one without a touch: a one-time-code field kept under its digit
+ * boxes with `pointerEvents="none"` is inert by design, and is there as `app.see` finds it.
  */
-const actsOn = (element: Element): boolean => element.kind !== 'text' && element.kind !== 'image';
+const actsOn = (element: Element): boolean => element.kind !== 'text' && element.kind !== 'image' && element.kind !== 'input';
 
 /**
  * A target that was there while a press waited for it to hold still, and then was not: the list it is in kept
@@ -156,6 +217,15 @@ const actsOn = (element: Element): boolean => element.kind !== 'text' && element
 class LeftScreen extends Error {}
 
 const FOCUS_LOOKS = 12;
+// A sheet slides out after the press on its backdrop: how many looks it gets to be gone.
+const CLOSING_LOOKS = 40;
+// A sheet's drag handle: a small wordless bar in the middle, at the top of the sheet.
+const HANDLE = { w: 120, h: 16, offCentre: 8 };
+// How much of the window a control behind a sheet's content takes to be its backdrop.
+const BACKDROP_SHARE = 0.4;
+// The strip a tall sheet leaves above its card: tall enough to be touched, and the card's rounded top may lap over it.
+const STRIP_HEIGHT = 24;
+const STRIP_OVERLAP = 32;
 
 type Point = { x: number; y: number; element?: Element };
 
@@ -387,6 +457,19 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     return inside ? undefined : { from: point.element.frame, to: frame };
   };
 
+  // Sends the touch, and says whether a scroll took it from the control before the finger lifted.
+  const touchTaken = async (element: Element, holdMs: number): Promise<boolean> => {
+    const followed = backend.followPress?.(element);
+    try {
+      await backend.press(element, holdMs);
+      // A device's touch up reaches JavaScript a moment after the tap answered.
+      for (let looks = 0; looks < 3 && followed?.outcome() === 'down'; looks++) await sleep(stillLookMs);
+      return followed?.outcome() === 'taken';
+    } finally {
+      followed?.stop();
+    }
+  };
+
   const pressNative = async (target: Target, holdMs: number) => {
     const commitsBefore = backend.commitCount();
     let point = await coasted(target, await laidOut(target, await settled(target), commitsBefore));
@@ -401,8 +484,17 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     if (point.element) underSystemView(target, point.element);
     const pressedAt = Date.now();
     const commit = backend.commitCount();
-    if (point.element) await backend.press(point.element, holdMs);
-    else await backend.pressPoint(point.x, point.y, holdMs);
+    let taken = 0;
+    if (point.element) {
+      // The app never heard a touch a scroll took: sent again once that scroll is over, as a person taps again.
+      let element: Element | undefined = point.element;
+      while (element && (await touchTaken(element, holdMs)) && ++taken < TAKEN_PRESSES) {
+        await sleep(SCROLL_OVER_MS);
+        const again = await settled(target);
+        element = again.element;
+        if (element) point = again;
+      }
+    } else await backend.pressPoint(point.x, point.y, holdMs);
     const opened = openedSince(pressedAt);
     const sheet = sheetSince(pressedAt);
     const moved = movedUnder(target, point);
@@ -414,6 +506,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       ...(opened ? { opened } : {}),
       ...(sheet ? { sheet } : {}),
       ...(moved ? { moved } : {}),
+      ...(taken ? { taken } : {}),
     };
   };
 
@@ -482,6 +575,22 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
     return true;
   };
 
+  // A field no touch reaches (`pointerEvents: none`) inside a control that focuses it when pressed, as many code inputs
+  // are: a person touches the control where the field is.
+  const pressedThrough = async (field: Element): Promise<boolean> => {
+    const all = elements();
+    if (!backend.native || !all.some((e) => e.kind === 'button' && e.enabled && !e.hidden && insideOf(all, field, e.i))) return false;
+    await pressNative(centre(field), 50);
+    const same = (e: Element) => e.kind === 'input' && !!e.focused && (field.testId ? e.testId === field.testId : e.i === field.i);
+    for (let looks = 0; looks < FOCUS_LOOKS; looks++) {
+      if (elements().some(same)) return true;
+      await sleep(stillLookMs);
+    }
+    return false;
+  };
+
+  const nameOf = (e: Element) => (e.testId ? `#${e.testId}` : JSON.stringify(e.placeholder ?? e.accessibilityLabel ?? 'a field with no testID'));
+
   const shownText = () =>
     elements()
       .map((e) => `${e.text ?? ''}\u0000${e.value ?? ''}`)
@@ -494,6 +603,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       const found = find(params.target);
       if (found?.kind === 'input' && found.hidden === 'inert') {
         element = found;
+        if (!found.focused) tapped = await pressedThrough(found);
       } else {
         tapped = true;
         // A tap where the keyboard covers the field would press a key into the field focused now.
@@ -546,8 +656,17 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // A controlled input formats on every change, and keys faster than a commit race the formatter. A host commits
       // each key before it answers (the headless host types inside act()); a turn of the event loop lets a formatter
       // that defers to a timer run, as a frame would.
+      // With no field named, a screen still arriving takes the focus from the one before it halfway through the text.
+      const holder = params.target ? undefined : elements().find((e) => e.focused);
+      let typed = 0;
       for (const char of params.text) {
+        const now = holder && elements().find((e) => e.focused);
+        if (holder && now && (now.testId !== holder.testId || (now.tag !== undefined && holder.tag !== undefined && now.tag !== holder.tag)))
+          throw new Error(
+            `the focus moved from ${nameOf(holder)} to ${nameOf(now)} while typing: ${JSON.stringify(params.text.slice(0, typed))} went to the first and the rest was not typed. The screen was still changing: name the field, app.type: { target: ${JSON.stringify(now.testId ? `#${now.testId}` : 'the field')}, text: "…" }`,
+          );
         await backend.typeText(char, element);
+        typed += char.length;
         await sleep(backend.native ? 25 : 0);
       }
     }
@@ -581,10 +700,13 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // Keep the finger inside the target. Moving the start to force the requested distance used to put it on the
       // outer pager for small cards; clip the end at the window instead and use the edge that maximizes the drag.
       const inset = 8;
+      // A sheet's handle is thinner than twice the inset: the finger starts at its middle.
+      const insideX = Math.min(inset, element.frame.w / 2);
+      const insideY = Math.min(inset, element.frame.h / 2);
       const middle = centre(element);
       const from = {
-        x: dx < 0 ? element.frame.x + element.frame.w - inset : dx > 0 ? element.frame.x + inset : middle.x,
-        y: dy < 0 ? element.frame.y + element.frame.h - inset : dy > 0 ? element.frame.y + inset : middle.y,
+        x: dx < 0 ? element.frame.x + element.frame.w - insideX : dx > 0 ? element.frame.x + insideX : middle.x,
+        y: dy < 0 ? element.frame.y + element.frame.h - insideY : dy > 0 ? element.frame.y + insideY : middle.y,
       };
       from.x = Math.max(inset, Math.min(width - inset, from.x));
       from.y = Math.max(inset, Math.min(height - inset, from.y));
@@ -711,7 +833,7 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
       // not landed) reads as enabled but inert, and a swipe or press on it would be refused.
       const stateOk = (element: Element | undefined) =>
         element !== undefined &&
-        (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.hidden !== 'inert'))) &&
+        (params.enabled === undefined || (element.enabled === params.enabled && (!params.enabled || element.kind === 'input' || element.hidden !== 'inert'))) &&
         (params.gone || params.enabled === false || !actsOn(element) || element.hidden !== 'inert');
       // A scroll wait is for a press: the target must be in the window and not under a bar or a sheet.
       const present = params.target ? stateOk(found) && !(params.scroll && (!inWindow(found!) || found!.covered)) : true;
@@ -865,6 +987,31 @@ export const createHandlers = (navigation: NavigationAdapter, backend: Backend):
         await sleep(50);
         if (!elements().some((e) => e.enabled && e.hidden !== 'a11y' && CLOSES.test((e.accessibilityLabel ?? e.text ?? '').trim())))
           return { route: navigation.currentRoute()?.name, closed: (closer.accessibilityLabel ?? closer.text)! };
+      }
+      // An open sheet or modal closes before the screen under it goes anywhere, as it does for a person.
+      // One still on its way in ignores the tap that would close it, and the screen under it went back instead.
+      let shot = backend.snapshot();
+      for (let looks = 0, seen = ''; shot.presenting && looks < CLOSING_LOOKS; looks++) {
+        const placed = framesOf(shot);
+        if (placed === seen) break;
+        seen = placed;
+        await sleep(stillLookMs);
+        shot = backend.snapshot();
+      }
+      const window = backend.window();
+      const backdrop = backdropOf(shot, window);
+      const handle = backdrop ? undefined : handleOf(shot, window);
+      if (backdrop) await backend.press(backdrop, 50);
+      else if (handle) {
+        const from = centre(handle);
+        swipedAt = Date.now();
+        await backend.swipe(from, { x: from.x, y: window.h * 0.95 }, 300);
+      }
+      if (backdrop || handle) {
+        for (let looks = 0; looks < CLOSING_LOOKS; looks++) {
+          await sleep(stillLookMs);
+          if (!backend.snapshot().presenting) return { route: navigation.currentRoute()?.name, closed: shot.presenting?.modal ? 'modal' : 'sheet' };
+        }
       }
       if (!navigation.canGoBack()) throw new Error('Nothing to go back to');
       navigation.goBack();

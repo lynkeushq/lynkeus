@@ -9,4 +9,4 @@ Then:
 - delete commented touches (scrolls, controls with no testID or text) or replace them with `app.swipe`;
 - keep only the checks the case is about.
 
-Headless and Lynkeus FastSim trace no touches: drive with `press`, `type` and draft with `case_here`. A Simulator build must mount `auto()` (`init` does).
+Headless and a FastSim kit without `touch-trace` record no touches: drive with `press`, `type` and draft with `case_here`. A Simulator build must mount `auto()` (`init` does).

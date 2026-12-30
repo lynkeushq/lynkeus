@@ -76,7 +76,8 @@ export type Session = { ctx: Base; stop: () => Promise<void> };
 // Once per process: a suite reattaches for every case.
 let mismatchTold = false;
 let switchTold = false;
-let lastApp: string | undefined;
+// The last app of each port: a run's hosts each have a port of their own, and an app there is not another one's switch.
+const lastApps = new Map<number, string>();
 
 // `ownHost`: the port belongs to a host this run started for a case; whatever dials in is the device. `accepts`: the
 // apps this context drives, sharing the port with others of this process that drive the rest. `ended`: why the port's
@@ -128,8 +129,8 @@ const contextFor = (
     server.on('hello', (hello: HelloEvent) => {
       const identity = helloIdentity(hello);
       // A context that drives one platform's app shares the port by design: another app there is not a switch.
-      const switched = switchTold || accepts ? undefined : appSwitched(lastApp, identity, server.port);
-      if (!accepts) lastApp = identity;
+      const switched = switchTold || accepts ? undefined : appSwitched(lastApps.get(server.port), identity, server.port);
+      if (!accepts) lastApps.set(server.port, identity);
       if (switched) {
         switchTold = true;
         err(switched);

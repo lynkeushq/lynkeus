@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runTargetOf } from '../cases/flakes.js';
 import { test } from 'node:test';
 
 import type { AgentServer } from 'lynkeus-client';
@@ -11,7 +12,17 @@ import { caseCommands } from '../commands/cases.js';
 import { commentOf } from '../commands/ciComment.js';
 import { driveCommands } from '../commands/drive.js';
 import { Device } from '../device/driver.js';
-import { changesFrom, compareWithLastPass, describeEventChanges, describeFlapping, keysOf, offlineHosts, steady } from '../knowledge/eventChanges.js';
+import {
+  changesFrom,
+  compareWithLastPass,
+  describeEventChanges,
+  describeFlapping,
+  keysOf,
+  offlineHosts,
+  steady,
+  passedCommit,
+  usualFailures,
+} from '../knowledge/eventChanges.js';
 import { type Base, register } from '../registry.js';
 import { execute } from '../runtime.js';
 import { FakeApp, VirtualClock } from './goldens/fakeApp.js';
@@ -124,6 +135,49 @@ test('an event that is new and then gone again is said once, then it flaps and i
   assert.deepEqual(run(other, chat), []);
   assert.deepEqual(
     run(chat).map((c) => c.lost),
+    [['mp: Home']],
+  );
+});
+
+test('an event that is new, stays a few passes and goes again comes and goes; long after, its loss is said', () => {
+  const chat: [string, string] = ['chat', 'updateUser'];
+  const other: [string, string] = ['mp', 'Home'];
+  const passes = (steady: number) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-few-'));
+    const run = (...events: [string, string][]) =>
+      compareWithLastPass(root, 'ios', [{ ...line(events), id: 'home', result: 'passed' } as RunCase], { at: '2026-12-26T10:00:00Z' });
+    run(other);
+    assert.equal(run(other, chat).length, 1);
+    for (let i = 0; i < steady; i++) assert.deepEqual(run(other, chat), []);
+    return run(other).map((c) => c.lost);
+  };
+  assert.deepEqual(passes(2), []);
+  assert.deepEqual(passes(8), [['chat: updateUser']]);
+});
+
+test('an event that comes and goes in three cases is no change the first time it does in a fourth', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-events-cases-'));
+  const ids = ['a', 'b', 'c'];
+  const flapped = new Map<string, number>();
+  const run = (cases: string[], ...events: [string, string][]) =>
+    compareWithLastPass(
+      root,
+      'ios',
+      cases.map((id) => ({ ...line(events), id, result: 'passed' }) as RunCase),
+      { at: '2026-12-26T10:00:00Z' },
+      {},
+      flapped,
+    );
+  const chat: [string, string] = ['chat', 'updateUser'];
+  const other: [string, string] = ['mp', 'Home'];
+  run([...ids, 'd'], other, chat);
+  assert.equal(run(ids, other).length, 3);
+  assert.deepEqual(run(ids, other, chat), []);
+  flapped.clear();
+  assert.deepEqual(run(['d'], other), []);
+  assert.equal(flapped.get('chat: updateUser'), 1);
+  assert.deepEqual(
+    run(['d'], chat).map((c) => c.lost),
     [['mp: Home']],
   );
 });
@@ -249,4 +303,36 @@ test('case run says what a passing case stopped sending, in its answer, run.json
     commentOf({ lanes: [{ dir: path.join(root, 'two') }], picked: 'x' }),
     /\*\*Also changed while passing\*\*\n\n- code no longer sends app: code_sent/,
   );
+});
+
+test('a request that fails in at least half of the passing cases is a usual failure, once there are enough of them', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-usual-'));
+  // What a run records and what `why` asks for come from the same hello.
+  const target = runTargetOf({ platform: 'ios', native: true, commands: ['clock'] })!;
+  const passed = (id: string, statuses: number[]) =>
+    ({
+      id,
+      result: 'passed',
+      steps: [{ step: 'x', status: 'passed', ms: 1, requests: statuses.map((status) => ({ method: 'GET', url: `http://localhost:3000/api/check`, status })) }],
+    }) as unknown as RunCase;
+  const keep = (cases: RunCase[]) => compareWithLastPass(root, target, cases, { at: '2026-12-29T00:00:00Z' });
+  keep(['a', 'b', 'c', 'd'].map((id) => passed(id, [409])));
+  assert.equal(usualFailures(root, target).size, 0);
+  keep([passed('e', [409, 500]), passed('f', [])]);
+  assert.deepEqual([...usualFailures(root, target)], ['GET /api/check failed: 409']);
+  assert.equal(usualFailures(root, 'fastsim-android').size, 0);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('the commit a case last passed on is kept per target, and only a sha counts', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-passed-'));
+  const passed = { id: 'pay', result: 'passed', steps: [] } as unknown as RunCase;
+  assert.equal(passedCommit(root, 'fastsim-ios', 'pay'), undefined);
+  compareWithLastPass(root, 'fastsim-ios', [passed], { at: '2026-12-29T00:00:00Z', commit: 'f2ab98044' });
+  assert.equal(passedCommit(root, 'fastsim-ios', 'pay'), 'f2ab98044');
+  assert.equal(passedCommit(root, 'fastsim-android', 'pay'), undefined);
+  assert.equal(passedCommit(root, undefined, 'pay'), undefined);
+  compareWithLastPass(root, 'fastsim-ios', [passed], { at: '2026-12-29T00:00:00Z', commit: '--output=x' });
+  assert.equal(passedCommit(root, 'fastsim-ios', 'pay'), undefined);
+  fs.rmSync(root, { recursive: true });
 });

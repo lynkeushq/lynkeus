@@ -4,7 +4,6 @@
  * keys, and the cases that check them are the ones that name their text. This narrows such a change to those, and
  * keeps the whole import reach whenever it cannot tell.
  */
-import { stringsOf } from './identifiers.js';
 import type { ScreenGraph, SourcePath } from './types.js';
 
 /** One string of a table: the table it sits in (its variable, or `default`), its key path and its text. */
@@ -84,12 +83,12 @@ const importersOf = (graph: Pick<ScreenGraph, 'files'>, file: SourcePath): Set<S
 export type StringNarrowing = {
   /** The changed files to trace through imports instead: each narrowed table replaced by the files that name its changed keys. */
   files: SourcePath[];
-  /** The old and new text of every changed string, for the cases that check one. */
   /**
-   * The old and new text of every changed string, for the cases that check one. `caseTwins` are other keys' texts that
-   * differ from it only in letter case: a case naming one of them exactly names that key, not this one.
+   * The old and new text of every changed string, for the cases that check one. `otherTexts` are other keys' texts that
+   * differ from it only in letter case, or hold it ("Payment sent. We'll update your loan" holds "Payment sent"): a case
+   * naming one of them exactly names that key, not this one.
    */
-  texts: { text: string; file: SourcePath; alsoShownBy?: string[]; caseTwins?: string[] }[];
+  texts: { text: string; file: SourcePath; alsoShownBy?: string[]; otherTexts?: string[] }[];
   /** The files reached only because they show a changed string: their screens' cases count only if they name it. */
   showing: SourcePath[];
   /** testIDs on the elements that show a changed key, for the cases that find them by id. */
@@ -188,9 +187,15 @@ export const icuVariants = (message: string): string[] => {
 /** The testIDs written in the elements that name a changed key: from the `<` before the name to the next one. */
 const idsBeside = (source: string, changes: StringChange[]): string[] => {
   const out = new Set<string>();
+  const prefixes = boundPrefixes(source);
   for (const { key } of changes) {
-    const name = new RegExp(`['"\`.]${key.map(escapeRegex).join('[.:/]')}(?![\\w$])`, 'g');
-    for (const hit of source.matchAll(name)) {
+    const parts = key.map(escapeRegex);
+    // Under a namespace the file binds, the rest of the key is named alone: `t('withdraw')`, as `namesKey` reads it.
+    const bound = prefixes
+      .filter((prefix) => prefix.length < key.length && prefix.every((p, i) => p === key[i]))
+      .map((prefix) => `(['"\`])${parts.slice(prefix.length).join('[.:/]')}\\1`);
+    const names = [`['"\`.]${parts.join('[.:/]')}(?![\\w$])`, ...bound];
+    for (const hit of names.flatMap((name) => [...source.matchAll(new RegExp(name, 'g'))])) {
       const start = source.lastIndexOf('<', hit.index);
       const next = source.indexOf('<', hit.index);
       const element = source.slice(Math.max(start, 0), next < 0 ? source.length : next);
@@ -267,24 +272,30 @@ export const narrowStringTables = async (
       });
       return found.length ? found : undefined;
     };
-    // Another key's text that differs only in letter case ("Account Summary" beside "Account summary"), named in the app.
-    const caseTwins = (text: string): string[] | undefined => {
-      const twins = [
+    // Another key's text a step may be mistaken over (`otherTexts` above), named in the app.
+    const otherTexts = (text: string): string[] | undefined => {
+      const others = [
         ...new Set(
           after
-            .filter((e) => e.value !== text && normalize(e.value) === normalize(text) && !changedKeys.has(shown(e.key)) && naming_(e.key).length > 0)
+            .filter(
+              (e) =>
+                e.value !== text &&
+                (normalize(e.value) === normalize(text) || holdsInOrder(squash(e.value), [{ text: squash(text), afterNumber: false }])) &&
+                !changedKeys.has(shown(e.key)) &&
+                naming_(e.key).length > 0,
+            )
             .map((e) => e.value),
         ),
       ];
-      return twins.length ? twins : undefined;
+      return others.length ? others : undefined;
     };
     const pushTexts = () => {
       for (const c of changes)
         for (const t of [c.before, c.after]) {
           if (!t?.trim()) continue;
           const also = alsoShown(t);
-          const twins = caseTwins(t);
-          texts.push({ text: t, file, ...(also ? { alsoShownBy: also } : {}), ...(twins ? { caseTwins: twins } : {}) });
+          const others = otherTexts(t);
+          texts.push({ text: t, file, ...(also ? { alsoShownBy: also } : {}), ...(others ? { otherTexts: others } : {}) });
         }
     };
     let unnamed: StringChange | undefined;
@@ -327,7 +338,11 @@ export const narrowStringTables = async (
   return { files: [...files], texts, showing: [...showing], ids, changes: strings, notes };
 };
 
-const normalize = (t: string) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const squash = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim();
+const normalize = (t: string) => squash(t).toLowerCase();
+const PLACEHOLDER = /\{\{[^}]*\}\}|%\{[^}]*\}|\{[\w.]+\}|%[sd@]/;
+// A placeholder a number fills, by its format (`{{x, currency}}`, `%d`) or its name.
+const NUMBER_PLACEHOLDER = /,\s*(?:currency|number|percent)|%d|amount|price|total|count|balance|percent|quantity/i;
 
 const stringsIn = (value: unknown): string[] =>
   typeof value === 'string'
@@ -339,20 +354,93 @@ const stringsIn = (value: unknown): string[] =>
         : [];
 
 /**
- * Whether a string a step names is that text or part of it: `app.see: Community` checks "Community", and so may a
- * step naming "community" when the text is "Meet the community". Placeholders (`{{name}}`, `%{n}`) split a text into the parts a screen shows as written.
+ * Whether a string a step names checks the text: `app.see: Community` checks "Community", and a step's string that
+ * holds the text checks it where the screen shows it inside a longer one ("Welcome back, Ana" holds "Welcome back,
+ * {{name}}"). Part of a text ("community" in "Meet the community") checks it only where the step asks for part of
+ * one (`contains: true`), as the runner compares whole texts otherwise. Placeholders (`{{name}}`, `%{n}`) split a text
+ * into the parts a screen shows as written.
  */
-export const mentionsText = (stepString: string, text: string): boolean => icuVariants(text).some((variant) => mentionsPlain(stepString, variant));
+export const mentionsText = (stepString: string, text: string, partial = false): boolean =>
+  icuVariants(text).some((variant) => mentionsPlain(stepString, variant, partial));
 
-const mentionsPlain = (stepString: string, text: string): boolean => {
+const mentionsPlain = (stepString: string, text: string, partial: boolean): boolean => {
   const s = normalize(stepString.replace(/^["']|["']$/g, ''));
   if (s.length < 2) return false;
   const parts = normalize(text)
-    .split(/\{\{[^}]*\}\}|%\{[^}]*\}|\{[\w.]+\}|%[sd@]/)
+    .split(PLACEHOLDER)
     .map((p) => p.trim())
     .filter((p) => p.length >= 2);
-  return parts.some((p) => p === s || (s.length >= 4 && p.includes(s)) || (p.length >= 4 && s.includes(p)));
+  // Inside a longer string a screen shows the text as written, all of it: "You first need to add funds" shows no "Add
+  // funds", nor does "Rewards rules" show "Rewards {{apy}}% annual".
+  const written = squash(text);
+  const between = written.match(new RegExp(PLACEHOLDER, 'g')) ?? [];
+  const asWritten: { text: string; afterNumber: boolean }[] = [];
+  let afterNumber = false;
+  written.split(PLACEHOLDER).forEach((p, i) => {
+    if (i > 0 && NUMBER_PLACEHOLDER.test(between[i - 1]!)) afterNumber = true;
+    if (p.trim().length < 2) return;
+    asWritten.push({ text: p.trim(), afterNumber });
+    afterNumber = false;
+  });
+  return (
+    parts.some((p) => p === s || (partial && s.length >= 4 && p.includes(s))) ||
+    (asWritten.some((p) => p.text.length >= 4) && holdsInOrder(squash(stepString), asWritten))
+  );
 };
+
+/**
+ * Whether each of `texts` stands in `string` as whole words, one after the other: "Free" is in "Free of charge", not in
+ * "Freeze card". Where a number goes between two of them, a number (or a step's own `{{…}}`) has to be there: "Send only
+ * coins via" is no "Send {{amount, currency}} via".
+ */
+const holdsInOrder = (string: string, texts: { text: string; afterNumber: boolean }[]): boolean => {
+  const letter = /[\p{L}\p{N}]/u;
+  let from = 0;
+  for (const { text, afterNumber } of texts) {
+    let at = string.indexOf(text, from);
+    const inside = (i: number) => {
+      const [before, after] = [string[i - 1] ?? '', string[i + text.length] ?? ''];
+      return (letter.test(before) && letter.test(text[0]!)) || (letter.test(after) && letter.test(text.at(-1)!));
+    };
+    while (at >= 0 && inside(at)) at = string.indexOf(text, at + 1);
+    if (at < 0 || (afterNumber && from > 0 && !/\d|\{\{/.test(string.slice(from, at)))) return false;
+    from = at + text.length;
+  }
+  return true;
+};
+
+// The steps whose strings are texts they look for on screen. Other `app.*` steps carry data the app is handed (a push's
+// `title`, a mock's body, what `app.type` types, an event's payload): "Reward" as a push title checks no "Rewards earned".
+const LOOKS_FOR_TEXT = new Set(['app.see', 'app.wait', 'app.press', 'app.swipe']);
+// What a step that looks for a text also takes and is no text on screen: a request it waits for, a status, a platform.
+const NOT_TEXT_KEYS = new Set(['request', 'status', 'on', 'timeoutMs']);
+
+/** The strings a step looks for on screen, and whether it asks for part of a text (`contains: true`). */
+const checkedStrings = (verb: string, value: unknown): { strings: string[]; partial: boolean } => {
+  const fields = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+  const partial = fields?.contains === true;
+  if (verb === 'app.type') return { strings: fields ? stringsIn(fields.target) : [], partial };
+  if (!LOOKS_FOR_TEXT.has(verb)) return { strings: [], partial };
+  const kept = fields ? Object.fromEntries(Object.entries(fields).filter(([k]) => !NOT_TEXT_KEYS.has(k))) : value;
+  return { strings: stringsIn(kept), partial };
+};
+
+/** The strings the steps of a macro look for on screen, through `do` blocks and macros it calls. */
+const macroChecks = (body: unknown[], macros: Record<string, unknown[]>, seen: Set<string>): { string: string; partial: boolean }[] =>
+  body.flatMap((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+    const entry = raw as Record<string, unknown>;
+    if ('do' in entry) return macroChecks(Array.isArray(entry.do) ? entry.do : [entry.do], macros, seen);
+    return Object.entries(entry).flatMap(([verb, value]) => {
+      if (macros[verb]) {
+        if (seen.has(verb)) return [];
+        // A macro's arguments may be the text it looks for (`app.openTab: Community` into `app.see: "{{param.value}}"`).
+        return [...stringsIn(value).map((string) => ({ string, partial: true })), ...macroChecks(macros[verb], macros, new Set([...seen, verb]))];
+      }
+      const { strings, partial } = checkedStrings(verb, value);
+      return strings.map((string) => ({ string, partial }));
+    });
+  });
 
 /**
  * The cases a step of which names one of `texts`, with the first text it names and the step that names it. Only the
@@ -371,19 +459,25 @@ export const casesNamingText = <C extends { id: string; file: string; setup: { v
   const shown = (s: string) => !routes.has(s) && !s.startsWith('route:') && !s.startsWith('#');
   for (const c of cases) {
     // The text a macro names counts for the case that calls it.
-    const named = [...c.setup, ...c.steps].flatMap((s, at) =>
-      s.verb !== undefined && (s.verb.startsWith('app.') || macros[s.verb] !== undefined)
-        ? [...stringsIn(s.value), ...(macros[s.verb] ? stringsOf(macros[s.verb], macros, new Set([s.verb])) : [])]
-            .filter(shown)
-            .map((string) => ({ string, step: s.verb!, at }))
-        : [],
-    );
-    // A string written exactly as another key's text, which differs from a changed one only in letter case, checks that key.
-    const twinOf = (t: (typeof texts)[number], string: string) => !!t.caseTwins?.includes(string.replace(/^["']|["']$/g, '').trim());
+    const named = [...c.setup, ...c.steps].flatMap((s, at) => {
+      if (s.verb === undefined) return [];
+      const body = macros[s.verb];
+      const checked = checkedStrings(s.verb, s.value);
+      const found = body
+        ? [...stringsIn(s.value).map((string) => ({ string, partial: true })), ...macroChecks(body, macros, new Set([s.verb]))]
+        : s.verb.startsWith('app.')
+          ? checked.strings.map((string) => ({ string, partial: checked.partial }))
+          : [];
+      return found.filter(({ string }) => shown(string)).map(({ string, partial }) => ({ string, partial, step: s.verb!, at }));
+    });
+    // A string written exactly as another key's text checks that key.
+    const twinOf = (t: (typeof texts)[number], string: string) => !!t.otherTexts?.includes(string.replace(/^["']|["']$/g, '').trim());
     const exact = texts
       .map((t) => ({ t, by: named.find(({ string }) => !twinOf(t, string) && icuVariants(t.text).some((v) => normalize(string) === normalize(v))) }))
       .find((h) => h.by);
-    const hit = exact ?? texts.map((t) => ({ t, by: named.find(({ string }) => !twinOf(t, string) && mentionsText(string, t.text)) })).find((h) => h.by);
+    const hit =
+      exact ??
+      texts.map((t) => ({ t, by: named.find(({ string, partial }) => !twinOf(t, string) && mentionsText(string, t.text, partial)) })).find((h) => h.by);
     if (hit?.by)
       out.push({
         case: c,

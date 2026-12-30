@@ -104,12 +104,9 @@ export type LogBoxEntry = { level: 'warn' | 'error' | 'fatal' | 'syntax'; messag
 export type LogBoxShown = LogBoxEntry & { shown: 'inspector' | 'notification'; logs: number };
 
 /** Where to look for a target: the element this names, then each container up from it, nearest first. */
-export type Scope = { testId: string } | { text: string };
+export type Scope = { testId: string; nth?: number } | { text: string; nth?: number };
 export type Target =
-  | { testId: string; nth?: number; within?: Scope }
-  | { text: string; nth?: number; within?: Scope }
-  | { i: number }
-  | { x: number; y: number };
+  { testId: string; nth?: number; within?: Scope } | { text: string; nth?: number; within?: Scope } | { i: number } | { x: number; y: number };
 
 export type PressOptions = {
   /** Finger-down time; a long press is ~600. Default 50. */
@@ -120,7 +117,7 @@ export type PressOptions = {
 
 export type SwipeParams = {
   direction?: 'up' | 'down' | 'left' | 'right';
-  /** Swipe on an element (a slider, a sheet handle) from its centre rather than across the window. */
+  /** Swipe on an element (a slider, a sheet handle), from the edge the drag moves away from, rather than across the window. */
   target?: Target;
   /** How far to move, in points; default 60% of the window's extent that way. */
   distance?: number;
@@ -217,6 +214,8 @@ export type CoreMethods = {
       /** When the touch went out, by the app's clock: a sheet the app opened after it (`Screen.sheet`) came from it or later. */
       at?: number;
       moved?: { from: Frame; to: Frame };
+      /** Touches the app never heard, because a view that scrolled by itself took them; the press was sent again after each, three times at most. */
+      taken?: number;
       commit?: number;
     };
   };

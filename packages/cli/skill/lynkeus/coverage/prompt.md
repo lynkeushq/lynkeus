@@ -15,6 +15,6 @@ figure down; map_plan and crawl before giving up on a screen; data never
 blocks a screen (fixture, app.mock or another user, said in the case);
 only hardware, native sheets and third-party pages block; every check
 must be able to fail; never weaken one; report app bugs with a re-run.
-[Optional: split areas among subagents on (model), short briefs.]
+[Optional: split areas among (n) subagents on (model).]
 End with: walked figure, the cases, each screen left and what was tried.
 ```

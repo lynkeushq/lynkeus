@@ -101,6 +101,13 @@ test('a case on a target is one line: the result, and for a failure the step and
     caseLine(lost, 'fastsim'),
     '❌ fastsim  login — step 2/3 app.see: "#welcome": No app attached (during this case the host exited (1): out of memory)',
   );
+  // An edit since the last pass is the likeliest cause: said on the same line.
+  const note =
+    'this case changed since it last passed here (2026-12-29 12:59 UTC, version a → b): step 2 was "deposit amount: 5", now "deposit amount: 50". If the edit is what broke it, the edit is where to look first';
+  assert.equal(
+    caseLine({ ...failed('login'), diagnosis: [note] }, 'headless'),
+    '❌ headless  login — step 2/3 app.see: "#welcome": no element matches #welcome — edited since it last passed: step 2 was "deposit amount: 5", now "deposit amount: 50"',
+  );
   const unsupported: SuiteReport = {
     id: 'film',
     file: 'film.md',
@@ -302,7 +309,7 @@ test('a mock no request matched is said under the case on each target; brief cou
   assert.doesNotMatch(brief.outcome.text ?? '', /✅ simulator/);
   assert.match(
     brief.outcome.text ?? '',
-    /^⚠ 1 passed with a warning that they may have passed on the wrong thing .*: feed-error \(simulator\); without brief, each says which$/m,
+    /^⚠ 1 passed with a warning that they may have passed on the wrong thing:\n {4}feed-error \(simulator\): mock rule GET \/v1\/feed\.json never matched/m,
   );
 });
 
@@ -430,7 +437,55 @@ test('a run past its budget stops every target with that reason, and names once 
   );
   assert.equal(outcome.code, 130);
   assert.match(outcome.text ?? '', /⏹ stopped \(the run's budget of 1 s ran out\)/);
-  assert.match(outcome.text ?? '', /not run: login \(simulator\), logout \(simulator\), login \(headless\), logout \(headless\); run them in another call/);
+  assert.match(outcome.text ?? '', /not run: login \(simulator\), logout \(simulator\), login \(headless\), logout \(headless\); run them with `--left`/);
+});
+
+test('a run whose process ends midway tells which cases each target had not finished', async () => {
+  const left: { id: string; target: TargetName }[][] = [];
+  const before = process.listeners('exit');
+  await runOnTargets(ctxIn(tmp('lynkeus-on-'), { on: 'all', jobs: 1 }), {
+    targets: ['fastsim:ios', 'headless'],
+    cases: [{ id: 'login' }, { id: 'logout' }],
+    plan: async () => host(),
+    run: async (sub, t) => {
+      const end = { type: 'case-end', at: '', job: 0, attempt: 1, result: 'failed', ms: 1 } as const;
+      sub.progress?.({ ...end, id: 'login', retrying: t === 'headless' });
+      await new Promise((r) => setTimeout(r, 20));
+      if (t === 'headless') for (const onExit of process.listeners('exit').filter((l) => !before.includes(l))) (onExit as () => void)();
+      return { reports: [] };
+    },
+    detail: () => '',
+    verbose: false,
+    onStopped: (cases) => void left.push(cases),
+  });
+  assert.deepEqual(left, [
+    [
+      { id: 'logout', target: 'fastsim:ios' },
+      { id: 'login', target: 'headless' },
+      { id: 'logout', target: 'headless' },
+    ],
+  ]);
+  assert.deepEqual(process.listeners('exit'), before);
+});
+
+test('a run of only some of the named cases gives each target those files, even when every target takes them all', async () => {
+  const given: string[][] = [];
+  const go = (partial: boolean) =>
+    runOnTargets(ctxIn(tmp('lynkeus-on-'), { on: 'all', jobs: 1 }), {
+      targets: ['headless'],
+      cases: [{ id: 'login', file: '/cases/login.md' }],
+      partial,
+      plan: async () => host(),
+      run: async (sub) => {
+        given.push(sub.args);
+        return { reports: [] };
+      },
+      detail: () => '',
+      verbose: false,
+    });
+  await go(true);
+  await go(false);
+  assert.deepEqual(given, [['/cases/login.md'], []]);
 });
 
 /** A FastSim kit as fastsim install leaves it: `<kits>/<version>/<variant>` with its platform and fastsim-run. */
@@ -616,6 +671,56 @@ test('a Simulator build without the native module is refused with what to do, no
   assert.match(`${plain.text ?? ''}${plain.error ?? ''}`, /com\.example\.shop is a build without the Lynkeus native module .*\. No case was run/);
 });
 
+test('a failure says the reasons its screen does not, and one cause under many cases once', async () => {
+  const gate = '417 GET /me refused the app as too old (an "update required" gate), and FastSim guessed the values the app may send as its version';
+  const failed = (id: string) =>
+    ({
+      ...passed(id),
+      result: 'failed',
+      steps: [{ step: 'app.wait Home', status: 'failed', ms: 1, error: 'Timed out' }],
+      evidence: { why: `  • ${gate}\n  • Home is not on screen` },
+    }) as ReturnType<typeof passed>;
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  for (const some of [['a'], ids]) {
+    const outcome = await runOnTargets(ctxIn(tmp('lynkeus-on-gate-'), { on: 'fastsim:ios' }), {
+      targets: ['fastsim:ios'],
+      cases: some.map((id) => ({ id, file: `/cases/${id}.md` })),
+      plan: async () => host(),
+      run: async () => ({ code: 1, reports: some.map(failed) }),
+      detail: () => '',
+      verbose: false,
+      brief: true,
+    });
+    assert.equal(outcome.text?.split(`⚠ ${gate}`).length, 2, outcome.text);
+    assert.doesNotMatch(outcome.text ?? '', /Home is not on screen/);
+  }
+});
+
+test('a brief failure says that a WebSocket push may have undone a mocked answer', async () => {
+  const pushed = 'the WebSocket /cable brought the app 1 message naming campaigns, whose route this case mocks: a push may have undone the mocked answer';
+  const outcome = await runOnTargets(ctxIn(tmp('lynkeus-on-pushed-'), { on: 'fastsim:ios' }), {
+    targets: ['fastsim:ios'],
+    cases: [{ id: 'a', file: '/cases/a.md' }],
+    plan: async () => host(),
+    run: async () => ({
+      code: 1,
+      reports: [
+        {
+          ...passed('a'),
+          result: 'failed',
+          steps: [{ step: 'app.wait #plain-card', status: 'failed', ms: 1, error: 'Timed out' }],
+          evidence: { why: `  • #plain-card is not on screen\n  • ${pushed}` },
+        } as ReturnType<typeof passed>,
+      ],
+    }),
+    detail: () => '',
+    verbose: false,
+    brief: true,
+  });
+  assert.ok((outcome.text ?? '').split('\n').includes(`    ⚠ ${pushed}`), outcome.text);
+  assert.doesNotMatch(outcome.text ?? '', /#plain-card is not on screen/);
+});
+
 test('--on targets runs each case on its declared targets only; a declared target missing here leaves the check incomplete', async () => {
   const root = tmp('lynkeus-on-declared-');
   const ctx = ctxIn(root, { on: 'targets' });
@@ -683,6 +788,20 @@ test('case run --on targets takes cases.targets, a case may override them, and n
     assert.match(lines.at(-1) ?? '', /^⚠ check incomplete: fastsim:ios \(1 case\(s\)\) declared but not available here/);
     assert.equal(outcome.code, 1);
 
+    // Asked for by one case only, a target this machine lacks is said and does not fail the project's check.
+    p.base.config.cases = { dir: 'cases', targets: ['simulator'] };
+    fs.writeFileSync(path.join(p.root, 'cases', 'three.md'), '---\nid: three\ntargets: [fastsim:ios]\n---\nsteps:\n  - app.wait: "#go"\n');
+    const own = await withDevices(1, 0, () => execute(['case', 'run', '--on', 'targets', '--once'], p.base));
+    assert.match(own.text ?? '', /⚠ not checked here: three, whose own targets \(fastsim:ios\) this machine does not have/);
+    assert.doesNotMatch(own.text ?? '', /check incomplete/);
+    assert.equal(own.code ?? 0, 0, own.text);
+
+    // brief leaves out what passed, never a case that passes in spite of its mark: it fails the run.
+    fs.writeFileSync(path.join(p.root, 'cases', 'two.md'), '---\nid: two\nknownBug: { reason: gone, fails: "#go" }\n---\nsteps:\n  - app.wait: "#go"\n');
+    const fixed = await withDevices(1, 0, () => execute(['case', 'run', '--on', 'targets', '--once', '--brief'], p.base));
+    assert.match(fixed.text ?? '', /❌ simulator {2}two — passes now, but is marked as a known bug \(gone\)/);
+    assert.equal(fixed.code, 1);
+
     p.base.config.cases = { dir: 'cases', targets: ['simulator', 'web'] };
     const wrong = await execute(['case', 'run', '--on', 'targets'], p.base);
     assert.equal(wrong.code, 2);
@@ -698,6 +817,9 @@ test('--on refuses the flags that pick one place to run, and names that are not 
   const clash = await execute(['case', 'run', '--on', 'all', '--host'], p.base);
   assert.equal(clash.code, 2);
   assert.equal(clash.text, "--on starts each target's hosts itself: leave out --host");
+  const few = await execute(['case', 'run', '--on', 'fastsim:ios,fastsim:android', '--jobs', '2', '--ports', '8301,8302'], p.base);
+  assert.equal(few.code, 2);
+  assert.match(few.text ?? '', /^--ports 8301,8302: this run needs 4 different port\(s\), one per job \(2\) on each of fastsim:ios, fastsim:android\./);
   const unknown = await execute(['case', 'run', '--on', 'web'], p.base);
   assert.equal(unknown.code, 2);
   assert.match(unknown.text ?? '', /^--on web: not a target/);
@@ -866,10 +988,22 @@ test('a stuck app is launched again only on the device the project asked for, ne
     { ...one, id: 'A', name: 'iPhone 17 Pro' },
     { ...one, id: 'B', name: 'QA iPhone 17 Pro' },
   ];
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id), ['A']);
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'B').map((d) => d.id), ['B']);
-  assert.deepEqual(relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id), []);
-  assert.deepEqual(relaunchCandidates(sims, 'ios').map((d) => d.id), ['A', 'B']);
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'iPhone 17 Pro').map((d) => d.id),
+    ['A'],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'B').map((d) => d.id),
+    ['B'],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios', 'Pixel').map((d) => d.id),
+    [],
+  );
+  assert.deepEqual(
+    relaunchCandidates(sims, 'ios').map((d) => d.id),
+    ['A', 'B'],
+  );
 });
 
 test('FastSim targets run together keep the app’s storage apart, each case in its own file, gone when it ends', { timeout: 30_000 }, async () => {
@@ -986,7 +1120,7 @@ test('a device condition that held on no target of a run with a host of its plat
     { label: 'fastsim:android', reports: [{ id: 'card', onSkipped: { ios: 2 }, onHeld: ['android'] }] },
   ];
   assert.deepEqual(skippedEverywhere(ran), [
-    'ℹ on: ios held on no target of this run (fastsim:ios, fastsim:android), so its 5 steps in card, pay never ran: ios means a Simulator, emulator or phone. Write on: platform:ios for any iOS target, or fastsim:ios for FastSim alone',
+    '⚠ on: ios held on no target of this run (fastsim:ios, fastsim:android), so its 5 steps in card, pay never ran: ios means a Simulator, emulator or phone. Write on: platform:ios for any iOS target, or fastsim:ios for FastSim alone',
   ]);
   // On a device run the same block is meant to be skipped on the other platform: nothing to say.
   assert.deepEqual(skippedEverywhere([{ label: 'ios', reports: [{ id: 'card', onSkipped: { android: 2 } }] }]), []);
@@ -1014,5 +1148,7 @@ test('brief says each app.dump in one line and where its screen was written; wit
   assert.match(kept, /📋 app\.dump at step 5\/16:\n {2}Deposit\.Intro\n {4}button #start-button "Start"\n {2}requests:\n {4}200 GET/);
   assert.match(kept, /📋 app\.dump at step 8\/16:/);
   const full = (await onTargets({ plans, results, cases: ['probe-deposit'], dumpsDir: dir })).outcome.text ?? '';
-  assert.match(full, /📋 app\.dump at step 5\/16:\n {6}Deposit\.Intro/);
+  assert.ok(full.includes(`📋 app.dump at step 5/16 (kept in ${file}):\n      Deposit.Intro`), full);
+  assert.ok(full.includes(`· each app.dump listing is kept whole in ${dir}`), full);
+  assert.doesNotMatch(brief, /is kept whole in/);
 });

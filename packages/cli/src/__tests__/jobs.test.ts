@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -22,7 +23,7 @@ import {
   type SetupDeps,
   setupText,
 } from '../commands/setup.js';
-import { caseCommands, hostsAtOnce, hostsLoadNote, jobsThatFit } from '../commands/cases.js';
+import { caseCommands, devGates, fastsimFacts, hostsAtOnce, hostsLoadNote, jobsThatFit, sleepWatch } from '../commands/cases.js';
 import { foreignMetro, metroRootOn, needsMetro } from '../commands/headless.js';
 import { jobNotifier } from '../mcp/server.js';
 import { type Ctx, register } from '../registry.js';
@@ -739,6 +740,7 @@ test('the hosts of targets side by side are counted as each really starts them, 
   assert.equal(hostsAtOnce(5, [95, 95, 2]), 12);
   // On 10 cores jobs 4 starts 10 hosts and ran in 160 s; the old advice, jobs 3 (10 / 3 targets), took 181 s.
   assert.equal(jobsThatFit([95, 95, 2], 10), 4);
+  assert.match(fastsimFacts(10)[0]!, /on these 10 cores, `jobs` up to 10 on one target, 5 on two at once/);
   assert.equal(hostsLoadNote(hostsAtOnce(4, [95, 95, 2]), 3, 10, false, 4), undefined);
   assert.match(
     hostsLoadNote(hostsAtOnce(5, [95, 95, 2]), 3, 10, false, jobsThatFit([95, 95, 2], 10))!,
@@ -749,18 +751,31 @@ test('the hosts of targets side by side are counted as each really starts them, 
   assert.equal(jobsThatFit([50, 50, 50], 2), 1);
 });
 
+test('status names the variables the source reads beside __DEV__', () => {
+  const root = tmp('lynkeus-gates-');
+  write(root, {
+    'app/sandbox.ts':
+      "export const sandbox = __DEV__ || process.env.TEST_BUILD === '1';\nexport const menu = process.env.MENU || __DEV__;\nconst both = __DEV__ && process.env.NEVER;\n",
+  });
+  assert.deepEqual(devGates(root), [], 'no git repository');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '-A'], { cwd: root });
+  assert.deepEqual(devGates(root), ['TEST_BUILD=1', 'MENU=1']);
+  assert.match(fastsimFacts(10, devGates(root))[1]!, /This app's source reads TEST_BUILD=1, MENU=1 beside `__DEV__`$/);
+});
+
 test("evidence's summary says the run stopped and how many cases it never ran, not only answer.txt", () => {
   const run = [
     '  ⚠ checkout is flaky on fastsim:android: 1 of its last 2 runs failed or needed a second chance',
     'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
     "a failure's screen and requests: run that target again alone, or with verbose",
     "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
-    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them with `--left` (`left: true` over MCP), or give budget more seconds',
   ].join('\n');
   assert.deepEqual(unrunLines(run), [
     'fastsim:ios 131/133 passed · fastsim:android 64/65 passed, 68 not run',
     "⏹ stopped (the run's budget of 1500 s ran out): no step starts after it, and every host a target started is stopped",
-    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them in another call (name their files), or give budget more seconds',
+    'not run: social-03 (fastsim:android), social-04 (fastsim:android); run them with `--left` (`left: true` over MCP), or give budget more seconds',
   ]);
   assert.deepEqual(unrunLines('fastsim:ios 133/133 passed'), []);
 });
@@ -980,6 +995,14 @@ test('evidence takes jobs where cases can run side by side, and says why not on 
   assert.equal((await execute(['evidence', '--jobs', '0', '--host', '--out', path.join(root, 'out')], base)).code, 2);
 });
 
+test('evidence names the targets that kept no frame of any step', async () => {
+  const { noFrames } = await import('../commands/evidence.js');
+  const run = (label: string, screenshot?: string) =>
+    ({ label, dir: '/out', reports: [{ id: 'a', steps: [{ step: 'app.press #x', status: 'passed', screenshot }] }] }) as never;
+  assert.deepEqual(noFrames([run('headless'), run('fastsim:ios', '/out/1.png')]), ['headless']);
+  assert.deepEqual(noFrames([{ label: 'headless', dir: '/out', reports: [] }]), []);
+});
+
 test('evidence on a case file that does not exist leads with it and gives no frames verdict', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-evidence-missing-'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'app' }));
@@ -989,4 +1012,14 @@ test('evidence on a case file that does not exist leads with it and gives no fra
   assert.match(r.text ?? '', /^✗ evidence: no such case file: .*gone\.md/);
   assert.doesNotMatch(r.text ?? '', /none looks wrong/);
   assert.match(r.text ?? '', /no case ran/);
+});
+
+test('a run says the machine slept when its clock jumped, and nothing when it did not', () => {
+  let now = 1_000_000;
+  const awake = sleepWatch(5000, () => now);
+  now += 6000;
+  assert.equal(awake(), undefined);
+  const slept = sleepWatch(5000, () => now);
+  now += 600_000;
+  assert.match(slept() ?? '', /this machine slept during the run \(595 s from \d\d:\d\d\)/);
 });

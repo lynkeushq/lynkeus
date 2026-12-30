@@ -5,7 +5,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { caseArtifactId, dig, duplicateIds, fullUrlRoute, interpolate, matcherOf, matches, parseCase, readCases, unanchoredRoute } from '../format.js';
+import {
+  caseArtifactId,
+  dig,
+  duplicateIds,
+  fullUrlRoute,
+  interpolate,
+  manyMethodsRoute,
+  matcherOf,
+  matches,
+  parseCase,
+  readCases,
+  unanchoredRoute,
+} from '../format.js';
 
 const CASE = `---
 id: gift
@@ -34,6 +46,7 @@ test('a case is its frontmatter, its setup, its steps and what it expects', () =
 
 test('a file without frontmatter, or a step with two verbs, is refused with its place', () => {
   assert.throws(() => parseCase('steps: []', 'x.md'), /x\.md: no frontmatter/);
+  assert.throws(() => parseCase('---\nid: x\nsteps:\n  - app.back\n', 'x.md'), /x\.md: the frontmatter never ends/);
   assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - { a: 1, b: 2 }\n', 'x.md'), /steps\[0\] must be one step/);
 });
 
@@ -55,6 +68,17 @@ test('a mock route that ends in $ without a leading ^ is refused when the case i
   );
   assert.equal(unanchoredRoute('GET ^/membership/plans$'), undefined);
   assert.equal(unanchoredRoute('/plans'), undefined);
+});
+
+test('a mock route with several methods is refused, with a route for each', () => {
+  assert.equal(
+    manyMethodsRoute('^(GET|PATCH) .+/user(/lang)?$'),
+    'the mock route "^(GET|PATCH) .+/user(/lang)?$" would match nothing: a rule names one method before its path. Write one mock per method ("GET ^/user(/lang)?$", "PATCH ^/user(/lang)?$"), or "^/user(/lang)?$" alone for any method',
+  );
+  assert.match(manyMethodsRoute('GET|POST /user') ?? '', /"GET \/user", "POST \/user"/);
+  assert.match(manyMethodsRoute('^GET /user$') ?? '', /Write "GET \^\/user\$"$/);
+  for (const fine of ['GET /user', 'GET ^/user$', '^/(a|b) c', '* /user', '/user']) assert.equal(manyMethodsRoute(fine), undefined, fine);
+  assert.throws(() => parseCase('---\nid: x\n---\nsteps:\n  - app.mock: { route: "^(GET|PUT) /a", body: {} }\n', 'x.md'), /one mock per method/);
 });
 
 test('a mock times of 0 is refused when the case is read, saying to leave it out for no limit', () => {
@@ -79,6 +103,10 @@ test('a reference alone keeps its type; inside text it is text; a missing one sa
   assert.deepEqual(interpolate({ id: '{{u.user_id}}', hi: 'hi {{u.name}}', n: 3 }, scope), { id: 7, hi: 'hi Ana', n: 3 });
   assert.match(interpolate('x{{random.letters}}', scope), /^x[a-z]{6}$/);
   assert.throws(() => interpolate('{{v.user_id}}', scope), /no alias 'v'/);
+  assert.deepEqual(interpolate({ body: '{{u}}' }, scope), { body: scope.u });
+  assert.equal(interpolate("echo '{{u}}'", scope), `echo '${JSON.stringify(scope.u)}'`);
+  assert.equal(interpolate('{{range .}}{{end}}', scope), '{{range .}}{{end}}');
+  assert.throws(() => interpolate('{{gone}}', { gone: null }), /\{\{gone\}\} is empty/);
   assert.throws(() => interpolate('{{u.phone}}', scope), /\{\{u\.phone\}\} is empty/);
 });
 
@@ -120,6 +148,8 @@ test('matchers compare numbers as numbers and lists by any element', () => {
   assert.equal(matches(9, { gte: 10 }), false);
   assert.equal(matches(null, { absent: true }), true);
   assert.equal(matches('AUTORIZADO', { matches: '^AUT' }), true);
+  assert.equal(matches('AUTORIZADO', { matches: '(?i)^aut' }), true);
+  assert.equal(matches('AUTORIZADO', { matches: '^aut' }), false);
   // A list or an object is matched as its JSON, and a path ending in length counts a list.
   assert.equal(matches(apps, { matches: '"state":"approved"' }), true);
   assert.equal(matches(['usd', 'eur'], { matches: '^\\["usd","eur"\\]$' }), true);
@@ -140,6 +170,24 @@ test('a case with a matrix runs once per combination, named after it', () => {
   );
   assert.deepEqual(cases[1]!.setup, []);
   assert.deepEqual(cases[1]!.steps[0]!.value, { locale: 'fr' });
+});
+
+test('a matrix takes objects, read by their keys and named by what tells them apart', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-matrix-')), 'm.md');
+  const cases = (matrix: string, ref: string) => {
+    fs.writeFileSync(file, `---\nid: m\nmatrix: ${matrix}\n---\nsteps:\n  - create_user: { country: "{{matrix.${ref}}}" }\n`);
+    return readCases(file).map((c) => [c.id, c.steps[0]!.value]);
+  };
+  assert.deepEqual(cases('{ case: [{ country: peru, button: "#a" }, { country: chile, button: "#b" }] }', 'case.country'), [
+    ['m[case=peru]', { country: 'peru' }],
+    ['m[case=chile]', { country: 'chile' }],
+  ]);
+  assert.deepEqual(
+    cases('{ case: [{ country: peru, n: 1 }, { country: peru, n: 2 }] }', 'case.n').map(([id]) => id),
+    ['m[case=1]', 'm[case=2]'],
+  );
+  assert.throws(() => cases('{ case: [{ country: peru }] }', 'case'), /\{\{matrix\.case\}\} is an object \(it holds country\): name one of them/);
+  assert.throws(() => cases('{ case: [{ country: peru }] }', 'case.city'), /is not in its matrix/);
 });
 
 test('case ids cannot escape artifact directories', () => {
@@ -226,4 +274,21 @@ test('two case files under one id are named with both files; variants of one fil
     ]),
     "case files share an id, so their results could not be told apart: money-link (cases/money-link.md, cases/debug/money-link-inverted.md). Give each its own id (the frontmatter's id, else the file name)",
   );
+});
+
+test('an empty reference one level down says where the part is, and how to pass it to a macro', () => {
+  const p = { ok: true, user: { user_id: 'u_1' } };
+  assert.throws(() => interpolate('{{p.user_id}}', { p }), /p has no user_id \(its user has one: \{\{p\.user\.user_id\}\}\)/);
+  assert.throws(
+    () => interpolate('{{param.as.user_id}}', { param: { as: p } }),
+    /param\.as has no user_id \(its user has one: pass the macro that part, `as: <alias>\.user`\)/,
+  );
+});
+
+test('a YAML error gives the line of the file and says when a text needs quotes', () => {
+  assert.throws(
+    () => parseCase('---\nid: a\ndescription: Deposit: the first one\n---\nsteps:\n  - app.wait: Home\n', 'a.md'),
+    /^Error: a\.md: Nested mappings are not allowed in compact mappings at line 3, column 14:[\s\S]*\na text with ": " in it needs quotes/,
+  );
+  assert.throws(() => parseCase('---\nid: a\n---\nsteps:\n  - app.see: { text: "x"\n', 'a.md'), / at line [56], column/);
 });

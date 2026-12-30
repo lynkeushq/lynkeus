@@ -97,6 +97,24 @@ test('a press waits for a control a screen still slides over, but not for one on
   assert.ok(Date.now() - began < 500);
 });
 
+test('typing into the next field does not wait for the keyboard the last one left up, nor for a footer that rides on it', async () => {
+  const last: Element = { ...button(false), i: 1, kind: 'input', testId: 'address', focused: true };
+  const footer: Element = { i: 5, kind: 'button', testId: 'save', frame: { x: 0, y: 400, w: 390, h: 40 }, enabled: true, depth: 1 };
+  const looksAt = async (next: Element, typing: boolean, focused = true) => {
+    const { device, looks } = fake(() => next);
+    device.screen = async () => screenOf([{ ...last, focused }, next, footer]);
+    await untilUncovered(device, { testId: 'name' }, 200, typing);
+    return looks();
+  };
+  const next: Element = { ...button(true), i: 2, kind: 'input', testId: 'name' };
+  assert.equal(await looksAt(next, true), 0);
+  assert.equal(await looksAt({ ...next, coveredBy: 5 }, true), 0);
+  // With no other field focused there is no keyboard to close: a screen still sliding in is waited out.
+  assert.ok((await looksAt(next, true, false)) > 0);
+  // A press closes no keyboard over a field, so it still waits.
+  assert.ok((await looksAt(next, false)) > 0);
+});
+
 test('a press waits no transition out under a view the app did not draw: it stays until someone answers it', async () => {
   let finds = 0;
   const device = {

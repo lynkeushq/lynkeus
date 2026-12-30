@@ -237,9 +237,38 @@ const recordedEnv = (bundle: string): string | undefined => {
   }
 };
 
-const recordEnv = (bundle: string, project: Record<string, string>): void => {
+// The part of a FastSim's own JavaScript that goes into every bundle it makes.
+const KIT_SCRIPT = 'lynkeus-controls.js';
+
+const kitDigest = (command: string, cwd: string): string | undefined => {
+  const script = kitShare(command, cwd, KIT_SCRIPT);
+  return script === undefined ? undefined : createHash('sha256').update(script).digest('hex');
+};
+
+/**
+ * Whether another FastSim made the bundle than the one the host command runs: a bundle carries its maker's native
+ * module stand-ins, and an app on another's can crash as it starts, on a value only one of them provides. What Lynkeus
+ * recorded when it bundled decides; else whether the bundle's shims hold this FastSim's script. Undefined when neither tells.
+ */
+const madeByAnotherKit = (bundle: string, command: string, cwd: string): boolean | undefined => {
+  const script = kitShare(command, cwd, KIT_SCRIPT);
+  if (script === undefined) return undefined;
   try {
-    fs.writeFileSync(path.join(bundle, ENV_RECORD), `${JSON.stringify({ names: Object.keys(project).sort(), digest: envDigest(project) })}\n`);
+    const { kit } = JSON.parse(fs.readFileSync(path.join(bundle, ENV_RECORD), 'utf8')) as { kit?: unknown };
+    if (typeof kit === 'string') return kit !== kitDigest(command, cwd);
+  } catch {
+    // Not bundled by Lynkeus: its shims tell.
+  }
+  try {
+    return !fs.readFileSync(path.join(bundle, 'shims.js'), 'utf8').includes(script.trim());
+  } catch {
+    return undefined;
+  }
+};
+
+const recordEnv = (bundle: string, project: Record<string, string>, kit: string | undefined): void => {
+  try {
+    fs.writeFileSync(path.join(bundle, ENV_RECORD), `${JSON.stringify({ names: Object.keys(project).sort(), digest: envDigest(project), kit })}\n`);
   } catch {
     // A bundle folder that cannot be written is checked by its bytes next time.
   }
@@ -400,6 +429,7 @@ const bundleIfStale = async (command: string, appDir: string, o: FreshBundleOpti
   const facts = missing ? bundleFacts(dir, appDir, o.platform ?? kitPlatform(command, appDir)) : (old ?? (dir ? bundleFacts(dir, appDir) : undefined));
   const noToken = !missing && !old && facts !== undefined && tokenless(facts.bundle);
   const mismatch = !missing && !old && facts && !noToken ? bundleEnvMismatch(facts.bundle, project, o.apiEnv) : undefined;
+  const otherKit = !missing && !old && !!bundler && facts !== undefined && madeByAnotherKit(facts.bundle, command, appDir) === true;
   // What is wrong with it now, and what was once it is bundled again.
   const [why, was] = missing
     ? ['is not there yet', 'there was none']
@@ -412,7 +442,9 @@ const bundleIfStale = async (command: string, appDir: string, o: FreshBundleOpti
           ]
         : mismatch
           ? [mismatch, "its environment was not lynkeus.config.json's"]
-          : [undefined, undefined];
+          : otherKit
+            ? ['was made by another FastSim than the one that runs it, whose native modules differ', 'another FastSim had made it']
+            : [undefined, undefined];
   if (!facts || !why) return { ok: true };
   const again = `${o.token ? 'EXPO_PUBLIC_LYNKEUS_TOKEN="$(cat .lynkeus/token)" ' : ''}${rebundleCommand(facts, bundler, project)}`;
   const older = missing ? `there is no FastSim bundle at ${facts.bundle} yet` : `the FastSim bundle at ${facts.bundle} ${why}`;
@@ -450,7 +482,7 @@ const bundleIfStale = async (command: string, appDir: string, o: FreshBundleOpti
   }
   if (builtNow === undefined)
     return { ok: false, text: `${older}, and fastsim-bundle ended without an error yet left no app.hbc there; run it yourself to see why:\n  ${again}` };
-  recordEnv(facts.bundle, project);
+  recordEnv(facts.bundle, project, kitDigest(command, appDir));
   const still = staleBundle(command, appDir, o.skip);
   if (!still && tokenless(facts.bundle))
     return {

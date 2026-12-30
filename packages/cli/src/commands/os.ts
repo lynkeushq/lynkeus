@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { fullUrlRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
-import { mockRuleOf, routeParts } from '../cases/netPresets.js';
-import { type Ctx, define } from '../registry.js';
+import { fullUrlRoute, manyMethodsRoute, mockTimesProblem, unanchoredRoute } from '../cases/format.js';
+import { mockRuleOf, netPatchOf, patchProblem, removeProblem, routeParts } from '../cases/netPresets.js';
+import { type Ctx, define, type Result } from '../registry.js';
 import { laneLabel, onPhone } from '../runtime.js';
 import { startAppAgain } from '../device/driver.js';
 import { launchFromNotification, openNotification, PHONE_COLD, pushOpenOf } from '../device/notifications.js';
@@ -23,43 +23,54 @@ const deviceFlag = {
   value: 'udid|name|serial',
 } as const;
 
-/** `mock --remove`: the dotted paths to delete from the answer, from a comma list or a JSON list, or why it is refused. */
-export const removeProblem = (given: string): { paths: string[] } | { text: string; code: number } => {
-  let paths: unknown;
+const badPattern = (flag: string, given: unknown): string | undefined => {
+  if (typeof given !== 'string') return undefined;
+  if (!given) return `--${flag} is empty: give a part of what it matches, or a regular expression that starts with ^`;
+  if (!given.startsWith('^')) return undefined;
   try {
-    paths = given.trim().startsWith('[') ? JSON.parse(given) : given.split(',').map((p) => p.trim());
+    new RegExp(given);
+    return undefined;
   } catch (error) {
-    return { text: `--remove takes dotted paths, like user,data.items.0 or ["user"]: ${(error as Error).message}`, code: 2 };
+    return `--${flag} starts with ^, so it is a regular expression, and this one does not read: ${(error as Error).message}`;
   }
-  if (!Array.isArray(paths) || !paths.length || paths.some((p) => typeof p !== 'string' || p === '' || p.split('.').includes('')))
-    return { text: `--remove takes dotted paths into the answer's JSON, like user,data.items.0, not ${given}`, code: 2 };
-  return { paths: paths as string[] };
 };
 
-/**
- * `mock --patch`: the JSON object to merge, or why it is refused. A patch keeps the server's answer, so nothing that
- * answers in its place (a status, a body, a delay, a lost answer) or holds the request goes with it.
- */
-export const patchProblem = (given: string, flags: Ctx['flags']): { json: Record<string, unknown> } | { text: string; code: number } => {
-  const others = (['status', 'body', 'delay', 'lost', 'hold', 'release'] as const).filter(
+/** `mock --socket`: what to do with the messages a WebSocket brings the app, asked of the agent on every host. */
+const mockSocket = async (ctx: Ctx): Promise<Result> => {
+  const { flags } = ctx;
+  const refuse = (text: string) => ({ text, code: 2 });
+  if (flags.socket === undefined)
+    return refuse(`--${flags.drop ? 'drop' : 'message'} is about a WebSocket's messages: name the socket with --socket <part of its URL>`);
+  if (ctx.args[0]) return refuse('a route names HTTP requests and --socket the messages of a WebSocket: write a mock for each');
+  const http = (['status', 'body', 'delay', 'lost', 'clear', 'list'] as const).filter(
     (f) => flags[f] !== undefined && flags[f] !== false && !(f === 'status' && flags[f] === 200),
   );
-  if (others.length) {
-    return {
-      text: `--${flags.patch === undefined ? 'remove' : 'patch'} keeps the server's answer and changes its JSON: --${others.join(', --')} cannot go with it (a rule answers instead of the server, a hold is a mock of its own)`,
-      code: 2,
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(given);
-  } catch (error) {
-    return { text: `--patch takes a JSON object, like '{"key":"value"}': ${(error as Error).message}`, code: 2 };
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { text: `--patch takes a JSON object, merged into the JSON body of the answer, not ${JSON.stringify(parsed)}`, code: 2 };
-  }
-  return { json: parsed as Record<string, unknown> };
+  if (http.length) return refuse(`--${http.join(', --')} cannot go with --socket: it takes one of --drop, --hold, --release, or --patch and --remove`);
+  const changes = flags.patch !== undefined || flags.remove !== undefined;
+  const does = [flags.drop && 'drop', flags.hold && 'hold', flags.release && 'release', changes && 'patch'].filter((d) => typeof d === 'string');
+  if (does.length !== 1)
+    return refuse(`--socket takes one of --drop, --hold, --release, or --patch and --remove${does.length ? `, not ${does.length} of them` : ''}`);
+  const bad = badPattern('socket', flags.socket) ?? badPattern('message', flags.message);
+  if (bad) return refuse(bad);
+  const times = mockTimesProblem(flags.times);
+  if (times) return refuse(times.replace("the mock's times", '--times').replace('Leave times out', 'Leave --times out'));
+  const removed = flags.remove === undefined ? undefined : removeProblem(String(flags.remove));
+  if (removed && 'text' in removed) return removed;
+  const patch = changes ? patchProblem(flags.patch === undefined ? '{}' : String(flags.patch), flags) : undefined;
+  if (patch && 'text' in patch) return patch;
+  const device = await ctx.device();
+  const named = { socket: flags.socket, message: flags.message };
+  const params =
+    does[0] === 'release'
+      ? { action: 'release', ...named }
+      : { action: 'add', ...named, does: does[0], patch: patch?.json, remove: removed?.paths, times: flags.times };
+  const answer = await device.command('socketmock', params).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    throw /Unknown method socketmock|no command socketmock/.test(message)
+      ? new Error("this app's lynkeus-agent predates mock --socket: update lynkeus-agent")
+      : error;
+  });
+  return { json: answer };
 };
 
 /** A command the agent answers in place of the OS, with parameters taken from the context. */
@@ -71,14 +82,12 @@ const agent =
  * The URI the image picker hands the app. A host that draws (FastSim: native, with its own clock) loads it, so a file on
  * this machine named by its path goes as a `file://` URI; headless hands the app the path as given.
  */
-export const pickedUri = (
-  given: string | undefined,
-  hello: { native?: boolean; commands?: string[] } | null | undefined,
-  root: string,
-): string | undefined => {
+export const pickedUri = (given: string | undefined, hello: { native?: boolean; commands?: string[] } | null | undefined, root: string): string | undefined => {
   if (!given || /^[a-z][a-z0-9+.-]*:/i.test(given) || !hello?.native || !hello.commands?.includes('clock')) return given;
   const file = [path.resolve(given), path.resolve(root, given)].find((f) => fs.existsSync(f));
-  return file ? pathToFileURL(file).href : given;
+  // Handed on as written, the pick passed and the app's upload failed several steps later.
+  if (!file) throw new Error(`gallery: no such file: ${given} (looked from ${process.cwd()}${path.resolve(root) === process.cwd() ? '' : ` and ${root}`})`);
+  return pathToFileURL(file).href;
 };
 
 // `en` names any English; `en-US` only that one.
@@ -273,7 +282,9 @@ export const osCommands = [
     run: async (ctx) => {
       const device = await ctx.device();
       if (ctx.flags.cancel) return { json: await device.command('gallery', { cancel: true }) };
-      return { json: await device.command('gallery', { uri: pickedUri(ctx.args[0], device.server.hello, ctx.root), fileName: ctx.flags.name, type: ctx.flags.mime }) };
+      return {
+        json: await device.command('gallery', { uri: pickedUri(ctx.args[0], device.server.hello, ctx.root), fileName: ctx.flags.name, type: ctx.flags.mime }),
+      };
     },
   }),
   define({
@@ -282,9 +293,9 @@ export const osCommands = [
     summary:
       "Answer a request before the network, change the server's real answer (--patch), or hold it until you release it (--hold, --release): a host stands in for the network, on a device the agent does it in the app (--sticky survives a host reset)",
     details:
-      "With a route and no other flag, the matching requests are answered by a rule (`--status`, `--body`, `--delay`, `--times`, `--lost`). `--patch <json>` lets the request reach the server instead and deep-merges the JSON object into the JSON body of its real answer before the app reads it (objects merge key by key; anything else, a list or null included, replaces what was there), and `--remove <paths>` deletes keys from it (dotted paths, with or without --patch); status and headers stay the server's, an answer that is no JSON object reaches the app unchanged, and `--list` shows each patch's hits, how many answers it changed and why the last one was left alone. `--hold` is a gate instead: matching requests wait, as far as the app can tell still in flight, so a loading state stays on screen as long as you want; `--release [route]` lets the held ones go on, to a rule or to the network, oldest first, and the gate stays for the next requests (`--times n` holds only the first n). `--clear` drops every rule, patch and gate and lets whatever is held go; so does an app reset on a host, unless the hold is `--sticky`. `--list` also shows what is held and for how long. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight`. Works wherever `--status` does (headless, a device with the agent, Lynkeus FastSim); a host that has no netmock answers `Unknown method`.",
+      "With a route and no other flag, the matching requests are answered by a rule (`--status`, `--body`, `--delay`, `--times`, `--lost`). `--patch <json>` lets the request reach the server instead and deep-merges the JSON object into the JSON body of its real answer before the app reads it (objects merge key by key; anything else, a list or null included, replaces what was there; `{\"$add\": [...]}` or `{\"$remove\": [...]}` in a list's place changes the server's list), and `--remove <paths>` deletes keys from it (dotted paths, with or without --patch); status and headers stay the server's, an answer that is no JSON object reaches the app unchanged, and `--list` shows each patch's hits, how many answers it changed and why the last one was left alone. `--hold` is a gate instead: matching requests wait, as far as the app can tell still in flight, so a loading state stays on screen as long as you want; `--release [route]` lets the held ones go on, to a rule or to the network, oldest first, and the gate stays for the next requests (`--times n` holds only the first n). `--clear` drops every rule, patch and gate and lets whatever is held go; so does an app reset on a host, unless the hold is `--sticky`. `--list` also shows what is held and for how long. A held request is not waited for: `idle`, a frame's `--settle` and `clock --settle` go on without it, and `requests` and `clock --settle` report it apart as `held`, outside `inFlight`. `--socket <url part>` is for the messages a WebSocket brings the app (Action Cable, Socket.IO, GraphQL subscriptions), so a server's push does not undo a mocked answer: `--drop` keeps matching messages from it, `--hold` keeps them until `--release`, `--patch` and `--remove` change the JSON of one; `--message <text>` picks them by their text, and without it every message of that socket matches. What the app sends is left alone. Works wherever `--status` does (headless, a device with the agent, Lynkeus FastSim); a host that has no netmock answers `Unknown method`.",
     mcpDetails:
-      "Answer a request from a rule instead of the server (status, body, delay, times, lost), change the server's real JSON answer with `patch` (a JSON object deep-merged into it; status and headers stay the server's), or hold requests with `hold` and let them go with `release`: for a loading state that must stay on screen while you look at it. Held requests wait before any rule or the network sees them; `release` (optionally with a route) sends them on, `clear` drops everything, patches included, and lets them go. `list` shows what is held and each patch's hits.",
+      "Answer a request from a rule instead of the server (status, body, delay, times, lost), change the server's real JSON answer with `patch` (a JSON object deep-merged into it; `{ $add: [...] }` or `{ $remove: [...] }` in a list's place changes that list; status and headers stay the server's), or hold requests with `hold` and let them go with `release`: for a loading state that must stay on screen while you look at it. Held requests wait before any rule or the network sees them; `release` (optionally with a route) sends them on, `clear` drops everything, patches included, and lets them go. `list` shows what is held and each patch's hits. `socket` (a part of a WebSocket's URL) with `message` (a part of its text) and one of `drop`, `hold`, `release`, `patch` or `remove` does the same to the messages a server pushes, which would otherwise undo a mocked answer.",
     positionals: [
       {
         name: 'route',
@@ -310,14 +321,26 @@ export const osCommands = [
       sticky: { type: 'boolean', help: 'keep the rule across an app reset' },
       lost: { type: 'boolean', help: 'let the request reach the server and fail it on the way back' },
       hold: { type: 'boolean', help: 'hold matching requests where they are until --release (the route is required; --times holds only the first n)' },
-      release: { type: 'boolean', help: 'let held requests go on: all of them, or those matching the route' },
+      release: { type: 'boolean', help: 'let held requests go on: all of them (and every held socket message), or those matching the route' },
+      socket: {
+        type: 'string',
+        help: 'instead of a route: messages a WebSocket brings the app, on the sockets whose URL holds this (a leading ^: a regular expression), with one of --drop, --hold, --patch, --remove or --release',
+        value: 'url part',
+      },
+      message: {
+        type: 'string',
+        help: 'with --socket: only messages whose text holds this, as the server sent it (a leading ^: a regular expression)',
+        value: 'text',
+      },
+      drop: { type: 'boolean', help: 'with --socket: the app never gets the matching messages' },
       clear: { type: 'boolean', help: 'drop every rule, patch and gate, and let held requests go' },
       list: { type: 'boolean', help: 'show the rules, the patches, the gates and what is held' },
     },
     example:
-      "mock 'GET /path' [--status 500] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] | mock 'GET /path' --patch '{\"key\":\"value\"}' [--remove <paths>] [--times <n>] | mock 'GET /path' --hold [--times <n>] [--sticky] | mock --release ['GET /path'] | --clear | --list",
+      "mock 'GET /path' [--status 500] [--body <json>] [--delay <ms>] [--times <n>] [--sticky] [--lost] | mock 'GET /path' --patch '{\"key\":\"value\"}' [--remove <paths>] [--times <n>] | mock 'GET /path' --hold [--times <n>] [--sticky] | mock --release ['GET /path'] | mock --socket /path [--message <text>] --drop|--hold|--release|--patch <json>|--remove <paths> [--times <n>] | --clear | --list",
     needs: 'app',
     run: async (ctx) => {
+      if ((['socket', 'message', 'drop'] as const).some((f) => ctx.flags[f] !== undefined && ctx.flags[f] !== false)) return mockSocket(ctx);
       // A lost request never gets an answer to shape: a status, a body or a delay would be dropped without a word.
       const shaped = (['status', 'body', 'delay'] as const).filter((f) => ctx.flags[f] !== undefined && !(f === 'status' && ctx.flags[f] === 200));
       if (ctx.flags.lost && shaped.length) return { text: `--lost loses the server's answer: --${shaped.join(', --')} would have nothing to shape`, code: 2 };
@@ -335,7 +358,7 @@ export const osCommands = [
           ? undefined
           : patchProblem(ctx.flags.patch === undefined ? '{}' : String(ctx.flags.patch), ctx.flags);
       if (patch && 'text' in patch) return patch;
-      const url = fullUrlRoute(ctx.args[0]) ?? unanchoredRoute(ctx.args[0]);
+      const url = fullUrlRoute(ctx.args[0]) ?? manyMethodsRoute(ctx.args[0]) ?? unanchoredRoute(ctx.args[0]);
       if (url) return { text: url, code: 2 };
       const times = mockTimesProblem(ctx.flags.times);
       if (times) return { text: times.replace("the mock's times", '--times').replace('Leave times out', 'Leave --times out'), code: 2 };
@@ -344,14 +367,20 @@ export const osCommands = [
         const cleared = (await device.command('netmock', { action: 'clear' })) as object;
         // An agent older than --patch has no patches to clear.
         const patches = await device.command('netpatch', { action: 'clear' }).catch(() => undefined);
-        return { json: { ...cleared, ...(patches as object | undefined) } };
+        const sockets = await device.command('socketmock', { action: 'clear' }).catch(() => undefined);
+        return { json: { ...cleared, ...(patches as object | undefined), ...(sockets as object | undefined) } };
       }
       const gate = (): { method: string; path: string } | undefined => {
         if (!ctx.args[0]) return undefined;
         const [method, path] = routeParts(ctx.args[0]);
         return { method, path };
       };
-      if (ctx.flags.release) return { json: await device.command('netmock', { action: 'release', ...gate() }) };
+      if (ctx.flags.release) {
+        const released = (await device.command('netmock', { action: 'release', ...gate() })) as object;
+        if (ctx.args[0]) return { json: released };
+        const messages = (await device.command('socketmock', { action: 'release' }).catch(() => undefined)) as { released?: number } | undefined;
+        return { json: { ...released, ...(messages?.released ? { releasedMessages: messages.released } : {}) } };
+      }
       if (ctx.flags.hold) {
         if (!ctx.args[0]) throw new Error("mock --hold needs 'METHOD /path' (what to hold)");
         return { json: await device.command('netmock', mockRuleOf(ctx.args, ctx.flags)) };
@@ -360,15 +389,15 @@ export const osCommands = [
         const rules = {
           ...((await device.command('netmock', { action: 'list' })) as object),
           ...((await device.command('netpatch', { action: 'list' }).catch(() => undefined)) as object | undefined),
+          ...((await device.command('socketmock', { action: 'list' }).catch(() => undefined)) as object | undefined),
         };
         return { text: JSON.stringify(rules, null, 2), json: rules };
       }
       if (!ctx.args[0]) throw new Error("mock needs 'METHOD /path' (or --clear, --list)");
-      const [method, route] = routeParts(ctx.args[0]);
       if (patch) {
         // Patched in the app's own agent on every host: a host's netmock answers before the network and never sees the server's answer.
         const added = await device
-          .command('netpatch', { action: 'add', method, path: route, patch: patch.json, ...(removed ? { remove: removed.paths } : {}), times: ctx.flags.times })
+          .command('netpatch', netPatchOf(ctx.args[0], patch.json, removed?.paths, ctx.flags.times as number | undefined))
           .catch((error: unknown) => {
             const message = error instanceof Error ? error.message : String(error);
             throw /Unknown method netpatch|no command netpatch/.test(message)

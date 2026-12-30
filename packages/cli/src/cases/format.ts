@@ -60,7 +60,7 @@ const blockSteps = (item: unknown, where: string, outer?: string): Step[] => {
   const step = stepOf(item, where);
   const mock = step.verb === 'app.mock' && step.value && typeof step.value === 'object' ? (step.value as { route?: unknown; times?: unknown }) : undefined;
   const route = typeof step.value === 'string' ? step.value : mock?.route;
-  const url = step.verb === 'app.mock' ? (fullUrlRoute(route) ?? unanchoredRoute(route)) : undefined;
+  const url = step.verb === 'app.mock' ? (fullUrlRoute(route) ?? manyMethodsRoute(route) ?? unanchoredRoute(route)) : undefined;
   if (url) throw new Error(`${where}: ${url}`);
   const times = mockTimesProblem(mock?.times);
   if (times) throw new Error(`${where}: ${times}`);
@@ -95,6 +95,22 @@ export const unanchoredRoute = (route: unknown): string | undefined => {
   if (path.startsWith('^') || !path.endsWith('$')) return undefined;
   const lead = method ? `${method} ` : '';
   return `the mock route ${JSON.stringify(route)} ends in $ but does not start with ^: a route is a regular expression only when it starts with ^, otherwise a part of the path ($ included), so it would match nothing. Write ${JSON.stringify(`${lead}^.*${path}`)} for a path that ends there, or ${JSON.stringify(`${lead}${path.slice(0, -1)}`)} for one that contains it`;
+};
+
+/**
+ * Why a mock route with several methods (`^(GET|PATCH) /user`), or with `^` before its method, is refused: a rule holds
+ * one method, or any, on every host, and the `^` starts the path. `app.wait` and `app.see` take that form of a request.
+ */
+export const manyMethodsRoute = (route: unknown): string | undefined => {
+  if (typeof route !== 'string') return undefined;
+  const parts = /^(\^?)(\((?:\?:)?[A-Za-z]+(?:\|[A-Za-z]+)*\)|[A-Za-z]+(?:\|[A-Za-z]+)*)\s+(\S.*)$/.exec(route.trim());
+  if (!parts) return undefined;
+  const methods = parts[2]!.replace(/^\((?:\?:)?|\)$/g, '').split('|');
+  if (methods.length === 1 && !parts[1] && !parts[2]!.startsWith('(')) return undefined;
+  const path = parts[3]!.replace(/^\.[+*](?=\/)/, '');
+  const anchored = parts[1] && !path.startsWith('^') ? `^${path}` : path;
+  const each = methods.map((m) => JSON.stringify(`${m.toUpperCase()} ${anchored}`));
+  return `the mock route ${JSON.stringify(route)} would match nothing: a rule names one method before its path. Write ${each.length > 1 ? `one mock per method (${each.join(', ')}), or ${JSON.stringify(anchored)} alone for any method` : each[0]}`;
 };
 
 /**
@@ -156,17 +172,30 @@ export const caseArtifactId = (id: string) => {
 
 export const parseCase = (text: string, file: string): Case => {
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
-  if (!match) throw new Error(`${file}: no frontmatter (a case starts with --- and its id)`);
+  if (!match)
+    throw new Error(
+      /^---\n/.test(text)
+        ? `${file}: the frontmatter never ends (put a line with only --- after the id and title, before setup and steps)`
+        : `${file}: no frontmatter (a case starts with --- and its id)`,
+    );
   // YAML's own error names a line and column but no file, and one bad case stops the suite that reads them all.
-  const yaml = (text: string): Record<string, unknown> => {
+  // Its line counts from the part it read, so the lines above that part are added; `above` is how many.
+  const yaml = (text: string, above: number): Record<string, unknown> => {
     try {
       return (parse(text) ?? {}) as Record<string, unknown>;
     } catch (error) {
-      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+      const said = (error instanceof Error ? error.message : String(error)).replace(
+        / at line (\d+), column/,
+        (_, n) => ` at line ${Number(n) + above}, column`,
+      );
+      const quote = said.startsWith('Nested mappings are not allowed')
+        ? '\na text with ": " in it needs quotes (title: "Deposit: the first one") or a block (description: |)'
+        : '';
+      throw new Error(`${file}: ${said.trimEnd()}${quote}`);
     }
   };
-  const meta = yaml(match[1]!);
-  const body = yaml(match[2]!);
+  const meta = yaml(match[1]!, 1);
+  const body = yaml(match[2]!, match[1]!.split('\n').length + 2);
   const id = typeof meta.id === 'string' ? meta.id : file.replace(/^.*\//, '').replace(/\.md$/, '');
   return {
     file,
@@ -184,7 +213,13 @@ export const parseCase = (text: string, file: string): Case => {
 
 const variantsOf = (text: string): Record<string, unknown>[] => {
   const head = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  const matrix = head ? ((parse(head[1]!) ?? {}) as Record<string, unknown>).matrix : undefined;
+  let matrix: unknown;
+  try {
+    matrix = head ? ((parse(head[1]!) ?? {}) as Record<string, unknown>).matrix : undefined;
+  } catch {
+    // parseCase says it, with the file and its line.
+    return [];
+  }
   if (!matrix || typeof matrix !== 'object' || Array.isArray(matrix) || Object.keys(matrix).length === 0) return [];
   return Object.entries(matrix as Record<string, unknown>).reduce<Record<string, unknown>[]>(
     (combos, [key, values]) => combos.flatMap((combo) => (Array.isArray(values) ? values : [values]).map((v) => ({ ...combo, [key]: v }))),
@@ -196,16 +231,26 @@ export const readCases = (file: string): Case[] => {
   const text = fs.readFileSync(file, 'utf8');
   const variants = variantsOf(text);
   if (variants.length === 0) return [parseCase(text, file)];
+  // An input that is an object is named by its first plain value where that tells it apart, else by its place.
+  const plain = (v: unknown) => (v && typeof v === 'object' ? Object.values(v).find((x) => typeof x === 'string' || typeof x === 'number') : v);
+  const nameOf = (key: string, v: unknown): string => {
+    if (!v || typeof v !== 'object') return String(v);
+    const all = [...new Set(variants.map((o) => o[key]))];
+    const name = plain(v);
+    return name !== undefined && all.filter((o) => plain(o) === name).length === 1 ? String(name) : String(all.indexOf(v) + 1);
+  };
   return variants.map((variant) => {
-    const filled = text.replace(/\{\{\s*matrix\.(\w+)\s*\}\}/g, (ref, key: string) => {
-      if (!(key in variant)) throw new Error(`${file}: ${ref} is not in its matrix`);
-      return String(variant[key]);
+    const filled = text.replace(/\{\{\s*matrix\.([\w.-]+)\s*\}\}/g, (ref, key: string) => {
+      const value = dig(variant, key);
+      if (value === undefined) throw new Error(`${file}: ${ref} is not in its matrix`);
+      if (value && typeof value === 'object') throw new Error(`${file}: ${ref} is an object (it holds ${Object.keys(value).join(', ')}): name one of them`);
+      return String(value);
     });
     const c = parseCase(filled, file);
     return {
       ...c,
       id: `${c.id}[${Object.entries(variant)
-        .map(([k, v]) => `${k}=${String(v)}`)
+        .map(([k, v]) => `${k}=${nameOf(k, v)}`)
         .join(',')}]`,
     };
   });
@@ -222,6 +267,21 @@ export const duplicateIds = (cases: Pick<Case, 'id' | 'file'>[]): string | undef
   if (twice.length === 0) return undefined;
   const listed = twice.map(([id, f]) => `${id} (${[...f].join(', ')})`).join('; ');
   return `case files share an id, so their results could not be told apart: ${listed}. Give each its own id (the frontmatter's id, else the file name)`;
+};
+
+/** For a path that reads nothing: what the answer holds where the path stops, by name only. */
+export const pathHint = (json: unknown, dotted: string): string => {
+  if (dotted.includes('*')) return '';
+  const keys = dotted.split('.');
+  let held = 0;
+  while (held < keys.length && dig(json, keys.slice(0, held + 1).join('.')) !== undefined) held += 1;
+  if (held === keys.length) return '';
+  const at = held ? dig(json, keys.slice(0, held).join('.')) : json;
+  const where = held ? keys.slice(0, held).join('.') : 'the answer';
+  if (Array.isArray(at)) return ` (${where} is a list of ${at.length}, counted from 0)`;
+  if (!at || typeof at !== 'object') return ` (${where} is ${at === null ? 'null' : `a ${typeof at}`})`;
+  const names = Object.keys(at);
+  return names.length ? ` (${where} has ${names.slice(0, 20).join(', ')}${names.length > 20 ? ', …' : ''})` : ` (${where} is empty)`;
 };
 
 /** `a.b.0.c` into a value; `a.*.b` collects b from every element of the list a. */
@@ -326,6 +386,19 @@ const random = (kind: string, scope: Scope): string | undefined => {
   return drawn;
 };
 
+/** Where a missing part is one level down (`p` holds `user.user_id`): what to write instead, or nothing. */
+const deeperAt = (scope: Scope, name: string, keys: string[]): string => {
+  const held = keys.length > 1 ? dig(scope[name], keys.slice(0, -1).join('.')) : scope[name];
+  const last = keys.at(-1)!;
+  if (!held || typeof held !== 'object' || Array.isArray(held)) return '';
+  const under = Object.entries(held).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, last));
+  if (under.length !== 1) return '';
+  const inside = under[0]![0];
+  return name === 'param' && keys.length === 2
+    ? ` (its ${inside} has one: pass the macro that part, \`${keys[0]}: <alias>.${inside}\`)`
+    : ` (its ${inside} has one: {{${[name, ...keys.slice(0, -1), inside, last].join('.')}}})`;
+};
+
 /**
  * Where a reference that came out empty ran out: the first part of its path that is null or missing, so `{{l.a.b.c}}`
  * says `l.a.b is null` (the step answered no `b` to read) rather than only that the whole is empty. A `false` or a `0`
@@ -339,15 +412,24 @@ const emptyAt = (scope: Scope, name: string, path: string): string => {
     if (at === undefined || at === null) {
       return at === null
         ? `: ${[name, ...keys.slice(0, i)].join('.')} is null in what the step answered`
-        : `: ${[name, ...keys.slice(0, i - 1)].join('.')} has no ${keys[i - 1]}`;
+        : `: ${[name, ...keys.slice(0, i - 1)].join('.')} has no ${keys[i - 1]}${i === keys.length ? deeperAt(scope, name, keys) : ''}`;
     }
   }
   return '';
 };
 
-/** `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. */
+/**
+ * `{{alias.path}}` from what earlier steps answered, `{{random.letters}}`, `{{env.NAME}}`. `{{alias}}` alone is the
+ * whole answer; a name no step kept stays as written, since a command may use braces of its own (`{{end}}`).
+ */
 export const interpolate = <T>(value: T, scope: Scope): T => {
   if (typeof value === 'string') {
+    const wholeAnswer = /^\{\{\s*([\w-]+)\s*\}\}$/.exec(value)?.[1];
+    if (wholeAnswer !== undefined && wholeAnswer in scope) {
+      const found = scope[wholeAnswer];
+      if (found === undefined || found === null) throw new Error(`${value} is empty`);
+      return found as T;
+    }
     const whole = /^\{\{\s*([\w-]+)\.([\w.*-]+)\s*\}\}$/.exec(value);
     const lookup = (name: string, path: string): unknown => {
       if (name === 'random') return random(path, scope);
@@ -362,9 +444,10 @@ export const interpolate = <T>(value: T, scope: Scope): T => {
       if (found === undefined || found === null) throw new Error(`${value} is empty${emptyAt(scope, whole[1]!, whole[2]!)}`);
       return found as T;
     }
-    return value.replace(/\{\{\s*([\w-]+)\.([\w.*-]+)\s*\}\}/g, (ref, name: string, path: string) => {
-      const found = lookup(name, path);
-      if (found === undefined || found === null) throw new Error(`${ref} is empty${emptyAt(scope, name, path)}`);
+    return value.replace(/\{\{\s*([\w-]+)(?:\.([\w.*-]+))?\s*\}\}/g, (ref, name: string, path?: string) => {
+      if (path === undefined && !(name in scope)) return ref;
+      const found = path === undefined ? scope[name] : lookup(name, path);
+      if (found === undefined || found === null) throw new Error(`${ref} is empty${path === undefined ? '' : emptyAt(scope, name, path)}`);
       return typeof found === 'object' ? JSON.stringify(found) : String(found);
     }) as T;
   }
@@ -421,6 +504,22 @@ export const matches = (got: unknown, m: Matcher): boolean => {
   if ('absent' in m) return m.absent ? got === undefined || got === null : got !== undefined && got !== null;
   if ('includes' in m) return Array.isArray(got) ? got.some((v) => holds(v, m.includes)) : holds(got, m.includes);
   // A list or an object is matched as its JSON: as text it read "a,b" or "[object Object]".
-  if ('matches' in m) return new RegExp(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
+  if ('matches' in m) return patternOf(m.matches!).test(got !== null && typeof got === 'object' ? JSON.stringify(got) : String(got ?? ''));
   return false;
+};
+
+/** A pattern as written, with the flags other languages write inside it: `(?i)paid` ignores case. */
+const patternOf = (written: string): RegExp => {
+  const inline = /^\(\?([ims]+)\)/.exec(written);
+  return inline ? new RegExp(written.slice(inline[0].length), [...new Set(inline[1])].join('')) : new RegExp(written);
+};
+
+const CONFIG_ONLY = ['nativeMocks', 'nativeViews', 'nativeHttp', 'macros', 'interruptions'];
+
+/** A key of `cases` in lynkeus.config.json written in a case, where nothing reads it. */
+export const configKeyProblem = (meta: Record<string, unknown>): string | undefined => {
+  const found = CONFIG_ONLY.filter((k) => k in meta);
+  return found.length
+    ? `${found.join(', ')} in a case's frontmatter does nothing: a host starts with what cases.${found[0]} in lynkeus.config.json says, the same for every case. Write it there`
+    : undefined;
 };

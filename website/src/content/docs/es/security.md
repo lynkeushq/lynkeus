@@ -130,7 +130,7 @@ El CLI escribe sus archivos en la carpeta `.lynkeus/` de tu app: el mapa, las pa
 
 Algunos de esos archivos contienen lo que la app mostró: capturas de pantalla, textos de pantalla, URL de peticiones. Trátalos como tratarías los artefactos de cualquier suite de tests. Si tus tests corren contra datos que no deben circular, no subas `.lynkeus/` al repositorio.
 
-Los comandos `crawl` y `smoke` merecen una mención aparte, porque actúan por su cuenta. `crawl` es de solo lectura por defecto: en cuanto una pulsación hace que la app escriba (un `POST`, `PUT`, `PATCH` o `DELETE`), deja de explorar más allá y no vuelve a pulsar ese control. Pero esa primera pulsación sí ocurre. Los controles que no deben tocarse nunca se declaran en `crawl.never`, en [`lynkeus.config.json`](/es/reference/configuration/). Lynkeus no trae ninguna lista propia.
+Los comandos `crawl` y `smoke` merecen una mención aparte, porque actúan por su cuenta. `crawl` va con cuidado por defecto: en cuanto una pulsación hace que la app escriba (un `POST`, `PUT`, `PATCH` o `DELETE`), deja de explorar más allá y no vuelve a pulsar ese control. Pero esa primera pulsación sí ocurre y sí escribe. Si no puede cambiar nada, usa `--read-only`, que responde con un 403 a cada escritura sin dejarla salir de la app. Los controles que no deben tocarse nunca se declaran en `crawl.never`, en [`lynkeus.config.json`](/es/reference/configuration/). Lynkeus no trae ninguna lista propia.
 
 ## El servicio de reportes
 

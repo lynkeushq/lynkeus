@@ -21,10 +21,10 @@ const isConstant = (entry: unknown): boolean =>
  * Whether a `nativeMocks` entry says what a call answers, without a stand-in screen (`"DeviceKit.isSplitScreen": { "result": … }`),
  * or that the call restarts the app (`"AppUpdater.restart": { "restart": true }`).
  */
-const isCall = (entry: unknown): entry is { result?: unknown; sync?: unknown; restart?: unknown } =>
+const isCall = (entry: unknown): entry is { result?: unknown; callback?: unknown; sync?: unknown; restart?: unknown } =>
   typeof entry === 'object' &&
   entry !== null &&
-  (Object.hasOwn(entry, 'result') || (entry as { restart?: unknown }).restart === true) &&
+  (Object.hasOwn(entry, 'result') || Object.hasOwn(entry, 'callback') || (entry as { restart?: unknown }).restart === true) &&
   !Object.hasOwn(entry, 'screen');
 
 /**
@@ -54,6 +54,7 @@ export const restartProblems = (mocks: Record<string, unknown> | undefined): voi
  */
 export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root?: string): string | undefined => {
   restartProblems(mocks);
+  callbackProblems(mocks);
   const entries = Object.entries(mocks ?? {});
   const calls = entries.filter((pair): pair is [string, { result?: unknown; sync?: unknown; restart?: unknown }] => isCall(pair[1]));
   const unsaid = calls.filter(([, e]) => typeof e.sync !== 'boolean').map(([key]) => key.slice(0, Math.max(0, key.indexOf('.'))));
@@ -69,6 +70,7 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
     else if (isCall(entry) && key.includes('.'))
       out[key] = {
         ...(Object.hasOwn(entry, 'result') ? { result: entry.result } : {}),
+        ...(Object.hasOwn(entry, 'callback') ? { callback: entry.callback } : {}),
         ...(syncOf(key, entry) ? { sync: true } : {}),
         ...(entry.restart === true ? { restart: true } : {}),
       };
@@ -82,6 +84,20 @@ export const nativeValuesEnv = (mocks: Record<string, unknown> | undefined, root
     for (const [name, value] of Object.entries(constants)) if (!Object.hasOwn(mocks ?? {}, `${module}.${name}`)) out[`${module}.${name}`] = { value };
   }
   return Object.keys(out).length > 0 ? JSON.stringify(out) : undefined;
+};
+
+/** A `callback` is the list of arguments the app's callback gets, on a call. Thrown, as `restartProblems` is. */
+const callbackProblems = (mocks: Record<string, unknown> | undefined): void => {
+  for (const [key, entry] of Object.entries(mocks ?? {})) {
+    if (typeof entry !== 'object' || entry === null || !Object.hasOwn(entry, 'callback')) continue;
+    const { callback } = entry as { callback: unknown };
+    const form = `write "${key.includes('.') ? key : `${key}.method`}": { "callback": [null, "…"] }`;
+    if (!Array.isArray(callback))
+      throw new Error(`nativeMocks ${key}: callback is the list of arguments the app's callback gets, not ${JSON.stringify(callback)}; ${form}`);
+    if (!key.includes('.')) throw new Error(`nativeMocks ${key}: callback answers a call, named Module.method; ${form}`);
+    const beside = ['value', 'ios', 'android', 'absent', 'screen', 'sync'].filter((k) => Object.hasOwn(entry, k));
+    if (beside.length) throw new Error(`nativeMocks ${key}: callback does not go with ${beside.join(', ')}; ${form}`);
+  }
 };
 
 /**
@@ -123,7 +139,10 @@ export const mergeNativeValues = (lists: (RunNativeValue[] | undefined)[]): RunN
   for (const read of lists.flatMap((l) => l ?? [])) {
     const seen = merged.get(keyOf(read));
     if (!seen) merged.set(keyOf(read), { ...read });
-    else if (read.called) seen.called = true;
+    else {
+      if (read.called) seen.called = true;
+      if (read.callback) seen.callback = true;
+    }
   }
   return [...merged.values()].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
 };
@@ -209,8 +228,24 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
           .join('\n'),
       ]
     : [];
+  // A method that answers through a callback nobody called: the app waits, with no error to show for it.
+  const waiting = [...new Set(reads.filter((r) => r.callback && r.property !== undefined).map((r) => `${r.module}.${r.property}`))].filter(
+    (key) => !restarts.includes(key),
+  );
+  const waitingLines = waiting.length
+    ? [
+        `callbacks nothing answered (${waiting.length}):`,
+        ...waiting.slice(0, SHOWN_READS).map((key) => `  • ${key}`),
+        ...(waiting.length > SHOWN_READS ? [`  … ${waiting.length - SHOWN_READS} more`] : []),
+        '  your app passed each a callback and waits for it. Say what a device answers in nativeMocks: `result` calls it with (null, result), `callback` with exactly the arguments listed:',
+        JSON.stringify({ nativeMocks: { [waiting[0]!]: { callback: [null, null] } } }, null, 2)
+          .split('\n')
+          .map((l) => `  ${l}`)
+          .join('\n'),
+      ]
+    : [];
   const shown = reads.filter((r) => !r.called && !fallback.has(`${r.platform}:${r.module}`) && !(r.readAs === 'function' && kind(r) === 'method'));
-  if (shown.length === 0) return [...answered, ...restartLines];
+  if (shown.length === 0) return [...answered, ...restartLines, ...waitingLines];
   const unsure = (r: RunNativeValue) => r.readAs === 'function' && kind(r) === undefined;
   const lines = shown.map((r) => {
     const what = r.property === undefined ? `the native module ${r.module}` : `${r.module}.${r.property}`;
@@ -221,7 +256,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
           : 'its spec declares it a constant, and it read as true (a function)'
         : r.property === undefined
           ? 'the module is not there: it read as undefined'
-          : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? ', a constant: one the app sends on (a version in a request header) reaches the backend as "undefined", which may refuse it' : ''}`;
+          : `it read as undefined${/^[A-Z][A-Z0-9_]*$/.test(r.property) ? `, a constant${VERSIONISH.test(r.property) ? ': sent on in a request header, a version reaches the backend as "undefined", which may refuse it' : ''}` : ''}`;
     return `  • your app read ${what} on ${r.platform}, which ${HOST[r.host]} does not know; ${outcome}`;
   });
   const allProperties = [...new Set(shown.filter((r) => r.property !== undefined).map((r) => `${r.module}.${r.property}`))];
@@ -245,6 +280,7 @@ const describeUnanswered = (reads: RunNativeValue[], options: { entry?: string; 
     ...cut,
     ...snippet,
     ...restartLines,
+    ...waitingLines,
   ];
 };
 
@@ -257,7 +293,10 @@ const list = (names: string[], max = 6) => (names.length > max ? `${names.slice(
 export const shortNotice = (lines: string[]): string[] => {
   const out: { title: string; names: Set<string> }[] = [];
   for (const line of lines) {
-    const title = /^(native values .+?|nativeMocks not in place .+?|answered empty by default|restarts Lynkeus FastSim did not do) \((\d+)/.exec(line)?.[1];
+    const title =
+      /^(native values .+?|nativeMocks not in place .+?|answered empty by default|restarts Lynkeus FastSim did not do|callbacks nothing answered) \((\d+)/.exec(
+        line,
+      )?.[1];
     if (title) out.push({ title, names: new Set() });
     const name = /^ {2}• (?:your app read (?:the native module )?)?([\w$.]+)/.exec(line)?.[1];
     if (name) out.at(-1)?.names.add(name);
@@ -388,7 +427,7 @@ const LIBRARY_VERSIONS: Record<string, string[]> = {
 };
 
 const MODULE_REF =
-  /NativeModules\.(\w+)|NativeModules\[['"](\w+)['"]\]|TurboModuleRegistry\.get(?:Enforcing)?\s*(?:<[^>]*>)?\(\s*['"](\w+)['"]|\{\s*(\w+)\s*\}\s*=\s*NativeModules(?!\s*[.[\w])/g;
+  /NativeModules\.(\w+)|NativeModules\[['"](\w+)['"]\]|TurboModuleRegistry\.get(?:Enforcing)?\s*(?:<[^>]*>)?\(\s*['"](\w+)['"]|\{\s*(\w+)\s*\}\s*=\s*NativeModules(?!\s*[.[]|\w)/g;
 const VERSION_CONSTANT = /\b([A-Z][A-Z0-9_]*VERSION[A-Z0-9_]*)\b/g;
 
 /**
@@ -421,7 +460,9 @@ export const ownVersionConstants = (root: string): string[] => {
     }
     const modules = [...new Set([...text.matchAll(MODULE_REF)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]).filter((n): n is string => !!n))];
     if (modules.length !== 1) continue;
-    for (const m of text.matchAll(VERSION_CONSTANT)) found.add(`${modules[0]}.${m[1]}`);
+    // One the file imports is held where it comes from, by the module of that file.
+    const imported = [...text.matchAll(/import\s*(?:\w+\s*,\s*)?\{([^}]*)\}/g)].map((m) => m[1]).join(',');
+    for (const m of text.matchAll(VERSION_CONSTANT)) if (!new RegExp(`\\b${m[1]}\\b`).test(imported)) found.add(`${modules[0]}.${m[1]}`);
   }
   return [...found].sort();
 };
@@ -463,4 +504,25 @@ export const versionGateNote = (
   });
   const where = o.host === 'headless' ? ' (or mock the module in the headless entry)' : '';
   return `${asked.join(', ')} refused the app as too old (an "update required" gate), and ${HOST[o.host]} guessed the values the app may send as its version: ${parts.join('; ')}. Set them in the cases config${where}: ${mocks}`;
+};
+
+/**
+ * Before any run: the version-like constants the app's own native modules hold, which FastSim and headless have no
+ * module to answer (the backend may refuse an app whose version header reads "undefined"), with the `nativeMocks` to
+ * paste. The value is left as a placeholder: only the app's native code, or the person, knows it. Undefined when there
+ * are none, or `nativeMocks` sets them all.
+ */
+export const ownNativeConstantsNote = (root: string, nativeMocks?: Record<string, unknown>): string[] | undefined => {
+  const missing = ownVersionConstants(root).filter((k) => nativeMocks?.[k] === undefined);
+  if (!missing.length) return undefined;
+  const shown = missing.slice(0, 6);
+  return [
+    `Native constants of the app's own modules (${missing.length}) that FastSim and headless do not provide, so the app reads them as undefined:`,
+    ...shown.map((k) => `  ⚠ ${k}`),
+    ...(missing.length > shown.length ? [`  … and ${missing.length - shown.length} more`] : []),
+    '  A version the app sends on (a request header) reaches the backend as "undefined", which may refuse every request. If one is that, set it in the cases config, with the value from the native code:',
+    ...JSON.stringify({ nativeMocks: Object.fromEntries(shown.map((k) => [k, { value: '<what the device answers>' }])) }, null, 2)
+      .split('\n')
+      .map((l) => `  ${l}`),
+  ];
 };

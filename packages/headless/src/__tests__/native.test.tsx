@@ -29,6 +29,15 @@ describe('nativeMocks', () => {
     expect(NativeModules.SNSMobileSDKModule).toBeUndefined();
   });
 
+  it('calls the callback a method in callback style was passed', async () => {
+    nativeMocks({ replace: { 'CallbackFiles.stat': { result: { size: 1 } }, 'CallbackFiles.exists': { callback: [true, false] } } });
+    const files = NativeModules.CallbackFiles as Record<string, (...args: unknown[]) => unknown>;
+    const got = (method: string, ...before: unknown[]) => new Promise((resolve) => files[method]!(...before, (...args: unknown[]) => resolve(args)));
+    await expect(got('stat', '/a')).resolves.toEqual([null, { size: 1 }]);
+    await expect(got('stat', '/a', () => undefined)).resolves.toEqual([{ size: 1 }]);
+    await expect(got('exists', '/a')).resolves.toEqual([true, false]);
+  });
+
   it('stands in for a configured SDK with a page whose buttons answer the launch', async () => {
     nativeMocks({ replace: { 'SNSMobileSDKModule.launch': SUMSUB } });
     await render(createElement(NativeMockScreen));

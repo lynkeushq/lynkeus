@@ -8,7 +8,16 @@ import type { RunNativeValue } from 'lynkeus-protocol';
 
 import { execFileSync } from 'node:child_process';
 
-import { describeNativeValues, mergeNativeValues, nativeValuesEnv, ownVersionConstants, readsOf, shortNotice, versionGateNote } from '../nativeValues.js';
+import {
+  describeNativeValues,
+  mergeNativeValues,
+  nativeValuesEnv,
+  ownNativeConstantsNote,
+  ownVersionConstants,
+  readsOf,
+  shortNotice,
+  versionGateNote,
+} from '../nativeValues.js';
 import { RunFile } from '../runfile.js';
 
 const fastsim = (property: string, over: Partial<RunNativeValue> = {}): RunNativeValue => ({
@@ -349,12 +358,30 @@ test("the app's own native version constants are read from the files that name o
       "import { NativeModules } from 'react-native'\nexport const { BUNDLE_VERSION } = NativeModules.AppUpdater\n",
     );
     fs.writeFileSync(path.join(root, 'services', 'two.ts'), 'NativeModules.A; NativeModules.B; const MIN_VERSION = 1\n');
+    fs.writeFileSync(path.join(root, 'start.ts'), "import { BUNDLE_VERSION, API } from './services/updater'\nNativeModules.Wallet.start(BUNDLE_VERSION)\n");
     execFileSync('git', ['init', '-q'], { cwd: root });
     execFileSync('git', ['add', '.'], { cwd: root });
     assert.deepEqual(ownVersionConstants(root), ['AppUpdater.BUNDLE_VERSION']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a method in callback style is answered by result or by its exact arguments, and one nothing answered is named', () => {
+  assert.deepEqual(JSON.parse(nativeValuesEnv({ 'Files.exists': { callback: [true] }, 'Files.stat': { result: { size: 1 } } }) ?? ''), {
+    'Files.exists': { callback: [true] },
+    'Files.stat': { result: { size: 1 } },
+  });
+  assert.throws(() => nativeValuesEnv({ 'Files.exists': { callback: true } }), /callback is the list of arguments the app's callback gets, not true/);
+  assert.throws(() => nativeValuesEnv({ 'Files.exists': { callback: [true], sync: true } }), /callback does not go with sync/);
+  const reads = mergeNativeValues([
+    [fastsim('exists', { module: 'Files', called: true })],
+    [fastsim('exists', { module: 'Files', called: true, callback: true })],
+  ]);
+  const lines = describeNativeValues(reads);
+  assert.match(lines.join('\n'), /^callbacks nothing answered \(1\):\n {2}• Files\.exists\n/);
+  assert.match(shortNotice(lines)[0]!, /^callbacks nothing answered \(1\): Files\.exists/);
+  assert.deepEqual(describeNativeValues(reads, { nativeMocks: { 'Files.exists': { callback: [true] } } }), []);
 });
 
 test("a call to an app's own restart that FastSim answered with nothing says to mark it restart in nativeMocks", () => {
@@ -369,4 +396,19 @@ test("a call to an app's own restart that FastSim answered with nothing says to 
   assert.match(text, /"AppUpdater\.restart": \{\n\s+"restart": true/);
   assert.doesNotMatch(text, /restarts[^\n]*\n( {2}• [^\n]*\n)* {2}• Clock/);
   assert.match(shortNotice(lines).join('\n'), /^restarts Lynkeus FastSim did not do \(2\): AppUpdater\.restart, ThemeModule\.reloadApp/m);
+});
+
+test('before a run, the own native constants nativeMocks does not set come with a placeholder entry, and none once set', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-own-note-'));
+  try {
+    fs.writeFileSync(path.join(root, 'updater.ts'), 'export const { BUNDLE_VERSION } = NativeModules.AppUpdater\n');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '.'], { cwd: root });
+    const text = (ownNativeConstantsNote(root) ?? []).join('\n');
+    assert.match(text, /⚠ AppUpdater\.BUNDLE_VERSION/);
+    assert.match(text, /"AppUpdater\.BUNDLE_VERSION": \{\n\s+"value": "<what the device answers>"/);
+    assert.equal(ownNativeConstantsNote(root, { 'AppUpdater.BUNDLE_VERSION': { value: '1' } }), undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

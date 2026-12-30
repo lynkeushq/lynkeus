@@ -44,10 +44,36 @@ Si el archivo no empieza con el encabezado, el caso se rechaza con `no frontmatt
 | `why` | texto | ninguno | Qué se rompe para la gente si falla. Aparece en el reporte. Desde 0.5.0. |
 | `given` | texto | ninguno | Qué es cierto cuando empieza: quién es el usuario, qué está instalado. Aparece en el reporte. Desde 0.5.0. |
 | `ticket` | texto | ninguno | El ticket que cubre. Aparece en el reporte. Desde 0.5.0. |
+| `knownBug` | objeto | ninguno | `{ reason, fails }`: el motivo por el que el caso falla hoy, cuando es un error de la app que todavía no se corrigió, y en qué paso. Ver [Errores conocidos](#errores-conocidos). |
 | `matrix` | objeto | ninguno | Ejecuta el caso una vez por cada combinación de valores. Ver [Matrices](#matrices). |
 | `exclusive` | booleano | `false` | Con `true`, `case run --jobs` lo ejecuta sin ningún otro caso al mismo tiempo: espera a que terminen los que están en curso y no empieza ninguno hasta que termina. Para un caso que cambia algo que comparten todos, como un flag global. Su preparación nunca se hace por adelantado. |
 | `launch` | objeto | el de la corrida | Un reloj propio para el caso, cuando lo que muestra la app depende de la hora. Con `{ time: "12:00" }` el reloj de la app arranca a esa hora en la fecha del día en que corre el caso; la hora es UTC salvo que termine con un desfase (`"09:30-03:00"`). Con `{ epoch: "2026-03-01T09:00:00Z" }` arranca en ese instante exacto, fecha incluida. Los demás casos siguen con el reloj de la corrida (`launch.epoch`, `--epoch`). Más detalles en [El reloj de un caso](#el-reloj-de-un-caso). |
 | `targets` | lista de textos | `cases.targets` | Dónde tiene que pasar este caso; reemplaza la lista del proyecto solo para él. Por ejemplo `[ios, android]` para un caso que usa algo que solo tiene un dispositivo. Acepta los mismos nombres que `cases.targets`, y lo leen `case run --on targets` y `lynkeus ci`. También lo respeta una corrida sobre un solo host (`--host`, o un `--host-command` que levanta hosts headless o de FastSim, con `--jobs` o sin él): si el caso no incluye ese host, se salta y lo avisa. |
+
+### Errores conocidos
+
+A veces el caso está bien y la que está mal es la app. Para no borrarlo ni tener todas las corridas en rojo hasta que alguien lo arregle, anota en el encabezado el motivo (`reason`) y el lugar donde falla (`fails`):
+
+```yaml
+---
+id: transfer-total
+knownBug:
+  reason: "el total no incluye la comisión, #123"
+  fails: "Total $12"
+---
+```
+
+En `fails` va el paso tal como lo muestra la corrida, una parte de él o una parte del mensaje de error.
+
+El caso se sigue ejecutando, una sola vez por corrida, y lo que pasa depende del resultado:
+
+| Resultado | Qué hace la corrida |
+|---|---|
+| Falla donde dice `fails` | Lo muestra aparte con `🐞` y guarda su evidencia. No afecta el código de salida. |
+| Pasa | Falla y pide quitar `knownBug`: el error ya no está y el caso tiene que volver a proteger ese comportamiento. |
+| Falla en otro lado | Cuenta como cualquier otra falla y avisa que no es el error conocido, para que la marca no tape un problema nuevo. También ocurre si se rompe algo de `setup`, si el host se cierra, si el comando de fixtures no responde o si no hay una app conectada. |
+
+Si solo se escribe el motivo, el caso cuenta como fallido y la corrida muestra la línea que hay que poner. Sin motivo, se rechaza antes de empezar, también con `--dry-run`. Para leerlo desde otra herramienta, `cases.jsonl` conserva el `result` real junto con `knownBug`, y `run.json` los cuenta en `totals.knownBugs`, fuera de `totals.failed`.
 
 ### El reloj de un caso
 
@@ -182,20 +208,22 @@ Pulsa un control. Antes de pulsar espera a que el control esté en pantalla, hab
 - app.press: { target: "#skip-promo", optional: true }
 - app.press: { testId: pay-button }
 - app.press: { text: "Continuar" }
+- app.press: { x: 370, y: 437 }
 ```
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `target` | objetivo | obligatorio, salvo que des `testId` o `text` | Lo que se pulsa. |
+| `target` | objetivo | obligatorio, salvo que des `testId`, `text` o `x` e `y` | Lo que se pulsa. |
+| `x`, `y` | número (puntos) | ninguno | En lugar de `target`: un punto de la ventana. Equivale a `target: "370,437"`, y también se acepta `target: { x: 370, y: 437 }`. Si das decimales, se redondean al punto entero más cercano. |
 | `testId` | texto | ninguno | En lugar de `target`: el `testID` del control, sin `#`. |
 | `text` | texto | ninguno | En lugar de `target`: el texto del control. Si además das `target` o `testId`, busca ese texto dentro de ese objetivo, como hace `within`: `{ target: "#card-0", text: "Pagar" }` pulsa el botón Pagar de la primera tarjeta. |
 | `within` | objetivo | ninguno | Elige la coincidencia más cercana a este objetivo. |
 | `nth` | número | ninguno | Elige la coincidencia número `nth`, desde 0: primero las que dicen el texto completo y después las que solo lo contienen. |
 | `contains` | booleano | `false` | Con un objetivo de texto: pulsa el primer elemento cuyo texto lo contenga, con la misma regla que `contains` en `app.see`. Sirve, por ejemplo, para pulsar con `"60"` un botón que dice `+$60`. Espera a que aparezca hasta `timeoutMs` (5 s si no se indica) y lo pulsa por su texto completo. `within` acota dónde buscar. Con `testId`, busca un pedazo del `testID`: `{ testId: "-account-0", contains: true }` pulsa `savings-account-0-item`. Un texto nunca se compara con un `testID`, y si las palabras solo aparecen en uno, el error te lo indica. |
 | `scroll` | booleano | ninguno | Si no lo indicas, un objetivo que no está en el listado o queda fuera de la ventana se busca desplazando la página, igual que en `app.see`. Con `scroll: true`, un `optional` también baja por la página a buscarlo antes de omitir el paso. Con `scroll: false` solo se pulsa lo que ya está a la vista, sin desplazarse. |
-| `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. Si el control no está en el árbol de la app, el paso lo da por ausente en un segundo, aunque la pantalla siga cambiando, y la corrida avisa que se omitió por ausente. |
+| `optional` | booleano | `false` | Pulsa solo si el control está en pantalla. Si no está, el paso queda como omitido y el caso sigue. Si el control existe pero se está moviendo (un botón dentro de un carrusel que avanza solo), espera a que se quede quieto, igual que un toque normal: hasta el `timeoutMs` del paso o 3 s. Si al final se omite porque nunca se quedó quieto, la corrida lo avisa. Si el control no está en el árbol de la app, el paso lo da por ausente en un segundo, aunque la pantalla siga cambiando, y la corrida avisa que se omitió por ausente. Si no está, se omite en 1,5 s como mucho; si un `app.wait` anterior ya aclaró en qué pantalla quedó la app, `timeoutMs: 200` lo resuelve antes. |
 | `hold` | número (ms) | `50` | Cuánto se mantiene el dedo. Unos 600 ms son una pulsación larga. |
-| `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |
+| `timeoutMs` | número (ms) | `3000` | Cuánto esperar a que el control quede habilitado y libre, lo nombres por `#testId`, por texto o por índice. Si el paso lo indica, también es el límite para esperar a que aparezca en el listado y para desplazarse a buscarlo. |
 | `js` | booleano | `false` | Llama a `onPress` directamente, sin sintetizar un toque. |
 | `covered` | booleano | `false` | Pulsa el control aunque algo lo tape. El toque le llega a lo que está encima. |
 
@@ -205,9 +233,11 @@ Un carrusel o un paginador horizontal (`pagingEnabled`, un `ViewPager`) también
 
 Si el control sigue tapado cuando se acaba la espera, el paso falla en vez de pulsar. El toque le llegaría a lo que está encima, y antes el paso pasaba sin haber pulsado nada. El error dice qué lo tapa, por ejemplo `#logout is covered by #promo-sheet at 0,400 390×444`. Cierra eso primero (púlsalo o usa `app.back`), o agrega `covered: true` si de verdad quieres tocar ahí.
 
+Lo mismo pasa si el control sigue deshabilitado al terminar la espera: tocarlo no haría nada, así que el paso falla con un mensaje como `"Continue" stayed disabled for 3.0 s: a touch on it does nothing, and nothing would be pressed`. Lo habitual es que falte un paso previo que lo habilite (completar el formulario, aceptar los términos); si la app solo tarda, sube el `timeoutMs`. Con `optional`, el paso se omite y la corrida deja una advertencia. La excepción es lo que está dentro de otro control que sí responde, como un campo de solo lectura (`editable={false}`) o una etiqueta con `disabled` en algo que abre un selector: se pulsa igual que antes, porque el toque le llega a ese control. Para comprobar que un botón está apagado no hace falta pulsarlo: usa `app.see` con `enabled: false`. Antes de 0.7.7, un toque por texto o por índice no esperaba a que el control se habilitara y pasaba aunque no pulsara nada.
+
 Un punto en coordenadas (`app.press: "390,450"`) se pulsa tal cual: no se busca, no se desplaza la página ni se espera a que nada lo destape, aunque lo cubra algo (el fondo de un menú lateral, por ejemplo). Si un paso tarda más de 3 s en encontrar su objetivo, pase o no, el caso lo anota entre sus advertencias con el tiempo que tardó.
 
-Sin `target`, `testId` ni `text`, el paso falla con `app.press needs a target`.
+Sin `target`, `testId`, `text` ni `x` e `y`, el paso falla con `app.press needs a target`, y `--dry-run` ya lo marca antes de correr. Antes de la 0.7.7, `{ x, y }` pasaba el `--dry-run` y recién fallaba así al correr el caso.
 
 Si la pantalla tiene peticiones en curso, el toque espera hasta 1,5 s a que terminen. Cuando llega la respuesta la pantalla se vuelve a dibujar, y un toque que cae justo en ese momento puede dar en un control que se está reemplazando y no hacer nada. Si una pantalla sigue cargando pasado ese tiempo (porque consulta el servidor todo el rato, por ejemplo), en ese caso ya no se la vuelve a esperar. Y si el toque igual cayó mientras cargaba y después no pasó nada (ni pantalla nueva, ni petición nueva, ni un texto distinto), las advertencias del caso lo dicen, y si falla el paso siguiente, el error empieza por ese toque. Fuera de ese caso, si la app no reacciona en absoluto a un toque (en el segundo siguiente no vuelve a dibujar nada ni manda ninguna petición), también queda una advertencia, del estilo `app.press #withdraw changed nothing: …`. Suele pasar cuando el toque llega en medio de una transición o cuando el control todavía no hace nada. El paso no falla, porque hay toques cuyo efecto es solo nativo (una vibración, el menú de compartir) y tampoco dibujan nada; pero si falla el paso siguiente, el error empieza por ese toque.
 
@@ -235,6 +265,8 @@ Sin `paste`, las teclas se envían de a una, con una pequeña pausa entre ellas,
 
 `timeoutMs` existe para el campo que se monta un momento después que su pantalla, como el de un código de verificación. El paso espera a que el campo esté y recién entonces lo toca y escribe.
 
+Puede pasar que el campo ya esté en el árbol pero todavía no reciba toques (aparece como `~inert`): por ejemplo, el campo del código en una pantalla que sigue entrando con su animación. En ese caso el paso espera, dentro de `timeoutMs`, a que el campo acepte el toque o tenga el foco, igual que `app.press` espera a su objetivo. En un Simulator, un emulador, un teléfono o FastSim, lo que se escribe solo llega al campo con foco. Por eso, si el campo sigue inerte y nunca recibe el foco, el paso falla al agotarse la espera con `#code-input stayed inert (a view over it takes no touches) for 5 s and never took the focus`. Antes de la 0.7.7 escribía enseguida y fallaba con `No focused text input`. Hay campos que la app deja a propósito debajo de otras vistas, como el de un código de un solo uso tapado por sus casillas: si ese campo ya tiene el foco, se escribe sin esperar. El host headless escribe en un campo así aunque no tenga el foco.
+
 El objetivo tiene que ser un campo de texto o contener uno. Un teclado numérico que la app dibuja con botones, como el de un PIN o un monto, no es un campo: `app.type` falla, dice qué encontró y no escribe nada. En ese caso se aprieta cada tecla (`app.press: "1"`, después `"2"`, …).
 
 Si no hay `target`, lo escrito va al campo que tiene el foco. Cuando ninguno lo tiene (por ejemplo, porque un intento fallido se lo quitó) y nada cambia en la pantalla, el paso falla con `nothing was typed: no field had the focus`. Antes pasaba y el campo quedaba igual. Lo mismo vale para un campo que la app dibuja debajo de otra vista (aparece como `~inert`): el paso no lo toca, así que primero hay que apretar lo que está encima.
@@ -259,7 +291,9 @@ Arrastra el dedo.
 | `from`, `to` | `"x,y"` | ninguno | Los dos extremos del arrastre, en lugar de una dirección. |
 | `durationMs` | número (ms) | `250` | Cuánto dura el arrastre. |
 
-`app.swipe` no recibe `timeoutMs`: con esa clave el paso falla con `swipe has no timeoutMs`.
+`app.swipe` no recibe `timeoutMs`: con esa clave el paso falla con `swipe has no timeoutMs`. La espera es automática cuando hay un objetivo: hasta 5 s para que aparezca y reciba toques, hasta 3 s para que se quede quieto y hasta 1 s para que nada lo tape. Así, un control deslizante dentro de una hoja que todavía se está abriendo se arrastra recién cuando llegó a su lugar.
+
+Puede pasar que la hoja se mueva justo durante el gesto. Si se desplazó en sentido perpendicular al arrastre y la app no reaccionó (no dibujó nada, no envió ninguna petición y sigue en la misma pantalla), Lynkeus repite el gesto una única vez y deja una advertencia.
 
 En un dispositivo, después de un `app.swipe` el caso espera a que la pantalla deje de moverse. Un paginador sigue en movimiento después de que el dedo se levanta, y se tragaría un arrastre enviado durante esa inercia.
 
@@ -289,7 +323,7 @@ Con una ruta o un objetivo:
 |---|---|---|---|
 | `target` | ruta u objetivo | obligatorio | Lo que se espera, como texto (`"#buy"`, `"Perpetuals"`). Un elemento también como `testId`. Si le pasas un objeto, se toman sus claves como si fueran del paso: `target: { text: "Perpetuals" }` equivale a `text: "Perpetuals"`. Solo un objeto con otras claves se rechaza, y el error dice qué texto escribir. |
 | `contains` | booleano | `false` | Espera una parte de un texto o de un testID, como `contains` en `app.see`: `{ text: "CONFIRMAR", contains: true }` se cumple con un botón que dice "CONFIRMAR PAGO". Espera hasta `timeoutMs` y solo se desplaza con `scroll: true`. Con `gone: true` espera a que no quede ninguno. |
-| `within`, `nth` | | | Eligen entre varias coincidencias. |
+| `within`, `nth` | | | Eligen entre varias coincidencias. Con `within: "#testId"`, el elemento tiene que ser ese o estar adentro: si aparece en otra parte de la pantalla, el paso falla. |
 | `scroll` | booleano | `false` | Desplaza la lista más cercana hasta que el objetivo esté en la ventana y nada lo tape (una barra de pestañas, un encabezado). Si está tapado, lo saca de abajo con un desplazamiento corto, para que no se salga de la ventana por el otro lado. El gesto va derecho hacia arriba o hacia abajo y no arranca encima de un carrusel. Si el objetivo está en otra página de un paginador (pestañas que se pasan de lado, un carrusel), primero se recorre la página actual y después se arrastra el paginador de a una página hacia el objetivo, hasta 10 veces; si así no aparece, el paso falla y avisa que hay que abrir esa página primero. |
 | `gone` | booleano | `false` | Espera a que deje de estar en pantalla. Con una ruta, alcanza con que ya no sea la pantalla de adelante ni el navegador que la contiene: si quedó debajo de otra en una pila, ya se fue. |
 | `enabled` | booleano | `false` | Espera a que el objetivo esté presente, habilitado y recibiendo toques, como el botón de un formulario que depende de sus campos. |
@@ -303,7 +337,7 @@ Con una petición:
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `request` | texto | obligatorio | `MÉTODO /ruta`. Una ruta sola coincide con cualquier método. La ruta se compara con el final de la URL, sin importar una barra final: `GET /api/items` coincide con una llamada a `/api/items/`. Si le agregas `?` con parámetros, la consulta de la petición tiene que incluirlos todos, en cualquier orden y aunque traiga otros: `GET /api/rates?to=USD` sirve para `/api/rates?from=ARS&to=USD`. Con `to=*` vale cualquier valor, y un `*` dentro de un valor reemplaza cualquier texto (`window=7d*`). Un `**` en la consulta no pide nada aparte de los parámetros que nombraste. Admite comodines (ver abajo). |
-| `status` | número | cualquier `2xx` | El estado HTTP esperado. |
+| `status` | número o `any` | cualquier `2xx` | El estado HTTP esperado. Con `any` alcanza con que responda, sea lo que sea. |
 | `timeoutMs` | número (ms) | `10000` | Cuánto esperar antes de fallar. Si al vencer hay una petición que coincide y ya salió pero todavía no tiene respuesta, la espera sigue hasta que llegue. Si la app sigue ocupada con el paso anterior, le da hasta 3 s para quedarse quieta y mandarla: con la máquina cargada pasa seguido. |
 
 Cuando la ruta lleva algo que cambia en cada corrida, como un id, usa comodines. `*` reemplaza un tramo de la ruta, o parte de uno, y `**` cualquier cantidad de tramos: `GET /v1/orders/*/status` sirve para `/v1/orders/8812/status`, y `GET /v1/**/receipt` para cualquier recibo bajo `/v1/`. Si la ruta empieza con `^`, se lee como expresión regular sobre la ruta completa, igual que en `app.mock`. También puedes escribir la línea entera como una sola expresión, con el método adelante: en `^GET .+/cards$`, `GET` es el método y lo que sigue es la expresión de la ruta. Para aceptar varios métodos, sepáralos con `|` entre paréntesis: `^(PUT|POST|PATCH) .+/cards/.+/pin` coincide con cualquiera de los tres. `app.see` con `request` funciona igual.
@@ -333,7 +367,7 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 |---|---|---|---|
 | `target` | objetivo | ninguno | Un elemento que tiene que estar en pantalla. También como `testId`. |
 | `contains` | booleano | `false` | Con un objetivo de texto: alcanza con que el texto de un elemento lo contenga. Respeta `within`, y `nth` cuenta entre esos elementos. Con `testId`: alcanza con que el `testID` lo contenga. Un texto no se busca en los `testID`. |
-| `within`, `nth` | | | Eligen entre varias coincidencias. |
+| `within`, `nth` | | | Eligen entre varias coincidencias. Con `within: "#testId"`, el elemento tiene que ser ese o estar adentro: si aparece en otra parte de la pantalla, el paso falla. |
 | `text` | texto | ninguno | Solo: algún elemento presentado contiene ese texto. Con `target`: el texto del elemento, o el de un elemento que tiene dentro, lo contiene. |
 | `route` | texto | ninguno | La ruta actual es esta. |
 | `request` | texto | ninguno | La app hizo esa petición, con el formato `MÉTODO /ruta`, y recibió respuesta. Una petición con estado 0 (el host no tiene red, la conexión se rechazó o se cortó) hace fallar el paso, y el error lo explica. |
@@ -342,6 +376,7 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 | `event` | texto | ninguno | La app envió un evento de analítica con ese nombre. |
 | `props` | objeto | ninguno | Con `event`: el evento lleva estas propiedades con estos valores. Sin `event` el paso falla, porque `props` es de un evento de analítica y no dice nada de un control. |
 | `enabled` | booleano | ninguno | Con `target` o `testId`: `false` comprueba que el control está y está deshabilitado; `true`, que está habilitado. |
+| `above`, `below` | `"#testId"` o texto | ninguno | Comprueba el orden en pantalla: el elemento queda por encima (`above`) o por debajo (`below`) del que nombras. Para ver que una lista muestra primero lo último: `{ text: "Café de hoy", above: "Alquiler" }`. Los dos deben verse a la vez. |
 | `layer` | booleano o texto | ninguno | `true`: hay una capa abierta sobre la pantalla (un modal, una hoja). `false`: no hay ninguna. Un texto: hay una capa abierta cuyo `testID` lo contiene. |
 | `value` | texto | ninguno | Lo que tiene escrito un campo de texto. Con `target`: ese campo o el campo que tiene dentro. Solo: algún campo de la pantalla. Compara el valor entero; con `contains: true` alcanza con una parte. Solo lee campos de texto: la prop `value` de otro componente, como un código QR, no se ve. En el host sin pantalla el campo muestra lo que dice su prop `value`, así que en un campo no controlado puede no aparecer lo que se tecleó. |
 | `scroll` | booleano | `true` | En un dispositivo o FastSim: con `false` no se desplaza para buscarlo, y el centro del elemento ya tiene que estar dentro de la ventana. |
@@ -352,7 +387,7 @@ Un número cuenta como texto siempre que el paso lo pida: `text: "33"`, o un obj
 Dos comportamientos que conviene conocer:
 
 - Mientras la app tiene peticiones en curso, `app.see` sigue esperando más allá de `timeoutMs`, hasta un tope de 12 segundos. Una pantalla que todavía está cargando no es una pantalla equivocada.
-- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Dentro de una hoja inferior o de un modal nunca sube más de lo que bajó, porque si el scroll de la hoja pasa de su borde superior la hoja se cierra. Si aun así la búsqueda cierra la hoja o cambia de pantalla, el paso se detiene ahí y el fallo muestra la pantalla como estaba antes de buscar. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`. Headless calcula la pantalla solo de forma aproximada y no se desplaza: ahí, un paso con `scroll: false` sobre algo que su cálculo deja fuera de la ventana queda como no soportado.
+- En un dispositivo, si el objetivo no está en pantalla, `app.see` lo busca antes de fallar: espera un momento por si está llegando, se desplaza por si está más abajo y vuelve a esperar por si un carrusel está por mostrarlo. Recién entonces corre el plazo del paso. Si hay una hoja inferior o un modal abierto, primero le da hasta 3 segundos al contenido para cargar, y solo desliza desde un punto de la hoja, nunca desde el fondo que la rodea: soltar el dedo ahí la cerraría. Dentro de la hoja nunca sube más de lo que bajó, porque si el scroll de la hoja pasa de su borde superior la hoja se cierra. Si aun así la búsqueda cierra la hoja o cambia de pantalla, el paso se detiene ahí y el fallo muestra la pantalla como estaba antes de buscar. Por eso un paso puede pasar aunque la captura anterior no mostrara el objetivo: si lo que quieres comprobar es que una acción lo puso a la vista (cambiar de pestaña, elegir un elemento), agrega `scroll: false`. Headless calcula la pantalla solo de forma aproximada y no se desplaza: ahí, un paso con `scroll: false` sobre algo que su cálculo deja fuera de la ventana queda como no soportado.
 - Ahí no cuenta lo que una persona no puede ver: un elemento tapado por una vista que la app no lista (un encabezado, una vista nativa) o uno que queda debajo de una barra de pestañas (dos o más botones iguales, uno al lado del otro, a lo ancho del borde inferior). `app.see` se desplaza para destaparlo y falla si no puede. Con `absent` solo se mira si la app lo lista.
 - Distinto es el caso de un elemento que tiene encima un control que la app sí lista, por ejemplo un pressable transparente sobre una tarjeta. Se sigue viendo, así que el paso pasa. Eso sí, las advertencias del caso dicen qué lo tapa (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), porque un toque ahí caería en ese control.
 - Una clave que el paso no lee es un error, tanto al correr como en `--dry-run`. Antes, `app.see: { testId: continue-button, disabled: true }` pasaba con el botón activo o inactivo; ahora falla con `app.see has no disabled`. Lo mismo `props` (o `sdk`) sin `event`: `app.see: { testId: continue-button, props: { disabled: true } }` antes no comprobaba nada. El estado de un control se mira con `enabled`, por ejemplo `app.see: { testId: continue-button, enabled: false }`, y `app.wait: { target: "#continue-button", enabled: true }` espera a que el control esté, esté activo y reciba toques. `app.event` hace lo mismo con lo que no sea `name`, `props`, `sdk`, `absent` o `timeoutMs`.
@@ -368,9 +403,10 @@ Muestra la pantalla tal como está en ese paso y el caso sigue. Sirve mientras e
 - app.press: "#deposit-button"
 - app.dump
 - app.dump: { points: true }   # agrega el centro de cada elemento como @x,y
+- app.dump: { verbose: true }  # si hay más de 120 elementos, la respuesta los muestra todos
 ```
 
-La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado (con `--on` y `brief`, en cambio, cada caso deja una sola línea que nombra los pasos con `app.dump` y el archivo donde quedó el listado, dentro de la carpeta de `--out` o en `.lynkeus/dumps/`): el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
+La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado (con `--on` y `brief`, en cambio, cada caso deja una sola línea que nombra los pasos con `app.dump` y el archivo donde quedó el listado, dentro de la carpeta de `--out` o en `.lynkeus/dumps/`): el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Aunque no uses `brief`, el listado también queda en un archivo de esa carpeta y la respuesta dice cuál: si la terminal o el cliente MCP recorta una respuesta larga, ahí está completo. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
 
 Antes, la única forma de ver esa pantalla era un `app.see` de un texto inexistente (`"__dump__"`): una corrida fallida y una búsqueda con desplazamiento cada vez.
 
@@ -391,7 +427,7 @@ También se puede nombrar la pantalla anidada a mano, con `params: { screen: Pro
 
 ### `app.back`
 
-Vuelve a la pantalla anterior. No lleva valor.
+Cierra lo que esté abierto encima (un menú, un panel, un modal) y, si no hay nada, vuelve a la pantalla anterior. Un panel se cierra tocando al costado: si con eso no se cierra, queda abierto y se vuelve atrás la pantalla. No lleva valor.
 
 ### `app.call`
 
@@ -535,7 +571,20 @@ Algunas opciones tienen un nombre alternativo, más claro dentro de un caso:
 
 `app.mock` responde una petición antes de que llegue a la red. La ruta se escribe `MÉTODO /ruta`; sin método coincide con cualquiera, y se compara por contenido (con `^` al principio, como expresión regular).
 
-`app.mock` responde peticiones HTTP, las que la app manda con `fetch` o `XMLHttpRequest`. Un WebSocket no es una de ellas, así que una regla para el endpoint de un socket (el `/cable` de Action Cable, la URL de Socket.IO o de una suscripción GraphQL) nunca coincide. En un dispositivo y en FastSim el socket llega a su servidor; el host headless deja todos los sockets en silencio, abiertos y sin mensajes. Si una regla no coincide nunca y la app depende de un cliente de WebSocket, la advertencia lo dice. Para probar lo que un socket mandaría, mockea las peticiones HTTP de la pantalla o deja ese estado en el backend.
+`app.mock` responde peticiones HTTP, las que la app manda con `fetch` o `XMLHttpRequest`. Un WebSocket no es una de ellas, así que una regla para el endpoint de un socket (el `/cable` de Action Cable, la URL de Socket.IO o de una suscripción GraphQL) nunca coincide. En un dispositivo y en FastSim el socket llega a su servidor; el host headless deja todos los sockets en silencio, abiertos y sin mensajes. Si una regla no coincide nunca y la app depende de un cliente de WebSocket, la advertencia lo dice.
+
+Para los mensajes que llegan por un WebSocket, en lugar de `route` se usa `socket`, con una parte de su URL, y si hace falta `message`, con una parte del texto del mensaje. Los dos aceptan una expresión regular si empiezan con `^`. El caso típico es un usuario simulado que el siguiente aviso del servidor vuelve a pisar:
+
+```yaml
+- app.mock: { route: "GET /api/user", patch: { plan: "free" } }
+- app.mock: { socket: "/cable", message: "user_updated", drop: true }
+```
+
+- `drop: true` descarta los mensajes: la app nunca los recibe.
+- `hold: true` los retiene hasta `app.mock: { release: true }`, y entonces llegan en orden.
+- `patch` y `remove` cambian el JSON del mensaje. Si el mensaje no es un objeto JSON, llega como vino.
+
+`times` limita a cuántos mensajes se aplica la regla. Lynkeus no toca lo que la app envía ni inventa mensajes: si necesitas que llegue uno, tiene que mandarlo el backend. Después de `app.relaunch` las reglas se vuelven a poner cuando la app se conecta, así que los primeros mensajes de un socket que se abre al arrancar pueden llegar antes. Si una regla no se aplicó a ningún mensaje, el resultado lo dice, junto con cuántos llegaron por ese socket.
 
 Con `patch` la petición sí llega al servidor, y Lynkeus mezcla ese objeto con el JSON que respondió antes de que la app lo lea. Sirve para cambiar un campo de una respuesta real sin escribirla entera:
 
@@ -737,6 +786,7 @@ En cualquier valor de un paso puedes escribir una referencia entre llaves dobles
 | Referencia | Qué vale |
 |---|---|
 | `{{alias.campo}}` | Un campo de lo que respondió un paso anterior con `as: alias`. La ruta admite puntos, posiciones y `*`, igual que en `assert`. |
+| `{{alias}}` | La respuesta completa; dentro de un texto más largo, en JSON. Si ningún paso guardó ese nombre, queda escrito tal cual. |
 | `{{random.letters}}` | Seis letras minúsculas al azar. |
 | `{{random.digits}}` | Seis dígitos al azar. |
 | `{{random.letters.nombre}}`, `{{random.digits.nombre}}` | Lo mismo, pero sorteado una sola vez por caso: todas las veces que aparece `nombre` en el caso vale lo mismo. |
@@ -799,6 +849,8 @@ steps:
 Este ejemplo produce cuatro ejecuciones. Cada una lleva la combinación en su id: `signup[locale=en,login=phone]`, `signup[locale=en,login=email]`, y así.
 
 `{{matrix.clave}}` se reemplaza en todo el archivo, encabezado incluido, antes de analizarlo. Una referencia a una clave que no está en `matrix` se rechaza con `{{matrix.x}} is not in its matrix`.
+
+Si varios datos van juntos, escríbelos como objetos: `matrix: { case: [{ country: peru, button: "#a" }, { country: chile, button: "#b" }] }`, y léelos con `{{matrix.case.country}}`. Cada corrida lleva el nombre del primer valor (`signup[case=peru]`) o, si dos lo comparten, su lugar en la lista.
 
 ## Macros
 

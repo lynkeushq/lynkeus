@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { test } from 'node:test';
 
-import { agentSilent, heapPast, hostLost, resetSharedHost, selfHeadlessCommand, setLaunchClock, startsHeadless } from '../commands/cases.js';
+import { briefNote } from '../cases/onTargets.js';
+import { agentSilent, heapPast, hostLost, keptHostsNote, resetSharedHost, selfHeadlessCommand, setLaunchClock, startsHeadless } from '../commands/cases.js';
 
 const server = (connected: boolean, attachesWithin?: number) => ({
   connected,
@@ -115,4 +116,14 @@ test("a shared headless host takes a case's own launch clock, and one too old to
     typeof setLaunchClock
   >[0];
   assert.equal(await setLaunchClock(refusing, null), false);
+});
+
+test('cases that failed on a kept host say to run with fresh hosts first, brief or not, and name only a few', () => {
+  assert.deepEqual(keptHostsNote([], 9), []);
+  const note = keptHostsNote(['a', 'b', 'c', 'd', 'e', 'f', 'g'], 30)[0]!;
+  assert.match(note, /^⚠ run again with --fresh-hosts \(fresh_hosts over MCP\).*: 7 of 30 cases failed .* Failed there: a, b, c, d, e and 2 more$/);
+  assert.match(
+    briefNote(note),
+    /--fresh-hosts \(fresh_hosts over MCP\), a host for each case, to rule out state left by another case … \(in full without brief\)$/,
+  );
 });

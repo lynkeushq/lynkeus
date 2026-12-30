@@ -8,6 +8,7 @@ import { parseDocument } from 'yaml';
 import { ensureLynkeusIgnore, ensureToken, packageName, readToken } from '../config.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
 import { exactCase, exportOf, findAppComponent } from './appEntry.js';
+import { openJest } from './doctor.js';
 
 const APP_CANDIDATES = ['App.tsx', 'App.jsx', 'App.js', 'app/App.tsx', 'src/App.tsx', 'src/App.jsx', 'src/App.js'];
 const INDEX_CANDIDATES = ['index.js', 'index.tsx', 'index.ts'];
@@ -366,6 +367,8 @@ export const init = (root: string, opts: InitOptions): string[] => {
   if (opts.auto) notes.push(...mountAgent(root));
   // `headless start` refuses to run without one, and an app tested only headless never runs `lynkeus init`.
   else if (ensureToken(root).made) notes.push('made a token for this project in .lynkeus/token; the CLI and the MCP server read it', ...WHAT_TO_COMMIT);
+  const opened = openJest(root);
+  if (opened) notes.push(`jest: added 'lynkeus-[^/]+/' to the allow-list of transformIgnorePatterns in ${opened}, or its packages reach jest untransformed`);
   notes.push(
     "jest: when the app has no jest configuration, `headless start` passes the preset it needs (jest-expo for Expo, React Native's otherwise) and the packages to transpile; an app that sets its own lets 'lynkeus-[^/]+' through, next to react-native",
   );
@@ -373,7 +376,7 @@ export const init = (root: string, opts: InitOptions): string[] => {
     `next: lynkeus headless start${opts.apiEnv ? `  (the app reads its API address from ${opts.apiEnv}: set it, or "apiUrl" in lynkeus.config.json, to your local backend)` : ''}; the token is the project's, in .lynkeus/token`,
   );
   notes.push(
-    '      or, in one go: lynkeus case here first-screen --host --write, then lynkeus case run --host  (lynkeus headless doctor lists what still needs a mock)',
+    '      or, in one go: lynkeus case here first-screen --host --write, then lynkeus case run --host  (lynkeus headless doctor lists what still needs a mock, and the own native constants of the app with a nativeMocks entry to fill)',
   );
   return notes;
 };

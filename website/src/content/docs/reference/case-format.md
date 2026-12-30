@@ -48,12 +48,34 @@ The file must start with `---` on its first line. A file without frontmatter is 
 | `why` | string | none | What breaks for people if it fails. Shown in a report. Since 0.5.0. |
 | `given` | string | none | What is true when it starts: who the user is, what is installed. Shown in a report. Since 0.5.0. |
 | `ticket` | string | none | The ticket the case covers. Shown in a report. Since 0.5.0. |
+| `knownBug` | object | none | `{ reason, fails }`: why the case fails today, for a bug in the app that is not fixed yet, and where. See [A known bug](#a-known-bug). |
 | `matrix` | object of lists | none | Inputs to run the case over. See [Matrix](#matrix). |
 | `exclusive` | boolean | `false` | `true` runs the case with no other case at the same time under `case run --jobs`: it waits for the cases in flight to end, and no other starts until it has ended. For a case that changes state every case shares, such as a global feature flag. Its setup is never made ahead. |
 | `launch` | object | the run's | The case's own clock, for a case that depends on the time of day. `{ time: "12:00" }` starts the app's clock at that time on the date the case starts, in UTC unless the time ends in an offset (`"09:30-03:00"`); `{ epoch: "2026-03-01T09:00:00Z" }` starts it at that instant, date included. Every other case keeps the run's clock (`launch.epoch`, `--epoch`). See [A case's own clock](#a-cases-own-clock). |
 | `targets` | list of strings | `cases.targets` | Where this case must pass, replacing the project's list for this case: `[ios, android]` for a case that needs a feature only a device has. Same names as `cases.targets`. `case run --on targets` and `lynkeus ci` read it, and so does a run on one host (`--host`, or a `--host-command` that starts headless or FastSim hosts, with or without `--jobs`): a case that leaves that host out is skipped and said. |
 
-Other keys are allowed and ignored by the runner.
+Other keys are allowed and ignored by the runner, except the ones that belong to `cases` in `lynkeus.config.json` (`nativeMocks`, `nativeViews`, `nativeHttp`, `macros`, `interruptions`): those are refused, because in a case they would do nothing.
+
+### A known bug
+
+A case that checks the right behavior fails for as long as the app has the bug. Mark it with the reason and with where it fails, and it stops turning every run red without being skipped:
+
+```yaml
+---
+id: transfer-total
+knownBug:
+  reason: "the total leaves out the fee, #123"
+  fails: "Total $12"
+---
+```
+
+`fails` is the step it fails at as the run prints it, or part of it, or part of its error.
+
+- While it fails there, the run lists it apart as a known bug (`🐞`), with its evidence, and it does not change the exit code. It is not tried a second time.
+- Once it passes, the run fails and says to remove `knownBug`, so the case goes back to guarding the behavior.
+- A failure anywhere else is an ordinary failure, and says it is not the known bug: another step broke, and the mark must not hide it. So is one in `setup`, a host that exits, a fixtures command that does not answer, no app attached.
+
+With a reason alone (`knownBug: "the total leaves out the fee"`) the case counts as failed, and the run gives the line to write. A mark without a reason is refused before the run starts, and by `--dry-run`. In `cases.jsonl` the case keeps its real `result` and carries `knownBug`; `totals.knownBugs` in `run.json` counts them, and `totals.failed` does not.
 
 ### A case's own clock
 
@@ -196,20 +218,22 @@ Presses an element. It waits for the control to be listed, in the window, enable
 - app.press: { target: "#message", hold: 600 }
 - app.press: { testId: next-button }
 - app.press: { text: "Continue" }
+- app.press: { x: 370, y: 437 }
 ```
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `target` | target | required, unless `testId` or `text` is given | What to press. A plain string value is the target. |
+| `target` | target | required, unless `testId`, `text`, or `x` and `y` are given | What to press. A plain string value is the target. |
+| `x`, `y` | number (points) | | In place of `target`: a point in the window, the same as `target: "370,437"`. `target: { x: 370, y: 437 }` works too. Fractions are rounded to whole points. |
 | `testId` | string | | In place of `target`: the element with that `testID`. Since 0.3.0. |
 | `text` | string | | In place of `target`: the element with that text. With `target` or `testId`: the element with that text inside that target, as `within` reads it, so `{ target: "#card-0", text: "Pay" }` presses the Pay button of the first card. Since 0.3.0. |
 | `within` | target | | Among several matches, take the one nearest this `#testId` or text. |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `contains` | boolean | `false` | With a target that is a text: press the first element whose text contains it, as `app.see` matches with `contains`, such as `"60"` for a chip that reads `+$60`. The step waits for it up to `timeoutMs` (5 s if not given), then presses it by its whole text. `within` narrows the search. With `testId`: press the first element whose `testID` contains it, such as `{ testId: "-account-0", contains: true }` for `savings-account-0-item`. A text never matches a `testID`; when only a `testID` holds the words, the error says so and shows this form. |
 | `scroll` | boolean | | Leave it out and a target that is not listed, or is outside the window, is scrolled to as `app.see` does. `scroll: true` also makes an `optional` press look down the page before it skips the step. `scroll: false` presses only what is already there, without scrolling. |
-| `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. A target that is not in the tree at all is decided absent within a second, even on a screen that keeps changing, and the run says it was skipped as absent. |
+| `optional` | boolean | `false` | Press only if the target is on screen once the app has gone quiet. Otherwise the step is skipped, not failed. A target that is in the app's tree but moving, such as a button on an auto-advancing carousel, gets the same wait for it to hold still that a plain press gets (the step's `timeoutMs`, else 3 s). If it is skipped because it never held still, the run says so in a warning. A target that is not in the tree at all is decided absent within a second, even on a screen that keeps changing, and the run says it was skipped as absent. One that is absent costs up to 1.5 s on a screen that keeps changing; after an `app.wait` that settled which screen it is, `timeoutMs: 200` skips it sooner. |
 | `hold` | number (ms) | | Keep the finger down this long. About 600 is a long press. |
-| `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered. Applies to a `#testId` target. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
+| `timeoutMs` | number (ms) | `3000` | How long to wait for a control that is still disabled or covered, whether the target is a `#testId`, a text or an index. When the step gives it, it also bounds the wait for the target to be listed and the scrolls toward it. |
 | `js` | boolean | `false` | Call the element's `onPress` directly instead of synthesizing a touch. |
 | `covered` | boolean | `false` | Press the target where it is even though something covers it. The touch reaches what covers it. |
 
@@ -219,9 +243,11 @@ On FastSim and devices, a target on another page of a horizontal pager (a `Scrol
 
 A target still covered once the wait for it to clear has run out fails the step instead of pressing: the touch would reach whatever is on top, and the step would pass with nothing pressed. The error names what covers it, such as `#logout is covered by #promo-sheet at 0,400 390×444`. Close that first (press it, or `app.back`), or give `covered: true` to press anyway. Before 0.7.7 such a press passed.
 
+A control that is still disabled once that wait has run out fails the step too, since a touch on it does nothing: `"Continue" stayed disabled for 3.0 s: a touch on it does nothing, and nothing would be pressed`. Do first whatever enables it (fill the form, accept the terms), or give the step a longer `timeoutMs` when the app takes a while. An `optional` press on such a control is skipped, and the run says so in a warning. What only sits inside a control is pressed as before, because the touch reaches that control: a read-only field (`editable={false}`) or a label with `disabled` in something that opens a picker, or a disabled button inside one that is on. To check that a button is off, use `app.see` with `enabled: false` instead of a press. Before 0.7.7, a press by text or index did not wait for its control to be enabled, and a disabled one passed with nothing pressed.
+
 A point (`app.press: "390,450"`) is pressed where it is: the step does not look for it, scroll or wait for anything to clear, whatever covers the point (a drawer's overlay, say). A step that spends more than 3 s finding its target, passed or not, is named in the case's warnings with the time, so a slow target shows up before it slows the whole suite.
 
-A step that names nothing to press fails with `app.press needs a target`.
+A step that names nothing to press fails with `app.press needs a target`, in a run and in `--dry-run`. Before 0.7.7 the object form `{ x, y }` passed `--dry-run` and then failed this way when the case ran.
 
 While the screen has requests in flight, the press waits up to 1.5 s for them to land first: their answer re-renders the screen, and a tap that comes meanwhile can reach a control that is being replaced and do nothing. A screen that is still loading after that (one that polls) is not waited for again in the same case. When a press still came while the screen loaded and nothing followed it (no new screen, no new request, no text changed), the case's warnings say so, and a failure in the next step names that press first. Any other press the app did not answer at all, with no render and no request in the second after it, is a warning too (`app.press #withdraw changed nothing: …`): the app may have ignored a touch that came mid-transition, or the control does nothing yet. The step still passes, since a press whose effect is native only (a haptic, a share sheet) renders nothing either, but a failure in the next step names that press first.
 
@@ -247,6 +273,8 @@ Types text. With a `target`, the step waits for the field to be there and taps i
 | `paste` | boolean | `false` | Insert the whole text at once instead of key by key. |
 | `timeoutMs` | number (ms) | `5000` | With a target: how long the field may take to arrive. A field that mounts a moment after its screen, such as a code input, takes what is typed only once it is there. Since 0.3.0; before, the step refused it with `type has no timeoutMs`. |
 
+A target field that is in the tree but takes no touch yet (listed as `~inert`), such as a code input on a screen still sliding in, is waited for within `timeoutMs` until it takes a tap or holds the focus, as `app.press` waits for its target. On a Simulator, emulator, phone or FastSim the keys reach only the focused field, so a field that stays inert and never takes the focus fails the step once the wait runs out, with `#code-input stayed inert (a view over it takes no touches) for 5 s and never took the focus`. Before 0.7.7 the step typed at once and failed with `No focused text input`. A field kept under views of its own by design (a one-time-code input behind its digit boxes) that holds the focus is typed into without the wait, and the headless host types into such a field even without the focus.
+
 The target must be a text field, or hold one. A PIN or amount keypad the app draws as buttons is not a field: typing on it fails, naming what was found, and nothing is typed. Press its keys instead (`app.press: "1"`, then `"2"`, …).
 
 Without a `target`, the keys go to the field that has the focus. When no field has it (a failed attempt took it away, say) and nothing on screen changes, the step fails with `nothing was typed: no field had the focus`, instead of passing with the field unchanged. The same holds for a target field drawn under another view (listed as `~inert`), which the step does not tap: press the view drawn over it first, or name a field that takes a tap.
@@ -271,7 +299,7 @@ Drags a finger, across the window or on an element.
 | `from`, `to` | `"x,y"` | | Both ends of the drag, in points, instead of a direction. |
 | `durationMs` | number (ms) | | How long the drag takes. |
 
-`app.swipe` does not take `timeoutMs`: it does not wait for its target the way `app.press` and `app.type` do.
+`app.swipe` does not take `timeoutMs`. With a target, it waits by itself until the target is on screen and takes touches (up to 5 s), holds still (up to 3 s) and has nothing over it (up to 1 s), so a slider in a sheet that is still opening is dragged where it lands. If the target slid across the direction of the swipe while the finger moved and the app did nothing with it (no render, no request, no new screen), the swipe is made once more, with a warning.
 
 On a device, a swipe is followed by a wait for the screen to stop moving. A pager keeps going after the finger lifts, and would swallow a swipe sent into that momentum.
 
@@ -303,14 +331,14 @@ Waits for something. The value decides for what.
 |---|---|---|---|
 | `target` | route or target | | What to wait for, written as a string (`"#buy"`, `"Perpetuals"`). An object here is read as the keys it holds: `target: { text: "Perpetuals" }` is `text: "Perpetuals"`, and `target: { testId: buy }` is `testId: buy`. An object with any other key is refused with the string to write. |
 | `contains` | boolean | `false` | Wait for part of a text or a testID, as [`app.see`](#appsee) matches with `contains`: `{ text: "CONFIRM", contains: true }` holds for a button that says "CONFIRM IT". It waits up to `timeoutMs` and scrolls only with `scroll: true`; `gone: true` waits until no such element is left. |
-| `within` | target | | Among several matches, take the one nearest this target. |
+| `within` | target | | A `#testId`: the match must be that element or inside it. A text: among several matches, take the one nearest it (a row's control, by what the row says). |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `gone` | boolean | `false` | Wait until it leaves the screen. For a route, until it is no longer the screen in front (nor a navigator that screen sits in): a screen left below another in a stack has gone. |
 | `enabled` | boolean | `false` | Wait until the target is there, enabled and taking touches, such as a form button that waits on its fields. |
 | `anyOf` | list of targets | | Accept the first of these that is present. `target` is not needed then. Each item is a string (`"#welcome"`, `'"Try again"'`) or a target as a single `app.wait` or `app.see` takes it: `{ testId }`, `{ text }`, `{ testId, text }` (that testID, saying that text: a list's row by what it says), with `nth` counted from 0, `contains: true` for part of a text or testID, `within`, and `enabled` or `value` to check its state. The step's own `enabled` holds for every item that does not say its own. A list of plain `{ testId }` and `{ text }` items is the agent's own wait; one with any other item is checked item by item, in order, as `app.see` checks one target and without scrolling, until one holds or `timeoutMs` runs out, and the timeout says what each item lacked. `scroll` cannot be combined with such a list. A capitalized word the app has as a route is that route (`anyOf: [SignIn, Welcome]`); one it does not have is a text. A dotted name such as `Welcome.Main` is always a route, and the screen on show counts as a known route even before a crawl writes the route map. A text matches part of a label, as in `app.press`: when the one that held matched only part (`"Google"` on a "Link Google" button), the case passes with a warning that names the label. Write the whole label or a testID to be sure. `gone` cannot be combined with it. |
 | `scroll` | boolean | `false` | Swipe until the target is in the window and nothing covers it (a tab bar, a header). A covered target is moved out from under in a short swipe, so it does not leave the window on the other side. The swipe goes straight up or down the page and starts off any carousel. A target on another page of a horizontal pager (tabs swiped sideways, a carousel of slides) is looked for down this page first, since the same control may be further down it; then the pager is dragged a page at a time towards the target, up to 10 pages. When that does not bring it, the step fails with a note to open that page first. |
 | `request` | string | | Wait for a request the app made, written `METHOD /path`. A bare path matches any method. The path matches when the request's path ends with it. A `?` part names parameters the request's query must hold, in any order and among others: `GET /api/rates?to=USD` meets `/api/rates?from=ARS&to=USD`, `to=*` takes any value, and a `*` inside one stands for any text (`window=7d*`). A `**` in the query asks for nothing more than the parameters named. |
-| `status` | number | any 2xx | With `request`: the status the answer must have. |
+| `status` | number or `any` | any 2xx | With `request`: the status the answer must have, or `any` for whatever it answers. |
 | `timeoutMs` | number (ms) | `10000` | Give up after this long, on the wall clock. On Lynkeus FastSim the app's own clock runs ahead while it animates or sleeps; a wait no longer runs out after a few hundred real milliseconds there. A request wait that runs out still takes a match that was sent in time and is waiting for its answer, and gives an app still busy with the step before up to 3 s to go quiet and send it, which a loaded machine needs. |
 
 On a simulator or emulator, a wait for a route also lets the new screen finish arriving: a native transition draws nothing React renders, so the step ends once the app has gone 0.5 s without rendering. A screen that keeps rendering in place, such as a balance that counts up, ends it once every element has stayed where it was for that long and nothing is loading. Either way the wait stops after 8 s.
@@ -355,7 +383,7 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
 | `target` | target | | The element must be on screen. `testId: total` is accepted in place of `target: "#total"`. |
-| `within` | target | | Among several matches, take the one nearest this target. |
+| `within` | target | | A `#testId`: the match must be that element or inside it. A text: among several matches, take the one nearest it (a row's control, by what the row says). |
 | `nth` | number | | Take the nth match, counted from 0: matches that say the whole text come first, then those that only contain it. |
 | `text` | string | | With a target: the element, or an element inside it, must contain this text. Alone: some element on screen must contain it. |
 | `contains` | boolean | `false` | With a target that is a text: an element whose text contains it matches, inside `within` when given; `nth` counts among those. With `testId`: the element whose `testID` contains it. A text never matches a `testID`. |
@@ -368,12 +396,13 @@ A number is a text whenever the step says so: `text: "33"` and a target with `co
 | `event` | string | | The app must have reported this analytics event. |
 | `props` | object | | With `event`: properties the event must carry. Values are compared as text. Without `event` the step fails: `props` checks an analytics event, never a control. |
 | `enabled` | boolean | | With `target` or `testId`: `false` checks that the control is there and disabled, `true` that it is enabled. |
+| `above`, `below` | `"#testId"` or text | | The element stands over, or under, this other one on screen: `{ text: "Coffee today", above: "Rent last week" }` checks that a list puts the newest first. Both have to be in view. |
 | `scroll` | boolean | `true` | On a device or FastSim: `false` never scrolls for it, and the middle of the element must already be in the window. |
 | `browser` | string | | Lynkeus FastSim only: the app opened an in-app browser (SFSafariViewController, an auth session, expo-web-browser) at a URL that contains this text, such as `auth.example.com/login`, since the case began. FastSim draws no browser, so this step checks the URL the app asked to open. Elsewhere the step is unsupported: on a device the browser is on screen and in the frames. Whether or not a case checks it, a browser that opened is listed after the case, and a failed case's diagnosis names it. A sign-in through such a browser gets its callback from `nativeMocks` (`ASWebAuthenticationSession.callbackURL`, see [the configuration](/reference/configuration/#the-in-app-browsers-sign-in-callback)). |
 | `absent` | boolean | `false` | Turn the assertion around: the step passes when the conditions do not hold. With `text`, any text that contains the words keeps the step failing, so `{ text: "Card", absent: true }` fails while "Card settings" is on screen; the failure names that text. To check that one element went away, name it by `testId`. |
 | `timeoutMs` | number (ms) | `3000` | How long the conditions have to become true. A step that gives it is held to it, `absent` included: `timeoutMs: 150` gives up after 150 ms. Without it, a step that runs out while the app reports that it is busy keeps waiting, up to 12 seconds in total. `timeout`, the command flag's spelling, means the same. |
 
-On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. Inside a bottom sheet or a modal it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
+On a device, and on a host that lists only what its window shows, `app.see` looks further before its deadline counts: a short wait in case the target is arriving, a scroll in case it is below the fold, and a longer wait in case a carousel is about to show it. With a bottom sheet or a modal open, the short wait is up to 3 seconds, since a sheet's content often loads after it opens; the swipe starts on the sheet, never on the backdrop around it, and there is no scroll when the sheet leaves no room for one. Inside one it never scrolls back up further than it scrolled down, because a sheet's own scroller pulled down past its top closes the sheet. When a search still closes the sheet or leaves the screen, the step stops there, and its failure shows the screen as it was before the search. So a check can pass on a screen whose frame, before the step, did not show the target; when what you are checking is that an action brought something into view (a tab switched, an item chosen), say `scroll: false`. Headless only lays the screen out approximately and scrolls nothing, so a `scroll: false` check for something its layout puts outside the window is unsupported there.
 
 There, what a person cannot see does not count: an element under a view the app does not list (a header, a native view), or one under a tab bar (two or more equal buttons side by side across the bottom of the window). It scrolls to bring such an element out, and fails if it cannot. An element under a control the app lists, such as a transparent pressable laid over a card, is still in view, so the step passes. The case's warnings then name what covers it (`"Pay" is seen but covered by #card-overlay at 0,250 400×200: a press on it reaches that instead`), because a press would land on that control. `absent` still asks only whether the app lists it.
 
@@ -391,9 +420,10 @@ Prints the screen as it is at that step, and the case goes on. Use it while you 
 - app.press: "#deposit-button"
 - app.dump
 - app.dump: { points: true }   # each element's center as @x,y, for a drag with from and to
+- app.dump: { verbose: true }  # a listing over 120 elements whole, in the answer too
 ```
 
-The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
+The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. Without `brief` the listing is kept in that same folder too, and the answer names the file, so one cut short by a terminal or an MCP client is still there to read whole. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
 
 A check for a text no screen has (`app.see: "__dump__"`) gave the same listing before, at the cost of a failed run and a scroll search each time.
 
@@ -417,7 +447,7 @@ The step waits for the screen it lands on: the innermost `screen` in the params,
 
 ### `app.back`
 
-Pops the current route. It takes no value.
+Closes an open drawer, menu, sheet or modal first; with none open, pops the current route. A sheet closes by a tap beside it, so one that a tap beside does not close stays, and the route pops. It takes no value.
 
 ```yaml
 - app.back
@@ -554,7 +584,7 @@ Assert on, or clear, what the app told its analytics.
 
 ### Any other Lynkeus command
 
-Any other `app.<name>` runs the Lynkeus command of that name, with or without its `os` prefix: `app.mock` is `lynkeus mock`, `app.network` is `lynkeus os network`, `app.deeplink` is `lynkeus os deeplink`.
+Any other `app.<name>` runs the Lynkeus command of that name, with or without its `os` prefix: `app.mock` is `lynkeus mock`, `app.network` is `lynkeus os network`, `app.deeplink` is `lynkeus os deeplink`. Three of them answer what a person would do outside the app: `app.biometrics` a Face ID or fingerprint prompt, `app.scan` a code in front of the camera, `app.gallery` a photo picker. Which hosts can do each one is in the [CLI reference](/reference/cli/).
 
 ```yaml
 - app.deeplink: "myapp://pay/abc"
@@ -585,9 +615,20 @@ The arguments and flags of each command are in the [CLI reference](/reference/cl
 
 ### Mocked answers
 
-`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`, `remove`.
+`app.mock` answers a request in place of the server, on the headless host and on a device alike. The same keys as the command's flags apply: `route`, `status`, `body`, `delay`, `times`, `sticky`, `lost`, `hold`, `release`, `patch`, `remove`, and `socket`, `message` and `drop` for a WebSocket.
 
-It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so. To test what a socket would push, mock the HTTP requests the screen makes, or put the state in the backend.
+It answers HTTP requests, the ones the app sends through `fetch` or `XMLHttpRequest`. A WebSocket is not one of them: a rule for a socket's endpoint (Action Cable's `/cable`, a Socket.IO or GraphQL subscription URL) never matches. On a device and on FastSim the socket reaches its server; the headless host keeps every socket silent, open with no messages. When a rule never matches and the app depends on a WebSocket client, the warning says so.
+
+To control what a socket brings the app, name the socket instead of a route. `socket` is a part of its URL and `message` a part of the message's text, as the server sent it; each is a regular expression when it starts with `^`. Without `message`, every message of that socket matches.
+
+```yaml
+- app.mock: { route: "GET /api/user", patch: { plan: "free" } }
+- app.mock: { socket: "/cable", message: "user_updated", drop: true }   # the push that would undo it
+- app.mock: { socket: "/cable", message: "order", hold: true }          # until app.mock: { release: true }
+- app.mock: { socket: "/cable", patch: { message: { status: "paid" } } }
+```
+
+`drop` keeps matching messages from the app, `hold` keeps them until `release` (with `socket`, only that socket's), and `patch` and `remove` change the JSON of a message as they do an answer's; a message that is no JSON object arrives unchanged. `times` limits how many it takes. What the app sends is left alone, and no message is made up: to push one, have the backend send it. After `app.relaunch` the rules are given again once the app attaches, so the first messages of a socket opened at start can arrive before them. A rule that took nothing is named after the run, with how many messages came on its socket.
 
 A `route` matches a request whose path and query contain it, or, when it starts with `^`, is a regular expression on them (`GET ^/api/user$` is that path alone). Wildcards work as in [`app.wait`](#appwait): `*` stands for one path segment or part of one and `**` for any number of segments, so `POST /api/steps/*/complete` matches whatever id sits in the middle. A route that ends in `$` without starting with `^` is refused when the case is read, as it would match nothing: the error gives the two routes it may mean.
 
@@ -805,6 +846,7 @@ A value can refer to something that is only known when the case runs, written be
 | Reference | Value |
 |---|---|
 | `{{alias.path}}` | A path into what the step with `as: alias` answered. `{{u.user_id}}`, `{{order.items.0.sku}}`. |
+| `{{alias}}` | The whole answer, as JSON inside a longer text. A name no step kept stays as written. |
 | `{{random.letters}}` | Six random lowercase letters. |
 | `{{random.digits}}` | Six random digits. |
 | `{{random.letters.name}}`, `{{random.digits.name}}` | The same, drawn once per case under `name`: every use in the case gives the same value. |
@@ -862,6 +904,8 @@ steps:
 This file runs four times. Each run is named after its combination: `signup[locale=en,login=phone]`, `signup[locale=en,login=email]`, and so on.
 
 `{{matrix.key}}` is replaced everywhere in the file, the frontmatter included, before the file is parsed. A `{{matrix.key}}` that is not in the matrix is refused.
+
+Inputs that go together are objects: `matrix: { case: [{ country: peru, button: "#a" }, { country: chile, button: "#b" }] }`, read as `{{matrix.case.country}}`. The runs are named by the first value of each (`signup[case=peru]`), or by its place in the list when two share it.
 
 ## Macros
 

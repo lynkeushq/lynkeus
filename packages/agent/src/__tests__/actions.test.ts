@@ -217,18 +217,35 @@ describe('waiting for an enabled control', () => {
     await expect(dispatch(handlers, 'waitFor', { target: { testId: 'balance' }, timeoutMs: 100 })).resolves.toBeDefined();
   });
 
+  it('an inert input counts as there, enabled too: a one-time-code field under its digit boxes takes no touches by design, and type fills it', async () => {
+    const otp = element({ kind: 'input', testId: 'otp-input', hidden: 'inert' });
+    const { backend } = fakeBackend([otp]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'otp-input' }, timeoutMs: 100 })).resolves.toBeDefined();
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'otp-input' }, enabled: true, timeoutMs: 100 })).resolves.toBeDefined();
+    await expect(dispatch(handlers, 'waitFor', { anyOf: [{ testId: 'otp-input' }], timeoutMs: 100 })).resolves.toMatchObject({
+      matched: { testId: 'otp-input' },
+    });
+  });
+
+  it('an inert input that cannot be edited is still not enabled', async () => {
+    const { backend } = fakeBackend([element({ kind: 'input', testId: 'otp-input', enabled: false, hidden: 'inert' })]);
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'waitFor', { target: { testId: 'otp-input' }, enabled: true, timeoutMs: 100 })).rejects.toThrow(/Timed out/);
+  });
+
   it('a gone wait for a route ends once that route is no longer the focused one, and runs out while it still is', async () => {
     const { backend } = fakeBackend([]);
-    let path = ['Cash.Tabs', 'Error.Main'];
+    let path = ['App.Tabs', 'Error.Main'];
     const navigation = { ...noNavigation, currentRoute: () => ({ name: path.at(-1)! }), path: () => path };
     const handlers = createHandlers(navigation, backend);
     setTimeout(() => {
-      path = ['Cash.Tabs', 'Home.Main'];
+      path = ['App.Tabs', 'Home.Main'];
     }, 50);
     await expect(dispatch(handlers, 'waitFor', { route: 'Error.Main', gone: true, timeoutMs: 1000 })).resolves.toMatchObject({ route: 'Home.Main' });
     await expect(dispatch(handlers, 'waitFor', { route: 'Home.Main', gone: true, timeoutMs: 100 })).rejects.toThrow(/Home\.Main +to disappear/);
     // A navigator the focused screen sits in is still there.
-    await expect(dispatch(handlers, 'waitFor', { route: 'Cash.Tabs', gone: true, timeoutMs: 100 })).rejects.toThrow(/to disappear/);
+    await expect(dispatch(handlers, 'waitFor', { route: 'App.Tabs', gone: true, timeoutMs: 100 })).rejects.toThrow(/to disappear/);
   });
 
   it('a gone wait still sees an inert control as there', async () => {
@@ -602,6 +619,29 @@ describe('a press on a screen whose content above is still loading', () => {
     expect(result.moved).toBeUndefined();
   });
 
+  it('presses again when a scroll took the touch, and only then', async () => {
+    const run = async (outcomes: ('released' | 'taken' | undefined)[]) => {
+      const { backend } = fakeBackend([element({ testId: 'buy' })]);
+      let presses = 0;
+      let stopped = 0;
+      Object.assign(backend, {
+        native: true,
+        press: async () => {
+          presses++;
+        },
+        followPress: () => ({ outcome: () => outcomes[presses - 1], stop: () => stopped++ }),
+      });
+      const result = (await dispatch(createHandlers(noNavigation, backend), 'press', { testId: 'buy' })) as { taken?: number };
+      expect(stopped).toBe(presses);
+      return { presses, taken: result.taken };
+    };
+    expect(await run(['released'])).toEqual({ presses: 1, taken: undefined });
+    expect(await run(['taken', 'released'])).toEqual({ presses: 2, taken: 1 });
+    // Neither released nor taken by a scroll: a gesture may have answered it, so it is not sent twice.
+    expect(await run([undefined])).toEqual({ presses: 1, taken: undefined });
+    expect(await run(['taken', 'taken', 'taken'])).toEqual({ presses: 3, taken: 3 });
+  });
+
   it('says the target moved out from under the finger when it does so during the tap', async () => {
     const shown = [element({ testId: 'buy', frame: { x: 0, y: 100, w: 100, h: 40 } })];
     const { backend } = fakeBackend(shown);
@@ -861,6 +901,46 @@ describe('typing with no field holding the focus', () => {
   });
 });
 
+describe('typing on a screen that is still changing', () => {
+  it('stops when the focus moves to another field halfway, and says what went where', async () => {
+    const fields = [element({ i: 0, kind: 'input', testId: 'email', focused: true }), element({ i: 1, kind: 'input', testId: 'code' })];
+    const { backend } = fakeBackend(fields);
+    const typed: string[] = [];
+    backend.typeText = async (text) => {
+      typed.push(text);
+      if (typed.length === 3) [fields[0]!.focused, fields[1]!.focused] = [false, true];
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await expect(dispatch(handlers, 'type', { text: '123456' })).rejects.toThrow(
+      /the focus moved from #email to #code while typing: "123" went to the first and the rest was not typed.*target: "#code"/,
+    );
+    expect(typed.join('')).toBe('123');
+  });
+
+  it('presses the control around a field that takes no touch, on a device, and types once it has the focus', async () => {
+    const button = element({ i: 0, frame: { x: 0, y: 100, w: 300, h: 80 } });
+    const field = element({ i: 1, kind: 'input', testId: 'code', value: '000000', hidden: 'inert', parent: 0, frame: { x: 0, y: 100, w: 300, h: 80 } });
+    const backend: Backend = { ...fakeBackend([button, field]).backend, native: true };
+    const pressed: unknown[] = [];
+    const focus = async (...at: unknown[]) => {
+      pressed.push(at);
+      field.focused = true;
+    };
+    backend.press = focus as never;
+    backend.pressPoint = focus as never;
+    backend.deleteBackward = async () => {
+      field.value = '';
+    };
+    backend.typeText = async (text) => {
+      if (field.focused) field.value = `${field.value ?? ''}${text}`;
+    };
+    const handlers = createHandlers(noNavigation, backend);
+    await dispatch(handlers, 'type', { text: '123456', target: { testId: 'code' }, clear: true });
+    expect(pressed).toHaveLength(1);
+    expect(field.value).toBe('123456');
+  });
+});
+
 describe('typing into a field another one keeps the focus from', () => {
   const account = () => element({ i: 1, kind: 'input', testId: 'account', focused: true });
   const name = () => element({ i: 2, kind: 'input', testId: 'name', frame: { x: 0, y: 700, w: 300, h: 40 }, covered: true });
@@ -914,5 +994,101 @@ describe('typing into a field another one keeps the focus from', () => {
     const handlers = createHandlers(noNavigation, backend);
     await dispatch(handlers, 'type', { text: 'x', target: { testId: 'wrapper' } });
     expect(typed).toEqual(['x']);
+  });
+});
+
+describe('going back with something open over the screen', () => {
+  const backdrop = element({ i: 5, testId: 'backdrop', parent: 4, frame: { x: 0, y: 0, w: 390, h: 844 } });
+  const content = element({ i: 6, testId: 'confirm', parent: 4, frame: { x: 0, y: 600, w: 390, h: 60 } });
+  const layer = element({ i: 4, kind: 'view', frame: { x: 0, y: 0, w: 390, h: 844 } });
+  const back = async (elements: Element[], closes: boolean) => {
+    let open = true;
+    const presses: string[] = [];
+    const drags: { x: number; y: number }[][] = [];
+    const goBack = jest.fn();
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers({ ...noNavigation, canGoBack: () => true, goBack } as never, {
+      ...backend,
+      snapshot: () => (open ? { elements, presenting: { i: 4, modal: false } } : { elements: [] }),
+      press: async (e) => {
+        presses.push(e.testId ?? '');
+        if (closes) open = false;
+      },
+      swipe: async (from, to) => {
+        drags.push([from, to]);
+        if (closes) open = false;
+      },
+    });
+    const result = await dispatch(handlers, 'back', {});
+    return { result, presses, drags, wentBack: goBack.mock.calls.length };
+  };
+
+  it('closes the sheet and leaves the screen under it where it is', async () => {
+    const { result, presses, wentBack } = await back([layer, backdrop, content], true);
+    expect(presses).toEqual(['backdrop']);
+    expect(wentBack).toBe(0);
+    expect(result).toMatchObject({ closed: 'sheet' });
+  });
+
+  it('waits for a sheet still sliding in, which ignores the tap that would close it', async () => {
+    let looks = 0;
+    let open = true;
+    const goBack = jest.fn();
+    const { backend } = fakeBackend([]);
+    const handlers = createHandlers({ ...noNavigation, canGoBack: () => true, goBack } as never, {
+      ...backend,
+      snapshot: () => {
+        looks++;
+        const y = Math.max(400, 800 - looks * 100);
+        return open ? { elements: [layer, backdrop, { ...content, frame: { ...content.frame, y } }], presenting: { i: 4, modal: false } } : { elements: [] };
+      },
+      press: async () => {
+        if (looks > 4) open = false;
+      },
+    });
+    expect(await dispatch(handlers, 'back', {})).toMatchObject({ closed: 'sheet' });
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  it('closes a tall sheet by the strip it leaves above its card', async () => {
+    const strip = { ...backdrop, frame: { x: 0, y: 0, w: 390, h: 180 } };
+    const { presses, wentBack } = await back([layer, strip, { ...content, frame: { x: 0, y: 170, w: 390, h: 600 } }], true);
+    expect(presses).toEqual(['backdrop']);
+    expect(wentBack).toBe(0);
+  });
+
+  it('drags a sheet that covers the whole window down by its handle', async () => {
+    const handle = element({ i: 5, kind: 'view', testId: 'grabber', parent: 4, frame: { x: 177, y: 62, w: 36, h: 4 } });
+    const { result, drags, wentBack } = await back([layer, handle, { ...content, frame: { x: 0, y: 80, w: 390, h: 700 } }], true);
+    expect(drags).toHaveLength(1);
+    expect(drags[0]![0]).toEqual({ x: 195, y: 64 });
+    expect(drags[0]![1]!.y).toBeGreaterThan(700);
+    expect(wentBack).toBe(0);
+    expect(result).toMatchObject({ closed: 'sheet' });
+  });
+
+  it('drags no small view that is not at the top of the sheet, or that says something', async () => {
+    const line = element({ i: 5, kind: 'view', parent: 4, frame: { x: 177, y: 400, w: 36, h: 4 } });
+    const card = { ...content, frame: { x: 0, y: 80, w: 390, h: 700 } };
+    expect((await back([layer, line, card], true)).drags).toEqual([]);
+    expect((await back([layer, { ...line, text: 'New', frame: { x: 177, y: 62, w: 36, h: 4 } }, card], true)).drags).toEqual([]);
+  });
+
+  it('presses no wide control that says something, or that stands beside other content', async () => {
+    const strip = { ...backdrop, frame: { x: 0, y: 0, w: 390, h: 180 } };
+    expect((await back([layer, { ...strip, text: 'Delete account' }, { ...content, frame: { x: 0, y: 190, w: 390, h: 60 } }], true)).presses).toEqual([]);
+    expect((await back([layer, strip, { ...content, frame: { x: 0, y: 20, w: 390, h: 60 } }], true)).presses).toEqual([]);
+  });
+
+  it('goes back when a tap beside the sheet does not close it', async () => {
+    const { presses, wentBack } = await back([layer, backdrop, content], false);
+    expect(presses).toEqual(['backdrop']);
+    expect(wentBack).toBe(1);
+  });
+
+  it('presses no large control that wraps the content: it is not what closes the sheet', async () => {
+    const { presses, wentBack } = await back([layer, backdrop, { ...content, parent: 5 }], true);
+    expect(presses).toEqual([]);
+    expect(wentBack).toBe(1);
   });
 });

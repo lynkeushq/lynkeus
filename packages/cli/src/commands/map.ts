@@ -11,7 +11,7 @@ import { readJson, writeJson } from '../files.js';
 import { currentEdges } from '../knowledge/currentIds.js';
 import * as edges from '../knowledge/edges.js';
 import { describePlan, plan } from '../knowledge/plan.js';
-import { type Affected, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
+import { type Affected, callersOf, IMPACT_DEPTH, pathsTo, screensAffectedBy, vocabularyOf } from '../knowledge/query.js';
 import * as screens from '../knowledge/screens.js';
 import { type IdentifierNarrowing, narrowIdentifierChanges } from '../knowledge/identifiers.js';
 import { jsonStringTable, mayBeStringTableJson, narrowStringTables, type StringNarrowing } from '../knowledge/stringTables.js';
@@ -72,10 +72,13 @@ const diffFailure = (root: string, base: string, error: unknown): DiffError => {
   const said = gitError(error);
   if (quiet('rev-parse', '--git-dir') === undefined) return new DiffError(`could not diff against ${base}: ${said} (${root} is not in a git checkout)`);
   const shallow = quiet('rev-parse', '--is-shallow-repository') === 'true';
-  const known = quiet('rev-parse', '--verify', '--quiet', `${base}^{commit}`) !== undefined;
+  const isRef = (ref: string) => quiet('rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== undefined;
+  const known = isRef(base);
   const branch = base.replace(/^origin\//, '');
   const fix = !known
-    ? `${base} is not a ref in this checkout: pass --base with one that is (\`git branch -a\` lists them), or fetch it first (\`git fetch origin ${branch}\`)${shallow ? '; the checkout is also shallow: `git fetch --unshallow` (actions/checkout: fetch-depth: 0)' : ''}`
+    ? isRef(`origin/${base}`)
+      ? `${base} is not a ref in this checkout, and origin/${base} is: pass --base origin/${base}`
+      : `${base} is not a ref in this checkout: pass --base with one that is (\`git branch -a\` lists them), or fetch it first (\`git fetch origin ${branch}\`)${shallow ? '; the checkout is also shallow: `git fetch --unshallow` (actions/checkout: fetch-depth: 0)' : ''}`
     : shallow
       ? `the checkout is shallow and does not hold where this branch left ${base}: \`git fetch --unshallow\` (actions/checkout: fetch-depth: 0), or \`git fetch --deepen=200 origin ${branch}\``
       : `check that ${base} and this branch share history (\`git merge-base ${base} HEAD\`)`;
@@ -259,6 +262,88 @@ export const reachOfChanges = async (
   };
 };
 
+type Observed = NonNullable<ReturnType<ReturnType<typeof screens.observed>['get']>>;
+
+/** How many callers and gated controls `map show` lists: a shared screen has dozens. */
+const CALLERS_SHOWN = 6;
+const GATES_SHOWN = 12;
+
+const more = (all: unknown[], shown: number, what: string) => (all.length > shown ? [`  … ${all.length - shown} more ${what} (--json)`] : []);
+
+/** `(a || b) and c`: joined, a condition with an `||` or a ternary of its own needs its parentheses. */
+const allOf = (conditions: string[]): string =>
+  conditions.length === 1 ? conditions[0]! : conditions.map((c) => (/\|\||\?\?| \? /.test(c) && !/^!?\([^()]*\)$/.test(c) ? `(${c})` : c)).join(' and ');
+
+/** What the source says a screen's controls and the calls that open it wait for, a line each; what a name in them is, said once at the end. */
+const gateLines = (v: ReturnType<typeof vocabularyOf>, callers: ReturnType<typeof callersOf>): string[] => {
+  // The shared components a screen imports (a dialog, a header) wait for things of their own on every screen.
+  const folder = v?.file ? `${path.posix.dirname(v.file)}/` : undefined;
+  const gated = (v?.selectors ?? []).filter((s) => (s.disabledWhen || s.shownWhen) && folder && s.from.startsWith(folder));
+  const controls = gated.slice(0, GATES_SHOWN);
+  const calls = callers.slice(0, CALLERS_SHOWN);
+  const names = new Map([...controls, ...calls].flatMap((x) => Object.entries(x.names ?? {})));
+  return [
+    ...(controls.length
+      ? [
+          'its controls wait for:',
+          ...controls.map(
+            (s) =>
+              `  #${s.id}${s.disabledWhen ? `  disabled while ${s.disabledWhen}` : ''}${s.shownWhen ? `  shown when ${allOf(s.shownWhen)}` : ''}${s.from === v?.file ? '' : `  (${s.from})`}`,
+          ),
+          ...more(gated, GATES_SHOWN, 'controls'),
+        ]
+      : []),
+    ...(calls.length
+      ? [
+          'opened from:',
+          ...calls.map((e) => `  ${e.from}:${e.line}${e.via.kind === 'testId' ? ` by #${e.via.testId}` : ''}${e.when ? `  when ${allOf(e.when)}` : ''}`),
+          ...more(callers, CALLERS_SHOWN, 'calls'),
+        ]
+      : []),
+    ...(names.size ? ['where:', ...[...names].map(([name, is]) => `  ${name} = ${is}`)] : []),
+  ];
+};
+
+const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Observed | undefined, passed: string[], callers: ReturnType<typeof callersOf>) => {
+  if (!v && !seen && !passed.length) return { text: `Unknown route ${route}` };
+  // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
+  const observedIds = seen?.testIds ?? [];
+  const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
+  const sourceOnly = [...fromSource].filter((id) => !observedIds.includes(id));
+  const leads = new Map<string, Set<string>>();
+  for (const e of v?.navigatesTo ?? []) {
+    const by = leads.get(e.to) ?? new Set<string>();
+    if (e.via.kind === 'testId') by.add(`#${e.via.testId}`);
+    leads.set(e.to, by);
+  }
+  const ids = (list: string[]) => list.map((id) => `#${id}`).join(' ');
+  const lines = [
+    `${route}  (${v?.file ?? 'not in the source graph'})`,
+    seen
+      ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}`
+      : passed.length
+        ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
+        : 'never opened by a run',
+    ...(observedIds.length ? [`testIDs seen: ${ids(observedIds)}`] : []),
+    ...(sourceOnly.length ? [`testIDs in its source, not seen: ${ids(sourceOnly)}`] : []),
+    ...(observedIds.length + sourceOnly.length ? [] : ['testIDs: none']),
+    ...(leads.size
+      ? ['navigates to:', ...[...leads].map(([to, by]) => `  ${to}${by.size ? `  via ${[...by].join(', ')}` : ''}`)]
+      : ['navigates to: nothing found']),
+    ...gateLines(v, callers),
+  ];
+  return {
+    text: lines.join('\n'),
+    json: {
+      ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
+      observed: seen ?? null,
+      passedBy: passed,
+      openedFrom: callers,
+      observedOnly: observedIds.filter((id) => !fromSource.has(id)),
+    },
+  };
+};
+
 export const mapCommands = [
   define({
     name: 'map build',
@@ -327,45 +412,21 @@ export const mapCommands = [
     group: 'map',
     summary: 'testIDs and navigations a screen is likely to have, from source',
     details:
-      'Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
-    positionals: [{ name: 'route', help: 'e.g. Settings.Main', required: true }],
+      'With what each control waits for (its `disabled` and the conditions it is rendered under) and the calls that open the screen, quoted from source. Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
+    mcpDetails:
+      'Ask it before reading the app’s source for a control: the testIDs of one or several screens (those seen in the running app first), the screen each control leads to, what a control waits for (its `disabled`, the state it is shown in) and where the app opens the screen, with the conditions. Ask for every screen of a flow in one call. A testID from source may be shown only in some states.',
+    positionals: [{ name: 'route', help: 'one or several, e.g. Settings.Main', required: true, rest: true }],
     needs: 'graph',
     run: async (ctx) => {
-      const route = ctx.args[0]!;
-      const v = vocabularyOf(ctx.graph(), route);
-      const seen = screens.observed(lynkeusDir(ctx.root)).get(route);
-      const passed = casesThrough(ctx.root).get(route) ?? [];
-      if (!v && !seen && !passed.length) return { text: `Unknown route ${route}`, code: 1 };
-      // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
-      const observedIds = seen?.testIds ?? [];
-      const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
-      const sourceOnly = (v?.selectors ?? []).filter((s) => !observedIds.includes(s.id));
-      const navigatesTo = v?.navigatesTo ?? [];
-      const lines = [
-        `${route}  (${v?.file ?? 'not in the source graph'})`,
-        seen
-          ? `seen ${seen.seen}x, last ${seen.date}${seen.path.length ? `  [${seen.path.join(' > ')}]` : ''}`
-          : passed.length
-            ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
-            : 'never opened by a run',
-        '',
-        'selectors:',
-        ...observedIds.map((id) => `  #${id}${fromSource.has(id) ? '' : '  (observed)'}`),
-        ...sourceOnly.map((s) => `  #${s.id}  (source only, not seen)`),
-        ...(observedIds.length + sourceOnly.length === 0 ? ['  (none)'] : []),
-        '',
-        'navigates to:',
-        ...navigatesTo.map((e) => `  ${e.to}  ${e.via.kind === 'testId' ? `via #${e.via.testId}` : `(${e.via.kind})`}`),
-        ...(navigatesTo.length === 0 ? ['  (none)'] : []),
-      ];
+      const observed = screens.observed(lynkeusDir(ctx.root));
+      const through = casesThrough(ctx.root);
+      const shown = ctx.args.map((route) =>
+        showScreen(route, vocabularyOf(ctx.graph(), route), observed.get(route), through.get(route) ?? [], callersOf(ctx.graph(), route)),
+      );
       return {
-        text: lines.join('\n'),
-        json: {
-          ...(v ?? { route, file: null, selectors: [], navigatesTo: [], filesConsidered: 0 }),
-          observed: seen ?? null,
-          passedBy: passed,
-          observedOnly: observedIds.filter((id) => !fromSource.has(id)),
-        },
+        text: shown.map((s) => s.text).join('\n\n'),
+        json: shown.length === 1 ? shown[0]!.json : shown.map((s) => s.json),
+        ...(shown.every((s) => s.json) ? {} : { code: 1 }),
       };
     },
   }),
