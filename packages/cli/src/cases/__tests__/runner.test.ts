@@ -1679,6 +1679,9 @@ test('a host that waits for a still screen on its own clock is asked to, and the
     assert.equal(shots, changed ? 3 : 2);
     const first = report.steps.find((s) => s.screenshot)!.screenshot!;
     const frame = JSON.parse(fs.readFileSync(first.replace(/\.png$/, '.json'), 'utf8'));
+    // The step says which screen its frame shows, without the run being asked for routes.
+    assert.equal(report.steps.find((s) => s.screenshot)!.route, frame.route);
+    assert.ok(frame.route);
     // A screen that never stood still keeps what moved while the host waited.
     assert.equal(frame.still, !changed);
     assert.deepEqual(frame.moving, changed ? [{ x: 1, y: 2, w: 3, h: 4 }] : undefined);

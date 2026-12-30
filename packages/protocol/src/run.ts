@@ -76,6 +76,8 @@ export type RunStep = {
   /** The numbered section of the case's steps it falls under, from the comment that opens it (`# 3 A wrong PIN` reads `3 A wrong PIN`). */
   heading?: string;
   events?: RunEvent[];
+  /** The screen the app was on when the step ended, by its route name, when the run kept it. */
+  route?: string;
   /** A frame taken once the step was done, relative to the run directory. */
   screenshot?: string;
   /** The same step's frame from a run of the base branch, relative to the run directory, for a failed step. */

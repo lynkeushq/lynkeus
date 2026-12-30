@@ -35,6 +35,7 @@
 
 ### Added
 
+- Protocol (optional field): `RunStep.route`, the screen the app was on when the step ended. A run that keeps frames writes it in `cases.jsonl`, so a report can show a case screen by screen.
 - On FastSim and headless, a command that fails after the backend refused the app as too old (417, 426) says so first, with the native constants whose value the host guessed and the `nativeMocks` that set them. Only a failed case said it.
 - A failed case says when its `patch` reached an answer the server gave with an error status: the patch changes the body, not the status.
 - The guide on splitting an app among subagents says to split the areas with long flows, to settle shared data first and to raise `jobs` once an agent works alone.

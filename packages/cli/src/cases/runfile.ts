@@ -49,6 +49,7 @@ export const toRunCase = (c: Case, { report, attempt, startedAt }: Attempt, root
       // The numbered section of the case the step is in (`3 A wrong PIN`), for a report to group the steps by.
       ...(index >= c.setup.length && c.sections?.[index - c.setup.length] ? { heading: c.sections[index - c.setup.length] } : {}),
       ...(events.length > 0 ? { events } : {}),
+      ...(s.route ? { route: s.route } : {}),
       ...(screenshot ? { screenshot } : {}),
       ...(baseScreenshot ? { baseScreenshot } : {}),
       ...(s.videoS !== undefined ? { videoS: s.videoS } : {}),
