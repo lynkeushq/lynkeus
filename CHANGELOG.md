@@ -35,6 +35,7 @@
 
 ### Added
 
+- A case can start its app in a language of its own with `launch: { locale: es-AR }` in its frontmatter, over the run's `--locale`: one suite can hold cases written for different languages.
 - On FastSim and headless, a command that fails after the backend refused the app as too old (417, 426) says so first, with the native constants whose value the host guessed and the `nativeMocks` that set them. Only a failed case said it.
 - A failed case says when its `patch` reached an answer the server gave with an error status: the patch changes the body, not the status.
 - The guide on splitting an app among subagents says to split the areas with long flows, to settle shared data first and to raise `jobs` once an agent works alone.

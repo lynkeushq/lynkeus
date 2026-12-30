@@ -68,10 +68,11 @@ export const caseClock = (meta: Record<string, unknown>, file = 'a case'): CaseC
   const form = 'launch: { time: "12:00" } (a time of day, UTC unless it says its offset, as "12:00-03:00") or launch: { epoch: "2026-03-01T12:00:00Z" }';
   if (typeof given !== 'object' || Array.isArray(given)) return `${file}: launch is an object, ${form}`;
   const keys = Object.keys(given);
-  const other = keys.filter((k) => k !== 'epoch' && k !== 'time');
+  const other = keys.filter((k) => k !== 'epoch' && k !== 'time' && k !== 'locale');
   if (other.length)
-    return `${file}: launch has no ${other.join(', ')}: a case sets only its clock (${form}); the seed, locale and time zone hold for the whole run (launch in lynkeus.config.json, or the run's flags)`;
+    return `${file}: launch has no ${other.join(', ')}: a case sets only its clock (${form}) and its locale (launch: { locale: es-AR }); the seed and time zone hold for the whole run (launch in lynkeus.config.json, or the run's flags)`;
   const { epoch, time } = given as { epoch?: unknown; time?: unknown };
+  if (epoch === undefined && time === undefined && 'locale' in given) return undefined;
   if (epoch !== undefined && time !== undefined) return `${file}: launch takes epoch or time, not both`;
   if (epoch !== undefined) {
     const raw = epoch instanceof Date ? epoch.toISOString() : typeof epoch === 'string' || typeof epoch === 'number' ? String(epoch).trim() : '';
@@ -84,6 +85,19 @@ export const caseClock = (meta: Record<string, unknown>, file = 'a case'): CaseC
   if (typeof time !== 'string' || !TIME_OF_DAY.test(time.trim()))
     return `${file}: launch.time ${JSON.stringify(time)} is not a time of day: "HH:MM" or "HH:MM:SS", UTC unless it ends in an offset ("12:00-03:00", "12:00Z")`;
   return { time: time.trim() };
+};
+
+/** The language tag a case's app starts in, from `launch: { locale }` in its frontmatter; `problem` says what is wrong with one. */
+export const caseLocale = (meta: Record<string, unknown>, file = 'a case'): { locale?: string; problem?: string } => {
+  const given = meta.launch;
+  if (typeof given !== 'object' || given === null || !('locale' in given)) return {};
+  const { locale } = given as { locale?: unknown };
+  try {
+    if (typeof locale === 'string' && locale.trim()) return { locale: Intl.getCanonicalLocales(locale.trim())[0] };
+  } catch {
+    // said below, with the ones that are no text at all
+  }
+  return { problem: `${file}: launch.locale ${JSON.stringify(locale)} is not a language tag (es-AR, de)` };
 };
 
 /** The instant a case's clock starts at: its epoch, or its time of day on the date it is now in that time's offset. */
@@ -106,10 +120,18 @@ export const clockSaid = (clock: CaseClock): string => ('epoch' in clock ? `laun
  * per case and draws a new one. The case's id (and the attempt, after the first) keeps each case repeatable from run
  * to run while making cases differ, as `{{random.*}}` does.
  */
-export const caseLaunch = (launch: RunLaunch | undefined, caseId: string, attempt = 1, clock?: CaseClock, now = Date.now()): RunLaunch | undefined => {
+export const caseLaunch = (
+  launch: RunLaunch | undefined,
+  caseId: string,
+  attempt = 1,
+  own: { clock?: CaseClock; locale?: string } = {},
+  now = Date.now(),
+): RunLaunch | undefined => {
   const seeded = launch?.seed ? { ...launch, seed: `${launch.seed}:${caseId}${attempt > 1 ? `:${attempt}` : ''}` } : launch;
-  // A case with a clock of its own starts there; the run's epoch holds for every other case.
-  return clock ? { ...seeded, epoch: clockInstant(clock, now) } : seeded;
+  // A case with a clock or a language of its own starts with it; the run's hold for every other case.
+  return own.clock || own.locale
+    ? { ...seeded, ...(own.locale ? { locale: own.locale } : {}), ...(own.clock ? { epoch: clockInstant(own.clock, now) } : {}) }
+    : seeded;
 };
 
 /** `{seed}`, `{locale}`, `{time-zone}` and `{epoch}` in a `--host-command`, empty when the run did not set them. */
