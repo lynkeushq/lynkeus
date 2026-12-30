@@ -35,6 +35,7 @@
 
 ### Added
 
+- `case run --video --video-touches` keeps where each step tapped or swiped (`touch` in `cases.jsonl`, as parts of the window), for the report to mark it over the film. Off unless asked.
 - A case can start its app in a language of its own with `launch: { locale: es-AR }` in its frontmatter, over the run's `--locale`: one suite can hold cases written for different languages.
 - On FastSim and headless, a command that fails after the backend refused the app as too old (417, 426) says so first, with the native constants whose value the host guessed and the `nativeMocks` that set them. Only a failed case said it.
 - A failed case says when its `patch` reached an answer the server gave with an error status: the patch changes the body, not the status.
@@ -249,6 +250,7 @@
 
 ### Fixed
 
+- A FastSim film no longer sits on a still screen while the steps go on. The host films by the app's clock, which jumps ahead while the app waits, so a 78 s case gave a 117 s film that stood still for 99 s of it. The still stretches are cut (with ffmpeg installed), each step keeps a moment of its own, and `videoS` moves along. Each step's `ms` is still the time it really took.
 - `app.biometrics: { next: [success] }` in a case gives the prompt that answer: the list reached the host as one text, so every prompt was refused.
 - `app.press` with `contains: true` scrolls to look for the text or testID, as a press by the whole one does. It failed when the element was further down the page.
 - The website documents `case run --left`, `LYNKEUS_LAUNCH_ARGS_DIR` and the steps that answer Face ID, scanners and photo pickers.

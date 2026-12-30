@@ -131,3 +131,82 @@ export const shrinkFilm = async (file: string, run: FilmEncoder = ffmpegRun): Pr
     fs.rmSync(out, { force: true });
   }
 };
+
+export type Span = { from: number; to: number };
+type Timed = { videoS?: number; touch?: unknown };
+
+/** The still time left at each side of a cut, and after a step (longer after a touch, so its mark is seen). */
+const STILL_EDGE_S = 0.4;
+const AFTER_STEP_S = 0.4;
+const AFTER_TOUCH_S = 0.9;
+/** A cut shorter than this is not worth the jump. */
+const LEAST_CUT_S = 0.3;
+
+/** What to take out of `still`, leaving every step a moment of its own on the film. */
+export const stillCuts = (still: Span[], steps: Timed[]): Span[] => {
+  const kept = steps
+    .filter((s): s is Timed & { videoS: number } => s.videoS !== undefined)
+    .map((s) => ({ from: s.videoS, to: s.videoS + (s.touch ? AFTER_TOUCH_S : AFTER_STEP_S) }))
+    .sort((a, b) => a.from - b.from);
+  return still.flatMap(({ from, to }) => {
+    const cuts: Span[] = [];
+    let at = from + STILL_EDGE_S;
+    const end = to - STILL_EDGE_S;
+    for (const k of kept) {
+      if (k.to <= at || k.from >= end) continue;
+      if (k.from > at) cuts.push({ from: at, to: k.from });
+      at = Math.max(at, k.to);
+    }
+    if (end > at) cuts.push({ from: at, to: end });
+    return cuts.filter((c) => c.to - c.from >= LEAST_CUT_S);
+  });
+};
+
+/** Where second `at` of the film falls once `cuts` are out. */
+export const afterCuts = (at: number, cuts: Span[]): number =>
+  Math.round((at - cuts.reduce((gone, c) => gone + Math.max(0, Math.min(at, c.to) - c.from), 0)) * 100) / 100;
+
+export type StillFinder = (file: string) => Promise<Span[]>;
+
+const ffmpegStill: StillFinder = (file) =>
+  new Promise((resolve, reject) =>
+    execFile(
+      'ffmpeg',
+      ['-hide_banner', '-nostats', '-i', file, '-vf', 'scale=320:-2,freezedetect=n=0.0005:d=1', '-an', '-f', 'null', '-'],
+      { timeout: 300_000, maxBuffer: 16 * 1024 * 1024 },
+      (error, _stdout, stderr) => {
+        if (error) return reject(error);
+        const seconds = (name: string) => [...stderr.matchAll(new RegExp(`freeze_${name}: ([\\d.]+)`, 'g'))].map((m) => Number(m[1]));
+        const ends = seconds('end');
+        // A film that ends still has no end said for its last stretch.
+        resolve(seconds('start').map((from, i) => ({ from, to: ends[i] ?? filmSeconds(file) ?? from })));
+      },
+    ),
+  );
+
+/**
+ * Takes the still stretches out of a film and moves each step's second along. The film and the seconds stay as they
+ * were when there is nothing to cut, or no ffmpeg to do it. Answers how many seconds it took out.
+ */
+export const cutStill = async (file: string, steps: Timed[], find: StillFinder = ffmpegStill, run: FilmEncoder = ffmpegRun): Promise<number> => {
+  const out = file.replace(/\.(\w+)$/, '.cut.$1');
+  try {
+    const cuts = stillCuts(await find(file), steps);
+    if (cuts.length === 0) return 0;
+    const n = (s: number) => s.toFixed(3);
+    const keep = cuts.map((c) => `not(gte(t,${n(c.from)})*lt(t,${n(c.to)}))`).join('*');
+    const gone = cuts.map((c) => `gte(T,${n(c.to)})*${n(c.to - c.from)}`).join('+');
+    await run([
+      ...['-v', 'error', '-y', '-i', file, '-vf', `select='${keep}',setpts='PTS-(${gone})/TB'`, '-c:v', 'libx264', '-preset', 'veryfast'],
+      ...['-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', '-f', 'mp4', out],
+    ]);
+    if ('missing' in checkFilm(out)) return 0;
+    fs.renameSync(out, file);
+    for (const step of steps) if (step.videoS !== undefined) step.videoS = afterCuts(step.videoS, cuts);
+    return cuts.reduce((sum, c) => sum + c.to - c.from, 0);
+  } catch {
+    return 0;
+  } finally {
+    fs.rmSync(out, { force: true });
+  }
+};
