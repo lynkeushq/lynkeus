@@ -14,6 +14,7 @@ import {
   askedByFlag,
   caseClock,
   caseLaunch,
+  caseLocale,
   clockInstant,
   clockSaid,
   fillLaunch,
@@ -1015,6 +1016,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   if (shared) return { text: shared, code: 2 };
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
   if (clockProblem) return { text: clockProblem, code: 2 };
+  const localeProblem = read.map((c) => caseLocale(c.meta, path.relative(ctx.root, c.file)).problem).find((x) => x !== undefined);
+  if (localeProblem) return { text: localeProblem, code: 2 };
   const badMarks = read.flatMap((c) => {
     return [knownBugProblem(c.meta), configKeyProblem(c.meta)].flatMap((problem) => (problem ? [`${path.relative(ctx.root, c.file)}: ${problem}`] : []));
   });
@@ -1088,7 +1091,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
           ...(ctx.flags['frames-on-change'] ? { onChange: true } : {}),
           frames: ctx.flags.frames === 'png' ? ('png' as const) : ('avif' as const),
           ...(ctx.flags.video
-            ? { video: { fps: Number(ctx.flags['video-fps'] ?? 30), ...(ctx.flags['video-scale'] ? { scale: Number(ctx.flags['video-scale']) } : {}) } }
+            ? {
+                video: {
+                  fps: Number(ctx.flags['video-fps'] ?? 30),
+                  ...(ctx.flags['video-scale'] ? { scale: Number(ctx.flags['video-scale']) } : {}),
+                  ...(ctx.flags['video-touches'] ? { touches: true } : {}),
+                },
+              }
             : {}),
         }
       : undefined;
@@ -1596,6 +1605,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               const where = port !== undefined ? { host: `port ${port}` } : ctx.flags.host ? { host: 'headless' } : {};
               const ownClock = caseClock(c.meta);
               const clock = typeof ownClock === 'object' ? ownClock : undefined;
+              const { locale } = caseLocale(c.meta);
               let startedAt = new Date();
               // What runs before the host or without it: a step that reaches for the app fails at once.
               const appless = (why: string): Base => ({
@@ -1649,7 +1659,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 // The run may have been stopped while the environment was made (a FastSim grant renewed over the network): a
                 // host started then belongs to no case, stays up, and dials the driver of the next run on its port.
                 if (env && !halt.signal.aborted)
-                  host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, clock));
+                  host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, { clock, locale }));
               }
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
               if (halt.signal.aborted) {
@@ -1732,7 +1742,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 const reset = shared !== undefined && (served.has(shared) || reclocked) && (await resetSharedHost(scoped.base, log));
                 // A host started for this case launched with the clock in its environment; an attached app keeps its own.
                 const clockApplied = !!host || (reclocked && reset);
-                if (clock && clockApplied) log(`  🕐 ${clockSaid(clock)}: the app's clock started at ${caseLaunch(launch, c.id, n, clock)?.epoch}`);
+                if (clock && clockApplied) log(`  🕐 ${clockSaid(clock)}: the app's clock started at ${caseLaunch(launch, c.id, n, { clock, locale })?.epoch}`);
                 const servedBefore = shared ? (served.get(shared) ?? new Set<string>()) : undefined;
                 const afterOther = !!reset && [...(servedBefore ?? [])].some((id) => id !== c.id);
                 if (shared && servedBefore) served.set(shared, servedBefore.add(c.id));
@@ -1801,7 +1811,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                                 perCase.delete(host);
                               }
                               if (over || halt.signal.aborted) throw new Error('the case ended before its host started again');
-                              host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n, clock));
+                              host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n, { clock, locale }));
                               perCase.add(host);
                               hostPids.add(host);
                             }
@@ -1822,6 +1832,17 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                     shared !== undefined
                       ? `${clockSaid(clock)} not applied: this headless host cannot move its launch clock for one case (update lynkeus-headless, or run with host_command, a host per case); the case ran on the run's clock`
                       : `${clockSaid(clock)} not applied: the app was not started by this run (a Simulator, emulator or phone keeps the device's own clock, which Lynkeus does not move), so the case ran on the device's time; run it on FastSim or headless, or mock the answer that depends on the time`,
+                  ];
+                if (locale && !dry && (!host || hostIgnores.includes('locale')))
+                  report.warnings = [
+                    ...(report.warnings ?? []),
+                    `launch.locale ${locale} not applied: ${
+                      shared !== undefined
+                        ? 'a host shared by the cases keeps the language it started in (run with a host per case)'
+                        : host
+                          ? "this Lynkeus FastSim does not set the app's language"
+                          : `the app was not started by this run (\`os language ${locale}\` sets it on a Simulator or emulator)`
+                    }, so the case ran in the app's own language`,
                   ];
                 if (afterOther && report.result === 'failed') afterAnother.add(c.id);
                 // A native view the host does not have, with a TextInput's props: the host names the config that fixes it.
@@ -2800,6 +2821,7 @@ export const caseCommands = [
       project: { type: 'string', help: 'the project the run is filed under (default: report.project, else the app’s folder name)', value: 'name' },
       'video-fps': { type: 'number', help: 'frames per second of the film', default: 30, value: 'n' },
       'video-scale': { type: 'number', help: 'pixels per point of the film, where the host takes one (FastSim: 1 to 3, 2 unless told)', value: 'n' },
+      'video-touches': { type: 'boolean', help: 'with --video: keep where each step tapped or swiped, for the report to mark it over the film' },
       flakes: { type: 'string', help: 'the ledger of how each case did across runs (default .lynkeus/flakes.json)', value: 'file' },
       prepared: { type: 'string', help: 'where `case prepare` leaves setups made ahead; a case found there skips its setup', value: 'dir' },
       jobs: { type: 'number', help: 'cases at once, each on its own host', value: 'n', default: 1 },
@@ -2867,6 +2889,7 @@ export const caseCommands = [
       'traces-port',
       'video-fps',
       'video-scale',
+      'video-touches',
       'flakes',
       'prepared',
       'ahead',

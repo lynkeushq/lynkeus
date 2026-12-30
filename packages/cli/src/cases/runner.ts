@@ -17,6 +17,7 @@ import type {
   RequestRecord,
   RunEdges,
   RunLooked,
+  RunTouch,
   RunNativeValue,
   RunScroll,
   RunSighting,
@@ -33,7 +34,7 @@ import { launchFromNotification, openNotification, PHONE_COLD, pushOpenOf } from
 import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NATIVE_COVER, NOT_DRAWN, nativeCover, startAppAgain } from '../device/driver.js';
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
-import { checkFilm, clearFilmLeftovers, filmSeconds, settledFilm, shrinkFilm } from './film.js';
+import { checkFilm, clearFilmLeftovers, cutStill, filmSeconds, settledFilm, shrinkFilm } from './film.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { load as loadEdges } from '../knowledge/edges.js';
@@ -218,6 +219,8 @@ export type StepReport = {
   baseScreenshot?: string;
   /** The second of the case's film at which the step began. */
   videoS?: number;
+  /** Where it touched the screen, when the film shows its touches. */
+  touch?: RunTouch;
   /** What the step made the app send its analytics SDKs, where the host captures them. */
   sent?: SentEvent[];
   /** What the backend did for it, from the traces it exported to the run. */
@@ -308,7 +311,7 @@ export type Evidence = {
    * toast the step shows is still there to be seen, where a settle of a second or two first would have lost it. */
   onChange?: boolean;
   frames?: 'avif' | 'png';
-  video?: { fps: number; scale?: number };
+  video?: { fps: number; scale?: number; touches?: boolean };
 };
 
 // A host that could not write AVIF once (an older one) is asked for PNG from then on.
@@ -353,6 +356,8 @@ export type RunOptions = {
   failureShot?: string;
   /** Makes a film smaller once the case ends; ffmpeg unless a test says otherwise. */
   shrinkFilm?: typeof shrinkFilm;
+  /** Takes the still stretches out of a host's film (default: ffmpeg). */
+  cutStill?: typeof cutStill;
   /** Joins the parts of a film a relaunch cut; ffmpeg unless a test says otherwise. */
   joinFilms?: (parts: string[], destination: string) => Promise<boolean>;
   /** Aborted when the run is stopped: no step after it starts, and the case ends without its teardown. */
@@ -4829,6 +4834,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
   };
   const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, before?: Before) => {
     if (startedAt !== undefined) report.videoS = startedAt;
+    if (evidence?.video?.touches && startedAt !== undefined) {
+      const touch = (await device().catch(() => undefined))?.takeTouch?.();
+      if (touch) report.touch = touch;
+    }
     if (config.serverEvents && options.fixtures) {
       const { fixture: name, provider } = config.serverEvents;
       const answer = await options.fixtures.call(name, { since: new Date(begunMs).toISOString() }, c.id).catch(() => undefined);
@@ -5611,6 +5620,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     const gif = failureGif(report.video!, brokeAt.videoS + brokeAt.ms / 1000);
     if (gif) report.gif = gif;
   }
+  // A host's film is timed by the app's clock, which jumps ahead while the app waits: its still stretches are not time anyone waited.
+  if (hostFilm.file && report.video) await (options.cutStill ?? cutStill)(report.video, steps);
   for (const film of [report.video, ...(report.videoParts ?? []).map((p) => p.file)]) {
     if (film && (await (options.shrinkFilm ?? shrinkFilm)(film)) === 'no-ffmpeg' && !saidNoFfmpeg) {
       saidNoFfmpeg = true;

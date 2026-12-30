@@ -520,11 +520,20 @@ export type RunStep = {
     screenshot?: string;
     baseScreenshot?: string;
     videoS?: number;
+    touch?: RunTouch;
     backend?: RunBackendSpan[];
     requests?: RequestRecord[];
     logs?: RunLogLine[];
     looked?: RunLooked;
     noShot?: string;
+};
+export type RunTouch = {
+    x: number;
+    y: number;
+    to?: {
+        x: number;
+        y: number;
+    };
 };
 export type RunLooked = {
     listing: string;

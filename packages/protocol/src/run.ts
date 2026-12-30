@@ -84,6 +84,8 @@ export type RunStep = {
   baseScreenshot?: string;
   /** The second of the case's film this step starts at. */
   videoS?: number;
+  /** Where the step touched the screen, when the film was asked for its touches. */
+  touch?: RunTouch;
   /** What the backend did for it, when the backend exports traces to the run. */
   backend?: RunBackendSpan[];
   /** The requests the app sent while it ran, with headers and bodies whose secrets are hidden. */
@@ -95,6 +97,9 @@ export type RunStep = {
   /** On a step that should have a `screenshot` and has none (a failed one, or any when frames were asked for): why. */
   noShot?: string;
 };
+
+/** A tap, or a swipe when `to` is there: points as parts of the window, 0 to 1 from its top left. */
+export type RunTouch = { x: number; y: number; to?: { x: number; y: number } };
 
 /** What a failed `see` or `wait` kept: the whole listing at the failure, the scrolls it made, and what its target was last seen as. */
 export type RunLooked = {

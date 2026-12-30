@@ -202,7 +202,12 @@ take an unquoted `12:00` as a number. The case's host starts with that clock
 case), on FastSim and on headless, a shared `--host` included; the app's
 relaunches start there again. A Simulator, emulator or phone keeps the device's
 own clock: the case runs on the device's time, with a warning under its line
-(`brief` too). Only the clock is a case's own: the seed, locale and time zone
+(`brief` too).
+
+`launch: { locale: es-AR }` starts one case's app in that language, over the run's
+`--locale`, so a suite can hold cases written for different languages. It needs a
+host of the case's own; a shared `--host`, a Simulator, an emulator or a phone
+keeps its language and the case says so in a warning. The seed and the time zone
 hold for the whole run.
 
 On a device, and on a host that lists only what its window shows, `app.see`
@@ -729,7 +734,7 @@ did. What turns each on:
 | --- | --- |
 | Frames | `--out <dir> --screenshots` (AVIF; `--frames png` only to compare pixels) |
 | A page to open offline | `report.html`, written beside every `--out` run; `lynkeus report html <dir> [--embed]` writes it again, frames inlined |
-| Film | `--video`: FastSim films itself; an iOS Simulator films through `simctl io recordVideo` and an Android emulator or phone through `screenrecord` (3 minutes at most). Headless keeps frames only. |
+| Film | `--video`: FastSim films itself; an iOS Simulator films through `simctl io recordVideo` and an Android emulator or phone through `screenrecord` (3 minutes at most). Headless keeps frames only. FastSim films by the app's clock, so its still stretches are cut. `--video-touches` also keeps where each step tapped or swiped, and the report marks it over the film. |
 | Requests and responses | `--out`: the agent keeps them while a run keeps evidence |
 | The app's analytics and SDK calls | `--out`. A step that sent errors (logged, reported by an SDK, a failed request, a failed span) says how many beside it. What is seen depends on the host: Mixpanel, AppsFlyer, Firebase Analytics and Crashlytics, Sentry (its errors, messages and transactions), Datadog and Intercom everywhere (the agent wraps their modules, in development builds only); the other SDKs in [HEADLESS.md](HEADLESS.md) on FastSim and headless; an SDK written in JavaScript (Segment, Amplitude, PostHog, RudderStack…) everywhere, by the requests it sends, also to a self-hosted or proxied endpoint when its body says which SDK wrote it. A native SDK not wrapped on a simulator or an emulator sends from native code and is not seen there. |
 | What the app printed | `--out`: the agent keeps its console and uncaught errors, with their stacks, under the step that printed them |
