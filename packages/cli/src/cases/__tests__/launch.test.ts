@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { caseClock, caseLaunch, clockInstant, fillLaunch, ignoredByHost, launchEnv, recordLaunch, resolveLaunch } from '../launch.js';
+import { caseClock, caseLaunch, caseLocale, clockInstant, fillLaunch, ignoredByHost, launchEnv, recordLaunch, resolveLaunch } from '../launch.js';
 
 test('flags win over the config, the config over the environment', () => {
   const launch = resolveLaunch(
@@ -77,8 +77,12 @@ test("a case's own clock: a time of day on today's date in its offset, or an ins
   assert.equal(clockInstant({ epoch: '2026-03-01T09:00:00.000Z' }, now), '2026-03-01T09:00:00.000Z');
 
   const run = { seed: 's', locale: 'es-AR', epoch: '2026-01-01T00:00:00.000Z' };
-  assert.deepEqual(caseLaunch(run, 'withdraw', 1, { time: '12:00' }, now), { seed: 's:withdraw', locale: 'es-AR', epoch: '2026-12-09T12:00:00.000Z' });
-  assert.deepEqual(caseLaunch(undefined, 'withdraw', 2, { time: '12:00' }, now), { epoch: '2026-12-09T12:00:00.000Z' });
+  assert.deepEqual(caseLaunch(run, 'withdraw', 1, { clock: { time: '12:00' } }, now), {
+    seed: 's:withdraw',
+    locale: 'es-AR',
+    epoch: '2026-12-09T12:00:00.000Z',
+  });
+  assert.deepEqual(caseLaunch(undefined, 'withdraw', 2, { clock: { time: '12:00' } }, now), { epoch: '2026-12-09T12:00:00.000Z' });
   assert.deepEqual(caseLaunch(run, 'other', 1, undefined, now), { ...run, seed: 's:other' });
 });
 
@@ -91,6 +95,20 @@ test("a case's launch is read from its frontmatter, and what it cannot be is sai
   assert.match(caseClock({ launch: { time: '25:00' } }) as string, /not a time of day/);
   assert.match(caseClock({ launch: { epoch: 'tomorrow' } }) as string, /not an instant/);
   assert.match(caseClock({ launch: { time: '12:00', epoch: '2026-03-01T09:00:00Z' } }) as string, /epoch or time, not both/);
-  assert.match(caseClock({ launch: { locale: 'de-DE' } }) as string, /launch has no locale: a case sets only its clock .* hold for the whole run/);
+  assert.match(caseClock({ launch: { seed: 'x' } }) as string, /launch has no seed: a case sets only its clock .* hold for the whole run/);
+  assert.equal(caseClock({ launch: { locale: 'de-DE' } }), undefined);
+  assert.deepEqual(caseClock({ launch: { locale: 'de-DE', time: '12:00' } }), { time: '12:00' });
   assert.match(caseClock({ launch: '12:00' }) as string, /launch is an object/);
+});
+
+test("a case's own language wins over the run's, and leaves the other facts alone", () => {
+  assert.deepEqual(caseLocale({}), {});
+  assert.deepEqual(caseLocale({ launch: { time: '12:00' } }), {});
+  assert.deepEqual(caseLocale({ launch: { locale: 'es-ar' } }), { locale: 'es-AR' });
+  for (const locale of ['', 7, 'not a tag', null])
+    assert.match(caseLocale({ launch: { locale } }, 'w.md').problem!, /^w\.md: launch\.locale .* is not a language tag/);
+  const run = { locale: 'en-US', timeZone: 'UTC' };
+  assert.deepEqual(caseLaunch(run, 'a', 1, { locale: 'es-AR' }), { locale: 'es-AR', timeZone: 'UTC' });
+  assert.deepEqual(caseLaunch(run, 'a', 1, {}), run);
+  assert.deepEqual(caseLaunch(undefined, 'a', 1, { locale: 'es-AR' }), { locale: 'es-AR' });
 });
