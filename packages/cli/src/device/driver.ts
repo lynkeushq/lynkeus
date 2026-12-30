@@ -4,7 +4,7 @@
  * only launching, screenshots and the status bar go through simctl or adb.
  */
 import { AgentServer } from 'lynkeus-client';
-import type { CoreMethods, HelloEvent, LogBoxEntry, Screen, TraceEvent } from 'lynkeus-protocol';
+import type { CoreMethods, HelloEvent, LogBoxEntry, RunTouch, Screen, TraceEvent } from 'lynkeus-protocol';
 
 import { portFromEnv, readToken } from '../config.js';
 import { withoutHost } from '../knowledge/problems.js';
@@ -364,6 +364,7 @@ export class Device {
   async screen(): Promise<Screen> {
     const screen = await this.server.call<Screen>('screen');
     this.#walk?.saw(screen);
+    this.#window = screen.window;
     return screen;
   }
 
@@ -372,6 +373,7 @@ export class Device {
     try {
       const result = await this.server.call<CoreMethods['press']['result']>('press', params);
       this.#opened = result.opened;
+      this.#touched(result);
       this.#walk?.pressed(viaOf(result.element) ?? ('testId' in params || 'text' in params ? viaOf(params) : undefined));
       return result;
     } catch (error) {
@@ -385,9 +387,28 @@ export class Device {
     return this.server.call('type', params);
   }
 
-  swipe(params: CoreMethods['swipe']['params']): Promise<CoreMethods['swipe']['result']> {
+  async swipe(params: CoreMethods['swipe']['params']): Promise<CoreMethods['swipe']['result']> {
     this.#walk?.acted(true);
-    return this.server.call('swipe', params);
+    const result = await this.server.call<CoreMethods['swipe']['result']>('swipe', params);
+    if (result?.from) this.#touched(result.from, result.to);
+    return result;
+  }
+
+  #window: Screen['window'] | undefined;
+  #touch: RunTouch | undefined;
+
+  #touched(from: { x: number; y: number }, to?: { x: number; y: number }): void {
+    const { w = 0, h = 0 } = this.#window ?? {};
+    const part = (value: number, of: number) => Math.round(Math.min(1, Math.max(0, value / of)) * 1000) / 1000;
+    const at = (p: { x: number; y: number }) => ({ x: part(p.x, w), y: part(p.y, h) });
+    this.#touch = w > 0 && h > 0 && Number.isFinite(from.x + from.y) ? { ...at(from), ...(to ? { to: at(to) } : {}) } : undefined;
+  }
+
+  /** The last tap or swipe since this was asked, as parts of the window. */
+  takeTouch(): RunTouch | undefined {
+    const touch = this.#touch;
+    this.#touch = undefined;
+    return touch;
   }
 
   async back(): Promise<CoreMethods['back']['result']> {

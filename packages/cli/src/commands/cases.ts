@@ -1088,7 +1088,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
           ...(ctx.flags['frames-on-change'] ? { onChange: true } : {}),
           frames: ctx.flags.frames === 'png' ? ('png' as const) : ('avif' as const),
           ...(ctx.flags.video
-            ? { video: { fps: Number(ctx.flags['video-fps'] ?? 30), ...(ctx.flags['video-scale'] ? { scale: Number(ctx.flags['video-scale']) } : {}) } }
+            ? {
+                video: {
+                  fps: Number(ctx.flags['video-fps'] ?? 30),
+                  ...(ctx.flags['video-scale'] ? { scale: Number(ctx.flags['video-scale']) } : {}),
+                  ...(ctx.flags['video-touches'] ? { touches: true } : {}),
+                },
+              }
             : {}),
         }
       : undefined;
@@ -2800,6 +2806,7 @@ export const caseCommands = [
       project: { type: 'string', help: 'the project the run is filed under (default: report.project, else the app’s folder name)', value: 'name' },
       'video-fps': { type: 'number', help: 'frames per second of the film', default: 30, value: 'n' },
       'video-scale': { type: 'number', help: 'pixels per point of the film, where the host takes one (FastSim: 1 to 3, 2 unless told)', value: 'n' },
+      'video-touches': { type: 'boolean', help: 'with --video: keep where each step tapped or swiped, for the report to mark it over the film' },
       flakes: { type: 'string', help: 'the ledger of how each case did across runs (default .lynkeus/flakes.json)', value: 'file' },
       prepared: { type: 'string', help: 'where `case prepare` leaves setups made ahead; a case found there skips its setup', value: 'dir' },
       jobs: { type: 'number', help: 'cases at once, each on its own host', value: 'n', default: 1 },
@@ -2867,6 +2874,7 @@ export const caseCommands = [
       'traces-port',
       'video-fps',
       'video-scale',
+      'video-touches',
       'flakes',
       'prepared',
       'ahead',
