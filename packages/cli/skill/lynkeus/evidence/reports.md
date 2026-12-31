@@ -10,4 +10,4 @@
 
 Reading: `reports` with `list`, `history` (`what`: case id), `flaky` (not on every plan); `push` (`what`: run dir). Trends in numbers: `cloud` with no tool lists the service's (pass_rate_trend, case_durations, flaky_trend, events_and_errors, usage); `tool` + `args` (JSON) calls one, this project unless `"project": ""`. Plans and billing are the person's, in their terminal.
 
-What is new in a case (a lost event, a new error, a longer time, a changed screen), and what the team already knows: `cloud` with `tool: get_run` or `get_case`, `args: {"run": "<report link>"}`. `unconfirmed` means one run alone showed it: run the case again before calling it a change. Screens are compared only between runs with screenshots, from the third.
+What is new in a case (lost event, new error, slower, changed screen) and what the team already knows: `cloud`, `tool: get_run` or `get_case`. `unconfirmed`: run the case again before calling it a change.
