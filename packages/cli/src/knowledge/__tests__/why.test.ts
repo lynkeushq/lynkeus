@@ -783,3 +783,26 @@ test('a backend that answered many requests late is named, and one late answer i
   assert.match(of(late)?.message ?? '', /^the backend was slow: 3 requests took 5 s or more \(GET \/c 17\.4 s, GET \/b 9\.0 s\)/);
   assert.equal(of(late.slice(1)), undefined);
 });
+
+test('a refusal nobody mocked is a reason only if the screen needs that answer; a server error or a mocked one is said as before', () => {
+  const s = screen([el({ kind: 'text', text: 'Orders' }, 0)], 'Orders');
+  const said = (...requests: RequestRecord[]) =>
+    explain({ screen: s, requests, inFlight: 0, target: { testId: 'order-0' } }).find((f) => f.rule === 'request-failed')?.message ?? '';
+  assert.match(said(req(404, 'http://x/api/promo')), /404 failed: if this screen needs that answer, .*; if not, the cause is elsewhere\.$/);
+  assert.match(said(req(404, 'http://x/api/promo'), req(500, 'http://x/api/orders')), /the screen is likely showing its empty or error state/);
+  assert.match(said({ ...req(404, 'http://x/api/orders'), mocked: true }), /the screen is likely showing its empty or error state/);
+});
+
+test('a request waiting for a host this host cannot reach is not a matter of a longer timeout', () => {
+  const s = screen([el({ kind: 'text', text: 'Loading' }, 0)], 'Orders');
+  const far = req(undefined, 'https://api.example.com/orders');
+  const near = req(undefined, 'http://localhost:3000/me');
+  const of = (pending: RequestRecord[], more = {}) =>
+    explain({ screen: s, requests: pending, pending, inFlight: pending.length, target: { text: 'Order #1' }, noNetwork: true, ...more });
+  const alone = of([far]);
+  assert.match(alone.find((f) => f.rule === 'host-offline-pending')?.message ?? '', /^GET \/orders still waits for a host off this machine/);
+  assert.ok(!rules(alone).includes('in-flight'));
+  assert.match(of([far, near]).find((f) => f.rule === 'in-flight')?.message ?? '', /^1 request\(s\) still in flight .*\(GET \/me\)/);
+  assert.ok(!rules(of([far], { allowHosts: ['*.example.com'] })).includes('host-offline-pending'));
+  assert.ok(!rules(of([far], { noNetwork: false })).includes('host-offline-pending'));
+});

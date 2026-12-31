@@ -10,6 +10,10 @@
 ### Fixed
 
 - Over MCP, `case_run` takes `video-touches`, and `evidence` takes it both there and from the command line: an agent could film a case but not ask for its touches.
+- `why` no longer puts a missing element down to a refusal (4xx) nobody mocked as if the screen depended on it: it says so only if the screen needs that answer. A request still waiting for a host a FastSim host does not reach is said to need a mock or `network.allow`, not a longer timeout.
+- `why` with no target, after runs that overlapped on one server, says the failure may be another run's and names the others; a run started beside another no longer makes it forget that one's failures.
+- `map show` keeps the testIDs of files a screen imports apart from its own, with the screen a run saw them on, and names the file of a control that leads on from there.
+- `case impact` puts a changed text down to the screen the case's last passing run was on at that step, not to the last screen its steps name.
 - `case run --left` (`left: true` over MCP) no longer takes the cases another agent's stopped run left: each stopped run is kept apart, the answer says which one it finishes, and with several (or one of another process still running) it lists them and runs nothing until the files are named.
 - `case run` says when a case was named twice (by file, or by file and id): it runs once, and used to say nothing.
 - One request the fixtures server never answers no longer holds a run. A step given up while it waited (an `assert` with a `timeoutMs`, a stopped run) left its request in flight, and the next cases on that connection waited behind it; it now lets go of the connection, and the failure names the fixtures command, not the app or its host. With several jobs, a request that others like it overtook fails in about 30 s rather than `cases.fixtures.timeoutMs`; and once the server answers nothing, the next steps ask it `lynkeus.describe` first and fail in seconds.

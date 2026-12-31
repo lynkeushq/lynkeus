@@ -133,10 +133,6 @@ export const pruneSeen = (dir: string | undefined, known: Set<string>): string[]
   return removed.sort();
 };
 
-/** What `case run` kept in `dir`: each passing case's screens, by case id. */
-export const readSeen = (dir: string | undefined): Record<string, string[]> =>
-  Object.fromEntries(Object.entries(readSeenRuns(dir)).map(([id, s]) => [id, s.routes]));
-
 // Steps that only look: the screen after them is reached the way the screen before them was.
 const LOOKS = new Set(['app.see', 'app.wait', 'app.requests', 'app.events', 'app.event', 'app.idle', 'app.mock']);
 
@@ -377,7 +373,8 @@ export const withIdCases = (impact: Impact, cases: Case[], ids: IdentifierNarrow
 };
 
 /**
- * The screen a case stands on at its step `at` (counted over setup and steps): the last route a step up to it goes to,
+ * The screen a case stands on at its step `at` (counted over setup and steps): the one its last passing run was on
+ * (`walked`, when it kept that), as a press that leads elsewhere names no route. Else the last route a step up to it goes to,
  * waits for or checks, its macros' steps included. A case that names none there counts every screen it covers, so a
  * changed string that reaches cases by their text still reaches screens.
  */
@@ -387,7 +384,10 @@ const screenAtStep = (
   macros: Record<string, unknown[]> | undefined,
   known: ReadonlySet<string>,
   coverage?: Pick<Coverage, 'byRoute'>,
+  walked?: WalkedAt,
 ): string[] => {
+  const stood = walked?.(c, at);
+  if (stood) return [stood];
   const before = [...c.setup, ...c.steps].slice(0, at + 1);
   const named = expandMacros(before, macros ?? {})
     .map((s) => routeOf(s, known.size ? known : undefined))
@@ -396,6 +396,9 @@ const screenAtStep = (
   return coverage ? Object.keys(coverage.byRoute).filter((r) => coverage.byRoute[r]!.includes(c.id)) : [];
 };
 
+/** The screen a case's last passing run was on at one of its steps, where a run of those steps is kept. */
+export type WalkedAt = (c: Case, at: number) => string | undefined;
+
 /** The impact, with the cases that check a changed string's old or new text (`casesNamingText`) among those to run. */
 export const withTextCases = (
   impact: Impact,
@@ -403,6 +406,7 @@ export const withTextCases = (
   texts: StringNarrowing['texts'],
   macros?: Record<string, unknown[]>,
   coverage?: Pick<Coverage, 'covered' | 'uncovered' | 'navigators' | 'unknown' | 'byRoute'>,
+  walked?: WalkedAt,
 ): Impact => {
   if (impact.reason || !texts.length) return impact;
   const ids = new Set(impact.cases.map((c) => c.id));
@@ -412,7 +416,7 @@ export const withTextCases = (
     .map((hit) => ({
       id: hit.case.id,
       file: hit.case.file,
-      routes: screenAtStep(hit.case, hit.at, macros, routes, coverage),
+      routes: screenAtStep(hit.case, hit.at, macros, routes, coverage, walked),
       distance: 0,
       via: `${JSON.stringify(hit.text)} in ${hit.file}, named by its step ${hit.step}: ${JSON.stringify(hit.named)}`,
       ...(hit.alsoShownBy

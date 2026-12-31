@@ -2,7 +2,18 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeen, SEEN_DIR, unrecordedNote, withChangedCases, withIdCases, withTextCases, withUnrecorded } from '../cases/coverage.js';
+import {
+  coverageOf,
+  impactOf,
+  readSeenRuns,
+  SEEN_DIR,
+  unrecordedNote,
+  withChangedCases,
+  withIdCases,
+  withTextCases,
+  withUnrecorded,
+} from '../cases/coverage.js';
+import { walkedRoute } from '../cases/reuse.js';
 import { knownBugsNote, markOutOfDate, outcomeOf } from '../cases/knownBug.js';
 import type { RunCase } from 'lynkeus-protocol';
 import { BASE_FRAMES_DIR } from '../cases/baseFrames.js';
@@ -337,7 +348,8 @@ export const ciCommands = [
       if (changed !== undefined) {
         const cases = all.flatMap(readCases);
         const graph = ctx.graph();
-        const seen = readSeen(path.join(ctx.root, SEEN_DIR));
+        const runs = readSeenRuns(path.join(ctx.root, SEEN_DIR));
+        const seen = Object.fromEntries(Object.entries(runs).map(([id, s]) => [id, s.routes]));
         const coverage = coverageOf(cases, Object.keys(graph.screens).sort(), seen, {
           macros: config.macros,
           navigators: navigatorRoutes(graph),
@@ -345,7 +357,9 @@ export const ciCommands = [
         const runtime = await runtimeAt(ctx.root);
         const reach = await reachOfChanges(ctx.root, graph, changed, { base: String(ctx.flags.base), runtime, relative: runtime.sources.relative });
         const reached = withIdCases(
-          withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros, coverage),
+          withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros, coverage, (c, at) =>
+            walkedRoute(c, at, runs[c.id]),
+          ),
           cases,
           reach.ids,
           config.macros,

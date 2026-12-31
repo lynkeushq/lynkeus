@@ -304,16 +304,31 @@ const gateLines = (v: ReturnType<typeof vocabularyOf>, callers: ReturnType<typeo
   ];
 };
 
-const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Observed | undefined, passed: string[], callers: ReturnType<typeof callersOf>) => {
+const showScreen = (
+  route: string,
+  v: ReturnType<typeof vocabularyOf>,
+  seen: Observed | undefined,
+  passed: string[],
+  callers: ReturnType<typeof callersOf>,
+  elsewhere: (id: string) => string[],
+) => {
   if (!v && !seen && !passed.length) return { text: `Unknown route ${route}` };
   // Observed first: a testID read off the running app is a fact; one from source is a guess about which screen renders it.
   const observedIds = seen?.testIds ?? [];
   const fromSource = new Set((v?.selectors ?? []).map((s) => s.id));
   const sourceOnly = [...fromSource].filter((id) => !observedIds.includes(id));
+  // What a file it imports holds may be another screen's: a shared component, or the other screen itself.
+  const own = new Set((v?.selectors ?? []).filter((s) => s.from === v?.file).map((s) => s.id));
+  const ownOnly = sourceOnly.filter((id) => own.has(id));
+  const imported = sourceOnly.filter((id) => !own.has(id));
+  const placed = (id: string) => {
+    const on = elsewhere(id);
+    return on.length ? `#${id} (seen on ${on.slice(0, 3).join(', ')})` : `#${id}`;
+  };
   const leads = new Map<string, Set<string>>();
   for (const e of v?.navigatesTo ?? []) {
     const by = leads.get(e.to) ?? new Set<string>();
-    if (e.via.kind === 'testId') by.add(`#${e.via.testId}`);
+    if (e.via.kind === 'testId') by.add(`#${e.via.testId}${e.from === v?.file ? '' : ` (in ${e.from})`}`);
     leads.set(e.to, by);
   }
   const ids = (list: string[]) => list.map((id) => `#${id}`).join(' ');
@@ -325,7 +340,8 @@ const showScreen = (route: string, v: ReturnType<typeof vocabularyOf>, seen: Obs
         ? `opened by passing case run(s): ${passed.slice(0, 5).join(', ')}${passed.length > 5 ? `, ${passed.length - 5} more` : ''} (its screen was not read: \`screen\` there records its testIDs)`
         : 'never opened by a run',
     ...(observedIds.length ? [`testIDs seen: ${ids(observedIds)}`] : []),
-    ...(sourceOnly.length ? [`testIDs in its source, not seen: ${ids(sourceOnly)}`] : []),
+    ...(ownOnly.length ? [`testIDs in its source, not seen: ${ownOnly.map(placed).join(' ')}`] : []),
+    ...(imported.length ? [`testIDs in files it imports, not seen here (they may be another screen's): ${imported.map(placed).join(' ')}`] : []),
     ...(observedIds.length + sourceOnly.length ? [] : ['testIDs: none']),
     ...(leads.size
       ? ['navigates to:', ...[...leads].map(([to, by]) => `  ${to}${by.size ? `  via ${[...by].join(', ')}` : ''}`)]
@@ -414,14 +430,16 @@ export const mapCommands = [
     details:
       'With what each control waits for (its `disabled` and the conditions it is rendered under) and the calls that open the screen, quoted from source. Also how often a running app showed the screen (read by `screen`, or stood on by `crawl`) with the testIDs seen there, or, when it never was, which cases went through it on their last passing run.',
     mcpDetails:
-      'Ask it before reading the app’s source for a control: the testIDs of one or several screens (those seen in the running app first), the screen each control leads to, what a control waits for (its `disabled`, the state it is shown in) and where the app opens the screen, with the conditions. Ask for every screen of a flow in one call. A testID from source may be shown only in some states.',
+      'Ask it before reading the app’s source for a control: the testIDs of one or several screens (those seen in the running app first), the screen each control leads to, what a control waits for (its `disabled`, the state it is shown in) and where the app opens the screen, with the conditions. Ask for every screen of a flow in one call. A testID from source may be shown only in some states, and one in a file the screen imports may be another screen’s: those are listed apart, with the screen a run saw them on.',
     positionals: [{ name: 'route', help: 'one or several, e.g. Settings.Main', required: true, rest: true }],
     needs: 'graph',
     run: async (ctx) => {
       const observed = screens.observed(lynkeusDir(ctx.root));
       const through = casesThrough(ctx.root);
       const shown = ctx.args.map((route) =>
-        showScreen(route, vocabularyOf(ctx.graph(), route), observed.get(route), through.get(route) ?? [], callersOf(ctx.graph(), route)),
+        showScreen(route, vocabularyOf(ctx.graph(), route), observed.get(route), through.get(route) ?? [], callersOf(ctx.graph(), route), (id) =>
+          [...observed.values()].filter((o) => o.route !== route && o.testIds.includes(id)).map((o) => o.route),
+        ),
       );
       return {
         text: shown.map((s) => s.text).join('\n\n'),

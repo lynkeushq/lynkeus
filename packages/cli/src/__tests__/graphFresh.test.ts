@@ -117,3 +117,20 @@ test('map show answers several screens at once, and names the ones it does not k
   assert.equal(both.code, 1);
   assert.equal(((await execute(['map', 'show', 'Home.Main'], base)).json as { route: string }).route, 'Home.Main');
 });
+
+test('map show keeps the testIDs of files a screen imports apart from its own, and says which screen a run saw them on', async () => {
+  const { root, base } = project();
+  const write = (name: string, text: string) => fs.writeFileSync(path.join(root, 'src', name), text);
+  write('Pay.tsx', `export const Pay = () => <Button testID="pay-now" />;\nexport const Row = () => <View testID="shared-row" />;\n`);
+  write('Home.tsx', `import { Row } from './Pay';\nexport const Home = () => <><Button testID="go" /><Row /></>;\n`);
+  write(
+    'Nav.tsx',
+    `import { Home } from './Home';\nimport { Pay } from './Pay';\nexport const Nav = () => <Stack.Navigator><Stack.Screen name="Home.Main" component={Home} /><Stack.Screen name="Pay.Main" component={Pay} /></Stack.Navigator>;\n`,
+  );
+  const element = { i: 0, kind: 'press', testId: 'pay-now', enabled: true };
+  const screen = { route: 'Pay.Main', path: ['Pay.Main'], elements: [element], commit: 1, busy: false, window: { w: 400, h: 800 }, costMs: 1 };
+  rememberScreens(path.join(root, '.lynkeus'), { 'Pay.Main|a': screen } as unknown as Parameters<typeof rememberScreens>[1]);
+  const shown = (await execute(['map', 'show', 'Home.Main'], base)).text ?? '';
+  assert.match(shown, /\ntestIDs in its source, not seen: #go\n/);
+  assert.match(shown, /\ntestIDs in files it imports, not seen here \(they may be another screen's\): #pay-now \(seen on Pay\.Main\) #shared-row\n/);
+});

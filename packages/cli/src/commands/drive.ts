@@ -23,6 +23,7 @@ import {
   failureBeforePass,
   keptCaseFailure,
   keptFailure,
+  overlappingRuns,
   laneLabel,
   onPhone,
   platformOf,
@@ -729,7 +730,11 @@ export const driveCommands = [
       const withLane = (text: string) => (on ? { text, lane: HOST_LANE_NAMES[on] ?? on } : text);
       // A FastSim or headless host a run started is gone: what the run read at its last failure is the answer.
       const kept = asked ? undefined : keptFailure(on);
-      if (kept && 'case' in kept) return { text: describeKept(kept, false, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
+      if (kept && 'case' in kept)
+        return {
+          text: [describeKept(kept, false, ctx.config.cases?.knownNoise), overlappingRuns(kept.case, on)].filter(Boolean).join('\n'),
+          ...(kept.lane ? { lane: kept.lane } : {}),
+        };
       if (kept) {
         const { cases, lanes, unrun } = kept.passed;
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;
