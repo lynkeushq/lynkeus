@@ -7,6 +7,7 @@ import { define } from '../registry.js';
 import { keyFile, keysPage, pushesSaid, redact, reportProject, service, setupReports } from '../reportsConfig.js';
 import { execute } from '../runtime.js';
 import { ageOf, megabytes, pruneRuns } from '../cases/runDirs.js';
+import { SCREENS_FILE, screensOfRun } from '../cases/screensFile.js';
 import { keptOrDeleted } from './cases.js';
 import { describeEventChanges } from '../knowledge/eventChanges.js';
 import type { SetupCheck } from './init.js';
@@ -295,6 +296,14 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
     if (c.film) await sendFile(c.film);
     if (c.gif) await sendFile(c.gif);
   };
+  /** What the run's screens held, for a service that compares them. The report is whole without it: a failure is let go. */
+  const sendScreens = async () => {
+    if (!accepts.includes(SCREENS_FILE)) return;
+    try {
+      const screens = screensOfRun(dir);
+      if (screens) await sendWithRetries(`${base}/v1/runs/${id}/files/${SCREENS_FILE}`, Buffer.from(screens), 'sending its screens');
+    } catch {}
+  };
   /** One part of the run file; false when the service takes the file only whole (one from before parts). */
   const sendPart = async (n: number, text: string): Promise<boolean> => {
     const sent = await answer(await sendWithRetries(`${base}/v1/runs/${id}/cases?part=${n}`, Buffer.from(text), 'sending its cases'), 'sending its cases');
@@ -354,7 +363,7 @@ const uploader = (o: Target, id: string, dir: string, accepts: string[] = []) =>
     const body = (await response.json().catch(() => ({}))) as { pictures?: Record<string, string> };
     if (body.pictures) fs.writeFileSync(path.join(dir, PICTURES_FILE), `${JSON.stringify(body.pictures)}\n`);
   };
-  return { done, offered, filesOf, sendCase, sendPart, sendWhole, finish, pictures };
+  return { done, offered, filesOf, sendCase, sendScreens, sendPart, sendWhole, finish, pictures };
 };
 
 const createRun = async (o: Target & { project: string }, run: unknown, live?: { planned: number }) =>
@@ -488,6 +497,7 @@ const sendRun = async (
   );
   const changes = changesOfRun(finished.changes as Pushed['changes'] | undefined, caseIds(lines));
   closeUpload(dir, up.done);
+  await up.sendScreens();
   await up.pictures();
   const { files, refused, skipped } = up.done;
   return { url: String(finished.url), files, refused, skipped, ...(changes ? { changes } : {}) };
@@ -549,6 +559,7 @@ export const startLiveRun = async (dir: string, o: Target & { project: string; p
     const finished = await up.finish(manifest);
     const changes = changesOfRun(finished.changes as Pushed['changes'] | undefined, caseIds(lines));
     closeUpload(dir, up.done);
+    await up.sendScreens();
     await up.pictures();
     const { files, refused, skipped } = up.done;
     return { url: String(finished.url ?? created.url), files, refused, skipped, ...(changes ? { changes } : {}) };

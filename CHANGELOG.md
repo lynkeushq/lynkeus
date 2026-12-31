@@ -8,6 +8,7 @@
 - `network.allow` in `lynkeus.config.json`: the hosts beyond this machine FastSim may reach, for a test backend that runs elsewhere. Everything else still fails as offline. It takes a FastSim that has the list; an older one is refused with how to update it.
 - `app.swipe` takes `optional: true`: skipped when its `target` is not on screen within 3 s.
 - `app.dump` takes `all: true`, which lists what is hidden too, and says which requests a FastSim host never sent.
+- A run pushed with screenshots also sends `screens.json`: the visible texts, `testID`s and frames of each screen a passing case left, without what fields hold or what was moving. The hosted report says from it what changed on a screen since the case's earlier passes. A service that does not take it is not sent it.
 
 ### Fixed
 
