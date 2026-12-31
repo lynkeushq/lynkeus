@@ -212,13 +212,28 @@ After a push the output ends with a line such as `run folder: 48 MB on disk` and
 - The events your backend sent to its own analytics, marked BACKEND, when `cases.serverEvents` names a fixture that reads them. See [Configuration](/reference/configuration/#casesserverevents).
 - The branch and commit the run was made from, linked to the repository; what commit the project's run before was on, with a link to compare the two; and the files the run had with changes no commit has.
 
+### What is new in a case
+
+A report compares each case with its last ten passes on the same project and target, and the **Notices** tab lists only what is new:
+
+- it failed and passed before;
+- an analytics event it used to send is missing, or a new one appeared;
+- it met an error it did not have;
+- it takes more than twice as long as it did. Each run is first set to the pace its cases share, so a busy machine does not count; that takes three cases in the run and three earlier passes;
+- its screen changed: a button is gone, a fixed text says something else, a control has another size or place. You see both screens with the change boxed.
+
+A change seen in one run alone goes under **Unconfirmed**, and becomes a notice when the next run shows it too. What comes and goes by itself is not news. Answer a notice with **This is expected** (it becomes the reference) or **We know** (with a reason or a ticket): it holds for that one thing in that case, for your whole team, until it changes again.
+
+Screens are compared by their elements, not by their pixels, so another balance, name or date is not a change. A color, an icon or a shadow is not seen. It needs runs made with `--screenshots` (`evidence` does so): three of them, since two earlier passes have to agree before a third can differ. The CLI then sends `screens.json`, with the visible texts, `testID`s and frames of each passing case. What a field holds is left out, and so is anything that was moving.
+
 ### Finding your way in a report
 
-- The cases list names each case by its `title`, with its id under it. Fold it to a rail of status dots with its button or `[`.
-- Tabs narrow what each step shows: All, Steps, Events, Network and Backend, each with a count. A filter (built in, yours or your team's) and **Edit rules** choose the rest.
-- The search box filters steps, events, properties and services as you type; `/` focuses it. A pill per service shows or hides its events, and a switch shows the SDK calls (`setAttribute`, `identify`, `updateUser`…) that are hidden by default.
-- **Events map** lays out which service heard what in each step, a row per step and a column per service: a step that should have told a service something and did not shows as a gap. A cell opens that step with only that service.
-- The timeline under the film has a dot per service above each step that sent to it.
+- The cases list puts first what failed, then what passed with something new. Fold it to a rail of icons with its button or `[`.
+- On the left, a case screen by screen, and tabs for its events, its notices and what the case says about itself. On the right, the chosen step: its requests, events and logs.
+- The search box filters steps, events, properties and services as you type; `/` focuses it. The step's events have a search of their own.
+- A step's events are in the order they were sent. A pill per service shows or hides its events, and the SDK calls (`setAttribute`, `identify`, `updateUser`…) are folded where they happened.
+- **Events map** lays out which service heard what in each step, a row per step and a column per service: a step that should have told a service something and did not shows as a gap.
+- **Copy for my agent** puts in the clipboard what happened in the case, what is new and how to read the rest over the service's MCP server, to paste into the AI agent you use. That server tells an agent the same notices, and whether a failure is already known.
 
 The report's address contains a token of its own that cannot be guessed. Anyone with the link can open it.
 
@@ -283,7 +298,7 @@ report: https://lynkeus.io/r/… (not kept on this plan: login/video.mp4)
 
 ## How it works
 
-`report push` sends the run in four stages: it creates the run from `run.json`, sends `cases.jsonl`, uploads every screenshot and video the cases name, and marks the run finished. The service answers the last stage with the report's address and the comparison to the previous run. With `case run --push`, the first stage happens when the run starts, and each case is sent as it ends.
+`report push` sends the run in four stages: it creates the run from `run.json`, sends `cases.jsonl`, uploads every screenshot and video the cases name, and marks the run finished. A run with screenshots also sends `screens.json`, described above. The service answers the last stage with the report's address and the comparison to the previous run. With `case run --push`, the first stage happens when the run starts, and each case is sent as it ends.
 
 The run directory is the only thing the service reads. It does not connect to your app, your simulator or your backend.
 

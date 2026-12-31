@@ -6,6 +6,7 @@
 
 - `lynkeus setup guide` (`setup_guide` over MCP): everything a case needs, one step at a time: the app, its backend, test data, sign-in, targets, a first case, reports and CI. Each step says what the project already shows, what to ask the person, the options with their cost and what proves it; the answers stay under `setup` in `lynkeus.config.json`. `status` and `setup` name the next step.
 - `network.allow` in `lynkeus.config.json`: the hosts beyond this machine FastSim may reach, for a test backend that runs elsewhere. Everything else still fails as offline. It takes a FastSim that has the list; an older one is refused with how to update it.
+- A run pushed with screenshots also sends `screens.json`: the visible texts, `testID`s and frames of each screen a passing case left, without what fields hold or what was moving. The hosted report says from it what changed on a screen since the case's earlier passes. A service that does not take it is not sent it.
 
 ### Fixed
 
