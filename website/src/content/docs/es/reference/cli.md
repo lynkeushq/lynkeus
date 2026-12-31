@@ -13,7 +13,16 @@ Los comandos están agrupados igual que en `lynkeus help`: manejar la app, el si
 
 Un argumento entre `<…>` es obligatorio y uno entre `[…]` es opcional. Una opción que lleva valor lo muestra como `--timeout <ms>`; una que no lo lleva es un interruptor y se puede negar con `--no-<opción>`.
 
-Muchos comandos reciben un **objetivo**: el elemento sobre el que actúan. Se escribe de cuatro formas.
+El código de salida dice cómo terminó el comando:
+
+| Código | Qué significa |
+|---|---|
+| `0` | Hizo lo que le pediste. |
+| `1` | Falló: no encontró un elemento, una comprobación no se cumplió o falló un caso. |
+| `2` | Está mal llamado: un comando u opción que no existe, un argumento que falta o algo que necesitaba antes, como `--out`. |
+| `130` | Interrumpiste `case run` (Ctrl-C o SIGTERM). |
+
+Muchos comandos reciben un **objetivo**: el elemento sobre el que actúan. Se escribe de estas formas.
 
 | Forma | Qué encuentra |
 |---|---|
@@ -21,6 +30,9 @@ Muchos comandos reciben un **objetivo**: el elemento sobre el que actúan. Se es
 | `"Continuar"` | Un control (botón o campo) cuya etiqueta es exactamente ese texto y, si no hay, uno que lo contenga. Un párrafo solo coincide por texto exacto. |
 | `12` | El elemento con ese índice en el último listado de `lynkeus screen`. |
 | `100,200` | Un punto de la ventana, en puntos. |
+| `#row[2]` o `Continuar[2]` | La tercera coincidencia de un `testID` o de un texto, contando desde 0. Es lo mismo que `--nth 2`. |
+
+Un elemento tapado solo se elige si no hay otro al que se pueda llegar. Entre dos que empatan gana el último, porque se dibuja encima.
 
 Un objetivo con comillas propias es siempre el texto que está adentro, y nunca una ruta, un índice ni un `testID`: `"12"` no es el elemento de índice 12, y `"Next"` no es la ruta `Next`. Sin comillas, lo que no empieza con `#` ni es un número o un punto también se lee como texto; las comillas hacen falta cuando la forma engaña, sobre todo en `wait` y `see`, donde una palabra con mayúscula inicial es una ruta.
 
@@ -46,7 +58,7 @@ lynkeus screen [--tree] [--record] [--all] [--frames] [--verbose]
 
 Muestra la ruta, el camino de navegadores y todos los elementos que hay en pantalla. Es el primer comando que conviene ejecutar cuando algo no se comporta como esperabas.
 
-Imprime una línea por elemento: índice, tipo, `#testId`, etiqueta, valor y estado (`!disabled`, `~covered`, `~inert`). Lo que la plataforma no está presentando queda fuera del listado y se cuenta en el encabezado.
+Imprime una línea por elemento: índice, tipo, `#testId`, etiqueta, valor y estado (`~disabled`, `~covered`, `~inert`). Lo que la plataforma no está presentando queda fuera del listado y se cuenta en el encabezado.
 
 | Opción | Qué hace |
 |---|---|
@@ -116,12 +128,12 @@ lynkeus type "1155550123" '#phone-input' --clear --submit
 ### `lynkeus swipe`
 
 ```bash
-lynkeus swipe [direction] [target] [--distance <pt>] [--from <x,y>] [--to <x,y>] [--duration <ms>]
+lynkeus swipe [direction] [target] [--distance <pt>] [--from <x,y|objetivo>] [--to <x,y|objetivo>] [--duration <ms>]
 ```
 
 Arrastra el dedo. Sobre un objetivo, mueve el gesto de ese elemento: un deslizador, una hoja inferior.
 
-Sobre un objetivo, el arrastre empieza en su centro, y un control ancho no siempre da para eso: un deslizador que necesita recorrer el 80 % de su ancho terminaría fuera de la pantalla, y un toque que sale de la pantalla se cancela. En ese caso usa `--from` y `--to` para fijar los dos extremos.
+El dedo se apoya junto al borde del que se aleja: para llevar un deslizador a la derecha, en su extremo izquierdo. Desde ahí recorre el 60 % de la pantalla, o lo que diga `--distance`, sin salirse de la ventana. Si necesitas elegir los dos extremos, dáselos con `--from` y `--to`: cada uno puede ser un punto o un objetivo, y en ese caso se usa su centro.
 
 | Argumento | Qué es |
 |---|---|
@@ -130,14 +142,14 @@ Sobre un objetivo, el arrastre empieza en su centro, y un control ancho no siemp
 
 | Opción | Qué hace |
 |---|---|
-| `--distance <pt>` | Cuánto se mueve el dedo, en puntos. |
-| `--from <x,y>` | Dónde se apoya el dedo. |
-| `--to <x,y>` | Dónde se levanta. |
-| `--duration <ms>` | Cuánto dura el arrastre. |
+| `--distance <pt>` | Cuánto se mueve el dedo sobre un objetivo, en puntos. Por defecto, el 60 % de la pantalla en esa dirección. |
+| `--from <x,y\|objetivo>` | Dónde se apoya el dedo. |
+| `--to <x,y\|objetivo>` | Dónde se levanta. |
+| `--duration <ms>` | Cuánto dura el arrastre. Por defecto `250`. |
 
 ### `lynkeus back`
 
-Vuelve atrás como lo haría una persona. Si hay un cajón abierto, primero lo cierra: el de un navegador de cajón de React Navigation; un `Drawer` de `react-native-drawer-layout` que la app dibuja por su cuenta, que se reconoce abierto por sus propias props (`open`, `onClose`, `renderDrawerContent`) y se cierra con su `onClose`, porque su capa cambia en el hilo de la interfaz, donde el árbol no la ve; o un control llamado "Close drawer" o "Close menu". En ese caso la ruta no cambia y la respuesta dice qué cerró. Si no hay nada abierto, saca la ruta actual de la pila y vuelve a la anterior. No tiene argumentos ni opciones.
+Vuelve atrás como lo haría una persona. Si hay un cajón abierto, primero lo cierra: el de un navegador de cajón de React Navigation; un `Drawer` de `react-native-drawer-layout` que la app dibuja por su cuenta, que se reconoce abierto por sus propias props (`open`, `onClose`, `renderDrawerContent`) y se cierra con su `onClose`, porque su capa cambia en el hilo de la interfaz, donde el árbol no la ve; o un control llamado "Close drawer" o "Close menu". Lo mismo hace con un menú, una hoja inferior o un modal abiertos: los cierra tocando al costado. En ese caso la ruta no cambia y la respuesta dice qué cerró. Si no hay nada abierto, saca la ruta actual de la pila y vuelve a la anterior. No tiene argumentos ni opciones.
 
 ### `lynkeus nav`
 
@@ -243,9 +255,9 @@ Una pantalla con un reloj o una cuenta regresiva nunca se aquieta, y `idle` lo d
 lynkeus requests [--last <n>]
 ```
 
-Lista las peticiones HTTP que hizo la app: método, ruta, estado y duración en milisegundos. Nunca incluye cabeceras ni cuerpos.
+Lista las peticiones HTTP que hizo la app: método, ruta, estado y duración en milisegundos. Las cabeceras y los cuerpos no se guardan salvo que un driver los pida, como hace `case run` cuando la ejecución conserva evidencia, y aun así los valores que parecen secretos quedan ocultos.
 
-Una petición que respondió una regla de [`lynkeus mock`](#lynkeus-mock) y no el servidor lleva al final `(mocked)`, tanto si la regla contestó como si perdió la respuesta. Así se distingue lo que hizo tu backend de lo que armaste tú.
+Una petición que respondió una regla de [`lynkeus mock`](#lynkeus-mock) y no el servidor lleva al final `(mocked)`, tanto si la regla contestó como si perdió la respuesta. Así se distingue lo que hizo tu backend de lo que armaste tú. Si un `--patch` cambió la respuesta, lleva `(patched)`.
 
 | Opción | Qué hace |
 |---|---|
@@ -258,6 +270,8 @@ lynkeus trace [--since <seq>] [--last <n>]
 ```
 
 Muestra lo que pasó en la app, en orden: rutas, peticiones, cambios en los stores, toques y comandos. Las peticiones que respondió un mock llevan `(mocked)`, igual que en `lynkeus requests`.
+
+De un cambio en un store verás qué claves de primer nivel cambiaron, con valores cortos: un objeto aparece como su tamaño, un texto se corta a los 80 caracteres y una clave con nombre de secreto (`token`, `password`, `session`) queda en `…`. Para ver el estado entero de un store está `lynkeus call stores '{"name":"…"}'`, que también oculta los secretos.
 
 | Opción | Qué hace |
 |---|---|
@@ -350,7 +364,7 @@ Las reglas que aplica están en [Solución de problemas](/es/troubleshooting/).
 lynkeus lint [--strict] [--no-contrast] [--save <file>] [--baseline <file>]
 ```
 
-Revisa la pantalla actual y avisa de controles sin etiqueta, objetivos táctiles pequeños, texto con poco contraste, claves de traducción sin traducir y elementos tapados o recortados. La guía [Lint y contraste](/es/guides/lint-and-contrast/) explica cada regla.
+Revisa la pantalla actual y avisa de controles sin etiqueta, objetivos táctiles pequeños, texto con poco contraste, claves de traducción sin traducir, elementos tapados o recortados y `testID` repetidos. La guía [Lint y contraste](/es/guides/lint-and-contrast/) explica cada regla.
 
 | Opción | Qué hace |
 |---|---|
@@ -487,7 +501,7 @@ Si la app de esa plataforma ya está conectada, se salta la compilación y el ar
 lynkeus guide [tema] [sección]
 ```
 
-Muestra una sección del skill de Lynkeus. Los temas son `cases`, `coverage`, `targets`, `evidence`, `ci`, `determinism` y `troubleshooting`. Con solo el tema, lista sus secciones, una por línea; con tema y sección, imprime esa sección y nada más, por ejemplo `lynkeus guide targets headless`. Sin argumentos, muestra el índice: el camino barato para escribir un caso y las secciones de cada tema. Por MCP es la herramienta `guide`, pensada para los clientes que no cargan skills. Más detalles en [Agentes de IA](/es/guides/ai-agents/#el-skill-de-lynkeus).
+Muestra una sección del skill de Lynkeus. Los temas son `capabilities`, `cases`, `coverage`, `targets`, `evidence`, `ci`, `determinism` y `troubleshooting`. Con solo el tema, lista sus secciones, una por línea; con tema y sección, imprime esa sección y nada más, por ejemplo `lynkeus guide targets headless`. Sin argumentos, muestra el índice: el camino barato para escribir un caso y las secciones de cada tema. Por MCP es la herramienta `guide`, pensada para los clientes que no cargan skills. Más detalles en [Agentes de IA](/es/guides/ai-agents/#el-skill-de-lynkeus).
 
 ### `lynkeus skill install`
 
@@ -673,7 +687,7 @@ Responde una petición antes de que llegue a la red. Con esto, un estado de erro
 
 En el host sin pantalla, el host hace de red y responde. En un simulador, un emulador o un teléfono lo responde el agente dentro de la app, antes de que la petición salga. Las reglas son las mismas en los dos lados, con una excepción: en un dispositivo `--sticky` no existe (la regla no sobrevive a un reinicio de la app).
 
-La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que lo contenga. Si empieza con `^`, se lee como una expresión regular.
+La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que lo contenga, consulta incluida. Un `*` ocupa el lugar de un tramo de la ruta, o de parte de uno, y `**` el de varios. Si empieza con `^`, se lee como una expresión regular. Escribe solo la ruta: una URL completa se rechaza.
 
 | Argumento | Qué es |
 |---|---|
@@ -687,7 +701,7 @@ La ruta se compara por contenido: `/api/orders` coincide con cualquier ruta que 
 | `--times <n>` | Aplica la regla solo esa cantidad de veces, que va de 1 para arriba. Con `0` el comando termina con código `2`: si no quieres límite, no pases la opción. |
 | `--sticky` | Conserva la regla cuando la app se reinicia con `reset`. Sin esta opción, `reset` la borra. |
 | `--lost` | Pierde la respuesta, no la petición: la petición sale y el servidor la recibe y actúa, y a la app le llega un fallo de red. Así se prueba lo que pasa cuando la app cree que algo falló y en el servidor ya ocurrió. No se combina con `--status`, `--body` ni `--delay`: una petición perdida no tiene respuesta que moldear, y el comando termina con código `2` y lo dice. |
-| `--patch <json>` | La petición llega al servidor y, antes de que la app lea la respuesta, ese objeto JSON se combina con el cuerpo que respondió: los objetos clave por clave, y cualquier otro valor reemplaza al que había. El estado y los encabezados no cambian. Lo aplica el agente dentro de la app en cualquier destino (pide `lynkeus-agent` 0.7.7 o posterior), y la petición que cambió queda marcada `patched`. Termina con código `2` si va junto a `--status`, `--body`, `--delay`, `--lost`, `--hold` o `--release`, o si el valor no es un objeto JSON. `--clear` también borra los patch y `--list` los muestra. |
+| `--patch <json>` | La petición llega al servidor y, antes de que la app lea la respuesta, ese objeto JSON se combina con el cuerpo que respondió: los objetos clave por clave, y cualquier otro valor reemplaza al que había. Para tocar una lista sin copiarla entera, pon en su lugar `{"$add":[…]}`, que le suma elementos, o `{"$remove":[…]}`, que se los quita. El estado y los encabezados no cambian. Lo aplica el agente dentro de la app en cualquier destino (pide `lynkeus-agent` 0.7.7 o posterior), y la petición que cambió queda marcada `patched`. Termina con código `2` si va junto a `--status`, `--body`, `--delay`, `--lost`, `--hold` o `--release`, o si el valor no es un objeto JSON. `--clear` también borra los patch y `--list` los muestra. |
 | `--remove <rutas>` | Con o sin `--patch`: la petición llega al servidor y se quitan de su JSON las claves nombradas, como rutas con puntos separadas por comas o en una lista JSON (`user,data.items.0`). Un `null` en `--patch` deja el valor en `null`, no lo quita. Pide un agente que lo conozca; uno anterior hace fallar el comando. |
 | `--hold` | Retiene las peticiones que coinciden con la ruta (obligatoria) hasta que las sueltes con `--release`. No tiene respuesta que moldear: con `--status`, `--body`, `--delay` o `--lost` el comando termina con código `2`. Con `--times n` retiene solo las primeras `n`. Con `--sticky`, el filtro sobrevive a un `reset` de la app en el host sin pantalla. |
 | `--release` | Deja seguir a las peticiones retenidas: todas, o las que coinciden con la ruta. Siguen hacia una regla o hacia la red, de la más antigua a la más nueva. El filtro se mantiene, así que la próxima petición que coincida se retiene de nuevo. |
@@ -718,12 +732,12 @@ Una petición que contestó una regla (o cuya respuesta se perdió) queda marcad
 lynkeus os permissions <action> <service>
 ```
 
-Solo simulador. Concede, revoca o restablece un permiso de la app.
+Simulador de iOS y emulador de Android. Concede, revoca o restablece un permiso de la app. En Android solo existen `grant` y `revoke`, y el permiso se nombra como en Android: `CAMERA` o `android.permission.CAMERA`.
 
 | Argumento | Qué es |
 |---|---|
 | `action` | `grant`, `revoke` o `reset`. |
-| `service` | `camera`, `photos`, `location`, `microphone`, `contacts`, … |
+| `service` | En iOS: `camera`, `photos`, `photos-add`, `location`, `location-always`, `microphone`, `contacts`, `contacts-limited`, `calendar`, `reminders`, `media-library`, `motion`, `siri` o `all`. En Android: el nombre de un permiso. |
 
 ### `lynkeus os push`
 
@@ -731,7 +745,7 @@ Solo simulador. Concede, revoca o restablece un permiso de la app.
 lynkeus os push <payload>
 ```
 
-Solo simulador. Entrega una notificación push a la app.
+Solo en el simulador de iOS. Entrega una notificación push a la app. Si le das la notificación suelta, como `{"alert":"…"}`, Lynkeus la envuelve en `aps`.
 
 | Argumento | Qué es |
 |---|---|
@@ -788,7 +802,7 @@ El mapa es lo que Lynkeus sabe de la app antes de tocarla. Tiene dos fuentes: el
 lynkeus map build [--as-base]
 ```
 
-Lee el código fuente una vez y escribe en `.lynkeus/graph.json` las rutas, los `testID` y las navegaciones que encuentra.
+Lee el código fuente una vez y escribe en `.lynkeus/graph.json` las rutas, los `testID` y las navegaciones que encuentra. También sigue `popTo`, `jumpTo`, `dismissTo` y los métodos que la app le agrega a su objeto de navegación (`navigation.resetTo('Home')`).
 
 Casi nunca hace falta llamarlo. Los comandos que usan el grafo lo construyen si no existe, y lo vuelven a construir si cambió o desapareció alguno de los archivos de los que salió, o si apareció un archivo nuevo en una de sus carpetas (en Expo Router, una pantalla nueva es solo eso). Para decidirlo comparan fechas de archivos, nada más. Sirve llamarlo a mano para ver qué se leyó y qué no, o para guardar una base con `--as-base`.
 
@@ -861,7 +875,7 @@ Lista las pantallas a las que puede llegar un cambio en el código, de la más c
 ### `lynkeus map ci`
 
 ```bash
-lynkeus map ci [--force] [--depth <n>]
+lynkeus map ci [--force] [--depth <n>] [--cases]
 ```
 
 Escribe un workflow de GitHub que comenta en cada pull request qué pantallas alcanza su diff.
@@ -871,7 +885,8 @@ El archivo queda en `.github/workflows/lynkeus-map-check.yml`. En cada pull requ
 | Opción | Qué hace |
 |---|---|
 | `--force` | Sobrescribe el workflow si ya existe. |
-| `--depth <n>` | A cuántas importaciones de distancia busca la comprobación. Por defecto `2`. |
+| `--depth <n>` | A cuántas importaciones de distancia busca la comprobación. Por defecto `4`. |
+| `--cases` | Suma un job que corre los casos que alcanza el pull request (`lynkeus ci --affected`) en los destinos headless y FastSim de `cases.targets`. Necesita un backend (`ci.backend`) y estos secretos en el repositorio: `LYNKEUS_TOKEN`, `LYNKEUS_CLOUD_KEY` si usa FastSim y `LYNKEUS_REPORTS_KEY` si el CI sube sus ejecuciones. Más en [Ejecutar en CI](/es/guides/ci/#saber-qué-pantallas-toca-un-pull-request). |
 
 ### `lynkeus map check`
 
@@ -1118,7 +1133,7 @@ lynkeus snapshot <name> [--update] [--pixels] [--tolerance <ratio>] [--no-freeze
 
 Guarda una referencia de una pantalla y compara contra ella: su árbol y, en un simulador, sus píxeles.
 
-El árbol es la pantalla como líneas anidadas de significado: tipos, etiquetas, `testID`, valores y estados, sin geometría. Un título renombrado o un botón que desapareció es una línea que cambia. Las referencias se guardan en `.lynkeus/snapshots/` y las diferencias en `runs/`.
+El árbol es la pantalla como líneas anidadas de significado: tipos, etiquetas, `testID`, valores y estados, sin geometría. Un título renombrado o un botón que desapareció es una línea que cambia. Las referencias se guardan en `.lynkeus/snapshots/` y las diferencias en `.lynkeus/runs/`.
 
 | Argumento | Qué es |
 |---|---|
@@ -1143,7 +1158,7 @@ Sin archivos, ejecuta todos los casos de `cases.dir`. Un caso que falla se ejecu
 
 | Argumento | Qué es |
 |---|---|
-| `files` | Opcional, repetible. Los archivos de los casos, o una carpeta (se toman todos los casos que hay bajo ella). Por defecto, todos los `.md` bajo `cases.dir`, salvo `README.md`, `FORMAT.md` y `CATALOG.md`. |
+| `files` | Opcional, repetible. Los archivos de los casos, sus `id`, o una carpeta (se toman todos los casos que hay bajo ella). Por defecto, todos los `.md` bajo `cases.dir`, salvo `README.md`, `FORMAT.md` y `CATALOG.md`. |
 
 Opciones que deciden qué se ejecuta y cómo:
 
@@ -1208,8 +1223,8 @@ Opciones para ejecutar en paralelo:
 
 | Opción | Qué hace |
 |---|---|
-| `--jobs <n>` | Cuántos casos a la vez, cada uno en su propio host. Requiere `--ports`. Por defecto `1`. Un caso con `exclusive: true` en su encabezado corre solo: [más abajo](#casos-que-corren-solos). |
-| `--ports <list>` | El puerto del driver para cada job, separados por comas: es adonde se conecta su host. |
+| `--jobs <n>` | Cuántos casos a la vez, cada uno en su propio host. Por defecto `1`. Un caso con `exclusive: true` en su encabezado corre solo: [más abajo](#casos-que-corren-solos). |
+| `--ports <list>` | El puerto del driver para cada job, separados por comas: es adonde se conecta su host. Con `--on`, uno por job en cada destino de host. Si no la das, Lynkeus elige puertos libres. |
 | `--host-command <command>` | Un comando que arranca un host nuevo para cada caso y lo detiene después. `{port}` se reemplaza por el puerto al que se conecta el host, `{job}` por el número de job, `{lynkeus}` por esta misma CLI y `{seed}`, `{locale}`, `{time-zone}` y `{epoch}` por los [datos de arranque](#datos-de-arranque) de la ejecución (vacíos si no los fijaste). Con `{lynkeus}`, `LYNKEUS_PORT={port} {lynkeus} headless start` funciona aunque el proyecto no tenga `lynkeus` instalado, por ejemplo cuando corre con `npx -y lynkeus@…`. |
 | `--keep-hosts` | Con `--host-command`: en lugar de un host por caso, arranca el host de cada job una sola vez y lo conserva para todos los casos del job. Antes de cada caso lo revisa y lo arranca de nuevo si terminó, si su app dejó de contestar o si su heap pasó de `--host-heap`. Un caso que falló porque su host murió lo dice. Con Lynkeus FastSim cada caso sigue teniendo su propio host. |
 | `--fresh-hosts` | Arranca un host headless para cada caso. Sin esta opción, `--host` y `--on headless` conservan el host de cada job y lo reinician entre casos, pero lo que la app guarda a nivel de módulo (un store, una caché, una bandera que se fija al importar) pasa al caso siguiente. Es más lento. Si un caso falla en un host conservado después de que otro corrió ahí, la corrida lo avisa y sugiere esta opción. |
@@ -1309,7 +1324,7 @@ Con `--jobs` y `--host-command` sin `--keep-hosts`, cada caso ya tiene un host n
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push] [--jobs <n>]
+lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push] [--jobs <n>] [--budget <s>] [--fresh-hosts]
 ```
 
 Corre los casos guardando todo lo que una persona revisa (una captura después de cada paso, un video por caso y `report.html`) y en la respuesta pone solo lo necesario para encontrarlo:
@@ -1336,6 +1351,8 @@ Grabar video y sacar una captura por paso le agrega carga al host. Un paso que e
 | `--push` | Sube la corrida al servicio de reportes y muestra su dirección. Se activa solo con `report.push.evidence`. |
 | `--no-push` | No sube nada, diga lo que diga `report.push`. |
 | `--jobs <n>` | Cuántos casos a la vez, cada uno en su host. Con `--on` o `--host`. |
+| `--budget <s>` | El mismo tope de tiempo que en `case run`: pasados esos segundos la corrida se detiene y dice qué casos faltaron. Por MCP son 1500 si no indicas otro valor; con `0` no hay tope. |
+| `--fresh-hosts` | Un host headless nuevo para cada caso, como en `case run`. |
 
 ### `lynkeus case status`
 
@@ -1364,6 +1381,20 @@ progress: run/progress.ndjson
 ```
 
 El primer renglón empieza con `running`, `finished` o `stopped`. Sin ejecución previa, dice `no run here yet: …` y termina con código `1`. Por MCP es la herramienta `case_status`, y `case_run` envía notificaciones de progreso MCP a un cliente que pase un token de progreso.
+
+### `lynkeus case stop`
+
+```bash
+lynkeus case stop [dir]
+```
+
+Detiene una corrida de casos en marcha. El paso en curso termina y no empieza ninguno más; los hosts que arrancó la corrida se apagan y sus puertos quedan libres. Conservas el resultado de lo que alcanzó a correr, y `case status` la muestra como detenida. Con [`case run --left`](#lynkeus-case-run) retomas los casos que faltaron.
+
+Si no le dices cuál, detiene todas las que lanzó este servidor MCP o esta sesión. Si no hay ninguna, detiene la última del proyecto, aunque la haya lanzado otro proceso: ese proceso se entera en menos de un segundo, y el comando espera a que lo confirme. Por MCP es la herramienta `case_stop`.
+
+| Argumento | Qué es |
+|---|---|
+| `dir` | Opcional. El directorio de la ejecución (el `--out` de `case run`) o su `progress.ndjson`. |
 
 ### `lynkeus case prepare`
 
@@ -1580,12 +1611,12 @@ Mira la carpeta que le des, o cada carpeta que cuelga directamente de ella, y bo
 | `--older <age>` | Qué antigüedad debe tener una ejecución: `7d`, `12h`, `30m`. Por defecto `7d`. |
 | `--dry-run` | Lista lo que se borraría, sin borrar nada. |
 
-Si prefieres no acumular carpetas, la clave `report.afterPush: "delete"` de [`lynkeus.config.json`](/es/reference/configuration/#report) borra la carpeta de la ejecución en cuanto el servicio tiene todos sus archivos.
+Si prefieres no acumular carpetas, la clave `report.afterPush: "delete"` de [`lynkeus.config.json`](/es/reference/configuration/#reportes-report) borra la carpeta de la ejecución en cuanto el servicio tiene todos sus archivos.
 
 ### `lynkeus reports`
 
 ```bash
-lynkeus reports <setup|list|history|flaky|push> [what] [--project <name>] [--push-on <list>] [--runs <n>]
+lynkeus reports <setup|list|history|flaky|push> [what] [--project <name>] [--all] [--events] [--push-on <list>] [--runs <n>]
 ```
 
 Un solo comando para el servicio de reportes, que por MCP es la herramienta `reports`.
@@ -1602,7 +1633,9 @@ Ningún argumento recibe la clave y nada la imprime.
 
 | Opción | Qué es |
 |---|---|
-| `--project <name>` | El proyecto (por defecto, `report.project` o el nombre de la carpeta de la app; en `list`, sin esta opción salen todos). |
+| `--project <name>` | El proyecto. Por defecto, `report.project` y, si no está, el nombre de la carpeta de la app. |
+| `--all` | En `list`: las ejecuciones de todos los proyectos de la organización. |
+| `--events` | En `list`: debajo de cada ejecución, qué casos pasaron pero dejaron de enviar un evento o tuvieron errores nuevos. |
 | `--push-on <list>` | En `setup`: qué ejecuciones se suben solas, `case-run`, `evidence`, `ci` separadas por coma, o `none`. Por defecto, lo que ya tenga `report.push` y, si no hay nada, `evidence,ci`. |
 | `--runs <n>` | En `list`, `history` y `flaky`: cuántas ejecuciones leer. |
 
@@ -1617,6 +1650,24 @@ Le pide al servicio de reportes (lynkeus.io) una de sus herramientas MCP, con la
 Sin una herramienta, lista las que ofrece el servicio y los argumentos de cada una. Hoy son `pass_rate_trend`, `case_durations`, `flaky_trend`, `events_and_errors` y `usage`, más las que leen reportes (`list_runs`, `get_run`, `get_case`, `get_step`, `get_frame`, `case_history`, `flaky_cases`). Con una, la llama con `--args`, un objeto JSON, y muestra la respuesta en una línea. Si la herramienta devuelve una imagen, se guarda en `.lynkeus/cloud/` y se muestra la ruta.
 
 Si la herramienta acepta `project` y los argumentos no lo traen, recibe `report.project` (o, si no está, el nombre de la carpeta de la app). Con `"project": ""` la consulta es sobre toda la organización. Una herramienta nueva del servicio aparece sin actualizar la CLI. Sale con 1 si el servicio rechaza la clave o la herramienta falla, y con 2 si los argumentos están mal o la herramienta no existe. Por MCP es la herramienta `cloud`.
+
+### `lynkeus report html`
+
+```bash
+lynkeus report html <dir> [--embed] [--embed-film] [--project <name>]
+```
+
+Arma la página `report.html` de una ejecución con lo que hay en su directorio (`run.json` y `cases.jsonl`), sin servicio ni red. `case run --out` ya la deja hecha; este comando sirve para rehacerla, o para una ejecución de una versión anterior. Las capturas y la película quedan en archivos aparte, así que comparte la carpeta completa. En [Reportes](/es/guides/reports/) está qué muestra la página. Por MCP es la herramienta `report_html`.
+
+| Argumento | Qué es |
+|---|---|
+| `dir` | El directorio que escribió `case run --out`. |
+
+| Opción | Qué hace |
+|---|---|
+| `--embed` | Mete las capturas dentro de la página, tal como están guardadas. |
+| `--embed-film` | Mete también la película. La página pesa mucho más. |
+| `--project <name>` | El nombre de proyecto que muestra la página. Por defecto, el de la carpeta de la app. |
 
 ### `lynkeus report push`
 
@@ -1744,7 +1795,7 @@ Borra de esta máquina la sesión guardada de ese servicio. Los tokens siguen si
 ### `lynkeus fastsim install`
 
 ```bash
-lynkeus fastsim install [--version <versión>] [--platform ios|android] [--variant <nombre>] [--cloud <url>] [--force] [--no-browser]
+lynkeus fastsim install [--version <versión>] [--platform ios|android] [--variant <nombre>] [--line <línea>] [--cloud <url>] [--force] [--no-browser]
 ```
 
 Instala [Lynkeus FastSim](/es/guides/fastsim/) para esta máquina y la plataforma de `--platform`. FastSim local no se activa por tu cuenta: Lynkeus lo habilita para organizaciones puntuales que lo piden a [admin@lynkeus.io](mailto:admin@lynkeus.io). El comando le pregunta a lynkeus.io qué puede instalar tu organización, baja el build, comprueba que esté íntegro y firmado por Lynkeus, y lo descomprime en `~/.cache/lynkeus/fastsim/` (`LYNKEUS_FASTSIM_DIR` cambia esa carpeta). Al terminar dice dónde quedó. Si esa versión ya está instalada, la deja como está; con `--force` la vuelve a bajar. Instala cada plataforma que pruebes por separado. Por MCP es la herramienta `fastsim_install`.
@@ -1758,6 +1809,7 @@ Funciona en un Mac con Apple Silicon y en Linux (x64 o arm64). En Windows, ejecu
 | `--version <versión>` | `latest` | La versión a instalar. |
 | `--platform <ios\|android>` | `ios` | La plataforma de la app. |
 | `--variant <nombre>` | el build de esta máquina | Un build por su nombre, en lugar del que corresponde a esta máquina, por ejemplo `linux-x64-android`. |
+| `--line <línea>` | | Suma a esa versión la línea de host adicional que pide la versión de `react-native-worklets` de tu app. |
 | `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. Fuera de loopback tiene que ser HTTPS. `LYNKEUS_REPORTS_URL` no lo cambia, y `LYNKEUS_REPORTS_KEY` solo se envía cuando apunta a este mismo servicio. |
 | `--force` | | Baja y descomprime de nuevo. |
 | `--no-browser` | | Imprime la dirección de inicio de sesión en lugar de abrirla. |
@@ -1770,7 +1822,7 @@ Sale con `2` si no hay ni una key ni una sesión, y con `1` si tu organización 
 lynkeus fastsim grant [--platform ios|android] [--variant <nombre>] [--print] [--cloud <url>]
 ```
 
-Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSim necesita el permiso de lynkeus.io, y [`lynkeus case run`](#lynkeus-case-run) lo pide por su cuenta con la misma key o sesión que `fastsim install`. Este comando sirve para comprobarlo a mano. En una terminal muestra un resumen sin el token; con `--print` o `--json` lo incluye. Sale con `2` si no hay ni una key ni una sesión, y con `1` si el servicio lo rechaza o no responde. No es una herramienta de MCP.
+Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSim necesita el permiso de lynkeus.io, y [`lynkeus case run`](#lynkeus-case-run) lo pide por su cuenta con la misma key o sesión que `fastsim install`. Este comando sirve para comprobarlo a mano. En una terminal muestra un resumen sin el token; con `--print` o `--json` lo incluye, y también si la salida va a un pipe. Sale con `2` si no hay ni una key ni una sesión, y con `1` si el servicio lo rechaza o no responde. No es una herramienta de MCP.
 
 | Flag | Por defecto | Para qué |
 |---|---|---|
@@ -1855,7 +1907,7 @@ Dice qué módulos nativos simula Lynkeus y cuáles nadie provee (reciben una re
 | Opción | Qué hace |
 |---|---|
 | `--entry <file>` | El archivo de entrada del host. |
-| `--fix` | Escribe en la entrada mocks vacíos para los módulos que faltan cubrir. |
+| `--fix` | Escribe en la entrada mocks vacíos para los módulos que faltan cubrir y agrega Lynkeus a las excepciones de `transformIgnorePatterns` en tu configuración de Jest. |
 | `--explain <text>` | Convierte un error de jest en su causa habitual y su arreglo. |
 
 ```bash
@@ -1887,7 +1939,7 @@ No todos los comandos están disponibles dentro de una sesión. Quedan fuera los
 
 ### `lynkeus mcp`
 
-Sirve los comandos como herramientas MCP por la entrada y salida estándar, para que un agente de IA maneje la app. Por defecto ofrece los que hacen falta en cada turno: `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `os deeplink`, `map show`, `map plan` y `crawl`; para preparar y ejecutar casos, `init`, `status`, `headless init`, `headless doctor`, `fixtures describe`, `fixtures check`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `case run`, `case status`, `reports` y `ci setup`.
+Sirve los comandos como herramientas MCP por la entrada y salida estándar, para que un agente de IA maneje la app. Por defecto ofrece los básicos. Para manejar y conocer la app: `screen`, `press`, `type`, `swipe`, `back`, `wait`, `why`, `call`, `mock`, `os deeplink`, `os notification`, `os appstate`, `os language`, `map show`, `map plan`, `smoke`, `crawl` y `record`. Para dejar todo listo: `init`, `setup`, `status`, `guide`, `headless init`, `headless doctor`, `fastsim install`, `fastsim start` y `fastsim stop`. Para los casos y sus resultados: `fixtures describe`, `fixtures check`, `case init`, `case new`, `case here`, `case coverage`, `case impact`, `case run`, `case status`, `case stop`, `evidence`, `reports`, `report html`, `cloud` y `ci setup`.
 
 | Opción | Qué hace |
 |---|---|
@@ -1916,7 +1968,7 @@ Cualquier comando acepta estas opciones.
 | Opción | Qué hace |
 |---|---|
 | `--root <dir>` | La carpeta de la app. Por defecto, la carpeta actual. Allí se buscan `lynkeus.config.json` y `.lynkeus/`. |
-| `--device <udid\|name>` | El UDID o el nombre del simulador. |
+| `--device <udid\|name>` | El UDID o el nombre del simulador, o el número de serie de `adb` de un dispositivo Android. |
 | `--app <bundleId>` | El identificador de la app, para abrirla y para los comandos del simulador. |
 | `--launch` | Vuelve a abrir la app antes de conectarse. Requiere `--app`. |
 | `--attach-timeout <ms>` | Cuánto esperar a que la app se conecte. Por defecto `15000`. |

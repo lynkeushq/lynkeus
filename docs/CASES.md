@@ -330,7 +330,7 @@ Where a case must pass is the project's decision, declared once in `lynkeus.conf
 ```
 
 The targets are `headless` (the app in Node), `fastsim:ios` and `fastsim:android` (Lynkeus FastSim drawing each
-platform), `ios` (the app on the iOS Simulator, or an iPhone) and `android` (the app on the Android emulator, or a
+platform), `ios` (the app on the iOS Simulator) and `android` (the app on the Android emulator, or a
 phone). One team with FastSim for both platforms declares those two and nothing else; another declares
 `["headless", "ios"]`. A case that needs something only some targets have (a device-only feature) declares its own in
 its frontmatter, which replace the project's for that case:

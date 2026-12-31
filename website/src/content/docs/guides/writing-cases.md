@@ -346,7 +346,7 @@ Your project decides where its cases must pass, and says it once in `lynkeus.con
 { "cases": { "targets": ["headless", "ios"] } }
 ```
 
-The targets are `headless`, `fastsim:ios`, `fastsim:android`, `ios` (your app on the iOS Simulator or an iPhone) and `android` (your app on the Android emulator or a phone). A team with Lynkeus FastSim for both platforms might declare `["fastsim:ios", "fastsim:android"]` and nothing else. If one case needs a feature only a device has, give it its own list in its frontmatter, `targets: [ios, android]`, and it replaces the project's for that case.
+The targets are `headless`, `fastsim:ios`, `fastsim:android`, `ios` (your app on the iOS Simulator) and `android` (your app on the Android emulator or a phone). A team with Lynkeus FastSim for both platforms might declare `["fastsim:ios", "fastsim:android"]` and nothing else. If one case needs a feature only a device has, give it its own list in its frontmatter, `targets: [ios, android]`, and it replaces the project's for that case.
 
 A run on a named target (`--on headless`, or `--host`) honors it too: a case whose `targets:` leave that target out is skipped with one line (`skipped on headless: login, its targets are ios, android`), not failed.
 
@@ -391,7 +391,7 @@ With `all` or a list of names, a target the machine does not have is listed with
 
 ### Several cases at once: jobs
 
-`--jobs <n>` runs n cases at the same time, each on its own host. Each job needs its own driver port, given with `--ports`.
+`--jobs <n>` runs n cases at the same time, each on its own host. Each job needs its own driver port: Lynkeus picks free ones and prints them, or you name them with `--ports`.
 
 ```bash
 npx lynkeus case run --jobs 3 --ports 8123,8124,8125

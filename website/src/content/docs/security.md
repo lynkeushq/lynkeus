@@ -37,13 +37,13 @@ The agent limits what it reads in three places.
 | Data | What is kept |
 |---|---|
 | Inputs with `secureTextEntry` | The value is masked with `•`. A password never appears in a screen listing. |
-| HTTP requests | Method, URL, status and duration. In the URL, the values of query parameters whose name ends with `token`, `key`, `secret`, `code`, `otp`, `password`, `pin`, `session` or `auth` are replaced with `…`. Headers and bodies are kept only while a driver asks for them (`case run --out` does, for the report, and stops at the end of each case). Then a header or a JSON field named like a secret (a password, a PIN, an OTP, a token, an API key, an authorization header, a cookie, a card number or CVV, an SSN) is replaced with `…`, and a body is cut at 16,000 characters. |
-| Store changes in the trace | Which top-level keys changed, with short values. An object is reduced to its number of keys and an array to its length, a string longer than 80 characters is cut, and the value under a key named like a secret (`token`, `key`, `secret`, `code`, `otp`, `password`, `pin`, `session`, `auth`) is replaced with `…`. A trace is part of what a report uploads, so secrets and payloads do not land in it. |
+| HTTP requests | Method, URL, status and duration. In the URL, the value of a query parameter named like a secret (`token`, `accessToken`, `api_key`, `password`, `otp`) is replaced with `…`, and so is what follows a path word such as `token` or `session`. Headers and bodies are kept only while a driver asks for them (`case run --out` does, for the report, and stops at the end of each case). Then a header or a JSON field named like a secret (a password, a PIN, an OTP, a token, an API key, an authorization header, a cookie, a card number or CVV, an SSN) is replaced with `…`, and a body is cut at 16,000 characters. |
+| Store changes in the trace | Which top-level keys changed, with short values. An object is reduced to its number of keys and an array to its length, a string longer than 80 characters is cut, and the value under a key named like a secret (`token`, `password`, `apiKey`, `sessionId`) is replaced with `…`. A trace is part of what a report uploads, so secrets and payloads do not land in it. |
 
-Two things are not reduced, and you control both:
+Names are read by word, so `monkey` and `statusCode` stay readable. The full rule is in the [protocol reference](/reference/protocol/). The same rule covers two things that are otherwise kept whole, and you control both:
 
-- The `stores` command returns the state of a store you passed to `qa.observe`, in full, secret-named keys included. Observe a store only if a test may read it.
-- The properties you pass to `qa.event` are recorded as given.
+- The `stores` command returns the whole state of a store you passed to `qa.observe`. A secret under a key that does not read as one is shown, so observe a store only if a test may read it.
+- The properties you pass to `qa.event`.
 
 ## Debug builds only
 

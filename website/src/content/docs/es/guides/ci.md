@@ -247,7 +247,7 @@ La versión de lynkeus que usa el flujo sale de tu `package.json`: el rango que 
 
 El job tiene más trabajo antes de llegar a lynkeus: compilar el build de depuración, encender el dispositivo virtual, instalar la app y abrirla. Eso depende de tu proyecto y de tu sistema de CI. Lo que Lynkeus necesita saber es poco:
 
-- **Solo builds de depuración.** En iOS, además, la Nueva Arquitectura. En Android, la app debe ser depurable; de lo contrario el agente se niega a funcionar.
+- **Solo builds de depuración, con la Nueva Arquitectura.** En Android, la app debe ser depurable; de lo contrario el agente se niega a funcionar.
 - **Un dispositivo virtual, o un teléfono Android.** El CLI busca un simulador o un emulador encendido; un teléfono Android que `adb devices` lista funciona igual. Un iPhone físico no está soportado.
 - **La app es quien se conecta.** Marca a `localhost:8123` en el simulador de iOS y a `10.0.2.2:8123` en el emulador de Android. Durante los primeros 3 segundos reintenta cada 100 ms; después espacia los intentos hasta un máximo de 1,5 segundos. No hay que abrir ningún puerto hacia la app.
 - **El token se escribe en el bundle.** En una app de React Native lo escribe el plugin `lynkeus-agent/babel` cuando Metro transforma el código, así que el paso que arranca Metro necesita `LYNKEUS_TOKEN` con el mismo valor que el paso que ejecuta los casos. En Expo, la variable de la app es `EXPO_PUBLIC_LYNKEUS_TOKEN`. Un bundle de producción nunca recibe el token.

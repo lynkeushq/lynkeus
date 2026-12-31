@@ -191,7 +191,7 @@ Cada línea del listado muestra el estado del elemento:
 |---|---|---|
 | `~covered` | Un toque en su centro caería sobre otra cosa. | Cierra lo que lo tapa. |
 | `~system` | Texto de una alerta del sistema o de una hoja nativa que está delante de la app; no es de la app. | Pulsa su botón por su texto. Mira [Hay una alerta del sistema delante de la app](#hay-una-alerta-del-sistema-delante-de-la-app). |
-| `!disabled` | El control no responde a toques. | Completa el formulario o espera la petición de la que depende. |
+| `~disabled` | El control no responde a toques. | Completa el formulario o espera la petición de la que depende. |
 | `~inert` | Él o un ancestro tiene `pointerEvents: 'none'`. | Apunta al control que lo contiene. |
 
 Puede ocurrir también que el elemento no esté en el listado. El encabezado cuenta lo que quedó fuera, por ejemplo `3 hidden: 3 behind-overlay`, y `lynkeus screen --all` lo muestra. Esos elementos están en el árbol, pero pertenecen a una pantalla que la app no presenta: la que quedó debajo de un modal, o la de otra pestaña.

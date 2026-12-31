@@ -48,7 +48,7 @@ The **screen** is the app as React rendered it, read at one moment. `lynkeus scr
 ```text
 Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 behind-overlay
 button #close-sheet "Close"
-button #delete-account-button "Delete account" !disabled
+button #delete-account-button "Delete account" ~disabled
 text "Are you sure?"
 button #slide-to-confirm ~inert
 ```
@@ -72,7 +72,7 @@ Three states matter:
 
 | State | In the listing | Meaning |
 |---|---|---|
-| disabled | `!disabled` | The control will not answer a touch. |
+| disabled | `~disabled` | The control will not answer a touch. |
 | covered | `~covered` | A touch at its center would land on something else, as the platform's own hit test reports. |
 | hidden | counted in the header | The app is not presenting it at all: it belongs to another tab, or to the screen a sheet is covering. |
 

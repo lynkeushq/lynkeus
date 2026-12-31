@@ -26,7 +26,7 @@ Deberías ver algo así:
 ```text
 Settings.Main (Tabs > Settings.Main) +overlay#account-sheet · 12 hidden: 12 behind-overlay
 4 button #close-sheet "Close"
-5 button #delete-account-button "Delete account" !disabled
+5 button #delete-account-button "Delete account" ~disabled
 6 text "Are you sure?"
 7 button #slide-to-confirm ~inert
 ```
@@ -37,7 +37,7 @@ Después viene un elemento por línea: su índice, su tipo (`button`, `input`, `
 
 | Marca | Significado |
 |---|---|
-| `!disabled` | El control no responde a un toque. |
+| `~disabled` | El control no responde a un toque. |
 | `~covered` | Hay algo encima que detendría el toque: un toque en su centro caería en otro elemento. |
 | `~inert` | Se puede leer, pero no tocar. |
 | `~system` | No es de la app: es texto de una alerta del sistema o de una hoja nativa que está delante. Sus botones se pulsan por su texto. |
@@ -209,7 +209,7 @@ Dos cosas quedan fuera a propósito. Los valores de los campos con `secureTextEn
 
 Después de un `press`, `wait`, `type` o `nav` fallido, Lynkeus ya imprime la causa. `npx lynkeus why '#next-button'` vuelve a preguntarla en cualquier momento: dice si el objetivo está cubierto, deshabilitado, detrás de una capa, o si no existe y cuál es el parecido más cercano.
 
-**Un toque no hace nada.** Lee la pantalla. El elemento puede estar `~covered`, `!disabled` o no estar presentado; en ese último caso el encabezado lo cuenta (`3 hidden: 3 behind-overlay`) y `screen --all` lo lista. Cierra lo que esté abierto o apunta a algo dentro de la capa.
+**Un toque no hace nada.** Lee la pantalla. El elemento puede estar `~covered`, `~disabled` o no estar presentado; en ese último caso el encabezado lo cuenta (`3 hidden: 3 behind-overlay`) y `screen --all` lo lista. Cierra lo que esté abierto o apunta a algo dentro de la capa.
 
 **`wait` agota el tiempo en una pantalla que claramente está ahí.** El nombre de la ruta viene del adaptador de navegación; mira en `screen` cuál es el nombre real. Sin adaptador no hay rutas, solo elementos.
 

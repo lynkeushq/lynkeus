@@ -147,7 +147,7 @@ To a driver that presents the token: the screen as React rendered it, the abilit
 
 ### Does it record sensitive data?
 
-Values of password fields (`secureTextEntry`) are masked in the screen. The request log keeps the method, URL, status and duration of each request, with sensitive query values redacted. Headers and bodies are kept only while a driver asks for them, as `case run --out` does for the report, with secret-named headers and fields replaced by `…`. A store you expose with `qa.observe` appears in the trace as the keys that changed, with short values: an object as its size, a long string cut at 80 characters, and a key named like a secret (`token`, `password`, `session` and the like) as `…`. The `stores` command, which you call on purpose, still returns the state in full.
+Values of password fields (`secureTextEntry`) are masked in the screen. The request log keeps the method, URL, status and duration of each request, with sensitive query values redacted. Headers and bodies are kept only while a driver asks for them, as `case run --out` does for the report, with secret-named headers and fields replaced by `…`. A store you expose with `qa.observe` appears in the trace as the keys that changed, with short values: an object as its size, a long string cut at 80 characters, and a key named like a secret (`token`, `password`, `session` and the like) as `…`. The `stores` command, which you call on purpose, returns the whole state and replaces only the values that read as secrets.
 
 ### Should the agent run against production?
 

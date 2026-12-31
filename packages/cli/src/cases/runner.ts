@@ -143,7 +143,7 @@ export type CasesConfig = {
   dir?: string;
   /**
    * Where a case must pass for the project, checked with `case run --on targets` and run by `lynkeus ci`: `headless`,
-   * `fastsim:ios`, `fastsim:android`, `ios` (the app on the iOS Simulator or an iPhone), `android` (the app on the
+   * `fastsim:ios`, `fastsim:android`, `ios` (the app on the iOS Simulator), `android` (the app on the
    * Android emulator or a phone). A case's own `targets:` frontmatter replaces it for that case.
    */
   targets?: string[];

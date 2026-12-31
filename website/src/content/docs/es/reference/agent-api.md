@@ -244,7 +244,7 @@ Devuelve una función que deja de observarlo.
 Observar un store tiene dos efectos:
 
 - **En la traza.** Cada vez que el store cambia, la traza registra qué claves de primer nivel cambiaron, con el valor anterior y el nuevo de cada una. Se ve con `lynkeus trace`.
-- **En el comando `stores`.** `lynkeus call stores '{"name":"session"}'` devuelve el estado del store completo. Se recorta a cuatro niveles de profundidad y a 50 elementos por lista, y las funciones se omiten.
+- **En el comando `stores`.** `lynkeus call stores '{"name":"session"}'` devuelve el estado del store completo, salvo los valores con nombre de secreto, que salen como `…`. Se recorta a cuatro niveles de profundidad y a 50 elementos por lista, y las funciones se omiten.
 
 La traza es parte de lo que un reporte sube, así que dice que un valor cambió sin llevarse secretos ni cargas completas. Cada valor se anota en forma corta:
 
@@ -258,7 +258,7 @@ La traza es parte de lo que un reporte sube, así que dice que un valor cambió 
 
 Una clave tiene nombre de secreto cuando sus palabras lo dicen: `password`, `pwd`, `pin`, `otp`, `token`, `secret`, `apiKey`, `accessToken`, `sessionId`, `authCode` y parecidos, escritos como sea. Los nombres que solo contienen esas letras (`item`, `cache`, `sort`) quedan legibles.
 
-Ese recorte vale solo para la traza. El comando `stores` sigue devolviendo el estado sin ocultar nada.
+Ese recorte vale solo para la traza. El comando `stores` devuelve los valores sin acortarlos y solo oculta los que parecen secretos.
 
 :::note[Desde 0.3.0]
 Dos cosas cambian con la versión 0.3.0. `qa.observe` funciona con Redux: antes leía el estado nuevo del argumento que Zustand le pasa al suscriptor y Redux no, y todas las claves de un store de Redux aparecían cambiando a nada. Y los valores de la traza se recortan como muestra la tabla.

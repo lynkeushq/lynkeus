@@ -84,10 +84,10 @@ The server comes in two sizes. The size matters because tool definitions are sen
 
 | Command | Tools | Cost per turn |
 |---|---|---|
-| `npx lynkeus mcp` | The 34 core tools | About 7,700 tokens |
-| `npx lynkeus mcp --full` | All 64 commands | About 11,500 tokens |
+| `npx lynkeus mcp` | The 42 core tools | About 13,500 tokens |
+| `npx lynkeus mcp --full` | All 69 commands | About 16,500 tokens |
 
-Start with the core. Add `--full` for an agent whose job is recording or snapshots.
+Start with the core. Add `--full` for an agent whose job is snapshots or measuring performance.
 
 ### The core tools
 
@@ -104,6 +104,7 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `case_run` | Runs cases, one at a time or side by side. A passing case is one line; a failure comes back with its step, its screen and the reason (`verbose` for all of it). With `on: targets` and `brief`, a suite on several targets answers only the cases that did not pass, each with the first lines of the screen it failed on, and each target's count. |
 | `evidence` | Runs cases with a frame per step, a film per case and `report.html`, and answers only the report's path, each case's result per target and the frames that look wrong (an action that changed nothing on screen, a system view in front). |
 | `case_status` | Where a run is: cases done, what each job runs and in which section, the time left. |
+| `case_stop` | Stops a run that is going, with the hosts it started. |
 | `case_here` | Drafts a case from the screen the app shows now, with checks that pass as it is. |
 | `case_new` | Drafts a case for a screen: the way there (an existing case's, when one reaches it), the setup to pick from, the checks left to write. |
 | `case_coverage` | Which screens the cases reach, which none does, which a case names that the app no longer has, and steps several cases repeat that belong in a macro. When coverage is low, it ends with the screens to cover next, cheapest first. Asked to cover an app, an agent alternates it with writing cases until only screens that need data it cannot produce are left. |
@@ -113,15 +114,21 @@ Start with the core. Add `--full` for an agent whose job is recording or snapsho
 | `record` | Watches you use the app on a Simulator, an emulator or Lynkeus FastSim whose kit traces touches (`start`, then `stop`) and drafts a case from what you did. |
 | `case_impact` | The cases a branch's changes reach, to run only those. |
 | `reports` | Sets up pushing runs to lynkeus.io (`setup`: the config and an empty key file you paste the key into), pushes a run folder, and reads the project's reports (`list`, `history`, `flaky`). The key never passes through the agent. See [Reports](/guides/reports/#with-an-ai-agent). |
+| `report_html` | Writes a run's `report.html` again, with the frames inside the page if asked. |
+| `cloud` | Asks lynkeus.io for trends across the project's pushed runs, or for one report. |
 | `fixtures_describe` | What the project's fixtures server can prepare and read, with each command's parameters. |
 | `fixtures_check` | Whether the fixtures server keeps the fixtures protocol. |
 | `screen` | The route, the navigator path and every element on screen. |
 | `press` | A finger on an element. |
 | `type` | Types into the focused input, or taps a target first. |
+| `swipe` | Drags a finger across the screen or on an element. |
+| `back` | Closes what is open on top, or goes back one screen. |
 | `wait` | Waits until a route or element appears, or leaves. |
 | `why` | Says why the last step failed. |
 | `call` | Runs a command the app registered with `qa.register`. |
+| `mock` | Answers a request in place of the server, changes its answer or holds it. |
 | `os_deeplink` | Opens a URL in the app, as the operating system would hand it over. |
+| `os_notification`, `os_appstate`, `os_language` | Open the app from a notification, send it to the background and back, change its language. |
 | `map_show` | For one or several screens, read from source: the testIDs, where each control leads, what enables or shows it, and what opens the screen. |
 | `map_plan` | Directions from one route to another: which buttons to press, screen by screen. |
 | `crawl` | Presses the controls on the current screen and records where each one leads. Short by default: one level, 12 presses. |
@@ -151,7 +158,7 @@ You test a mobile app through the lynkeus tools.
 Reading a screen
 - `screen` prints a header (route, navigator path, the layer on top if any) and
   one line per element: index, kind, #testId, label, state.
-- States: !disabled (will not answer a touch), ~covered (something is drawn
+- States: ~disabled (will not answer a touch), ~covered (something is drawn
   over it), ~inert (readable, not touchable).
 - Elements that are not presented (another tab, the screen under a sheet) are
   left out and counted in the header. They cannot be touched.
