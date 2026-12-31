@@ -229,7 +229,7 @@ export type StepReport = {
   requests?: RequestRecord[];
   /** What the app printed while it ran: its console and the errors it did not catch, when the run keeps evidence. */
   logs?: LogLine[];
-  /** The screen the app was on when the step ended, when the run collected routes. */
+  /** The screen the app was on when the step ended, when the run collected routes or kept a frame of the step. */
   route?: string;
   /** On a failed `app.see` or `app.wait` for a target: the whole listing, the scrolls made and what the target was last seen as. */
   looked?: RunLooked;
@@ -5049,6 +5049,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
             `${FRAME_NOT_APP} at step ${index} (${report.step}): a view the app did not draw is in front of it${words.length ? ` (${words.slice(0, 3).join(', ')})` : ", drawn by another process (iOS's Save Password prompt)"}`,
           );
         }
+        if (screen?.route) report.route ??= screen.route;
         if (screen)
           fs.writeFileSync(
             file.replace(/\.(png|avif)$/, '.json'),

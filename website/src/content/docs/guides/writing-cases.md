@@ -67,6 +67,8 @@ The file has two parts.
 
 The **frontmatter**, between the `---` lines, names the case. `id` identifies it in every report; when you leave it out, the file name is used. `title` and `description` are for people.
 
+To run one case in a language of its own, add `launch: { locale: es-AR }` to its frontmatter. It wins over the run's `--locale`, so one suite can hold cases written for different languages. The app starts in that language only on a host started for the case. A shared `--host`, a Simulator, an emulator or a phone keeps the language it has, and the case warns you.
+
 The **body** is YAML with three keys:
 
 - `setup` is what has to exist before the test begins. A setup step that fails stops the case.

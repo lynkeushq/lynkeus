@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.7
+
 ### Breaking
 
 - `app.see` and `app.wait` with `within: "#testId"` look only inside that element. `app.see: { text, within }` ignored `within`, and the other forms took the nearest match wherever it was, so a text elsewhere on screen passed the check. A press still takes the nearest match. `nth` with a text on its own now counts too.
@@ -35,6 +37,7 @@
 
 ### Added
 
+- Protocol (optional field): `RunStep.route`, the screen the app was on when the step ended. A run that keeps frames writes it in `cases.jsonl`, so a report can show a case screen by screen.
 - `case run --video --video-touches` keeps where each step tapped or swiped (`touch` in `cases.jsonl`, as parts of the window), for the report to mark it over the film. Off unless asked.
 - A case can start its app in a language of its own with `launch: { locale: es-AR }` in its frontmatter, over the run's `--locale`: one suite can hold cases written for different languages.
 - On FastSim and headless, a command that fails after the backend refused the app as too old (417, 426) says so first, with the native constants whose value the host guessed and the `nativeMocks` that set them. Only a failed case said it.

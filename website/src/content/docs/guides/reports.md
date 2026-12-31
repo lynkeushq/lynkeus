@@ -42,6 +42,10 @@ A run with `--out` keeps a picture of the screen at each step that fails, `--scr
 
 Add `--video` to film each case, where the host can film. Each step then records the second of the video at which it began. `--video-fps <n>` sets the frame rate (30 by default), and `--video-scale <n>` the pixels per point where the host lets you choose.
 
+Add `--video-touches` as well to keep where each step tapped or swiped. The hosted report marks those points over the film while it plays. They are not drawn into the video file.
+
+Lynkeus FastSim films by the app's clock, which jumps ahead while the app waits. With `ffmpeg` installed, the stretches where nothing moves are cut from its films, so a film can be shorter than its case. The time shown for each step is the time it really took.
+
 :::note
 `--video` films a case where the host can: a host that offers a `record` command, which it names in `hello` (`lynkeus hello` lists it), an iOS Simulator (`xcrun simctl io recordVideo`), or an Android emulator or phone (`adb shell screenrecord`). The built-in headless host draws nothing, so a run there has no video. The flag is not an error there: the case runs and is not filmed.
 :::

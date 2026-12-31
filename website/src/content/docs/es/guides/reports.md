@@ -40,10 +40,13 @@ Hay tres opciones de evidencia, y las tres necesitan `--out`:
 | `--video` | Una película de cada caso, donde el host ofrece un comando `record`. Cada paso anota en qué segundo empezó. |
 | `--video-fps <n>` | Los cuadros por segundo de la película. Por defecto, 30. |
 | `--video-scale <n>` | Los píxeles por punto de la película, donde el host lo permite (fastsim: de 1 a 3, y 2 si no lo indicas). |
+| `--video-touches` | Con `--video`: el punto donde cada paso tocó o deslizó. El reporte en la web lo marca sobre la película al reproducirla; el archivo de video queda sin marcas. |
 
 La película de cada caso queda como `video.mp4` en la carpeta del caso. Cada tipo de evidencia se toma solo donde el host puede. El host sin pantalla que incluye Lynkeus no dibuja nada que capturar, así que ahí no habrá imágenes; en un simulador o un emulador sí.
 
 La película se hace donde se pueda. Un host que filma por su cuenta lo dice al presentarse con un comando llamado `record` (lo lista `lynkeus hello`); Lynkeus FastSim es uno. En un simulador de iOS filma el sistema, con `xcrun simctl io recordVideo`. En un emulador o un teléfono Android filma `adb shell screenrecord`, en tramos de hasta 3 minutos (su límite) que se unen con `ffmpeg` si está instalado, y el CLI se trae el archivo al terminar el caso. Cada paso anota en qué segundo de la película empezó. El host sin pantalla que incluye Lynkeus no dibuja nada: ahí una ejecución con `--video` no tiene película, y al terminar lo avisa con `⚠ --video kept no film: …`.
+
+En FastSim, una película puede durar menos que su caso. FastSim filma con el reloj de la app, que se adelanta mientras ella espera, y por eso quedaban tramos largos sin movimiento. Si `ffmpeg` está instalado, Lynkeus los recorta. La duración de cada paso sigue siendo la real.
 
 Antes de guardar una película, Lynkeus revisa que se pueda reproducir: el archivo tiene que tener su índice y una duración. Si un grabador corrió pero dejó un archivo vacío o sin índice, Lynkeus lo borra junto con lo que el grabador dejó al lado (`video.mp4.sb-…`). Las advertencias del caso dicen por qué (`no film: the file is empty: the recorder never finished it`), la ejecución termina con `⚠ --video: N of M case(s) have no film that plays`, y `evidence` responde `⚠ film missing for …` y falla. Cuando un `app.relaunch` vuelve a arrancar un host de FastSim, primero se cierra la película que venía grabando y el host nuevo empieza otra. Si eso pasa después del primer paso, lo filmado antes queda en `video.1.mp4`, y el caso avisa en qué paso empieza `video.mp4`.
 

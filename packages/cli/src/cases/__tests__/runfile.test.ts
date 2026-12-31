@@ -161,6 +161,19 @@ test('a step carries the numbered section of the case it is in, and a step befor
   assert.ok(toRunCase(c, { report: report('passed'), attempt: 1, startedAt: new Date(0) }, root).steps.every((s) => !('heading' in s)));
 });
 
+test('a step carries the screen it ended on, when the run knows it', () => {
+  const steps: CaseReport['steps'] = [
+    { step: 'app.press #cart', status: 'passed', ms: 1, route: 'Shop.Cart' },
+    { step: 'seed', status: 'passed', ms: 1 },
+  ];
+  const line = toRunCase(c, { report: { ...report('passed'), steps }, attempt: 1, startedAt: new Date(0) }, root);
+  assert.deepEqual(
+    line.steps.map((s) => s.route),
+    ['Shop.Cart', undefined],
+  );
+  assert.ok(!('route' in line.steps[1]!));
+});
+
 test('evidenceDir keeps every id inside the run folder', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-run-'));
   const run = new RunFile(path.join(dir, 'run'), dir);

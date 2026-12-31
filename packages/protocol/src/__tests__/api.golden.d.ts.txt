@@ -516,6 +516,7 @@ export type RunStep = {
     section?: 'setup' | 'steps';
     heading?: string;
     events?: RunEvent[];
+    route?: string;
     screenshot?: string;
     baseScreenshot?: string;
     videoS?: number;

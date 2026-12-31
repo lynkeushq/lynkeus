@@ -547,7 +547,10 @@ export const probeDetect = async (): Promise<Entries> => {
     out[`${shape}/headless start`] = await outcomeOf(['headless', 'start'], root, true);
     if (!files['tsconfig.json']) out[`${shape}/map build`] = await outcomeOf(['map', 'build'], root);
     const initRoot = fresh();
-    const init = (await outcomeOf(['init', '--no-install'], initRoot)) as { text?: string };
+    // The goldens were made at 0.7.6; a release alone changes nothing they check.
+    const init = JSON.parse(
+      JSON.stringify(await outcomeOf(['init', '--no-install'], initRoot)).replace(/the Lynkeus skill \d+\.\d+\.\d+/g, 'the Lynkeus skill 0.7.6'),
+    ) as { text?: string };
     out[`${shape}/init`] = { ...init, files: fs.readdirSync(initRoot, { recursive: true }).map(String).sort() };
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(initRoot, { recursive: true, force: true });

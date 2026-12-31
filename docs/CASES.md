@@ -629,7 +629,8 @@ it took, and its steps. Each step says which part of the case it is (`setup` or
 app sent to its analytics while it ran. `phases` splits a step's time by what it
 waited on (`marks`, `target`, `action`, `settle`, `wait`, `look`, `events`, and
 `other` for the rest, so they add up to `ms`; see `RunStepPhase` in lynkeus-protocol), so a step over 500 ms can be explained; the
-console writes them after such a step. A failed attempt keeps its evidence.
+console writes them after such a step. `route` names the screen the app was on when the step ended, for a step the run
+kept a frame of, so a report can show the case screen by screen. A failed attempt keeps its evidence.
 
 A long case can number its parts with a comment over the step that opens each one
 (`# 3 An empty cart`, or `# 3b …`); every step after it, up to the next one, carries

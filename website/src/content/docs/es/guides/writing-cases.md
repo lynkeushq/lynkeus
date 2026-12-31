@@ -57,6 +57,8 @@ El archivo tiene dos partes. El encabezado, entre las líneas `---`, nombra el c
 
 Cada paso es una sola clave con su valor: `verbo: valor`.
 
+Si la app tiene que abrirse en un idioma determinado para ese caso, escribe `launch: { locale: es-AR }` en el encabezado. Vale más que el `--locale` de la ejecución, y así una misma suite reúne casos escritos para idiomas distintos. Hace falta un host que arranque para ese caso: un `--host` compartido, un simulador, un emulador o un teléfono siguen en el idioma que tenían, y el caso lo avisa.
+
 ## 2. Revísalo sin ejecutarlo
 
 ```bash
