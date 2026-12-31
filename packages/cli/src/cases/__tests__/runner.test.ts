@@ -851,6 +851,27 @@ test('a backend that stops telling its events holds a case once, not at every st
   assert.equal(report.warnings?.filter((w) => /backend_events: .*did not answer within 300 ms/.test(w)).length, 1);
 });
 
+test('an assert whose backend hangs blames the fixtures command, not the app, and lets go of the connection', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-assert-hangs-'));
+  fs.writeFileSync(
+    path.join(dir, 'server.mjs'),
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) if (JSON.parse(line).command !== 'inspect') console.log('{\"ok\":true}');\n",
+  );
+  const server = new Fixtures({ command: 'exec node server.mjs', timeoutMs: 60_000 }, dir);
+  t.after(() => server.close());
+  const c = parseCase('---\nid: hang\n---\nsteps:\n  - assert: { path: user.name, present: true }\n', 'hang.md');
+  const report = await runCase(c, { base: fakeApp().base, config: { ...config, stepCeilingMs: 400 }, fixtures: server });
+  assert.match(
+    report.steps[0]?.error ?? '',
+    /^assert .*: the fixtures command did not answer within 400 ms \(the step ceiling, cases\.stepCeilingMs\), asked inspect; the step was given up$/,
+  );
+  assert.doesNotMatch(report.steps[0]?.error ?? '', /app or its host/);
+  // The next case's first fixture does not wait behind the one that hangs.
+  const from = Date.now();
+  await server.call('create_user', {});
+  assert.ok(Date.now() - from < 10_000);
+});
+
 test('what the app puts in the way of a step is dealt with before it, unless the step is about it', async () => {
   const { base, calls } = fakeApp();
   const interruptions = [{ see: '#refresh', unless: 'refresh', do: [{ 'app.press': '#refresh' }] }];

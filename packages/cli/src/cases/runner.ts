@@ -4585,16 +4585,22 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const own = typeof (value as { timeoutMs?: unknown } | null | undefined)?.timeoutMs === 'number';
       const seconds = ms < 10_000 ? (ms / 1000).toFixed(1) : String(Math.round(ms / 1000));
       // On the wall clock, whatever clock the app's waits run on (a test's virtual one).
-      const timer = wallTimer(
-        () =>
-          reject(
-            new Error(
-              `${label(step)}: still running after ${seconds} s (${own ? `its timeoutMs and ${STEP_MARGIN_MS / 1000} s` : 'the step ceiling, cases.stepCeilingMs'}), so it was given up: the app or its host stopped answering`,
-            ),
+      const timer = wallTimer(() => {
+        const limit = own ? `its timeoutMs and ${STEP_MARGIN_MS / 1000} s` : 'the step ceiling, cases.stepCeilingMs';
+        const unanswered = options.fixtures?.waitingFor;
+        options.fixtures?.giveUp?.();
+        reject(
+          new Error(
+            unanswered
+              ? `${label(step)}: the fixtures command did not answer within ${ms} ms (${limit}), asked ${unanswered}; the step was given up`
+              : `${label(step)}: still running after ${seconds} s (${limit}), so it was given up: the app or its host stopped answering`,
           ),
-        ms,
-      );
-      const stop = () => reject(new Error(`stopped (${String(signal?.reason ?? 'the run was stopped')}) during this step`));
+        );
+      }, ms);
+      const stop = () => {
+        options.fixtures?.giveUp?.();
+        reject(new Error(`stopped (${String(signal?.reason ?? 'the run was stopped')}) during this step`));
+      };
       signal?.addEventListener('abort', stop, { once: true });
       work()
         .then(resolve, reject)

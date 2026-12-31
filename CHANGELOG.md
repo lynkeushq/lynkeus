@@ -10,6 +10,7 @@
 ### Fixed
 
 - Over MCP, `case_run` takes `video-touches`, and `evidence` takes it both there and from the command line: an agent could film a case but not ask for its touches.
+- One request the fixtures server never answers no longer holds a run. A step given up while it waited (an `assert` with a `timeoutMs`, a stopped run) left its request in flight, and the next cases on that connection waited behind it; it now lets go of the connection, and the failure names the fixtures command, not the app or its host. With several jobs, a request that others like it overtook fails in about 30 s rather than `cases.fixtures.timeoutMs`; and once the server answers nothing, the next steps ask it `lynkeus.describe` first and fail in seconds.
 - A step waits at most 20 s for the backend's own events (`cases.serverEvents`), and a case that got no answer once stops asking and warns. A fixtures server that went away held one step for all of `cases.fixtures.timeoutMs`, minutes for something only the report shows.
 
 ## 0.7.7

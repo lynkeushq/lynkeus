@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
-import { Fixtures } from '../cases/fixtures.js';
+import { Fixtures, FixturesHealth } from '../cases/fixtures.js';
 import {
   askedByFlag,
   caseClock,
@@ -1175,7 +1175,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   const hostPerJob = !!ctx.flags.host && typeof ctx.flags['host-command'] !== 'string' && !dry;
   // With --keep-hosts, each job's own long-lived host, by job.
   const kept: (ChildProcess | undefined)[] = [];
-  const fixtures = config.fixtures && !dry ? new Fixtures(config.fixtures, home) : undefined;
+  // One for every connection of the run: what one waits for, another may have been answered.
+  const health = new FixturesHealth();
+  const fixtures = config.fixtures && !dry ? new Fixtures(config.fixtures, home, health) : undefined;
   const traces = ctx.flags.traces && !dry ? new TraceSink(Number(ctx.flags['traces-port'] ?? 4318)) : undefined;
   if (traces) {
     try {
@@ -1564,7 +1566,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
     const clocked = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
       // Each job keeps its own connection to the fixtures server, warm from one case to the next.
-      const own = index === 0 ? fixtures : declared && !dry ? new Fixtures(declared, home) : undefined;
+      const own = index === 0 ? fixtures : declared && !dry ? new Fixtures(declared, home, health) : undefined;
       const port = ports[index];
       try {
         for (let c = cases[next++]; c && !halt.signal.aborted; c = cases[next++]) {

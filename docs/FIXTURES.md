@@ -36,7 +36,14 @@ Every step a case writes that is not Lynkeus's own (`app.*`, `assert`, `exec`, a
 - `request`: a name for this request (`lk-12`). Repeat it in the answer (`"request": "lk-12"`) and Lynkeus passes over
   an answer to another request; a server that ignores it works as before, its answers paired with requests by order.
 - An answer that does not come within `timeoutMs` fails the step, and the next request goes on a new connection (the
-  command is started again), so a late answer never reaches another step.
+  command is started again), so a late answer never reaches another step. A step given up earlier (its own `timeoutMs`
+  plus 30 s, or the run stopped) lets go of its connection too.
+- With `--jobs`, a request fails before `timeoutMs` when it clearly hangs: it has waited 30 s or more, five like it
+  sent later were answered on other connections, and it has waited ten times what the slowest of them took.
+- Once a request ran out of time and nothing has been answered since on any connection, Lynkeus sends
+  `lynkeus.describe` before the next one (if the server answered it when the run began). With no answer in 20 s, or three
+  times what the first one took, that step fails without being sent, so a server that is gone does not cost each case
+  the whole of `timeoutMs`. One that is back serves the step as usual.
 - The answer is any JSON object. `as: u` in the case keeps it, and later steps read `{{u.user_id}}`.
 - A failure answers `"ok": false` and an `error`; the step and the case fail with that error. One with no reason (no `error`, or one that ends at a colon) is asked once more, with a warning: a command that died before it printed.
 - `inspect` is the command `assert` calls (`cases.inspect` renames it): it answers the state an assertion reads.
