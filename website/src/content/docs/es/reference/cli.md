@@ -1231,7 +1231,7 @@ Opciones para seguir una ejecución larga:
 | Opción | Qué hace |
 |---|---|
 | `--budget <s>` | Detiene la ejecución pasados estos segundos, igual que `case stop`: no arranca ningún caso más y la respuesta nombra los que no llegaron a correr. Por MCP vale 1500 salvo que se pase otro valor; `0` es sin límite. |
-| `--left` | Retoma la última corrida que se detuvo, ya sea por `--budget`, por `case stop` o con Ctrl-C: ejecuta solo los casos a los que no llegó, en los destinos que le quedaron pendientes. |
+| `--left` | Retoma la última corrida que se detuvo, ya sea por `--budget`, por `case stop` o con Ctrl-C: ejecuta solo los casos a los que no llegó, en los destinos que le quedaron pendientes. Si hay más de una corrida detenida, o la detuvo otro proceso de Lynkeus que sigue abierto, no elige por ti: muestra qué dejó cada una y te pide que nombres los archivos o la carpeta que quieres terminar. |
 | `--progress <json\|none>` | Cómo dice la ejecución dónde va, además del archivo `progress.ndjson` que escribe siempre. `json` imprime los eventos por la salida estándar, uno por línea, y el resumen pasa a la salida de error. `none` quita la línea de estado de la terminal. Ver [Seguir una ejecución larga](#seguir-una-ejecución-larga). |
 
 Opciones para ejecutar en paralelo:

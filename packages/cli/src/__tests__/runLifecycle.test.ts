@@ -181,6 +181,19 @@ test('a run held to a budget stops when it runs out and names the cases it did n
   assert.match((await execute(['case', 'run', '--left'], p.base)).text ?? '', /^nothing left/);
 });
 
+test('a case named twice, by file and by id, runs once and the answer says so', async () => {
+  const p = project();
+  p.free();
+  for (const id of ['one', 'two']) fs.writeFileSync(path.join(p.root, 'cases', `${id}.md`), `---\nid: ${id}\n---\nsteps:\n  - app.press: "#x"\n`);
+  const file = path.join(p.root, 'cases', 'one.md');
+  const twice = await execute(['case', 'run', '--once', file, path.join(p.root, 'cases', 'two.md'), 'one'], p.base);
+  assert.match(twice.text ?? '', /2\/2 passed/);
+  assert.match(twice.text ?? '', /⚠ named more than once, and run once: one\./);
+  // A file and the folder that holds it name the cases of the folder: nothing to say.
+  const folder = await execute(['case', 'run', '--once', path.join(p.root, 'cases'), file], p.base);
+  assert.doesNotMatch(folder.text ?? '', /named more than once/);
+});
+
 test('case_run over MCP is held to 1500 s unless the caller gives a budget', async () => {
   const { argvFor } = await import('../mcp/server.js');
   const run = caseCommands.find((c) => c.name === 'case run')!;

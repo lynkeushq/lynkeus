@@ -10,6 +10,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { Fixtures, FixturesHealth } from '../cases/fixtures.js';
+import { type LeftCase, noteRunEnd, pickLeft } from '../cases/left.js';
 import {
   askedByFlag,
   caseClock,
@@ -49,7 +50,7 @@ import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, formatFor } from '../cases/templates.js';
 import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
 import { HostPids, hostsFileOf } from '../cases/hostPids.js';
-import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir, lynkeusDir } from '../config.js';
+import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../config.js';
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
@@ -578,6 +579,20 @@ export const caseFiles = (args: string[], home: string, casesDir: string | undef
   return files.length > 0 ? files : `no cases under ${where || '.'}; \`lynkeus case init\` writes one`;
 };
 
+/** The files or ids named more than once: the case runs once, and a caller counting on two runs is told so. */
+export const namedTwice = (args: string[], home: string, casesDir: string | undefined): string | undefined => {
+  const seen = new Set<string>();
+  const again = new Set<string>();
+  for (const arg of args) {
+    const file = caseFiles([arg], home, casesDir);
+    // A folder beside a file in it is a way to name them all, not the same case asked for twice.
+    if (typeof file === 'string' || file.length !== 1) continue;
+    if (seen.has(file[0]!)) again.add(arg);
+    seen.add(file[0]!);
+  }
+  return again.size ? `⚠ named more than once, and run once: ${[...again].join(', ')}. To run a case several times, call the run again` : undefined;
+};
+
 type PrepareOptions = { base: Base; config: CasesConfig; store: Store; open: () => Fixtures; limit: number; idle: number; jobs: number };
 
 /**
@@ -902,25 +917,6 @@ const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<
 };
 
 const STOP_POLL_MS = 500;
-const leftFile = (root: string) => path.join(lynkeusDir(root), 'last-run.left.json');
-type Left = { id: string; target?: TargetName }[];
-const NOTHING_LEFT = 'nothing left: no run here was stopped before it reached every case';
-/** What the last stopped run did not reach; null when there is none. */
-const readLeft = (root: string): Left | null => {
-  try {
-    const left = JSON.parse(fs.readFileSync(leftFile(root), 'utf8')) as Left;
-    return left.length ? left : null;
-  } catch {
-    return null;
-  }
-};
-const writeLeft = (root: string, left: Left): void => {
-  try {
-    fs.mkdirSync(path.dirname(leftFile(root)), { recursive: true });
-    fs.writeFileSync(leftFile(root), JSON.stringify(left));
-  } catch {}
-};
-
 // Timers do not fire while the machine sleeps: a tick this late means it did, however loaded it is.
 const SLEPT_MS = 30_000;
 /** Watches for the machine sleeping during a run; what it returns says so, or nothing, and ends the watch. */
@@ -1009,9 +1005,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
   const skippedHere: { id: string; why: string }[] = [...(ctx.skippedHere ?? [])];
-  const pending = ctx.flags.left ? readLeft(ctx.root) : undefined;
-  if (pending === null) return { text: NOTHING_LEFT };
-  const read = files.flatMap(readCases).filter((c) => !pending || pending.some((l) => l.id === c.id));
+  const all = files.flatMap(readCases);
+  const picked = ctx.flags.left ? pickLeft(ctx.root, new Set(all.map((c) => c.id)), ctx.args.length > 0) : undefined;
+  if (picked && 'none' in picked) return { text: picked.none };
+  if (picked && 'refused' in picked) return { text: picked.refused, code: 2 };
+  const pending = picked?.left;
+  if (picked && !as.target) ctx.err(picked.note);
+  const read = all.filter((c) => !pending || pending.some((l) => l.id === c.id));
   const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
@@ -1280,7 +1280,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   const reports: SuiteReport[] = [];
   const unreached = () => cases.filter((c) => !reports.some((r) => r.id === c.id)).map((c) => ({ id: c.id }));
   keepLeft = () => {
-    if (!as.target && !dry) writeLeft(ctx.root, unreached());
+    if (!as.target && !dry) noteRunEnd(ctx.root, { ran: reports.map((r) => ({ id: r.id })), left: unreached(), asked: ctx.args, resumed: !!pending });
   };
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
@@ -2056,7 +2056,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               liveRun ? { run: liveRun, manifest: out.current } : undefined,
             );
   // Beside other targets, `--on` keeps what is left for all of them.
-  if (!as.target && !dry && (stoppedBy || pending)) writeLeft(ctx.root, stoppedBy ? unreached() : []);
+  if (!as.target && !dry)
+    noteRunEnd(ctx.root, { ran: reports.map((r) => ({ id: r.id })), left: stoppedBy ? unreached() : [], asked: ctx.args, resumed: !!pending });
   emit({
     type: 'run-end',
     at: now(),
@@ -2101,6 +2102,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   const freshChanges = verbose ? changeLines : changeLines.filter((c) => !saidBefore(ctx.root, changeKey(c.line)));
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
   const notes = [
+    ...(picked && !as.target ? [picked.note] : []),
     ...(loadNote ? [loadNote] : []),
     ...(placeWaitMs >= 5000
       ? [
@@ -2563,9 +2565,13 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const config = ctx.config.cases ?? {};
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
-  const pending = ctx.flags.left ? readLeft(ctx.root) : undefined;
-  if (pending === null) return { text: NOTHING_LEFT };
-  const cases = files.flatMap(readCases).filter((c) => !pending || pending.some((l) => l.id === c.id));
+  const all = files.flatMap(readCases);
+  const picked = ctx.flags.left ? pickLeft(ctx.root, new Set(all.map((c) => c.id)), ctx.args.length > 0) : undefined;
+  if (picked && 'none' in picked) return { text: picked.none };
+  if (picked && 'refused' in picked) return { text: picked.refused, code: 2 };
+  const pending = picked?.left;
+  if (picked) ctx.err(picked.note);
+  const cases = all.filter((c) => !pending || pending.some((l) => l.id === c.id));
   const shared = duplicateIds(cases.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const declared = on === 'declared' ? casesDeclared(cases, config.targets) : undefined;
@@ -2698,6 +2704,13 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   );
   if (loadNote) ctx.err(loadNote);
   let stoppedShort = false;
+  // A target this machine lacks ran nothing: what a stopped run left there is still left.
+  const started = new Set<TargetName>();
+  const endedWith = (left: LeftCase[]) => {
+    const planned = cases.flatMap((c, i) => (targetsOf(i, c) ?? targets).filter((t) => started.has(t)).map((target) => ({ id: c.id, target })));
+    const ran = planned.filter((p) => !left.some((l) => l.id === p.id && l.target === p.target));
+    noteRunEnd(ctx.root, { ran, left, asked: ctx.args, resumed: !!pending });
+  };
   const progress = out ? path.join(path.resolve(out), PROGRESS_FILE) : freeProgressFile(ctx.root);
   const result = await runOnTargets(ctx, {
     targets,
@@ -2706,21 +2719,25 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     ...(declared ? { declared: true, ...(config.targets ? { project: config.targets as TargetName[] } : {}) } : {}),
     plan,
     // The targets share one backend: a case that changes what every case sees runs with no other case on any of them.
-    run: (sub, target) => runSuite(sub, { target, turns, progress }),
+    run: (sub, target) => {
+      started.add(target);
+      return runSuite(sub, { target, turns, progress });
+    },
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
     onStopped: (left) => {
       stoppedShort = true;
-      writeLeft(ctx.root, left);
+      endedWith(left);
     },
     dumpsDir: dumpsDirOf(ctx),
     progressFile: progress,
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
   });
-  if (pending && !stoppedShort) writeLeft(ctx.root, []);
-  return loadNote && result.text ? { ...result, text: `${result.text}\n${loadNote}` } : result;
+  if (!stoppedShort) endedWith([]);
+  const notes = [picked?.note, loadNote].filter(Boolean);
+  return notes.length && result.text ? { ...result, text: [result.text, ...notes].join('\n') } : result;
 };
 
 export const caseCommands = [
@@ -2866,7 +2883,7 @@ export const caseCommands = [
       },
       left: {
         type: 'boolean',
-        help: 'only the cases the last stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of',
+        help: 'only the cases a stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of; when several stopped runs left some, name the files of the one to finish',
       },
       budget: {
         type: 'number',
@@ -2909,7 +2926,9 @@ export const caseCommands = [
       const slept = sleepWatch();
       const withSleep = <T extends Result>(result: T): T => {
         const note = slept();
-        return note ? { ...result, text: [result.text, note].filter(Boolean).join('\n') } : result;
+        const config = ctx.config.cases ?? {};
+        const notes = [namedTwice(ctx.args, config.base ?? ctx.root, config.dir), note].filter(Boolean);
+        return notes.length ? { ...result, text: [result.text, ...notes].join('\n') } : result;
       };
       try {
         if (!ctx.flags['dry-run']) {
