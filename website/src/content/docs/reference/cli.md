@@ -1305,7 +1305,7 @@ lynkeus case run --host --out run --seed 1 --locale fr-FR --time-zone Europe/Par
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--jobs <n>] [--budget <s>] [--fresh-hosts]
+lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--video-touches] [--push] [--no-push] [--jobs <n>] [--budget <s>] [--fresh-hosts]
 ```
 
 Runs cases with everything a person reviews (a frame after every step, a film of each case and `report.html`) and answers only what points at it:
@@ -1325,6 +1325,7 @@ Cases run one at a time unless `--jobs <n>` runs them side by side, as `case run
 | `--host` | Host the app in Node for the run. Not with `--on`. |
 | `--out <dir>` | Where the run goes. |
 | `--no-video` | Frames only, no film. |
+| `--video-touches` | As `case run --video-touches`: the hosted report marks where each step tapped or swiped over the film. |
 | `--push` | Upload the run to the reports service and print its address. On by itself with `report.push.evidence`. |
 | `--no-push` | Do not upload, whatever `report.push` says. |
 | `--jobs <n>` | Cases at once, each on its own host. With `--on` or `--host`. |

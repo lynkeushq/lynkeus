@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- Over MCP, `case_run` takes `video-touches`, and `evidence` takes it both there and from the command line: an agent could film a case but not ask for its touches.
+- A step waits at most 20 s for the backend's own events (`cases.serverEvents`), and a case that got no answer once stops asking and warns. A fixtures server that went away held one step for all of `cases.fixtures.timeoutMs`, minutes for something only the report shows.
+
 ## 0.7.7
 
 ### Breaking

@@ -845,7 +845,7 @@ Write an example case, the reference of the format and a fixtures server to star
 |---|---|
 | `--force` | overwrite what is there |
 
-### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--push] [--no-push] [--budget <s>] [--jobs <n>] [--fresh-hosts]`
+### `lynkeus evidence [files]… [--on <targets>] [--host] [--out <dir>] [--no-video] [--video-touches] [--push] [--no-push] [--budget <s>] [--jobs <n>] [--fresh-hosts]`
 
 Run cases with a frame per step, a film per case and report.html; answer with the report, each case per target and the frames that look wrong
 
@@ -861,6 +861,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 | `--host` | headless, in Node |
 | `--out <dir>` | the run folder (default .lynkeus/runs/evidence/<time>) |
 | `--no-video` | no film |
+| `--video-touches` | as case run --video-touches: the hosted report marks over the film where each step tapped or swiped |
 | `--push` | upload to the reports service (by itself with report.push.evidence) |
 | `--no-push` | do not upload, whatever report.push says |
 | `--budget <s>` | as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none) |

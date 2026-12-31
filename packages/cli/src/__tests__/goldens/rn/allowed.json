@@ -28,8 +28,8 @@
     "now": "bc3568e5f6376ab6"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker. Crawl gains --read-only; map show takes several routes. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.; --video-touches keeps where each step touched",
-    "now": "004d36a4a4120ed1"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker. Crawl gains --read-only; map show takes several routes. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.; --video-touches keeps where each step touched; the touches of a film can be asked for over MCP and in evidence",
+    "now": "e57c513e7f3349b6"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -64,16 +64,16 @@
     "now": "08af52cb7284722a"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; ios is the Simulator only, as an iPhone is not supported",
-    "now": "151e4b040272cf3e"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; ios is the Simulator only, as an iPhone is not supported; the touches of a film can be asked for over MCP and in evidence",
+    "now": "c9eda49e0caa12eb"
   },
   "surface/help/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.",
-    "now": "4cfa6e6505fa7684"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence",
+    "now": "825661623d107da4"
   },
   "surface/mcp/tool/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.",
-    "now": "56e9e818d3b8c083"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence",
+    "now": "419ecb46f608c795"
   },
   "surface/help/map show": {
     "why": "map show says a screen crawl stood on counts as read Map show takes several routes and lists testIDs compactly; it says what each control waits for and what opens the screen",

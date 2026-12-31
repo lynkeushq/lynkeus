@@ -1324,7 +1324,7 @@ Con `--jobs` y `--host-command` sin `--keep-hosts`, cada caso ya tiene un host n
 ### `lynkeus evidence`
 
 ```bash
-lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--push] [--no-push] [--jobs <n>] [--budget <s>] [--fresh-hosts]
+lynkeus evidence [files]… [--on <destinos>] [--host] [--out <carpeta>] [--no-video] [--video-touches] [--push] [--no-push] [--jobs <n>] [--budget <s>] [--fresh-hosts]
 ```
 
 Corre los casos guardando todo lo que una persona revisa (una captura después de cada paso, un video por caso y `report.html`) y en la respuesta pone solo lo necesario para encontrarlo:
@@ -1348,6 +1348,7 @@ Grabar video y sacar una captura por paso le agrega carga al host. Un paso que e
 | `--host` | Levanta la app en Node para la corrida. No va con `--on`. |
 | `--out <carpeta>` | Dónde guardar la corrida. |
 | `--no-video` | Solo capturas, sin video. |
+| `--video-touches` | Guarda los toques y deslizamientos de cada paso, y el reporte en la web los señala mientras corre la película. Lo mismo que en `case run`. |
 | `--push` | Sube la corrida al servicio de reportes y muestra su dirección. Se activa solo con `report.push.evidence`. |
 | `--no-push` | No sube nada, diga lo que diga `report.push`. |
 | `--jobs <n>` | Cuántos casos a la vez, cada uno en su host. Con `--on` o `--host`. |

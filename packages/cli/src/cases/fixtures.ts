@@ -190,13 +190,21 @@ export class Fixtures {
    * failed without saying why (`"ok": false` with no error, or one that ends before its reason, as `no output from
    * create_user: `) is the server's, not a lost connection: under load a command can die before it prints. Asked once
    * more, and `retried` hears how that went.
+   * `longestMs` caps the wait below `timeoutMs`, for an answer the case can do without.
    */
-  async call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = [], retried?: (note: string) => void): Promise<Answer> {
+  async call(
+    command: string,
+    params: Record<string, unknown>,
+    caseId?: string,
+    implied: string[] = [],
+    retried?: (note: string) => void,
+    longestMs = Number.POSITIVE_INFINITY,
+  ): Promise<Answer> {
     try {
-      return await this.#call(command, params, caseId, implied);
+      return await this.#call(command, params, caseId, implied, longestMs);
     } catch (error) {
       if (!(error instanceof Blank) || !retried) throw error;
-      const again = await this.#call(command, params, caseId, implied).catch((second: unknown) => second as Error);
+      const again = await this.#call(command, params, caseId, implied, longestMs).catch((second: unknown) => second as Error);
       const said = `${command} failed without a reason the first time (${error.message}): the fixtures server answered, so it was neither slow nor gone, and its command most likely died before it printed (a machine under load); it was asked once more`;
       if (again instanceof Error) {
         retried(`${said}, and failed again`);
@@ -207,13 +215,13 @@ export class Fixtures {
     }
   }
 
-  #call(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
-    const answer = this.#last.then(() => this.#ask(command, params, caseId, implied));
+  #call(command: string, params: Record<string, unknown>, caseId: string | undefined, implied: string[], longestMs: number): Promise<Answer> {
+    const answer = this.#last.then(() => this.#ask(command, params, caseId, implied, longestMs));
     this.#last = answer.catch(() => undefined);
     return answer;
   }
 
-  async #ask(command: string, params: Record<string, unknown>, caseId?: string, implied: string[] = []): Promise<Answer> {
+  async #ask(command: string, params: Record<string, unknown>, caseId: string | undefined, implied: string[], longestMs: number): Promise<Answer> {
     if (this.#broken) throw new Error(`${command}: ${this.#broken}`);
     const child = this.#start();
     this.#asked += 1;
@@ -221,7 +229,7 @@ export class Fixtures {
     child.stdin.write(
       `${JSON.stringify({ command, params, env: envOf(params), request, ...(caseId ? { case: caseId } : {}), ...(implied.length ? { implied } : {}) })}\n`,
     );
-    const timeoutMs = this.#config.timeoutMs ?? 120_000;
+    const timeoutMs = Math.min(this.#config.timeoutMs ?? 120_000, longestMs);
     const line = await new Promise<string | null>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#waiting = null;
