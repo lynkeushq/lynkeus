@@ -323,6 +323,8 @@ export type RunOptions = {
   traces?: TraceSink;
   config: CasesConfig;
   fixtures?: Fixtures;
+  /** The longest a step waits for `cases.serverEvents` (20 s). */
+  serverEventsMs?: number;
   dry?: boolean;
   events?: boolean;
   evidence?: Evidence;
@@ -639,6 +641,8 @@ export const STEP_MARGIN_MS = 30_000;
 // A step that names no timeout: the longest wait Lynkeus itself makes in one (a host started again for a relaunch, an
 // exec) is 120 s.
 export const STEP_CEILING_MS = 180_000;
+/** What the backend told its analytics is only for the report: a server that stopped answering must not hold the case for the fixtures' whole timeout. */
+const SERVER_EVENTS_MS = 20_000;
 
 /** How long one step may run before it is given up: its own `timeoutMs` and a margin, else the project's ceiling or 180 s. */
 export const stepCeilingMs = (value: unknown, ceiling: number = STEP_CEILING_MS): number => {
@@ -4832,15 +4836,24 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     await keep(...args);
     options.onFrames(Date.now() - from);
   };
+  let serverEventsLost = false;
   const keep = async (report: StepReport, index: number, startedAt: number | undefined, begunMs: number, before?: Before) => {
     if (startedAt !== undefined) report.videoS = startedAt;
     if (evidence?.video?.touches && startedAt !== undefined) {
       const touch = (await device().catch(() => undefined))?.takeTouch?.();
       if (touch) report.touch = touch;
     }
-    if (config.serverEvents && options.fixtures) {
+    if (config.serverEvents && options.fixtures && !serverEventsLost) {
       const { fixture: name, provider } = config.serverEvents;
-      const answer = await options.fixtures.call(name, { since: new Date(begunMs).toISOString() }, c.id).catch(() => undefined);
+      const answer = await options.fixtures
+        .call(name, { since: new Date(begunMs).toISOString() }, c.id, [], undefined, options.serverEventsMs ?? SERVER_EVENTS_MS)
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.message.includes('did not answer within')) {
+            serverEventsLost = true;
+            warn(`${error.message}: the steps from here on say nothing of the backend's own events (cases.serverEvents)`);
+          }
+          return undefined;
+        });
       const list = Array.isArray(answer?.events) ? (answer.events as Record<string, unknown>[]) : [];
       const server = list.flatMap((e) => {
         const named = typeof e?.name === 'string' ? e.name : typeof e?.event === 'string' ? e.event : undefined;

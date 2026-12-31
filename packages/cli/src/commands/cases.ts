@@ -2889,7 +2889,6 @@ export const caseCommands = [
       'traces-port',
       'video-fps',
       'video-scale',
-      'video-touches',
       'flakes',
       'prepared',
       'ahead',

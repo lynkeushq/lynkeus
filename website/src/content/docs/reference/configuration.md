@@ -343,6 +343,9 @@ read as `name` and `props`.
 | `fixture` | string | The fixture command to ask. |
 | `provider` | string | The service, when the fixture's events do not name one. Default `backend`. |
 
+A fixture that takes more than 20 seconds to answer is not asked again in that case. The case goes on and warns that its
+remaining steps have no backend events.
+
 ### `cases.refs`
 
 `refs` maps a parameter name to a field of a fixture's answer. With `"refs": { "user": "user_id" }`:

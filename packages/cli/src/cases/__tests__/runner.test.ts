@@ -830,6 +830,27 @@ test('each app step gets what the backend told its analytics while it ran', asyn
   assert.deepEqual(report.steps.at(-1)?.sent, [{ provider: 'mixpanel', name: 'SignInCompleted', props: { outcome: 'ok' }, via: 'server' }]);
 });
 
+test('a backend that stops telling its events holds a case once, not at every step, and the case says so', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-server-events-'));
+  fs.writeFileSync(path.join(dir, 'server.mjs'), 'process.stdin.resume();\n');
+  const server = new Fixtures({ command: 'exec node server.mjs', timeoutMs: 60_000 }, dir);
+  const c = parseCase('---\nid: sv\n---\nsteps:\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n  - app.press: "#refresh"\n', 'sv.md');
+  const { base } = fakeApp();
+  const device = await base.device();
+  (device as unknown as { server: { hello: unknown } }).server.hello = { native: true, commands: ['analytics'] };
+  (device as unknown as { command: (n: string) => Promise<unknown> }).command = async () => [];
+  const report = await runCase(c, {
+    base,
+    config: { ...config, serverEvents: { fixture: 'backend_events' } },
+    fixtures: server,
+    events: true,
+    serverEventsMs: 300,
+  });
+  server.close();
+  assert.equal(report.result, 'passed');
+  assert.equal(report.warnings?.filter((w) => /backend_events: .*did not answer within 300 ms/.test(w)).length, 1);
+});
+
 test('what the app puts in the way of a step is dealt with before it, unless the step is about it', async () => {
   const { base, calls } = fakeApp();
   const interruptions = [{ see: '#refresh', unless: 'refresh', do: [{ 'app.press': '#refresh' }] }];

@@ -556,7 +556,8 @@ line and writes a line: a Node script, a Rails runner, a container.
 `targets` is where a case must pass (above). The other keys under `cases`: `start` (the screen `case new` begins on),
 `interruptions` and `macros` (above), `serverEvents` (`{ fixture, provider? }`:
 the fixture is asked after each app step with `{ since }` and answers
-`{ events: [{ name, props, provider? }] }`, the backend's own analytics),
+`{ events: [{ name, props, provider? }] }`, the backend's own analytics; after
+20 s without an answer the case warns and stops asking),
 `appEvents` (`{ provider }`: the service the app's own events go to, so a report
 names it instead of "App"), `nativeMocks` ([HEADLESS.md](HEADLESS.md): what a native SDK answers, and the
 values of native constants the host does not know), `stillIgnore` (elements that move by themselves, as

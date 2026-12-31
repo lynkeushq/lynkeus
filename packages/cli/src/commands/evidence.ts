@@ -319,6 +319,7 @@ export const evidenceCommands = [
       host: { type: 'boolean', help: 'headless, in Node' },
       out: { type: 'string', help: 'the run folder (default .lynkeus/runs/evidence/<time>)', value: 'dir' },
       'no-video': { type: 'boolean', help: 'no film' },
+      'video-touches': { type: 'boolean', help: 'as case run --video-touches: the hosted report marks over the film where each step tapped or swiped' },
       push: { type: 'boolean', help: 'upload to the reports service (by itself with report.push.evidence)' },
       'no-push': { type: 'boolean', help: 'do not upload, whatever report.push says' },
       budget: { type: 'number', help: 'as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none)', value: 's' },
@@ -353,7 +354,7 @@ export const evidenceCommands = [
         '--out',
         out,
         '--screenshots',
-        ...(ctx.flags['no-video'] ? [] : ['--video']),
+        ...(ctx.flags['no-video'] ? [] : ['--video', ...(ctx.flags['video-touches'] ? ['--video-touches'] : [])]),
         ...(on ? ['--on', on] : []),
         ...(ctx.flags.host ? ['--host'] : []),
         // Said either way when case runs push by themselves, so evidence's own setting is the one followed.

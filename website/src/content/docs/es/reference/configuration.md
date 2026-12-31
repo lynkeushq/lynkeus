@@ -365,6 +365,9 @@ como `name` y `props`.
 | `fixture` | texto | El comando de fixtures al que se pregunta. |
 | `provider` | texto | El servicio, cuando los eventos del fixture no lo nombran. Por defecto `backend`. |
 
+Lynkeus espera la respuesta 20 segundos como máximo. Si no llega, el caso sigue con un aviso y deja de preguntar: los pasos
+que quedan van al reporte sin los eventos del backend.
+
 ### `cases.refs`
 
 `refs` evita repetir identificadores en cada paso. Cada entrada dice: "el parámetro con este nombre apunta a tal campo de lo que respondió un paso anterior".
