@@ -459,7 +459,7 @@ export const whyFor = async (
         trace: events.slice(-40),
         target: expected,
         fetchedBefore: during.length < requests.requests.length,
-        ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true } : {}),
+        ...(device.server.hello?.native && device.server.hello.commands?.includes('clock') ? { noNetwork: true, allowHosts: base.config.network?.allow } : {}),
         ...(sourceDiff ? { sourceDiff, ...(branch ? { sinceBase: true } : passedOn ? { sincePass: true } : {}) } : {}),
         ...(lastSeen ? { lastSeen } : {}),
         ...(inCase ? { inCase } : {}),

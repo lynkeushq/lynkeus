@@ -50,6 +50,8 @@ Which platforms: `platform` when given, else the `ios` and `android` in `cases.t
 
 To run without a simulator, ask it to set the app up headless: `headless_init` installs jest, Testing Library and `lynkeus-headless` and writes the entry, `headless_doctor` names any native module still to mock, and cases then run in Node with `case_run` and `host`. The app's backend must be local; `apiUrl` in `lynkeus.config.json` gives it to the host.
 
+An attached app is only the first part. Cases also need a backend, test data and a way to sign in, and those differ in every project. `setup_guide` takes the agent through them in order: what to look at in the repository before asking, what to ask you, the options with what each costs, and what proves the step is done. The agent brings the context and you make the choices; your answers stay in `lynkeus.config.json`, so another session picks up where this one ended. See [`lynkeus setup guide`](/reference/cli/#lynkeus-setup-guide).
+
 ## Step 3: Ask for a test
 
 ```text
@@ -84,8 +86,8 @@ The server comes in two sizes. The size matters because tool definitions are sen
 
 | Command | Tools | Cost per turn |
 |---|---|---|
-| `npx lynkeus mcp` | The 42 core tools | About 13,500 tokens |
-| `npx lynkeus mcp --full` | All 69 commands | About 16,500 tokens |
+| `npx lynkeus mcp` | The 43 core tools | About 14,600 tokens |
+| `npx lynkeus mcp --full` | All 70 commands | About 17,800 tokens |
 
 Start with the core. Add `--full` for an agent whose job is snapshots or measuring performance.
 
@@ -95,6 +97,7 @@ Start with the core. Add `--full` for an agent whose job is snapshots or measuri
 |---|---|
 | `status` | What the project has of Lynkeus and what is missing, each with its fix, and whether an app is attached. |
 | `setup` | Connects the app in one call: `init`, the device, Metro, the development build, the launch, the wait until it attaches, `status`. A line per step; logs in `.lynkeus/runs/setup`. |
+| `setup_guide` | What is left to set up, step by step: what the project shows, what to ask you, the options with their cost and what proves each step. |
 | `init` | Installs the agent, mounts it from the app's entry, makes the project's token. |
 | `headless_init` | Prepares the app to run in Node with no simulator. An Expo Router app works too. |
 | `headless_doctor` | Lists the native modules the app uses that nothing mocks yet, and can write stubs for them. |

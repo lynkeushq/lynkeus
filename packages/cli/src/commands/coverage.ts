@@ -89,7 +89,7 @@ const unnamedNote = (ids: { id: string; file: string }[]): string =>
     )}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''}): a case listed for a text may check another element that says the same, so look at whether one checks this one`;
 
 // The fixtures server `case init` writes, still as written: its fixtures are an example, not this app's backend.
-const isTemplateServer = (command: string, home: string): boolean =>
+export const isTemplateServer = (command: string, home: string): boolean =>
   command.split(/\s+/).some((word) => {
     try {
       const file = path.resolve(home, word);

@@ -24,6 +24,7 @@ import { runtimeAt } from '../runtimes/index.js';
 import { fastsimCacheNote, fastsimEntitlement, fastsimRefusal, installedFastsim, installedKit } from './fastsim.js';
 import { runHost } from './hostProcess.js';
 import { ciCheck } from './ciSetup.js';
+import { GUIDE_MARK, guideLine, guideStanding } from './setupGuide.js';
 import { headlessMissing, init, installHeadless, jestPreset, type SetupCheck } from './init.js';
 import { reportsCheck } from './report.js';
 import { appPlatforms, isAppFolder, machineTargets, type Platform, proposeTargets, runTargets } from './runTargets.js';
@@ -507,6 +508,7 @@ export const headlessCommands = [
       });
       const all = [...checks, ...where.checks, ...where.declared];
       const nativeHttp = nativeHttpNote(nativeHttpClients(ctx.root));
+      const guide = isAppFolder(ctx.root) ? guideLine(await guideStanding(ctx.root, ctx.config, { offline })) : undefined;
       const mark = (c: SetupCheck) => (c.ok ? '✓' : c.optional ? '○' : '✗');
       const line = (c: SetupCheck) => `${mark(c)} ${c.what}${c.ok || !c.fix ? '' : ` — ${c.fix}`}`;
       const text = [
@@ -518,6 +520,7 @@ export const headlessCommands = [
         ...(where.declared.length ? ['', 'Where a case must pass for this project (cases.targets):', ...where.declared.map(line)] : []),
         ...(nativeHttp ? [`○ ${nativeHttp}`] : []),
         ...(installedFastsim().length ? fastsimFacts(os.availableParallelism(), devGates(ctx.root)).map((l) => `○ ${l}`) : []),
+        ...(guide ? [`${GUIDE_MARK} ${guide}`] : []),
         `→ ${where.advice}`,
       ].join('\n');
       return { text, json: [...all, { what: where.advice, ok: true, group: 'advice' }] };

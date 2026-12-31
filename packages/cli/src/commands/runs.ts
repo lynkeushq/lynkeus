@@ -453,6 +453,7 @@ export const runsCommands = [
         overlay: overlayOf(ctx.flags),
         appId: (ctx.flags.app as string | undefined) ?? device.appId ?? undefined,
         errorCopy: anyOf(ctx.config.errorCopy),
+        allowHosts: ctx.config.network?.allow,
         routeParams: (await runtimeAt(ctx.root)).routeParams(ctx.root, ctx.flags.params as string | undefined, graph),
         afterRelaunch: afterRelaunchOf(ctx, device, crawlLogin(ctx, fixtures.get), fixtures.get),
         crashReason: () => exploringCrash(device.server.port),

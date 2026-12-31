@@ -322,7 +322,12 @@ test('a request a host with no network could not send says so and to mock it, no
   assert.deepEqual(rules(found), ['host-offline', 'request-failed']);
   assert.equal(
     found[0]?.message,
-    'this host has no network: GET /v1/api.json never left it (it reaches only this machine); mock the request (app.mock: { route: "GET /v1/api.json", body: … })',
+    'this host has no network: GET /v1/api.json never left it (it reaches only this machine); mock the request (app.mock: { route: "GET /v1/api.json", body: … }) or, when it is the app\'s own test backend, name its host in network.allow in lynkeus.config.json',
+  );
+  // A host the project lets it reach did get the request: its silence is a failure, not the host's limit.
+  assert.deepEqual(
+    rules(explain({ screen: s, requests: [feed], inFlight: 0, target: { text: 'Article One' }, noNetwork: true, allowHosts: ['*.rss2json.com'] })),
+    ['request-failed'],
   );
   // Only the local request, which this host does send, is left for request-failed.
   assert.match(found[1]?.message ?? '', /GET \/health network error or aborted failed/);

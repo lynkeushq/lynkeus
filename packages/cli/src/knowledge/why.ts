@@ -3,6 +3,7 @@
  * person would: a dead navigator, a gone session, a 5xx, a covered target, a
  * wording difference, a screen still loading. Each rule names what to do next.
  */
+import { allowedUrl } from './allowedHosts.js';
 import type { Element, RequestRecord, Screen, TraceEvent } from 'lynkeus-protocol';
 
 import { failureKey } from './eventChanges.js';
@@ -37,6 +38,8 @@ export type Evidence = {
    * other host failed there by design, not because a server or the connection broke.
    */
   noNetwork?: boolean;
+  /** The hosts it may reach all the same (`network.allow`). */
+  allowHosts?: string[];
   /** The names of what the app's SDKs were told while the command ran (`error: …` when its error tracker caught one). */
   sdkEvents?: string[];
   /**
@@ -640,7 +643,9 @@ export const explain = (e: Evidence): Finding[] => {
     });
 
   // On a host with no network the app's error ("network error or aborted") says nothing: the request never left.
-  const offline = e.noNetwork ? done.filter((r) => !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url)) : [];
+  const offline = e.noNetwork
+    ? done.filter((r) => !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url) && !allowedUrl(e.allowHosts, r.url))
+    : [];
   if (offline.length) {
     const first = offline.at(-1)!;
     // With the app's own backend on this machine answering, an off-machine host is a third-party SDK's, which the
@@ -650,7 +655,9 @@ export const explain = (e: Evidence): Finding[] => {
       rule: 'host-offline',
       message: `this host has no network: ${[...new Set(offline.map((r) => `${r.method} ${pathOf(r.url)}`))]
         .slice(-3)
-        .join(', ')} never left it (it reaches only this machine); mock the request (app.mock: { route: "${first.method} ${pathOf(first.url)}", body: … })`,
+        .join(
+          ', ',
+        )} never left it (it reaches only this machine); mock the request (app.mock: { route: "${first.method} ${pathOf(first.url)}", body: … }) or, when it is the app's own test backend, name its host in network.allow in lynkeus.config.json`,
     });
   }
 

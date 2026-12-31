@@ -267,6 +267,21 @@ Does what connecting an app takes: `init` when the agent is not set up; for each
 | `--rebuild` | build even when the last build is installed |
 | `--targets <proposed|list>` | write cases.targets, once the person said where cases must pass: proposed, or a list (headless,ios); without it they are only proposed |
 
+### `lynkeus setup guide [step] [--choose <option>] [--offline]`
+
+What is left to set up, one step at a time: what the project shows, what to ask the person, the options and what proves each
+
+Eight steps: the app, the backend it talks to, test data, sign-in, where cases must pass, a first case, reports, CI (the last two are optional). Without a step, the list and the first one not done, in full. A step is done by what is there (an address that answers, a case that passed), never by being said. `--choose` keeps the person’s answer under `setup` in lynkeus.config.json, so a teammate goes on from there, and answers what to do for it. It reads the project’s files for what they already say (scripts, Docker files, the names in `.env` files and the hosts they point at, never a value) and changes nothing else.
+
+| Argument | |
+|---|---|
+| `step` | one step in full (default: the first not done) (optional) |
+
+| Flag | |
+|---|---|
+| `--choose <option>` | keep the person's answer for the step: one of its options |
+| `--offline` | do not ask whether the backend answers |
+
 ### `lynkeus guide [topic] [section]`
 
 How to work with Lynkeus, one short section per call: the Lynkeus skill's text, for what the MCP instructions leave out

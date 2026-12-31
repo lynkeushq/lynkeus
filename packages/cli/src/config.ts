@@ -150,6 +150,14 @@ export type LynkeusConfig = {
    * (a language tag), `timeZone` (IANA) and `epoch` (the instant the app's clock starts at, ISO 8601). Recorded in run.json.
    */
   launch?: { seed?: string | number; locale?: string; timeZone?: string; epoch?: string };
+  /**
+   * `allow`: the hosts beyond this machine a FastSim host may reach, for an app whose test backend is not here
+   * (`api.staging.example.com`, or `*.staging.example.com` for every host under it). Anything else fails as offline,
+   * so a run cannot reach production or an analytics service by accident.
+   */
+  network?: { allow?: string[] };
+  /** What the person answered to each step of `setup guide`, so whoever comes next goes on from there. */
+  setup?: { [step: string]: string };
   /** How long to wait for the app to attach, in ms. */
   attachTimeout?: number;
   /** The lint baseline `lint` compares against when no file is given. */

@@ -153,6 +153,29 @@ With `"logbox": "dismiss"`, the agent closes LogBox every time it comes up while
 | `live` | string[] | none | Regular expressions for the `testID`s of controls whose content changes on its own: a ticking clock, a countdown. Their text stops counting as a commit. Without this, `idle` waits out its whole timeout on every screen that shows one. |
 | `strictMode` | boolean | `false` | Keep `React.StrictMode` in the headless host. It is off by default because its double renders inflate every request, commit and millisecond the host measures. |
 
+## Network
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `network.allow` | string[] | none | The hosts beyond this machine that Lynkeus FastSim may reach, for an app whose test backend runs elsewhere. |
+
+```json title="lynkeus.config.json"
+{
+  "apiUrl": "https://api.staging.example.com",
+  "network": { "allow": ["api.staging.example.com", "*.cdn.example.com"] }
+}
+```
+
+Write names only, with no scheme, port or path. `*.` stands for every host under a name, not the name itself. Requests, images and WebSockets to any other host still fail as offline. Name test environments only: cases create users and change data. A FastSim too old to read the list is refused before the run, with the command that updates it. A device and the headless host do not use this key.
+
+## Setup answers
+
+`setup` keeps what a person answered in [`lynkeus setup guide`](/reference/cli/#lynkeus-setup-guide), one option per step, so a teammate or another agent continues from there. The command writes it with `--choose`:
+
+```json title="lynkeus.config.json"
+{ "setup": { "backend": "local", "sign-in": "session" } }
+```
+
 ## Launch
 
 What `lynkeus case run` launches hosts with when its flags do not say. See [Launch facts](/reference/cli/#launch-facts).

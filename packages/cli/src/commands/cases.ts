@@ -1226,7 +1226,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   let eventChanges: RunEventChange[] = [];
   // Whose failed requests count as errors: on FastSim, which reaches only this machine, another host's unanswered is none.
   const errorHosts = (target: string | undefined): ErrorHosts => ({
-    own: backendHosts(ctx.config.apiUrl),
+    // The hosts the project lets FastSim reach are its own backend's: one that does not answer is an error.
+    own: [...backendHosts(ctx.config.apiUrl), ...(ctx.config.network?.allow ?? []).map((name) => name.replace(/^\*\./, ''))],
     ignore: ctx.config.cases?.ignoreErrorHosts,
     ...(target?.startsWith('fastsim') ? { offline: true } : {}),
   });

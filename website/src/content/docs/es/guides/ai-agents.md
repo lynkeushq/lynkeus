@@ -50,6 +50,8 @@ Las plataformas salen del argumento `platform`, o de los `ios` y `android` de `c
 
 Para correr sin simulador, pídele que la prepare en modo headless: `headless_init` instala jest, Testing Library y `lynkeus-headless` y escribe el punto de entrada, `headless_doctor` nombra los módulos nativos que falten simular, y los casos corren en Node con `case_run` y `host`. El backend de la app tiene que ser local; `apiUrl` en `lynkeus.config.json` se lo indica al host.
 
+Con la app conectada todavía faltan cosas que cambian en cada proyecto: qué backend usar, de dónde salen los datos de prueba, cómo entra un usuario. Para eso el agente tiene `setup_guide`, una guía por pasos. En cada uno primero mira lo que hay en el repositorio, después te pregunta lo que solo tú sabes y te presenta las opciones con lo que cuesta cada una. Lynkeus no elige por ti, y un paso se cierra cuando se comprueba que funciona. Lo que respondas queda en `lynkeus.config.json` y sirve para la próxima sesión. Los pasos están en [`lynkeus setup guide`](/es/reference/cli/#lynkeus-setup-guide).
+
 ## 3. Pídele un test
 
 ```text
@@ -86,8 +88,8 @@ Cada herramienta que ofreces le cuesta tokens al modelo en cada turno, la use o 
 
 | Comando | Herramientas | Costo aproximado por turno |
 |---|---|---|
-| `lynkeus mcp` | 42 | 13 500 tokens |
-| `lynkeus mcp --full` | las 69 | 16 500 tokens |
+| `lynkeus mcp` | 43 | 14 600 tokens |
+| `lynkeus mcp --full` | las 70 | 17 800 tokens |
 
 Empieza con el conjunto básico. Agrega `--full` solo para un agente cuyo trabajo sea tomar snapshots o medir el rendimiento.
 
@@ -97,6 +99,7 @@ Las herramientas básicas son:
 |---|---|
 | `status` | Qué tiene el proyecto de Lynkeus y qué falta, cada cosa con su arreglo, y si hay una app conectada. |
 | `setup` | Conecta la app de una vez: `init`, el dispositivo, Metro, la compilación de desarrollo, el arranque, la espera hasta que se conecta y `status`. Una línea por paso; los logs, en `.lynkeus/runs/setup`. |
+| `setup_guide` | Guía la configuración por pasos: qué hay en el proyecto, qué preguntarte, qué opciones tienes y a qué costo, y cómo se comprueba cada paso. |
 | `init` | Instala el agente de Lynkeus, lo monta y crea el token del proyecto. |
 | `headless_init` | Prepara la app para correr en Node, sin simulador. También una app con Expo Router. |
 | `headless_doctor` | Lista los módulos nativos que la app usa y que nada simula todavía, y puede escribir stubs para ellos. |
@@ -267,5 +270,5 @@ Lo anterior es un agente que maneja la app; con su herramienta `reports` y la cl
 ## Siguientes pasos
 
 - [Manejar la app](/es/guides/driving-the-app/): los mismos comandos, a mano.
-- [Referencia de la CLI](/es/reference/cli/): los 69 comandos que sirve `--full`.
+- [Referencia de la CLI](/es/reference/cli/): los 70 comandos que sirve `--full`.
 - [Seguridad](/es/security/): qué expone el agente y por qué solo en depuración.

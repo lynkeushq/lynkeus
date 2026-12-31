@@ -35,6 +35,7 @@ import { type Device, describeScreen, logboxDismissed, logboxNote, movedNote, NA
 import { ffmpegJoin, type Recording } from '../device/platform.js';
 import { failureGif } from './failureGif.js';
 import { checkFilm, clearFilmLeftovers, cutStill, filmSeconds, settledFilm, shrinkFilm } from './film.js';
+import { allowedUrl } from '../knowledge/allowedHosts.js';
 import { trafficEvents } from '../knowledge/analyticsTraffic.js';
 import { type AppEvent, normalizeEvents, type RunEvent } from '../knowledge/events.js';
 import { load as loadEdges } from '../knowledge/edges.js';
@@ -5754,7 +5755,10 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       // A host with no network (FastSim reaches only this machine) leaves every third-party call unanswered: listed
       // under every failure, they push out the requests that say something. Their hosts go in one line.
       const hello = helloOf(d);
-      const offline = hello?.native && hello.commands?.includes('clock') ? made.filter((e) => !e.mocked && !e.status && !isLocal(e.url)) : [];
+      const offline =
+        hello?.native && hello.commands?.includes('clock')
+          ? made.filter((e) => !e.mocked && !e.status && !isLocal(e.url) && !allowedUrl(base.config.network?.allow, e.url))
+          : [];
       const offHosts = [...new Set(offline.map((e) => /^\w+:\/\/([^/]+)/.exec(e.url)?.[1] ?? e.url))];
       report.evidence = {
         screen: screen ? describeScreen(screen, { limit: 40 }) : undefined,

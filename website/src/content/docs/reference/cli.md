@@ -525,6 +525,21 @@ An app of the platform that is already attached skips the device's build and lau
 | `--rebuild` | Build again even when the build `setup` made last is installed. |
 | `--targets <proposed\|list>` | Write `cases.targets`, once the person has said where cases must pass. Without it, `setup` only proposes them, as `status` does. |
 
+### `lynkeus setup guide`
+
+```bash
+lynkeus setup guide [step] [--choose <option>] [--offline]
+```
+
+Walks a project through everything a case needs, one step at a time: `app`, `backend`, `data`, `sign-in`, `targets`, `case`, `reports` and `ci`. The last two are optional. Over MCP it is the `setup_guide` tool.
+
+Without a step it prints the list and, in full, the first step not done: what the project already shows (scripts, Docker files, the names of variables in `.env` files and the hosts they point at, never a value), the question for the person, each option with what it gives and what it costs, and what proves the step. A step is done when that proof exists, such as a backend that answers or a case that passed. Choosing an option does not complete it.
+
+| Flag | Meaning |
+|---|---|
+| `--choose <option>` | Keep the person's answer for that step under [`setup`](/reference/configuration/#setup-answers) in `lynkeus.config.json`, and print what to do for it. |
+| `--offline` | Do not ask the backend whether it answers. |
+
 ### `lynkeus guide`
 
 ```bash
