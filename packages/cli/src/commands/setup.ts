@@ -22,6 +22,7 @@ import { execute, onPhone } from '../runtime.js';
 import { type BuildChoice, type BuildDevice, runtimeAt } from '../runtimes/index.js';
 import { foreignMetro, metroRootOn, proposeStartableTargets } from './headless.js';
 import { managerOf } from './init.js';
+import { GUIDE_MARK } from './setupGuide.js';
 import { appPlatforms, type Platform } from './runTargets.js';
 
 export type Ran = { code: number; stdout: string };
@@ -763,6 +764,8 @@ export const setupText = (o: { lines: StepLine[]; status?: string; statusFile?: 
     out.push(...gaps.slice(0, 4), ...(gaps.length > 4 ? [`  … ${gaps.length - 4} more`] : []));
     const advice = status.find((l) => l.startsWith('→'));
     if (advice) out.push(advice);
+    const guide = status.find((l) => l.startsWith(GUIDE_MARK));
+    if (guide) out.push(guide);
     if (o.statusFile) out.push(`status in full: ${o.statusFile}`);
   }
   return out.join('\n');

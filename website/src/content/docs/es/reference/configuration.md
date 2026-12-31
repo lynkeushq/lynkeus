@@ -163,6 +163,29 @@ Con `"logbox": "dismiss"`, el agente cierra el LogBox cada vez que aparece mient
 
 Las expresiones de `live` se unen en una sola y distinguen mayúsculas de minúsculas.
 
+## Servidores permitidos (`network`)
+
+FastSim solo se conecta con tu máquina. Si el backend de pruebas está en otro lado, pon su nombre en `network.allow`:
+
+```json title="lynkeus.config.json"
+{
+  "apiUrl": "https://api.staging.example.com",
+  "network": { "allow": ["api.staging.example.com", "*.cdn.example.com"] }
+}
+```
+
+`allow` es una lista de textos, vacía por defecto. Cada uno es el nombre de un servidor, sin `https://`, puerto ni ruta; con `*.` delante vale para todos los que cuelgan de ese nombre, pero no para el nombre solo. Las peticiones, las imágenes y los WebSockets hacia cualquier otro servidor siguen fallando como si no hubiera red.
+
+Los casos crean usuarios y modifican datos, así que nunca pongas ahí producción. Si tu FastSim es anterior a esta lista, la corrida no empieza y te dice cómo actualizarlo. En un dispositivo y en el host sin pantalla la clave no tiene efecto.
+
+## Respuestas de la guía (`setup`)
+
+Aquí queda lo que la persona eligió en cada paso de [`lynkeus setup guide`](/es/reference/cli/#lynkeus-setup-guide). Como el archivo se sube al repositorio, otra persona del equipo, u otro agente, sigue desde ese punto. Lo escribe `--choose`:
+
+```json title="lynkeus.config.json"
+{ "setup": { "backend": "local", "sign-in": "session" } }
+```
+
 ## Reportes (`report`)
 
 | Clave | Tipo | Por defecto | Qué hace |

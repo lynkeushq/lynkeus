@@ -26,9 +26,9 @@ const kit = (home: string, licensed: string | undefined) => {
   return `${dir}/bin/fastsim-run /app/bundle {port}`;
 };
 
-const ctxFor = (root: string) => {
+const ctxFor = (root: string, config: Ctx['config'] = {}) => {
   const messages: string[] = [];
-  return { ctx: { args: [], flags: {}, passthrough: [], root, attached: true, err: (l: string) => messages.push(l) } as unknown as Ctx, messages };
+  return { ctx: { args: [], flags: {}, passthrough: [], root, config, attached: true, err: (l: string) => messages.push(l) } as unknown as Ctx, messages };
 };
 
 const grantFetch = (status = 201) => {
@@ -80,6 +80,22 @@ test('a host command that is not a FastSim release needing a grant gets nothing 
     assert.deepEqual(await hostGrantEnv(ctxFor(home).ctx, command, { fetchImpl, env }), { env });
   }
   assert.equal(calls.length, 0);
+});
+
+test('the hosts the project allows go to a FastSim that takes them, and an older one is refused with what to do', async () => {
+  const home = isolate();
+  const { fetchImpl } = grantFetch();
+  const command = kit(home, 'darwin-arm64-ios');
+  const { ctx } = ctxFor(home, { network: { allow: ['api.staging.shop.com', '*.cdn.shop.com'] } });
+  const env = { FASTSIM_GRANT: 'v1.mine.sig' };
+  const old = await hostGrantEnv(ctx, command, { fetchImpl, env });
+  assert.ok('failed' in old);
+  assert.equal(old.failed.code, 2);
+  assert.match(String(old.failed.text), /network\.allow.*api\.staging\.shop\.com.*fastsim install/s);
+  fs.writeFileSync(path.join(home, 'kit', 'share', 'capabilities'), 'host-token allow-hosts\n');
+  assert.deepEqual(await hostGrantEnv(ctx, command, { fetchImpl, env }), { env: { ...env, FASTSIM_ALLOW_HOSTS: 'api.staging.shop.com,*.cdn.shop.com' } });
+  const given = { ...env, FASTSIM_ALLOW_HOSTS: 'mine.example.com' };
+  assert.deepEqual(await hostGrantEnv(ctx, command, { fetchImpl, env: given }), { env: given });
 });
 
 test('the kit is found from a quoted or relative path', () => {

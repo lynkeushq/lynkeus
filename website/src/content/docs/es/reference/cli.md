@@ -495,6 +495,21 @@ Si la app de esa plataforma ya está conectada, se salta la compilación y el ar
 | `--rebuild` | Compila aunque la última compilación de `setup` esté instalada. |
 | `--targets <proposed\|lista>` | Escribe `cases.targets`, una vez que la persona dijo dónde tienen que pasar los casos. Sin esta opción, `setup` solo los propone, igual que `status`. |
 
+### `lynkeus setup guide`
+
+```bash
+lynkeus setup guide [paso] [--choose <opción>] [--offline]
+```
+
+Dice qué falta para que el proyecto pueda correr casos y lleva la configuración paso a paso. Los pasos son `app`, `backend`, `data` (datos de prueba), `sign-in` (inicio de sesión), `targets` (dónde tienen que pasar los casos), `case` (el primer caso), `reports` y `ci`; los dos últimos son opcionales. En MCP es la herramienta `setup_guide`.
+
+Si no nombras un paso, muestra la lista y desarrolla el primero que falta: lo que ya se ve en el proyecto, qué preguntarle a la persona, las opciones con sus ventajas y su costo, y cómo se comprueba. De los archivos `.env` solo muestra nombres de variables y servidores, nunca valores. Elegir una opción no da el paso por hecho: hace falta la prueba, por ejemplo que el backend conteste o que un caso haya pasado.
+
+| Opción | Qué hace |
+|---|---|
+| `--choose <opción>` | Guarda la respuesta de la persona en la clave [`setup`](/es/reference/configuration/#respuestas-de-la-guía-setup) de `lynkeus.config.json` y dice cómo seguir. |
+| `--offline` | No comprueba si el backend contesta. |
+
 ### `lynkeus guide`
 
 ```bash

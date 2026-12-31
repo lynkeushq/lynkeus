@@ -18,6 +18,7 @@ import { osCommands } from '../commands/os.js';
 import { reportCommands } from '../commands/report.js';
 import { runsCommands } from '../commands/runs.js';
 import { setupCommands } from '../commands/setup.js';
+import { setupGuideCommands } from '../commands/setupGuide.js';
 import { headlessCommands } from '../commands/headless.js';
 import { AGENTS_DIR, GUIDE_TOPICS, guideSections, guideText, installSkill, SKILL_DIR, shippedAgents, skillCommands } from '../commands/skill.js';
 import { CLI_VERSION } from '../device/agentVersion.js';
@@ -220,6 +221,7 @@ test('the capabilities section names real tools and commands, and leaves no core
     reportCommands,
     fastsimCommands,
     setupCommands,
+    setupGuideCommands,
   ].flat();
   const tool = (name: string) => name.replace(/[^a-z0-9]+/gi, '_');
   const served = new Set(all.filter((c) => overMcp(c, true)).map((c) => tool(c.name)));

@@ -11,6 +11,7 @@ import { caseCommands } from './commands/cases.js';
 import { driveCommands } from './commands/drive.js';
 import { headlessCommands } from './commands/headless.js';
 import { setupCommands } from './commands/setup.js';
+import { setupGuideCommands } from './commands/setupGuide.js';
 import { evidenceCommands } from './commands/evidence.js';
 import { mapCommands } from './commands/map.js';
 import { osCommands } from './commands/os.js';
@@ -52,6 +53,7 @@ register([
   ...loginCommands,
   ...headlessCommands,
   ...setupCommands,
+  ...setupGuideCommands,
   ...skillCommands,
 ]);
 

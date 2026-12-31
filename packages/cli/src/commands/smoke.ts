@@ -61,6 +61,8 @@ export type SmokeOptions = {
   overlay?: Overlay;
   appId?: string;
   errorCopy?: RegExp;
+  /** The hosts a target with no network may reach all the same (`network.allow`). */
+  allowHosts?: string[];
   /** What each route needs to open, as the app's runtime reads it; the params type of a React Native app when left out. */
   routeParams?: RouteParamsInfo[];
   /** After each relaunch: what gets the app past what it shows on launch (a lock screen, a sign-in). */
@@ -643,7 +645,7 @@ const runSmoke = async (options: SmokeOptions): Promise<SmokeRun> => {
       if (screen.elements.length && screen.elements.every((e) => e.kind === 'text' || !e.enabled)) result.problems.push('nothing to interact with');
       // FastSim reaches only this machine: a remote image it could not load is no problem of the screen.
       const noNetwork = !!device.server.hello?.native && !!device.server.hello.commands?.includes('clock');
-      result.problems.push(...problemsOf(screen, requests, options.errorCopy, { noNetwork }));
+      result.problems.push(...problemsOf(screen, requests, options.errorCopy, { noNetwork, allowHosts: options.allowHosts }));
       const slug = route.replace(/[^\w.]+/g, '_');
       result.screen = path.join(options.outDir, `${slug}.json`);
       // Bodies are not kept: only whether an answer held nothing to show, for case coverage's state hints.

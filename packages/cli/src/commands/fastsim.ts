@@ -615,15 +615,26 @@ export type HostGrantOptions = { deps?: SignInDeps; fetchImpl?: typeof fetch; en
 /**
  * The environment a host started by `command` needs: a Lynkeus FastSim host gets FASTSIM_GRANT the way
  * `lynkeus fastsim grant` gets it, so it does not depend on `npx --no-install lynkeus` finding lynkeus. Any other host
- * command, or a FASTSIM_GRANT already set, adds nothing. A grant that cannot be had is a failed run.
+ * command, or a FASTSIM_GRANT already set, adds no grant. A grant that cannot be had is a failed run. The hosts of
+ * `network.allow` go with it, as FASTSIM_ALLOW_HOSTS.
  */
 export const hostGrantEnv = async (
   ctx: Ctx,
   command: string,
   o: HostGrantOptions = {},
 ): Promise<{ env: NodeJS.ProcessEnv; expiresAt?: string } | { failed: Result }> => {
-  const base = o.env ?? process.env;
   const variant = licensedFastsimVariant(command, ctx.root);
+  const allow = ctx.config.network?.allow ?? [];
+  // An older FastSim ignores the list: the app's backend would read as down, with nothing saying why.
+  if (allow.length && variant && !kitCapabilities(command, ctx.root).includes('allow-hosts'))
+    return {
+      failed: {
+        text: `network.allow in lynkeus.config.json names ${allow.join(', ')}, and this FastSim reaches only this machine: \`lynkeus fastsim install\` for a newer one, or point the app at a backend here`,
+        code: 2,
+      },
+    };
+  const given = o.env ?? process.env;
+  const base = allow.length && !given.FASTSIM_ALLOW_HOSTS ? { ...given, FASTSIM_ALLOW_HOSTS: allow.join(',') } : given;
   if (!variant || base.FASTSIM_GRANT) return { env: base };
   try {
     const cloud = fastsimCloud(undefined);
