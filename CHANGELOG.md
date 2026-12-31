@@ -6,9 +6,13 @@
 
 - `lynkeus setup guide` (`setup_guide` over MCP): everything a case needs, one step at a time: the app, its backend, test data, sign-in, targets, a first case, reports and CI. Each step says what the project already shows, what to ask the person, the options with their cost and what proves it; the answers stay under `setup` in `lynkeus.config.json`. `status` and `setup` name the next step.
 - `network.allow` in `lynkeus.config.json`: the hosts beyond this machine FastSim may reach, for a test backend that runs elsewhere. Everything else still fails as offline. It takes a FastSim that has the list; an older one is refused with how to update it.
+- `app.swipe` takes `optional: true`: skipped when its `target` is not on screen within 3 s.
+- `app.dump` takes `all: true`, which lists what is hidden too, and says which requests a FastSim host never sent.
 
 ### Fixed
 
+- `app.gallery` with neither a file nor `cancel: true` is refused before the run, saying what it takes. It used to fail at that step, inside the app.
+- `status` and the help of `evidence` say how many filmed hosts the machine takes at once, before a run is started with more.
 - Over MCP, `case_run` takes `video-touches`, and `evidence` takes it both there and from the command line: an agent could film a case but not ask for its touches.
 - `why` no longer puts a missing element down to a refusal (4xx) nobody mocked as if the screen depended on it: it says so only if the screen needs that answer. A request still waiting for a host a FastSim host does not reach is said to need a mock or `network.allow`, not a longer timeout.
 - `why` with no target, after runs that overlapped on one server, says the failure may be another run's and names the others; a run started beside another no longer makes it forget that one's failures.

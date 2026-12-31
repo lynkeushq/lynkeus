@@ -3,6 +3,7 @@
  * hosted in Node (lynkeus stands in for the OS) or runs on a simulator (simctl
  * and adb do it); each command's summary says which it supports.
  */
+import { GALLERY_NEEDS } from '../cases/format.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -78,14 +79,14 @@ const agent =
   (name: string, params: (ctx: Ctx) => unknown = () => undefined) =>
   async (ctx: Ctx) => ({ json: await (await ctx.device()).command(name, params(ctx)) });
 
-/**
- * The URI the image picker hands the app. A host that draws (FastSim: native, with its own clock) loads it, so a file on
- * this machine named by its path goes as a `file://` URI; headless hands the app the path as given.
- */
 /** The answers of the next prompts, `success,cancel` as typed in a shell or the JSON list a case's `next: [success]` is sent as. */
 export const outcomesOf = (next: string): string[] =>
   (next.trim().startsWith('[') ? (JSON.parse(next) as unknown[]).map(String) : next.split(',')).map((outcome) => outcome.trim());
 
+/**
+ * The URI the image picker hands the app. A host that draws (FastSim: native, with its own clock) loads it, so a file on
+ * this machine named by its path goes as a `file://` URI; headless hands the app the path as given.
+ */
 export const pickedUri = (given: string | undefined, hello: { native?: boolean; commands?: string[] } | null | undefined, root: string): string | undefined => {
   if (!given || /^[a-z][a-z0-9+.-]*:/i.test(given) || !hello?.native || !hello.commands?.includes('clock')) return given;
   const file = [path.resolve(given), path.resolve(root, given)].find((f) => fs.existsSync(f));
@@ -284,6 +285,7 @@ export const osCommands = [
     aliases: ['gallery'],
     needs: 'app',
     run: async (ctx) => {
+      if (!ctx.flags.cancel && !ctx.args[0]) return { text: GALLERY_NEEDS, code: 2 };
       const device = await ctx.device();
       if (ctx.flags.cancel) return { json: await device.command('gallery', { cancel: true }) };
       return {

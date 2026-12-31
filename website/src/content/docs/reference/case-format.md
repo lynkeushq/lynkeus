@@ -293,11 +293,12 @@ Drags a finger, across the window or on an element.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `direction` | `up`, `down`, `left`, `right` | | Which way to drag. A plain string value is the direction. |
+| `direction` | `up`, `down`, `left`, `right` | | The way the finger goes: `up` shows what is further down the page. A plain string value is the direction. |
 | `target` | target | | Swipe on this element: drives its own gesture (a slider, a sheet). The whole drag is kept inside the window. `testId` is accepted in its place. |
 | `distance` | number (points) | 60% of the window in that direction | How far to drag, with a `target`. |
 | `from`, `to` | `"x,y"` or target | | Both ends of the drag, instead of a direction: a point, or a target, which stands for its center. |
 | `durationMs` | number (ms) | `250` | How long the drag takes. |
+| `optional` | boolean | `false` | Skip the swipe when its `target` is not on screen within 3 s, for a card or banner that shows only sometimes. It needs a `target`. |
 
 `app.swipe` does not take `timeoutMs`. With a target, it waits by itself until the target is on screen and takes touches (up to 5 s), holds still (up to 3 s) and has nothing over it (up to 1 s), so a slider in a sheet that is still opening is dragged where it lands. If the target slid across the direction of the swipe while the finger moved and the app did nothing with it (no render, no request, no new screen), the swipe is made once more, with a warning.
 
@@ -421,9 +422,10 @@ Prints the screen as it is at that step, and the case goes on. Use it while you 
 - app.dump
 - app.dump: { points: true }   # each element's center as @x,y, for a drag with from and to
 - app.dump: { verbose: true }  # a listing over 120 elements whole, in the answer too
+- app.dump: { all: true }      # what is hidden too: a screen behind, a closed drawer
 ```
 
-The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. Without `brief` the listing is kept in that same folder too, and the answer names the file, so one cut short by a terminal or an MCP client is still there to read whole. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
+The case's answer prints each dump under the case, whether it passed or failed (with `--on` and `brief`, each dump is one line under the case that names its steps and the file that holds its listing, under the run's `--out` folder or `.lynkeus/dumps/`): the whole listing as `--verbose` gives a failure's screen (the route, the layers over it, each element with its testID, text and state), then the requests the app made since the dump before it, or since the case began. On Lynkeus FastSim, a request to a host it does not reach is listed as `never sent`. Without `brief` the listing is kept in that same folder too, and the answer names the file, so one cut short by a terminal or an MCP client is still there to read whole. It waits for the app to be quiet for a moment first and never scrolls, so it cannot close a sheet or leave the screen as the search of a check can. It takes no other key. Remove it once the case is written: it checks nothing.
 
 A check for a text no screen has (`app.see: "__dump__"`) gave the same listing before, at the cost of a failed run and a scroll search each time.
 
@@ -749,7 +751,7 @@ Reads the backend through the `inspect` fixture (or the one named in `cases.insp
 | `near: x` | Is a number within 0.01 of `x`. |
 | `gte: x` | Is a number greater than or equal to `x`. |
 | `lte: x` | Is a number less than or equal to `x`. |
-| `includes: x` | Contains `x` as text. For a list: some item contains it. `contains: x`, the word `app.see` uses, means the same. |
+| `includes: x` | Contains `x` as text. For a list: some item contains it; when `x` is an object, some item has those fields with those values (`includes: { id: 3, state: paid }`). `contains: x`, the word `app.see` uses, means the same. |
 | `matches: "regex"` | Matches the regular expression. `(?i)` at its start ignores case: `"(?i)paid"`. A list or an object is matched as its JSON (`["usd","eur"]`, `{"state":"approved"}`). |
 | `present: true` | Exists. |
 | `absent: true` | Does not exist. |

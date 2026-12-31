@@ -60,28 +60,28 @@
     "now": "d16bb231e0ad20fe"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; --video-touches keeps where each step touched; ios is the Simulator only, as an iPhone is not supported",
-    "now": "08af52cb7284722a"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; --video-touches keeps where each step touched; ios is the Simulator only, as an iPhone is not supported; --left names the files to finish when several stopped runs left cases",
+    "now": "25593f814e3d2e07"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; ios is the Simulator only, as an iPhone is not supported; the touches of a film can be asked for over MCP and in evidence",
-    "now": "c9eda49e0caa12eb"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; ios is the Simulator only, as an iPhone is not supported; the touches of a film can be asked for over MCP and in evidence; --left names the files to finish when several stopped runs left cases",
+    "now": "9527ba5d22ddbf00"
   },
   "surface/help/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence",
-    "now": "825661623d107da4"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence; jobs says how many filmed hosts a machine takes",
+    "now": "2838430ae627b74e"
   },
   "surface/mcp/tool/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence",
-    "now": "419ecb46f608c795"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence; jobs says how many filmed hosts a machine takes",
+    "now": "ec9d1deba0e6a440"
   },
   "surface/help/map show": {
     "why": "map show says a screen crawl stood on counts as read Map show takes several routes and lists testIDs compactly; it says what each control waits for and what opens the screen",
     "now": "24da95b2aa244dbe"
   },
   "surface/mcp/tool/map_show": {
-    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source; it says what each control waits for and what opens the screen",
-    "now": "b579649c581927df"
+    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source; it says what each control waits for and what opens the screen; testIDs of the files a screen imports are listed apart",
+    "now": "559fa09435650393"
   },
   "wire/screenshots-each-step": {
     "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own. A step with a frame says the screen it ended on (`route`).",
@@ -380,12 +380,12 @@
     "now": "7ca09dda80bcdce4"
   },
   "surface/help/swipe": {
-    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does",
-    "now": "378580971c64c494"
+    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does; the direction is said to be the way the finger goes",
+    "now": "eb6c1f5b50083196"
   },
   "surface/mcp/tool/swipe": {
-    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does",
-    "now": "bce0da57f40f5034"
+    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does; the direction is said to be the way the finger goes",
+    "now": "a7d283fff4cdf22b"
   },
   "surface/help/screen": {
     "why": "screen writes ~disabled, like its other states: !disabled read as not disabled",

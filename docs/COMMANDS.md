@@ -64,7 +64,7 @@ On a target the finger lands just inside the edge the drag moves away from (a sl
 
 | Argument | |
 |---|---|
-| `direction` | up | down | left | right (omit when giving --from/--to) (optional) |
+| `direction` | the way the finger goes, up | down | left | right: up shows what is further down (omit when giving --from/--to) (optional) |
 | `target` | #testId | "text" | 12 (index) | 100,200 (optional) |
 
 | Flag | |
@@ -811,7 +811,7 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--dry-run` | parse and list the steps without running them |
 | `--brief` | with --on: only the cases that did not pass, each target's count and notes cut to a line, a long one to its first clause, and a failure's first screen line (a suite on several targets) |
 | `--verbose` | a failed case with its whole screen, every request and its full error; without it the screen is cut to what a check can name, and the native values notice is one line |
-| `--left` | only the cases the last stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of |
+| `--left` | only the cases a stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of; when several stopped runs left some, name the files of the one to finish |
 | `--budget <s>` | stop the run after this many seconds, as case stop does: no case starts after it and the answer names the cases not run (over MCP 1500 unless given; 0: none) |
 | `--progress <json|none>` | how the run says where it is, besides <out>/progress.ndjson (`case status` reads it): json, one event per line on stdout (the summary then goes to stderr); none, no live status line in a terminal |
 
@@ -880,7 +880,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 | `--push` | upload to the reports service (by itself with report.push.evidence) |
 | `--no-push` | do not upload, whatever report.push says |
 | `--budget <s>` | as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none) |
-| `--jobs <n>` | as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one) |
+| `--jobs <n>` | as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one). Filmed, keep it to one per four cores: each host also encodes its film |
 | `--fresh-hosts` | as case run --fresh-hosts: a new headless host for each case |
 
 ### `lynkeus case coverage [--route <Route>] [--seen <dir>]`

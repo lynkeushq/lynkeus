@@ -394,7 +394,7 @@ export const driveCommands = [
     details:
       'On a target the finger lands just inside the edge the drag moves away from (a slider dragged right, at its left end) and travels 60% of the screen, or `--distance`: the same command works on both platforms, with no coordinates. `--from`/`--to` place both ends instead, each a point (x,y) or a target, whose centre is used.',
     positionals: [
-      { name: 'direction', help: 'up | down | left | right (omit when giving --from/--to)' },
+      { name: 'direction', help: 'the way the finger goes, up | down | left | right: up shows what is further down (omit when giving --from/--to)' },
       { name: 'target', help: TARGET_HELP },
     ],
     flags: {

@@ -404,6 +404,10 @@ const isTarget = (el: Element, { testId, text, contains }: NonNullable<Evidence[
 
 const refusedByHost = (r: RequestRecord) => r.status === 0 && !!r.error && /networkHosts|is off/.test(r.error);
 
+/** Whether a request of a host with no network never left it: aimed off this machine, at a host the project does not let it reach. */
+export const neverSent = (r: RequestRecord, allowHosts: string[] | undefined): boolean =>
+  !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url) && !allowedUrl(allowHosts, r.url);
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '10.0.2.2']);
 export const isLocal = (url: string): boolean => {
   try {
@@ -643,9 +647,7 @@ export const explain = (e: Evidence): Finding[] => {
     });
 
   // On a host with no network the app's error ("network error or aborted") says nothing: the request never left.
-  const offline = e.noNetwork
-    ? done.filter((r) => !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url) && !allowedUrl(e.allowHosts, r.url))
-    : [];
+  const offline = e.noNetwork ? done.filter((r) => neverSent(r, e.allowHosts)) : [];
   if (offline.length) {
     const first = offline.at(-1)!;
     // With the app's own backend on this machine answering, an off-machine host is a third-party SDK's, which the

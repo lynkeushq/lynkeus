@@ -741,6 +741,7 @@ test('the hosts of targets side by side are counted as each really starts them, 
   // On 10 cores jobs 4 starts 10 hosts and ran in 160 s; the old advice, jobs 3 (10 / 3 targets), took 181 s.
   assert.equal(jobsThatFit([95, 95, 2], 10), 4);
   assert.match(fastsimFacts(10)[0]!, /on these 10 cores, `jobs` up to 10 on one target, 5 on two at once/);
+  assert.match(fastsimFacts(10)[0]!, /; a filmed run \(evidence, --video\) up to 2$/);
   assert.equal(hostsLoadNote(hostsAtOnce(4, [95, 95, 2]), 3, 10, false, 4), undefined);
   assert.match(
     hostsLoadNote(hostsAtOnce(5, [95, 95, 2]), 3, 10, false, jobsThatFit([95, 95, 2], 10))!,

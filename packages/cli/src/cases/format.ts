@@ -514,6 +514,9 @@ const patternOf = (written: string): RegExp => {
   return inline ? new RegExp(written.slice(inline[0].length), [...new Set(inline[1])].join('')) : new RegExp(written);
 };
 
+export const GALLERY_NEEDS =
+  'gallery needs the file the next pick returns, or a cancel: app.gallery: { uri: "./fixtures/id.jpg" } or { cancel: true } (os gallery <file> or --cancel)';
+
 const CONFIG_ONLY = ['nativeMocks', 'nativeViews', 'nativeHttp', 'macros', 'interruptions'];
 
 /** A key of `cases` in lynkeus.config.json written in a case, where nothing reads it. */

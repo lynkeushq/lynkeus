@@ -486,7 +486,7 @@ export const devGates = (root: string): string[] => {
 
 /** What a run on FastSim is planned with, said before it: over MCP a run's own notes come back only with its result. */
 export const fastsimFacts = (cores: number, gates: string[] = []): string[] => [
-  `FastSim runs about one host per core at its best: on these ${cores} cores, \`jobs\` up to ${mostHosts(cores, false)} on one target, ${jobsThatFit([cores, cores], cores)} on two at once`,
+  `FastSim runs about one host per core at its best: on these ${cores} cores, \`jobs\` up to ${mostHosts(cores, false)} on one target, ${jobsThatFit([cores, cores], cores)} on two at once; a filmed run (evidence, --video) up to ${mostHosts(cores, true)}`,
   `FastSim runs the release bundle (\`__DEV__\` is false): what the app shows only in development needs the variable that also turns it on, in \`build.env\` of lynkeus.config.json${gates.length ? `. This app's source reads ${gates.slice(0, 4).join(', ')} beside \`__DEV__\`` : ''}`,
 ];
 
