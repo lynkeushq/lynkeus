@@ -449,6 +449,82 @@ test('the failure GIF goes only to a service that says it takes it', async () =>
   assert.ok(newer.asked.includes('PUT /v1/runs/r1/files/home/before-failure.gif'), newer.asked.join('; '));
 });
 
+test('a service that compares screens gets those of the passing cases without what was moving, and no other service does', async () => {
+  const dir = runDir();
+  const frame = (y: number) => ({ x: 0, y, w: 100.04, h: 20 });
+  const screen = {
+    route: 'Home',
+    window: { w: 400, h: 800 },
+    settled: true,
+    elements: [
+      { i: 0, kind: 'view', testId: 'covered-page', frame: frame(0), enabled: true, depth: 0, hidden: 'inert' },
+      { i: 1, kind: 'button', testId: 'send', text: 'Send', font: { size: 14 }, frame: frame(10), enabled: true, depth: 0 },
+      { i: 2, kind: 'text', text: 'Send', frame: frame(12), enabled: true, depth: 1, parent: 1 },
+      { i: 3, kind: 'input', testId: 'email', text: 'ana@example.com', value: 'ana@example.com', frame: frame(40), enabled: true, depth: 0 },
+    ],
+  };
+  const keep = (name: string, over: object = {}) => fs.writeFileSync(path.join(dir, 'home', `${name}.json`), JSON.stringify({ ...screen, ...over }));
+  keep('01-app-login');
+  keep('02-between', { settled: false });
+  keep('03-ticking', {
+    settled: false,
+    moving: [
+      { x: 0, y: 5, w: 120, h: 28 },
+      { x: 0, y: 0, w: 400, h: 800 },
+    ],
+  });
+  const steps = [
+    { step: 'app.login', screenshot: 'home/01-app-login.png' },
+    { step: 'app.press #send', screenshot: 'home/02-between.png' },
+    { step: 'app.see Paid', screenshot: 'home/03-ticking.png' },
+    { step: 'app.see Home', screenshot: 'home/04-no-list.png' },
+  ];
+  const lines = [
+    { id: 'home', result: 'failed', steps },
+    { id: 'home', result: 'passed', steps },
+    { id: 'broken', result: 'failed', steps },
+  ];
+  fs.writeFileSync(path.join(dir, 'cases.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
+  const service = serviceThat(() => undefined, { accepts: ['screens.json'] });
+  let sent = '';
+  const listening = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/screens.json')) sent = Buffer.from(init!.body as Uint8Array).toString();
+    return service.fake(input, init);
+  }) as typeof fetch;
+  await pushRun(dir, to(listening));
+  assert.deepEqual(JSON.parse(sent), {
+    schema: 1,
+    cases: {
+      home: [
+        {
+          n: 0,
+          step: 'app.login',
+          route: 'Home',
+          shot: 'home/01-app-login.png',
+          window: [400, 800],
+          elements: [
+            ['button', 'send', 'Send', 0, 10, 100, 20, 14, -1],
+            ['text', '', 'Send', 0, 12, 100, 20, 0, 0],
+            ['input', 'email', '', 0, 40, 100, 20, 0, -1],
+          ],
+        },
+        {
+          n: 2,
+          step: 'app.see Paid',
+          route: 'Home',
+          shot: 'home/03-ticking.png',
+          window: [400, 800],
+          elements: [['input', 'email', '', 0, 40, 100, 20, 0, -1]],
+        },
+      ],
+    },
+  });
+  const old = serviceThat(() => undefined);
+  fs.rmSync(path.join(dir, 'push.json'), { force: true });
+  await pushRun(dir, to(old.fake));
+  assert.ok(!old.asked.some((a) => a.endsWith('screens.json')), old.asked.join('; '));
+});
+
 test('a file the service refuses is left out and said, and the run is finished', async () => {
   const refusing = serviceThat((method, url) =>
     method === 'PUT' && (url.pathname.endsWith('/bundle') || url.pathname.endsWith('.png') || url.pathname.endsWith('.mp4'))
