@@ -47,7 +47,7 @@ const grantFetch = (status = 201) => {
   return { calls, fetchImpl };
 };
 
-test('a FastSim host command gets FASTSIM_GRANT from the in-process grant, fetched once and cached', async () => {
+test('a FastSim host command gets a grant bound to its own nonce, never cached', async () => {
   const home = isolate();
   process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
   const command = kit(home, 'darwin-arm64-ios');
@@ -55,13 +55,21 @@ test('a FastSim host command gets FASTSIM_GRANT from the in-process grant, fetch
   const { calls, fetchImpl } = grantFetch();
   const first = await hostGrantEnv(ctx, command, { fetchImpl, env: { PATH: '/bin' } });
   assert.ok('env' in first);
-  assert.deepEqual(first.env, { PATH: '/bin', FASTSIM_GRANT: 'v1.payload.sig' });
+  const nonce = first.env.FASTSIM_GRANT_NONCE!;
+  assert.match(nonce, /^[0-9a-f]{32}$/);
+  assert.deepEqual(first.env, { PATH: '/bin', FASTSIM_GRANT: 'v1.payload.sig', FASTSIM_GRANT_NONCE: nonce });
   assert.ok(first.expiresAt && Date.parse(first.expiresAt) > Date.now());
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.auth, 'Bearer lk_abc');
-  assert.deepEqual(JSON.parse(calls[0]!.body), { variant: 'darwin-arm64-ios' });
-  await hostGrantEnv(ctx, command, { fetchImpl, env: {} });
-  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(calls[0]!.body), { variant: 'darwin-arm64-ios', nonce });
+  // A second host start asks again, with another nonce: a grant is for one host.
+  const second = await hostGrantEnv(ctx, command, { fetchImpl, env: {} });
+  assert.ok('env' in second);
+  assert.equal(calls.length, 2);
+  assert.notEqual(second.env.FASTSIM_GRANT_NONCE, nonce);
+  assert.deepEqual(JSON.parse(calls[1]!.body), { variant: 'darwin-arm64-ios', nonce: second.env.FASTSIM_GRANT_NONCE });
+  const { grantCacheFile } = await import('../commands/fastsim.js');
+  assert.equal(fs.existsSync(grantCacheFile('https://lynkeus.io', 'darwin-arm64-ios')), false);
 });
 
 test('an existing FASTSIM_GRANT is kept and nothing is fetched', async () => {
@@ -129,32 +137,34 @@ test('a refused grant fails the run with exit code 1, the plans hint and without
   assert.doesNotMatch(String(result.failed.text), /lk_abc|v1\./);
 });
 
-test('a run longer than its grant starts its later hosts with a new one, asked for only near the end of the old', async () => {
+test('every host of a run starts with a grant of its own, each bound to a new nonce', async () => {
   const home = isolate();
   process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
-  let clock = Date.parse('2026-11-27T22:00:00Z');
+  const clock = Date.parse('2026-11-27T22:00:00Z');
   let issued = 0;
-  const fetchImpl = (async () => {
+  const nonces: unknown[] = [];
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
     issued++;
-    return new Response(JSON.stringify({ grant: `v1.grant${issued}.sig`, expiresAt: new Date(clock + 3_600_000).toISOString() }), {
+    nonces.push((JSON.parse(String(init.body)) as { nonce?: unknown }).nonce);
+    return new Response(JSON.stringify({ grant: `v1.grant${issued}.sig`, expiresAt: new Date(clock + 600_000).toISOString() }), {
       status: 201,
       headers: { 'content-type': 'application/json' },
     });
   }) as unknown as typeof fetch;
   const kept = await runGrants(ctxFor(home).ctx, kit(home, 'darwin-arm64-android'), { fetchImpl, env: {}, now: () => clock });
   assert.ok('env' in kept);
-  const at = async (minutes: number) => {
-    clock = Date.parse('2026-11-27T22:00:00Z') + minutes * 60_000;
+  const at = async () => {
     const got = await kept.env();
     assert.ok('env' in got);
-    return got.env.FASTSIM_GRANT;
+    return got.env;
   };
-  assert.equal(await at(0), 'v1.grant1.sig');
-  // Fifty minutes in, the first still has ten left: no request.
-  assert.equal(await at(50), 'v1.grant1.sig');
-  assert.equal(issued, 1);
-  // Seventy minutes in, the first has ended: a host gets the next one.
-  assert.equal(await at(70), 'v1.grant2.sig');
+  const first = await at();
+  assert.equal(first.FASTSIM_GRANT, 'v1.grant1.sig');
+  assert.equal(first.FASTSIM_GRANT_NONCE, nonces[0]);
+  const second = await at();
+  assert.equal(second.FASTSIM_GRANT, 'v1.grant2.sig');
+  assert.equal(second.FASTSIM_GRANT_NONCE, nonces[1]);
+  assert.notEqual(nonces[1], nonces[0]);
   assert.equal(issued, 2);
 });
 

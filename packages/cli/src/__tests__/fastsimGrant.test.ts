@@ -102,6 +102,24 @@ test('a cached grant is reused while it has more than 5 minutes left and refetch
   cloud.close();
 });
 
+test('fastsim grant --nonce asks for a grant bound to that nonce, keeps nothing and never reuses it', async () => {
+  isolate();
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
+  const cloud = await fakeCloud();
+  const nonce = '00112233445566778899aabbccddeeff';
+  const result = await run(cloud.url, { nonce });
+  assert.equal(result.code, undefined);
+  assert.equal(result.text, 'v1.payload1.sig1');
+  assert.deepEqual(JSON.parse(cloud.seen[0]!.body), { variant: 'linux-x64-ios', nonce });
+  assert.equal(fs.existsSync(grantCacheFile(cloud.url, 'linux-x64-ios')), false);
+  assert.equal((await run(cloud.url, { nonce })).text, 'v1.payload2.sig2');
+  assert.equal(cloud.seen.length, 2);
+  const bad = await run(cloud.url, { nonce: 'nope' });
+  assert.equal(bad.code, 1);
+  assert.match(bad.text, /32 lowercase hex/);
+  cloud.close();
+});
+
 test('fastsim grant with a saved sign-in sends its bearer', async () => {
   isolate();
   const cloud = await fakeCloud();
