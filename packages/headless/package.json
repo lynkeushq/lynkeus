@@ -50,7 +50,7 @@
     "@react-native/babel-preset": "0.89.1",
     "@react-native/jest-preset": "0.89.1",
     "@testing-library/react-native": "^14.1.1",
-    "@types/node": "^22.10.2",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/ws": "^8.18.1",
     "axios": "1.21.1",
