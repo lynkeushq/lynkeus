@@ -161,7 +161,8 @@ export type KeptFailure = {
   nativeRequests?: string[];
 };
 type Unrun = { case: string; target?: string; stopped: string };
-type KeptRun = { at: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
+/** `runs`: how many runs went on at once, whose cases are kept together. */
+type KeptRun = { at: number; runs: number; cases: number; lanes: Set<string>; failed: KeptFailure[]; unrun: Unrun[] };
 let lastRun: KeptRun | undefined;
 // Each case's last outcome on each lane, across runs: on a server several agents share, the last run may be another
 // agent's, and `why` with a case names whose failure to explain. A pass drops the case's failure on that lane.
@@ -173,7 +174,10 @@ const caseKey = (id: string, target: string | undefined) => `${id}\n${target ?? 
 
 /** A `case run` begins: what `why` keeps of the run before it is dropped. Call the function it returns when the run ends. */
 export const noteRunStart = (at = Date.now()): (() => void) => {
-  lastRun = { at, cases: 0, lanes: new Set(), failed: [], unrun: [] };
+  // Beside a run still going (another agent's, on a shared server), its failures so far are kept too: dropping them
+  // would let "the last run failed nothing" be said while one of them failed.
+  if (runsGoing > 0 && lastRun) lastRun.runs += 1;
+  else lastRun = { at, runs: 1, cases: 0, lanes: new Set(), failed: [], unrun: [] };
   runsGoing += 1;
   let ended = false;
   return () => {
@@ -246,6 +250,17 @@ export const keptFailure = (on?: string): KeptFailure | { passed: { cases: numbe
   const last = failed.reduce<KeptFailure | undefined>((a, f) => (!a || f.at >= a.at ? f : a), undefined);
   if (last) return last;
   return { passed: { cases: lastRun.cases, lanes: [...lastRun.lanes], unrun: lastRun.unrun.filter((u) => !on || u.target === on) } };
+};
+
+/**
+ * Said beside `why` with no target when several runs went on at once: whose failure it gave is the caller's to check.
+ * `shown` is the case it explained.
+ */
+export const overlappingRuns = (shown?: string, on?: string): string | undefined => {
+  if (!lastRun || lastRun.runs < 2) return undefined;
+  const others = [...new Set(lastRun.failed.filter((f) => f.case !== shown && (!on || f.target === on)).map((f) => f.case))];
+  const failed = others.length ? `; also failed: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}` : '';
+  return `  (${lastRun.runs} runs overlapped on this server, so this may be another run's${failed}. For yours, name it: why --case <id>, \`case\` over MCP)`;
 };
 
 const SLUG_LANES: Record<string, string> = { 'fastsim-ios': 'FastSim iOS', 'fastsim-android': 'FastSim Android', headless: 'headless' };

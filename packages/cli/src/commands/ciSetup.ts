@@ -16,6 +16,7 @@ import type { LynkeusConfig } from '../config.js';
 import { define } from '../registry.js';
 import { pushes } from '../reportsConfig.js';
 import { detectApiEnv } from './appEnv.js';
+import { ciBackend } from './backend.js';
 import { caseFiles } from './cases.js';
 import { COMMENT_FILE, COMMENT_MARKER } from './ciComment.js';
 import { ciInstall, managerOf } from './init.js';
@@ -379,10 +380,10 @@ export const setupCi = (
       : [
           `rough time: install 2-4 min${fastsim ? `, ${fastsim} FastSim bundle(s) 1-2 min each` : ''}, ${timeLine(time, jobs)}${time.elsewhere ? `; ${time.elsewhere} more are not run in CI (their targets: name no CI target)` : ''}`,
         ]),
-    config.ci?.backend
-      ? `backend: \`${config.ci.backend.up}\` (ci.backend)`
+    ciBackend(config)
+      ? `backend: \`${ciBackend(config)!.up}\` (${config.ci?.backend ? 'ci.backend' : 'backend'})`
       : api
-        ? `backend: the app reads ${api} and no ci.backend is declared: declare one ({ up, down, ready }) unless the cases mock every request`
+        ? `backend: the app reads ${api} and no backend is declared: declare one (\`backend\`: { up, down, ready }) unless the cases mock every request`
         : 'backend: none needed as far as the source says',
     pushes(config, 'ci')
       ? `reports: pushed, so the comment links each failed case${headlessOnly ? '' : ' and shows its screen'}`

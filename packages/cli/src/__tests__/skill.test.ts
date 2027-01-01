@@ -17,6 +17,7 @@ import { mapCommands } from '../commands/map.js';
 import { osCommands } from '../commands/os.js';
 import { reportCommands } from '../commands/report.js';
 import { runsCommands } from '../commands/runs.js';
+import { stepsCommands } from '../commands/steps.js';
 import { setupCommands } from '../commands/setup.js';
 import { setupGuideCommands } from '../commands/setupGuide.js';
 import { headlessCommands } from '../commands/headless.js';
@@ -212,6 +213,7 @@ test('the capabilities section names real tools and commands, and leaves no core
     osCommands,
     mapCommands,
     runsCommands,
+    stepsCommands,
     caseCommands,
     evidenceCommands,
     coverageCommands,

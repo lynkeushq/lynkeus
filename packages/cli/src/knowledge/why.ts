@@ -404,6 +404,10 @@ const isTarget = (el: Element, { testId, text, contains }: NonNullable<Evidence[
 
 const refusedByHost = (r: RequestRecord) => r.status === 0 && !!r.error && /networkHosts|is off/.test(r.error);
 
+/** Whether a request of a host with no network never left it: aimed off this machine, at a host the project does not let it reach. */
+export const neverSent = (r: RequestRecord, allowHosts: string[] | undefined): boolean =>
+  !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url) && !allowedUrl(allowHosts, r.url);
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '10.0.2.2']);
 export const isLocal = (url: string): boolean => {
   try {
@@ -643,9 +647,7 @@ export const explain = (e: Evidence): Finding[] => {
     });
 
   // On a host with no network the app's error ("network error or aborted") says nothing: the request never left.
-  const offline = e.noNetwork
-    ? done.filter((r) => !r.mocked && !r.status && !!r.error && !refusedByHost(r) && !isLocal(r.url) && !allowedUrl(e.allowHosts, r.url))
-    : [];
+  const offline = e.noNetwork ? done.filter((r) => neverSent(r, e.allowHosts)) : [];
   if (offline.length) {
     const first = offline.at(-1)!;
     // With the app's own backend on this machine answering, an off-machine host is a third-party SDK's, which the
@@ -842,12 +844,12 @@ export const explain = (e: Evidence): Finding[] => {
       } else if (failed.length)
         out.push({
           rule: 'request-failed',
-          message: `${target} is not on screen and ${failed
-            .slice(-3)
-            .map(describeSaying)
-            .join(
-              ', ',
-            )} failed: the screen is likely showing its empty or error state instead.${failed.some((r) => r.mocked) ? ' A mocked answer is the case’s own (app.mock): check the case wants it here.' : ''}`,
+          message: `${target} is not on screen and ${failed.slice(-3).map(describeSaying).join(', ')} failed: ${
+            // A server error or a dead connection leaves a screen without its data; a refusal may be one it handles or never needed.
+            failed.every((r) => !r.mocked && (r.status ?? 0) >= 400 && (r.status ?? 0) < 500)
+              ? `if this screen needs ${failed.length > 1 ? 'one of those answers' : 'that answer'}, it is showing its empty or error state; if not, the cause is elsewhere.`
+              : 'the screen is likely showing its empty or error state instead.'
+          }${failed.some((r) => r.mocked) ? ' A mocked answer is the case’s own (app.mock): check the case wants it here.' : ''}`,
         });
       else if (elsewhere.length)
         out.push({
@@ -870,17 +872,28 @@ export const explain = (e: Evidence): Finding[] => {
     }
   }
 
-  if (e.inFlight > 0) {
-    // Named, so a request that never comes back (a backend thread stuck, a dropped connection) is told from a slow screen.
-    const named = (e.pending ?? []).slice(-3).map((r) => {
-      // A host on a clock of its own (fastsim's virtual time) stamps requests on that clock: no age then.
-      const age = e.now === undefined ? undefined : e.now - r.startedAt;
-      const open = age !== undefined && age >= 0 && age < 86_400_000 ? ` (open ${(age / 1000).toFixed(1)} s)` : '';
-      return `${r.method} ${pathOf(r.url)}${open}`;
+  // A request this host cannot send to its address gets no answer however long the wait.
+  const stranded = e.noNetwork ? (e.pending ?? []).filter((r) => !r.mocked && !isLocal(r.url) && !allowedUrl(e.allowHosts, r.url)) : [];
+  if (stranded.length)
+    out.push({
+      rule: 'host-offline-pending',
+      message: `${[...new Set(stranded.map((r) => `${r.method} ${pathOf(r.url)}`))].slice(-3).join(', ')} still waits for a host off this machine, which this host does not reach: a longer timeout does not bring the answer. Mock it (app.mock: { route: "${stranded.at(-1)!.method} ${pathOf(stranded.at(-1)!.url)}", body: … }) or, when it is the app's own test backend, name its host in network.allow in lynkeus.config.json`,
     });
+  const waiting = e.inFlight - stranded.length;
+  if (waiting > 0) {
+    // Named, so a request that never comes back (a backend thread stuck, a dropped connection) is told from a slow screen.
+    const named = (e.pending ?? [])
+      .filter((r) => !stranded.includes(r))
+      .slice(-3)
+      .map((r) => {
+        // A host on a clock of its own (fastsim's virtual time) stamps requests on that clock: no age then.
+        const age = e.now === undefined ? undefined : e.now - r.startedAt;
+        const open = age !== undefined && age >= 0 && age < 86_400_000 ? ` (open ${(age / 1000).toFixed(1)} s)` : '';
+        return `${r.method} ${pathOf(r.url)}${open}`;
+      });
     out.push({
       rule: 'in-flight',
-      message: `${e.inFlight} request(s) still in flight when the command gave up${named.length ? ` (${named.join(', ')})` : ''}: the screen had not finished loading. A longer timeout, or wait for the request it needs.`,
+      message: `${waiting} request(s) still in flight when the command gave up${named.length ? ` (${named.join(', ')})` : ''}: the screen had not finished loading. A longer timeout, or wait for the request it needs.`,
     });
   }
 
@@ -947,7 +960,7 @@ export const explain = (e: Evidence): Finding[] => {
     // An error logged after a refusal is that refusal's, not a 2xx body's.
     !refusedLast &&
     // Others of the sought item's kind on screen: the body was read, whatever the app logged.
-    !out.some((f) => ['request-failed', 'backend-error', 'host-offline', 'same-kind', 'near-match', 'app-error'].includes(f.rule))
+    !out.some((f) => ['request-failed', 'backend-error', 'host-offline', 'host-offline-pending', 'same-kind', 'near-match', 'app-error'].includes(f.rule))
   ) {
     const mocked = answered.some((r) => r.mocked);
     out.push({

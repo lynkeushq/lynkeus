@@ -176,13 +176,28 @@ Si ejecutaste con `--traces`, cada paso muestra además las peticiones que envi�
 
 Arriba, el reporte enlaza el commit al repositorio, dice en qué commit estaba la ejecución anterior del proyecto (con un enlace para compararlos) y avisa si la ejecución tenía archivos con cambios sin commitear.
 
+### Qué cambió en un caso
+
+La pestaña **Avisos** responde si hay algo que mirar. Para eso el reporte toma las últimas diez pasadas del caso, en el mismo proyecto y destino, y muestra solo las novedades:
+
+- un fallo en un caso que antes pasaba;
+- un evento de analítica que dejó de salir, o uno que antes no estaba;
+- un error que no aparecía;
+- más del doble del tiempo habitual. Si toda la ejecución fue lenta, la culpa es de la máquina y no se avisa; para distinguirlo hacen falta tres casos en la ejecución y tres pasadas anteriores;
+- una pantalla distinta: falta un botón, un texto fijo dice otra cosa, un control cambió de tamaño o de lugar. Ves las dos pantallas, con el cambio recuadrado.
+
+La primera vez que algo cambia queda en **Sin confirmar**. Si la ejecución siguiente lo repite, pasa a ser un aviso. Lo que a veces está y a veces no, no cuenta como novedad, y tampoco lo que la pantalla cambia sola, como un carrusel o banners que se alternan. Si falta algo en una pantalla que la ejecución vio una sola vez, quizá todavía estaba cargando: el reporte espera a la ejecución siguiente para decirlo. Cada aviso se puede contestar: **Es lo esperado** lo toma como la nueva referencia y **Ya lo sabemos** pide un motivo o un ticket. La respuesta vale para todo el equipo, solo para esa cosa en ese caso, y deja de valer si vuelve a cambiar. Los cambios de pantalla son la excepción: aunque veinte casos pasen por la misma pantalla, el aviso es uno solo y se contesta una vez para todos.
+
+Las pantallas se comparan por sus elementos y no por sus píxeles: que cambie un saldo, un nombre o una fecha no es un cambio de pantalla. A cambio, no se detecta un color, un ícono ni una sombra distintos. Hacen falta tres ejecuciones con `--screenshots` (`evidence` ya las hace así), porque dos pasadas tienen que coincidir antes de que una tercera pueda diferir. En ellas la CLI sube también `screens.json`, con los textos a la vista, los `testID` y las posiciones de cada caso que pasó. No incluye lo escrito en los campos ni lo que se estaba moviendo.
+
 ### Cómo moverte en un reporte
 
-- La lista de casos nombra cada caso por su `title`, con el id debajo. Se pliega a una columna de puntos de estado con su botón o con `[`.
-- Las pestañas All, Steps, Events, Network y Backend, cada una con su cantidad, acotan lo que muestra cada paso; un filtro (de los que vienen, tuyo o del equipo) y **Edit rules** eligen el resto.
-- La búsqueda filtra pasos, eventos, propiedades y servicios mientras escribes; `/` la enfoca. Una pastilla por servicio muestra u oculta sus eventos, y un interruptor muestra las llamadas de SDK (`setAttribute`, `identify`, `updateUser`…), ocultas por defecto.
-- **Events map** muestra qué servicio recibió qué en cada paso, una fila por paso y una columna por servicio: un paso que tendría que haberle avisado algo a un servicio y no lo hizo queda como un hueco. Una celda abre ese paso con solo ese servicio.
-- La línea de tiempo bajo la película tiene un punto por servicio sobre cada paso que le mandó algo.
+- La lista de casos empieza por los que fallaron y sigue con los que pasaron pero traen algo nuevo. Se pliega a una columna de íconos con su botón o con `[`.
+- A la izquierda está la recorrida del caso, pantalla por pantalla, y pestañas con sus eventos, sus avisos y lo que el caso dice de sí mismo. A la derecha, el detalle del paso elegido: red, eventos y logs.
+- La búsqueda filtra pasos, eventos, propiedades y servicios mientras escribes; `/` la enfoca. Los eventos del paso tienen su propio buscador.
+- Los eventos de un paso van en el orden en que salieron. Una pastilla por servicio los muestra u oculta, y las llamadas de SDK (`setAttribute`, `identify`, `updateUser`…) quedan plegadas en el lugar donde ocurrieron.
+- El mapa de eventos muestra qué servicio recibió qué en cada paso, una fila por paso y una columna por servicio: un paso que tendría que haberle avisado algo a un servicio y no lo hizo queda como un hueco.
+- **Copiar para mi agente** deja en el portapapeles qué pasó en el caso, qué hay de nuevo y cómo leer el resto por el servidor MCP del servicio, para pegarlo en el agente de IA que uses. Por ese servidor el agente recibe los mismos avisos, y si un fallo ya es conocido.
 
 ## Planes y retención
 

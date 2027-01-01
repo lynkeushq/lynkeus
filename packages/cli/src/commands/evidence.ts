@@ -325,7 +325,7 @@ export const evidenceCommands = [
       budget: { type: 'number', help: 'as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none)', value: 's' },
       jobs: {
         type: 'number',
-        help: 'as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one)',
+        help: 'as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one). Filmed, keep it to one per four cores: each host also encodes its film',
         value: 'n',
       },
       'fresh-hosts': { type: 'boolean', help: 'as case run --fresh-hosts: a new headless host for each case' },

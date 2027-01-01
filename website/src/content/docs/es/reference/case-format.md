@@ -286,11 +286,12 @@ Arrastra el dedo.
 
 | Parámetro | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `direction` | `up`, `down`, `left`, `right` | ninguno | Hacia dónde se mueve el dedo. |
+| `direction` | `up`, `down`, `left`, `right` | ninguno | Hacia dónde se mueve el dedo. Con `up` aparece lo que está más abajo. |
 | `target` | objetivo | toda la ventana | El elemento sobre el que se arrastra: un deslizador, una hoja inferior. También como `testId`. |
 | `distance` | número (puntos) | el 60 % de la ventana en esa dirección | Cuánto se mueve el dedo, si hay `target`. |
 | `from`, `to` | `"x,y"` u objetivo | ninguno | Los dos extremos del arrastre, en lugar de una dirección. Si das un objetivo, vale su centro. |
 | `durationMs` | número (ms) | `250` | Cuánto dura el arrastre. |
+| `optional` | booleano | `false` | Pensado para un aviso que a veces está y a veces no: si el `target` no aparece en 3 s, el paso se salta y el caso sigue. Sin `target` se rechaza. |
 
 `app.swipe` no recibe `timeoutMs`: con esa clave el paso falla con `swipe has no timeoutMs`. La espera es automática cuando hay un objetivo: hasta 5 s para que aparezca y reciba toques, hasta 3 s para que se quede quieto y hasta 1 s para que nada lo tape. Así, un control deslizante dentro de una hoja que todavía se está abriendo se arrastra recién cuando llegó a su lugar.
 
@@ -405,9 +406,10 @@ Muestra la pantalla tal como está en ese paso y el caso sigue. Sirve mientras e
 - app.dump
 - app.dump: { points: true }   # agrega el centro de cada elemento como @x,y
 - app.dump: { verbose: true }  # si hay más de 120 elementos, la respuesta los muestra todos
+- app.dump: { all: true }      # suma lo que está oculto, como la pantalla de atrás
 ```
 
-La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado (con `--on` y `brief`, en cambio, cada caso deja una sola línea que nombra los pasos con `app.dump` y el archivo donde quedó el listado, dentro de la carpeta de `--out` o en `.lynkeus/dumps/`): el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Aunque no uses `brief`, el listado también queda en un archivo de esa carpeta y la respuesta dice cuál: si la terminal o el cliente MCP recorta una respuesta larga, ahí está completo. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
+La respuesta de la corrida muestra cada `app.dump` debajo del caso, haya pasado o fallado (con `--on` y `brief`, en cambio, cada caso deja una sola línea que nombra los pasos con `app.dump` y el archivo donde quedó el listado, dentro de la carpeta de `--out` o en `.lynkeus/dumps/`): el listado completo de la pantalla, igual que el de un fallo con `--verbose` (la ruta, las capas abiertas, cada elemento con su testID, su texto y su estado), y después las peticiones que hizo la app desde el `app.dump` anterior o desde que empezó el caso. Si en FastSim una de ellas iba a un servidor fuera de esta máquina, dice `never sent`: nunca salió. Aunque no uses `brief`, el listado también queda en un archivo de esa carpeta y la respuesta dice cuál: si la terminal o el cliente MCP recorta una respuesta larga, ahí está completo. Antes de mirar espera un instante a que la app se quede quieta, y nunca se desplaza: no puede cerrar una hoja ni cambiar de pantalla, cosa que sí puede pasar con la búsqueda de `app.see`. No acepta otras claves. No comprueba nada, así que sácalo cuando el caso esté listo.
 
 Antes, la única forma de ver esa pantalla era un `app.see` de un texto inexistente (`"__dump__"`): una corrida fallida y una búsqueda con desplazamiento cada vez.
 
@@ -706,7 +708,7 @@ Lee el backend y comprueba un valor. Llama al fixture de inspección (`inspect`,
 | `near` | El valor es un número a no más de 0,01 del esperado. |
 | `gte` | El valor es un número mayor o igual. |
 | `lte` | El valor es un número menor o igual. |
-| `includes` | El texto contiene al esperado. En una lista, algún elemento lo contiene. También se puede escribir `contains`, como en `app.see`. |
+| `includes` | El texto contiene al esperado. En una lista, algún elemento lo contiene; si lo que esperas es un objeto, alcanza con que un elemento tenga esos campos con esos valores (`includes: { id: 3 }`). También se puede escribir `contains`, como en `app.see`. |
 | `matches` | El valor, como texto, coincide con la expresión regular. Empiézala con `(?i)` para que no distinga mayúsculas: `"(?i)paid"`. Una lista o un objeto se lee como su JSON: `["usd","eur"]`, `{"state":"approved"}`. |
 | `present` | Con `true`, el campo existe y no es `null`. |
 | `absent` | Con `true`, el campo no existe o es `null`. |

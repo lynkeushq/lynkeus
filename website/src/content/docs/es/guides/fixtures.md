@@ -331,6 +331,8 @@ Para una suite que lanza `case run` una vez por caso existe `npx lynkeus case pr
 
 **`create_user: the fixtures command did not answer within 120000 ms`.** El servidor recibió la línea y no respondió. Lo habitual es que haya escrito la respuesta en varias líneas o que no haya vaciado la salida. Cada respuesta es una sola línea.
 
+A veces el paso falla antes de ese plazo. Si corres varios trabajos en paralelo y un pedido lleva al menos 30 segundos sin respuesta mientras otros cinco iguales, enviados después, ya se contestaron, Lynkeus lo da por colgado y corta solo ese caso. Y cuando un pedido agota su tiempo y desde entonces nadie recibió respuesta, el siguiente paso empieza por consultar `lynkeus.describe`: si tampoco contesta, verás `when asked lynkeus.describe first`. Eso apunta al servidor entero, no al caso.
+
 **`create_user: the fixtures command ended: …`.** El proceso terminó. Lo que sigue a los dos puntos son las últimas líneas de su salida de error.
 
 No es lo mismo una cosa que la otra. Si se agota el tiempo, el servidor sigue trabajando, lento o trabado; si el proceso terminó, el servidor ya no está. Un servidor que responde `"ok": false` sí respondió, así que no es ninguno de los dos casos. Si esa respuesta no trae motivo (no hay `error`, o termina en dos puntos, como el `no output from create_user: ` de un servidor cuyo comando murió antes de escribir, algo que pasa con la máquina cargada), Lynkeus vuelve a preguntar una vez y lo advierte, diciendo si la segunda vez hubo respuesta.

@@ -24,9 +24,17 @@ export type Way = {
 type Reach = { at: number; how: Way['how'] };
 
 // A run kept for a case that has changed since says nothing about its steps now.
-const reachIn = (all: Step[], seen: Seen | undefined, route: string): Reach | undefined => {
+const walkedBy = (all: Step[], seen: Seen | undefined): Seen['steps'] => {
   const walked = seen?.steps;
-  if (walked && walked.length === all.length && walked.every((w, i) => w.step === label(all[i]!))) {
+  return walked && walked.length === all.length && walked.every((w, i) => w.step === label(all[i]!)) ? walked : undefined;
+};
+
+/** The screen a case's last passing run was on at its step `at` (over setup and steps); undefined when no run of these steps is kept. */
+export const walkedRoute = (c: Case, at: number, seen: Seen | undefined): string | undefined => walkedBy([...c.setup, ...c.steps], seen)?.[at]?.route;
+
+const reachIn = (all: Step[], seen: Seen | undefined, route: string): Reach | undefined => {
+  const walked = walkedBy(all, seen);
+  if (walked) {
     const at = walked.findIndex((w) => w.route === route);
     if (at !== -1) return { at, how: 'ran' };
   }

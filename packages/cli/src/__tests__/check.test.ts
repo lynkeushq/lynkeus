@@ -198,7 +198,7 @@ test('map ci hints at --cases when the project has CI targets, and refuses --cas
   assert.equal(hinted.code ?? 0, 0);
   assert.match(
     hinted.text ?? '',
-    /\n--cases would also run the cases each pull request reaches on fastsim:ios \(`lynkeus ci --affected`\); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY in the repository's secrets and a backend \(ci\.backend\)$/,
+    /\n--cases would also run the cases each pull request reaches on fastsim:ios \(`lynkeus ci --affected`\); that job needs LYNKEUS_TOKEN, LYNKEUS_CLOUD_KEY in the repository's secrets and a backend \(`backend`\)$/,
   );
   assert.doesNotMatch(hinted.yml, /\n {2}cases:/);
   const quiet = await run({ cases: { targets: ['ios'] } });

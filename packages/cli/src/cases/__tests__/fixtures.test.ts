@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { Fixtures } from '../fixtures.js';
+import { Fixtures, FixturesHealth } from '../fixtures.js';
 
 test('a fixtures command that cannot start is not started again for every case', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-fixtures-'));
@@ -117,4 +117,65 @@ test('fixtures asked at once each get their own answer', async () => {
     ['a', 'b', 'c'],
   );
   fixtures.close();
+});
+
+const serverDir = (body: string): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-fixtures-'));
+  fs.writeFileSync(path.join(dir, 'server.mjs'), `import readline from 'node:readline';\nconst say = (a) => console.log(JSON.stringify(a));\n${body}`);
+  return dir;
+};
+const command = 'exec node server.mjs';
+
+test('a request that others like it overtook on other connections hangs, and fails long before its time is up', async () => {
+  // The user named "stuck" is never answered; every other request is, at once.
+  const dir = serverDir(
+    'for await (const line of readline.createInterface({ input: process.stdin })) { const { params } = JSON.parse(line); if (params.name !== "stuck@x1") say({ ok: true }); }',
+  );
+  const health = new FixturesHealth();
+  const open = () => new Fixtures({ command, timeoutMs: 20_000 }, dir, health, { hungAfterMs: 800 });
+  const [one, two] = [open(), open()];
+  await two.call('create_user', { name: 'warm@x0' });
+  const from = Date.now();
+  const stuck = assert.rejects(
+    one.call('create_user', { name: 'stuck@x1' }),
+    /^Error: create_user: the fixtures command did not answer within \d+ ms, while 5 requests like it sent later were answered on other connections/,
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 5; i++) await two.call('create_user', { name: `u${i}@x2` });
+  await stuck;
+  assert.ok(Date.now() - from < 10_000);
+  one.close();
+  two.close();
+});
+
+test('a slow request is waited for: one nothing overtook, or whose like take as long', () => {
+  const health = new FixturesHealth();
+  const now = Date.now();
+  assert.equal(health.overtaken('a', now - 60_000), undefined);
+  // Five sent later were answered, and one of them took 10 s: a minute is no hang.
+  for (let i = 0; i < 5; i++) health.answered('a', 'a', now - 10_000);
+  assert.equal(health.overtaken('a', now - 60_000), undefined);
+  assert.equal(health.overtaken('b', now - 200_000), undefined);
+  assert.equal(health.overtaken('a', now - 110_000)?.by, 5);
+});
+
+test('after a server stops answering, the next fixture asks whether it is there instead of waiting its whole time', async () => {
+  const dir = serverDir(
+    'import fs from "node:fs";\nfor await (const line of readline.createInterface({ input: process.stdin })) { const { command } = JSON.parse(line); if (!fs.existsSync("down")) say({ ok: true, commands: [], of: command }); }',
+  );
+  const health = new FixturesHealth();
+  const open = () => new Fixtures({ command, timeoutMs: 3000 }, dir, health, { probeMs: 1000 });
+  const [one, two] = [open(), open()];
+  await one.describe();
+  fs.writeFileSync(path.join(dir, 'down'), '');
+  await assert.rejects(one.call('deposit', {}), /deposit: the fixtures command did not answer within 3000 ms/);
+  await assert.rejects(
+    two.call('create_user', {}),
+    /^Error: create_user: the fixtures command did not answer within \d+ ms when asked lynkeus\.describe first: nothing has answered since deposit got no answer in \d+ ms, so create_user was not sent$/,
+  );
+  // Back again, it serves the next case as before.
+  fs.rmSync(path.join(dir, 'down'));
+  assert.equal((await two.call('create_user', {})).of, 'create_user');
+  one.close();
+  two.close();
 });

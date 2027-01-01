@@ -1231,8 +1231,12 @@ Opciones para seguir una ejecución larga:
 | Opción | Qué hace |
 |---|---|
 | `--budget <s>` | Detiene la ejecución pasados estos segundos, igual que `case stop`: no arranca ningún caso más y la respuesta nombra los que no llegaron a correr. Por MCP vale 1500 salvo que se pase otro valor; `0` es sin límite. |
-| `--left` | Retoma la última corrida que se detuvo, ya sea por `--budget`, por `case stop` o con Ctrl-C: ejecuta solo los casos a los que no llegó, en los destinos que le quedaron pendientes. |
+| `--left` | Retoma la última corrida que se detuvo, ya sea por `--budget`, por `case stop` o con Ctrl-C: ejecuta solo los casos a los que no llegó, en los destinos que le quedaron pendientes. Si hay más de una corrida detenida, o la detuvo otro proceso de Lynkeus que sigue abierto, no elige por ti: muestra qué dejó cada una y te pide que nombres los archivos o la carpeta que quieres terminar. |
 | `--progress <json\|none>` | Cómo dice la ejecución dónde va, además del archivo `progress.ndjson` que escribe siempre. `json` imprime los eventos por la salida estándar, uno por línea, y el resumen pasa a la salida de error. `none` quita la línea de estado de la terminal. Ver [Seguir una ejecución larga](#seguir-una-ejecución-larga). |
+| `--leave-open` | Deja abierta la app del caso en la pantalla donde termina, para que una persona la mire y la use. Vale para un solo caso y un solo job. No corre el `teardown` y los mocks del caso siguen activos. En una Mac, Lynkeus FastSim muestra la app en una ventana. La cierra `lynkeus case close`, o el siguiente `--leave-open`. |
+| `--shot <archivo\|carpeta>` | Guarda una imagen de la pantalla en la que termina cada caso, antes de su `teardown`. Con un solo caso acepta un archivo `.png`; con varios, una carpeta donde deja un `<id>.png` por caso. La respuesta dice dónde quedó cada imagen. |
+| `--pace <ms>` | Espera ese tiempo después de cada paso de la app, para poder seguir el caso con la vista. Por defecto no espera nada. |
+| `--no-backend` | No levanta el backend declarado en `backend` aunque no responda. |
 
 Opciones para ejecutar en paralelo:
 
@@ -1369,6 +1373,14 @@ Grabar video y sacar una captura por paso le agrega carga al host. Un paso que e
 | `--jobs <n>` | Cuántos casos a la vez, cada uno en su host. Con `--on` o `--host`. |
 | `--budget <s>` | El mismo tope de tiempo que en `case run`: pasados esos segundos la corrida se detiene y dice qué casos faltaron. Por MCP son 1500 si no indicas otro valor; con `0` no hay tope. |
 | `--fresh-hosts` | Un host headless nuevo para cada caso, como en `case run`. |
+
+### `lynkeus case close`
+
+```bash
+lynkeus case close
+```
+
+Cierra la app que dejó abierta `case run --leave-open`. Si no hay ninguna, lo dice y termina con código 0.
 
 ### `lynkeus case status`
 
@@ -1860,6 +1872,30 @@ Arranca Lynkeus FastSim con un bundle de tu app y le conecta la sesión, para re
 | `--platform <ios\|android>` | la que diga el nombre de la carpeta; si no, la instalada | De qué plataforma es el bundle que se usa o se crea. |
 | `--kit <carpeta>` | la instalación más reciente para la plataforma del bundle | La carpeta de Lynkeus FastSim que se usa. |
 | `--timeout <ms>` | `60000` | Cuánto esperar a que la app se conecte. |
+| `--window` | | Muestra la app en una ventana, para que una persona la mire y la use. Lynkeus FastSim solo tiene ventana en Mac. |
+| `--no-backend` | | No levanta el backend declarado en `backend` aunque no responda. |
+
+### `lynkeus steps`
+
+```bash
+lynkeus steps <pasos> [--fresh] [--pace <ms>]
+```
+
+Ejecuta pasos sobre la app conectada igual que lo haría un caso, pero sin caso. `pasos` es una lista en YAML. Cada elemento puede ser un comando de fixtures, un macro de `cases.macros` o un paso de la app. Se ejecutan en orden y la app queda como la dejan: no hay `teardown`, no se borra ningún mock, no se escribe nada y no se genera reporte.
+
+Sirve cuando alguien pide ver la app en un estado, por ejemplo con la sesión iniciada de un usuario con saldo. Por MCP, después de `fastsim_start` con `window`, los pasos corren sobre esa app de FastSim:
+
+```yaml
+- create_user: { as: u }
+- app.login: { as: u }
+```
+
+| Opción | Por defecto | Qué hace |
+|---|---|---|
+| `--fresh` | | Olvida los nombres que las llamadas anteriores dieron con `as`. Sin esta opción, un nombre dura toda la sesión. |
+| `--pace <ms>` | ninguno | Espera ese tiempo después de cada paso de la app. |
+
+Se detiene en el primer paso que falla, muestra la pantalla y termina con código 1. Si quieres algo que se pueda volver a ejecutar, escribe un caso.
 
 ### `lynkeus fastsim stop`
 

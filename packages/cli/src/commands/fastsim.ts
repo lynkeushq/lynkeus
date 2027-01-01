@@ -13,6 +13,7 @@ import { nativeValuesEnv } from '../cases/nativeValues.js';
 import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { appBuildEnv } from './appEnv.js';
+import { ensureBackend } from './backend.js';
 import {
   cloudUrl,
   credentialsPath,
@@ -761,11 +762,25 @@ export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'varian
 };
 
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
-// input from this process, so it stops when this process does.
+// input from this process, so it stops when this process does; one with a window does not end at that, and is
+// stopped as this process exits (`stopWithUs`).
 // `spawn` starts it again on the same bundle and port; `mark` is how far its log reached when its app last attached.
 let exploring:
   | { child: ChildProcess; bundle: string; port: number; command: string; release: () => Promise<void>; spawn: () => ChildProcess; mark: number }
   | undefined;
+
+let stopsWithUs = false;
+const stopWithUs = () => {
+  if (stopsWithUs) return;
+  stopsWithUs = true;
+  process.once('exit', () => {
+    const pid = exploring?.child.pid;
+    if (!pid) return;
+    try {
+      process.kill(-pid, 'SIGTERM');
+    } catch {}
+  });
+};
 
 /**
  * What the FastSim on `port` says it supports: the one `fastsim start` keeps there, else the newest installed for
@@ -958,6 +973,8 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       },
       kit: { type: 'string', help: "the Lynkeus FastSim folder (default: the newest installed for the bundle's platform)", value: 'dir' },
       timeout: { type: 'number', help: 'how long to wait for the app to attach', default: 60000, value: 'ms' },
+      window: { type: 'boolean', help: 'show the app in a window, for a person to look at and use (a Mac)' },
+      'no-backend': { type: 'boolean', help: 'do not start the backend `backend` declares when it does not answer' },
     },
     needs: 'nothing',
     session: true,
@@ -999,6 +1016,11 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       const granted = await hostGrantEnv(ctx, command);
       if ('failed' in granted) return granted.failed;
+      // The app asks its backend as it starts: one that is down is started first, as a case run does.
+      const backend = ctx.flags['no-backend'] ? {} : await ensureBackend(ctx.config, ctx.root, { log: ctx.err, signal: ctx.signal });
+      if ('failed' in backend) return { text: backend.failed, code: 1 };
+      const windowed = !!ctx.flags.window && process.platform === 'darwin';
+      const hostFlags = granted.env.FASTSIM_HOST_FLAGS ?? process.env.FASTSIM_HOST_FLAGS ?? '';
       await stopExploring();
       // The host hands the agent the project's token when the bundle carries none.
       const token = readToken(ctx.root);
@@ -1012,6 +1034,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       const env = {
         ...granted.env,
         ...launched.env,
+        ...(windowed && !/(^|\s)--window(\s|$)/.test(hostFlags) ? { FASTSIM_HOST_FLAGS: `${hostFlags} --window`.trim() } : {}),
         ...(token && !granted.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
         ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
@@ -1020,6 +1043,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       const log = path.join(bundle, 'hosts', `${port}.err`);
       const mark = logSize(log);
       const child = start();
+      stopWithUs();
       const scoped = ctx.forPort(port, {
         ended: () => {
           const now = exploring?.port === port ? exploring.child : child;
@@ -1071,6 +1095,12 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         ...nativeValueNotes(log, mark),
         fresh.note,
         launched.note,
+        backend.started,
+        ctx.flags.window
+          ? windowed
+            ? 'the app is in a window, open until fastsim stop or the end of this session'
+            : '⚠ --window: FastSim has a window only on a Mac'
+          : undefined,
         offered.includes('screenshot')
           ? undefined
           : "⚠ this bundle's app offers no screenshot, film or clock: bundle it again with a current fastsim-bundle and lynkeus-agent 0.7.6 or newer",

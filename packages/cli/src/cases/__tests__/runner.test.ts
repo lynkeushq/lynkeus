@@ -851,6 +851,27 @@ test('a backend that stops telling its events holds a case once, not at every st
   assert.equal(report.warnings?.filter((w) => /backend_events: .*did not answer within 300 ms/.test(w)).length, 1);
 });
 
+test('an assert whose backend hangs blames the fixtures command, not the app, and lets go of the connection', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lk-assert-hangs-'));
+  fs.writeFileSync(
+    path.join(dir, 'server.mjs'),
+    "import readline from 'node:readline';\nfor await (const line of readline.createInterface({ input: process.stdin })) if (JSON.parse(line).command !== 'inspect') console.log('{\"ok\":true}');\n",
+  );
+  const server = new Fixtures({ command: 'exec node server.mjs', timeoutMs: 60_000 }, dir);
+  t.after(() => server.close());
+  const c = parseCase('---\nid: hang\n---\nsteps:\n  - assert: { path: user.name, present: true }\n', 'hang.md');
+  const report = await runCase(c, { base: fakeApp().base, config: { ...config, stepCeilingMs: 400 }, fixtures: server });
+  assert.match(
+    report.steps[0]?.error ?? '',
+    /^assert .*: the fixtures command did not answer within 400 ms \(the step ceiling, cases\.stepCeilingMs\), asked inspect; the step was given up$/,
+  );
+  assert.doesNotMatch(report.steps[0]?.error ?? '', /app or its host/);
+  // The next case's first fixture does not wait behind the one that hangs.
+  const from = Date.now();
+  await server.call('create_user', {});
+  assert.ok(Date.now() - from < 10_000);
+});
+
 test('what the app puts in the way of a step is dealt with before it, unless the step is about it', async () => {
   const { base, calls } = fakeApp();
   const interruptions = [{ see: '#refresh', unless: 'refresh', do: [{ 'app.press': '#refresh' }] }];
@@ -3973,7 +3994,7 @@ test('app.dump prints the screen and the requests since the last dump, and the c
   assert.match(printed, /^ {4}📋 app\.dump at step 1\/4:\n {6}Profile\.Main/);
   assert.match(printed, /\n {6}requests:\n {8}200 GET http:\/\/x\/api\/points/);
   assert.deepEqual(shapeProblems(parseCase('---\nid: d2\n---\nsteps:\n  - app.dump: { screen: all }\n', 'd2.md'), config), [
-    "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y, and verbose: true, a long listing whole)",
+    "step 1 app.dump screen: all: app.dump has no screen (it takes points: true, each element's center as @x,y, all: true, what is hidden too, and verbose: true, a long listing whole)",
   ]);
   const long = { step: 1, of: 1, screen: ['Home', ...Array.from({ length: 200 }, (_, i) => `text "${i}"`)].join('\n') };
   assert.match(dumpLines({ dumps: [long] }).join('\n'), /… 80 more/);
@@ -5354,4 +5375,69 @@ test('a patch on an answer the server gave as an error says the app still sees t
   assert.equal(said.length, 1);
   assert.match(said[0]!, /reached GET \/v1\/orders\/7, but the server had answered 500/);
   assert.deepEqual(describePatchedErrors([asked(200, true), asked(500, false)]), []);
+});
+
+test('app.dump lists what is hidden too with all: true, and says a request a host with no network never sent', async () => {
+  const { base } = fakeApp();
+  const device = await base.device();
+  const { screen } = device;
+  Object.assign(device, {
+    screen: async () => {
+      const seen = await screen.call(device);
+      return { ...seen, elements: [...seen.elements, { ...seen.elements[0]!, i: 90, testId: 'behind', hidden: 'inactive' }] };
+    },
+    requests: async () => ({
+      inFlight: 0,
+      requests: [
+        { id: 1, method: 'GET', url: 'https://api.example.com/feed', status: 0, error: 'network error or aborted', startedAt: 0 },
+        { id: 2, method: 'GET', url: 'http://localhost:3000/me', status: 0, error: 'network error or aborted', startedAt: 0 },
+      ],
+    }),
+  });
+  Object.assign(device.server, { hello: { native: true, commands: ['clock'] } });
+  const c = parseCase('---\nid: d\n---\nsteps:\n  - app.dump\n  - app.dump: { all: true }\n', 'd.md');
+  assert.deepEqual(shapeProblems(c, config), []);
+  const { dumps } = await runCase(c, { base, config, fixtures });
+  assert.doesNotMatch(dumps![0]!.screen, /#behind/);
+  assert.match(dumps![1]!.screen, /#behind.* ~inactive/);
+  assert.deepEqual(dumps![0]!.requests, [
+    '0 GET https://api.example.com/feed (never sent: this host reaches only this machine; app.mock answers it, or network.allow names its host)',
+    '0 GET http://localhost:3000/me',
+  ]);
+});
+
+test('an optional swipe is skipped when its target is not there, made when it is, and needs a target', async () => {
+  const run = async (there: boolean) => {
+    const { base } = fakeApp();
+    const device = await base.device();
+    const swipes: unknown[] = [];
+    Object.assign(device, {
+      swipe: async (params: unknown) => {
+        swipes.push(params);
+        return {};
+      },
+    });
+    const call = device.server.call.bind(device.server);
+    device.server.call = (async (method: string, params: never) =>
+      method === 'find'
+        ? there
+          ? { i: 1, kind: 'view', testId: 'banner', enabled: true, frame: { x: 0, y: 0, w: 9, h: 9 } }
+          : null
+        : call(method as never, params)) as never;
+    const c = parseCase('---\nid: s\n---\nsteps:\n  - app.swipe: { target: "#banner", direction: left, optional: true }\n', 's.md');
+    assert.deepEqual(shapeProblems(c, config), []);
+    const report = await runCase(c, { base, config, fixtures });
+    return [report.result, report.steps[0]!.status, swipes.length];
+  };
+  assert.deepEqual(await run(false), ['passed', 'skipped', 0]);
+  assert.deepEqual(await run(true), ['passed', 'passed', 1]);
+  const bare = parseCase('---\nid: s\n---\nsteps:\n  - app.swipe: { direction: left, optional: true }\n', 's.md');
+  assert.match(shapeProblems(bare, config).join(), /app\.swipe optional needs a target/);
+});
+
+test('app.gallery with nothing to pick is refused before the run, with what it takes', () => {
+  const problems = (step: string) => shapeProblems(parseCase(`---\nid: g\n---\nsteps:\n  - ${step}\n`, 'g.md'), config).join();
+  for (const step of ['app.gallery', 'app.gallery: {}', 'app.gallery: { cancel: false }'])
+    assert.match(problems(step), /gallery needs the file the next pick returns, or a cancel: app\.gallery: \{ uri: /, step);
+  for (const step of ['app.gallery: ./id.jpg', 'app.gallery: { uri: ./id.jpg }', 'app.gallery: { cancel: true }']) assert.equal(problems(step), '', step);
 });

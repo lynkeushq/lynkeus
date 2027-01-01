@@ -64,7 +64,7 @@ On a target the finger lands just inside the edge the drag moves away from (a sl
 
 | Argument | |
 |---|---|
-| `direction` | up | down | left | right (omit when giving --from/--to) (optional) |
+| `direction` | the way the finger goes, up | down | left | right: up shows what is further down (omit when giving --from/--to) (optional) |
 | `target` | #testId | "text" | 12 (index) | 100,200 (optional) |
 
 | Flag | |
@@ -271,7 +271,7 @@ Does what connecting an app takes: `init` when the agent is not set up; for each
 
 What is left to set up, one step at a time: what the project shows, what to ask the person, the options and what proves each
 
-Eight steps: the app, the backend it talks to, test data, sign-in, where cases must pass, a first case, reports, CI (the last two are optional). Without a step, the list and the first one not done, in full. A step is done by what is there (an address that answers, a case that passed), never by being said. `--choose` keeps the person’s answer under `setup` in lynkeus.config.json, so a teammate goes on from there, and answers what to do for it. It reads the project’s files for what they already say (scripts, Docker files, the names in `.env` files and the hosts they point at, never a value) and changes nothing else.
+Eight steps: the app, the backend it talks to, test data, sign-in, where cases must pass, a first case, reports, CI (the last two are optional). Without a step, the list and the first one not done, in full. A step is done by what is there (an address that answers, a case that passed), never by being said: a local backend with its start command in `backend`, fixtures whose every command says what it makes. The first four are a one-time job for someone who can run the backend; the list says whether the project is prepared for whoever opens it next, and what is missing when it is not. `--choose` keeps the person’s answer under `setup` in lynkeus.config.json, so a teammate goes on from there, and answers what to do for it. It reads the project’s files for what they already say (scripts, Docker files, the names in `.env` files and the hosts they point at, never a value) and changes nothing else.
 
 | Argument | |
 |---|---|
@@ -754,11 +754,11 @@ The tree is the screen as nested lines of meaning: kinds, labels, testIDs, value
 | `--tolerance <ratio>` | pixels allowed to differ, as a fraction (default `0.001`) |
 | `--no-freeze` | do not pin the status bar before the screenshot |
 
-### `lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--seed <text>] [--locale <tag>] [--time-zone <zone>] [--epoch <iso>] [--once] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--keep-frames <dir>] [--base-frames <dir>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--video-touches] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--fresh-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--left] [--budget <s>] [--progress <json|none>]`
+### `lynkeus case run [files]… [--on <targets>] [--bundle <dir>] [--host] [--host-heap <percent>] [--seed <text>] [--locale <tag>] [--time-zone <zone>] [--epoch <iso>] [--once] [--leave-open] [--pace <ms>] [--shot <file|dir>] [--no-backend] [--continue] [--seen <dir>] [--report <file>] [--events <dir>] [--out <dir>] [--no-app-events] [--screenshots] [--settle <ms>] [--keep-frames <dir>] [--base-frames <dir>] [--frames-on-change] [--still <ms>] [--frames <avif|png>] [--video] [--traces] [--traces-port <port>] [--push] [--no-push] [--project <name>] [--video-fps <n>] [--video-scale <n>] [--video-touches] [--flakes <file>] [--prepared <dir>] [--jobs <n>] [--ports <list>] [--host-command <command>] [--keep-hosts] [--fresh-hosts] [--host-timeout <ms>] [--in-order] [--ahead <n>] [--idle <share>] [--dry-run] [--brief] [--verbose] [--left] [--budget <s>] [--progress <json|none>]`
 
 Run cases: setup through fixtures, steps against the app, the evidence when one fails
 
-A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached.
+A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached. With `backend` ({ up, ready }) in lynkeus.config.json, a backend that does not answer at `ready` is started with `up` first and left up (`--no-backend`: not). A case is also how a person gets the app in a state: `--leave-open` leaves the app of one case open where it ends, `--shot` keeps a picture of the screen it ends on, and `--pace` slows the steps to follow them by eye.
 
 | Argument | |
 |---|---|
@@ -775,6 +775,10 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--time-zone <zone>` | the IANA time zone a host the run starts launches with, as in Europe/Madrid (default: launch.timeZone, LYNKEUS_TIME_ZONE) |
 | `--epoch <iso>` | the instant the app’s clock starts at on a host the run starts, ISO 8601 or milliseconds (default: launch.epoch, LYNKEUS_EPOCH) |
 | `--once` | no second chance for a case that fails |
+| `--leave-open` | one case: leave its app open where the case ends or stops, for a person to look at and use. The host the run started is not stopped (a FastSim host shows a window on a Mac), the teardown is not run, mocks stay, and there is no second try. `case close` closes it, and so does the next --leave-open |
+| `--pace <ms>` | wait this long after each step of the app, to follow a case by eye (default: no wait) |
+| `--shot <file|dir>` | keep a picture of the screen each case ends on, taken before its teardown: a .png for one case, else a folder that gets <case id>.png each |
+| `--no-backend` | do not start the backend when `backend.ready` does not answer |
 | `--continue` | keep running a case's steps after one fails (a failed setup still stops it) |
 | `--seen <dir>` | where to write <case id>.json with the screens each passing case went through, step by step, for `case coverage` and `case new` (default .lynkeus/seen) |
 | `--report <file>` | append one JSON line per case |
@@ -811,9 +815,15 @@ A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case in
 | `--dry-run` | parse and list the steps without running them |
 | `--brief` | with --on: only the cases that did not pass, each target's count and notes cut to a line, a long one to its first clause, and a failure's first screen line (a suite on several targets) |
 | `--verbose` | a failed case with its whole screen, every request and its full error; without it the screen is cut to what a check can name, and the native values notice is one line |
-| `--left` | only the cases the last stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of |
+| `--left` | only the cases a stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of; when several stopped runs left some, name the files of the one to finish |
 | `--budget <s>` | stop the run after this many seconds, as case stop does: no case starts after it and the answer names the cases not run (over MCP 1500 unless given; 0: none) |
 | `--progress <json|none>` | how the run says where it is, besides <out>/progress.ndjson (`case status` reads it): json, one event per line on stdout (the summary then goes to stderr); none, no live status line in a terminal |
+
+### `lynkeus case close`
+
+Close the app a case run left open with --leave-open
+
+Stops the host `case run --leave-open` left running for this project (its window closes) and lets its driver port go. Says so when nothing is open: an app whose window the person closed is already gone.
 
 ### `lynkeus case status [dir]`
 
@@ -880,7 +890,7 @@ The evidence a person reviews, in one call: `case run` with `--out`, `--screensh
 | `--push` | upload to the reports service (by itself with report.push.evidence) |
 | `--no-push` | do not upload, whatever report.push says |
 | `--budget <s>` | as case run --budget: stop the run after this many seconds (over MCP 1500 unless given; 0: none) |
-| `--jobs <n>` | as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one) |
+| `--jobs <n>` | as case run --jobs: cases at once, each on a host of its own (with on or host; a Simulator or emulator runs one). Filmed, keep it to one per four cores: each host also encodes its film |
 | `--fresh-hosts` | as case run --fresh-hosts: a new headless host for each case |
 
 ### `lynkeus case coverage [--route <Route>] [--seen <dir>]`
@@ -944,7 +954,7 @@ Reads the attached app’s screen and writes a case that goes there the way `cas
 
 Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down
 
-Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed fails the job as an incomplete check, and one with no bundle yet gets one made first (in `.lynkeus/fastsim-<platform>`, in the job’s environment). --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
+Reads lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), the same `backend` a case run starts for a person (`ci.backend` replaces it for CI alone); and in `ci`, `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed fails the job as an incomplete check, and one with no bundle yet gets one made first (in `.lynkeus/fastsim-<platform>`, in the job’s environment). --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.
 
 | Flag | |
 |---|---|
@@ -1159,7 +1169,7 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--print` | print the token even at a terminal (it is printed anyway when stdout is a pipe) |
 
-### `lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <dir>] [--timeout <ms>]`
+### `lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <dir>] [--timeout <ms>] [--window] [--no-backend]`
 
 Start a Lynkeus FastSim host on a bundle for this session, to explore the app with screen, press and type
 
@@ -1174,6 +1184,8 @@ Over MCP, or in a `lynkeus session` (which attaches to an app first): starts the
 | `--platform <ios|android>` | ios or android: the bundle to take or make (default: the one its folder says, else the platform installed) |
 | `--kit <dir>` | the Lynkeus FastSim folder (default: the newest installed for the bundle's platform) |
 | `--timeout <ms>` | how long to wait for the app to attach (default `60000`) |
+| `--window` | show the app in a window, for a person to look at and use (a Mac) |
+| `--no-backend` | do not start the backend `backend` declares when it does not answer |
 
 ### `lynkeus fastsim stop`
 
@@ -1199,6 +1211,21 @@ Deletes that service's entry from ~/.config/lynkeus/credentials.json. The sign-i
 | Flag | |
 |---|---|
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
+
+### `lynkeus steps <steps> [--fresh] [--pace <ms>]`
+
+Run steps on the attached app as a case would, without a case: test data, a sign-in macro, presses
+
+Takes a YAML list of steps, each one a case could hold: a fixtures command (`create_user: { as: u }`), a macro of `cases.macros` (`app.login: { as: u }`) or an app step. They run in order on the attached app, which stays as they leave it: no teardown, and its mocks stay in force. What a step names with `as` is kept for later calls of the same session (`--fresh` forgets it). It stops at the first step that fails and says the screen. Nothing is written and no report is made: for something to keep, write a case.
+
+| Argument | |
+|---|---|
+| `steps` | the steps, a YAML list |
+
+| Flag | |
+|---|---|
+| `--fresh` | forget what earlier calls named |
+| `--pace <ms>` | wait this long after each step of the app, to follow them by eye (default: none) |
 
 ## headless
 

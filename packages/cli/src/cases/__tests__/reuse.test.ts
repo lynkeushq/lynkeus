@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Seen } from '../coverage.js';
+import { coverageOf, impactOf, type Seen, withTextCases } from '../coverage.js';
 import { draftCase } from '../draft.js';
 import { type Case, parseCase, type Step } from '../format.js';
-import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, stepLine, wayTo } from '../reuse.js';
+import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, stepLine, walkedRoute, wayTo } from '../reuse.js';
 import { label } from '../runner.js';
 
 const make = (id: string, setup: Step[], steps: Step[], file = `${id}.md`): Case => ({ file, id, meta: {}, setup, teardown: [], steps });
@@ -221,4 +221,23 @@ test('a macro that presses on after the route it waits for does not land there, 
   const fromWelcome = [{ press: 'reading-goal-button', to: 'ReadingGoal' }] as never;
   const way = macroWay(macros, 'ReadingGoal', (r) => (r === 'Welcome' ? fromWelcome : null), undefined);
   assert.equal(way?.macro, 'app.signedIn');
+});
+
+test('a changed text is put down to the screen the case’s last run was on at that step, not to the last one it names', () => {
+  const c = make(
+    'pay',
+    [],
+    [
+      { verb: 'app.wait', value: 'Home.Main' },
+      { verb: 'app.press', value: '#pay' },
+      { verb: 'app.see', value: { text: 'Pay now' } },
+    ],
+  );
+  const cov = coverageOf([c], ['Home.Main', 'Pay.Main'], { pay: ['Home.Main', 'Pay.Main'] });
+  const routes = (seen?: Seen) =>
+    withTextCases(impactOf([], cov), [c], [{ text: 'Pay now', file: 'i18n/en.json' }], {}, cov, (k, at) => walkedRoute(k, at, seen)).cases[0]?.routes;
+  assert.deepEqual(routes(walked(c, ['Home.Main', 'Pay.Main', 'Pay.Main'])), ['Pay.Main']);
+  // With no run kept, or one of steps since changed, the last screen named is all there is.
+  assert.deepEqual(routes(), ['Home.Main']);
+  assert.deepEqual(routes({ routes: [], steps: [{ step: 'app.press #old', route: 'Pay.Main' }] }), ['Home.Main']);
 });

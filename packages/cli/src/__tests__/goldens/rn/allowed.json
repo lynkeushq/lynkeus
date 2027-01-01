@@ -28,8 +28,8 @@
     "now": "bc3568e5f6376ab6"
   },
   "surface/usage": {
-    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker. Crawl gains --read-only; map show takes several routes. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.; --video-touches keeps where each step touched; the touches of a film can be asked for over MCP and in evidence; setup guide is listed",
-    "now": "3144573466dc8549"
+    "why": "crawl gains --toggles; press refuses a target still covered after its wait, naming the cover, and takes --covered; fastsim start takes an optional bundle folder and --platform case coverage says it counts the screens cases walk to and those they only jump to. why takes --case. fixtures describe takes --search. os notification opens a push notification in the app (app.notification). mock takes --patch, which changes the server's real JSON answer. why lists --run. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails. os gallery says it answers on Lynkeus FastSim too, which now has react-native-image-picker's picker. Crawl gains --read-only; map show takes several routes. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.; --video-touches keeps where each step touched; the touches of a film can be asked for over MCP and in evidence; setup guide is listed; case run takes --leave-open, --shot, --pace and --no-backend; fastsim start takes --window and --no-backend; steps and case close are listed",
+    "now": "6ee4c60b93954553"
   },
   "surface/fails/help for press": {
     "why": "press help says it waits for a still layout and for a scroll to stop coasting on a device, and names a control that moved under the finger; press refuses a target still covered after its wait, naming the cover, and takes --covered",
@@ -60,28 +60,28 @@
     "now": "d16bb231e0ad20fe"
   },
   "surface/help/case run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; --video-touches keeps where each step touched; ios is the Simulator only, as an iPhone is not supported",
-    "now": "08af52cb7284722a"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them, and brief cuts a long note to its first clause `--brief` failures also show the first line of the screen they stopped on.; --on ios,android runs the two device targets in turn; --bundle may name a folder to make the bundle in, and with none under .lynkeus the run makes one first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; --video-touches keeps where each step touched; ios is the Simulator only, as an iPhone is not supported; --left names the files to finish when several stopped runs left cases; --leave-open, --shot, --pace and --no-backend; it starts the backend `backend` declares when that does not answer",
+    "now": "2ef6f59637360c99"
   },
   "surface/mcp/tool/case_run": {
-    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; ios is the Simulator only, as an iPhone is not supported; the touches of a film can be asked for over MCP and in evidence",
-    "now": "c9eda49e0caa12eb"
+    "why": "case run says an attached device is warned about launch facts only when the run's flags asked for them The `brief` parameter says failures include their first screen line.; with no FastSim bundle for a platform the run makes one in .lynkeus/fastsim-<platform> first. case run takes --fresh-hosts (a headless host per case with --host and --on headless), and --host-command takes {lynkeus}, this same CLI, since npx lynkeus inside a project without it installed fails.; ios is the Simulator only, as an iPhone is not supported; the touches of a film can be asked for over MCP and in evidence; --left names the files to finish when several stopped runs left cases; leave_open, shot, pace and no_backend; it starts the backend `backend` declares when that does not answer",
+    "now": "54cc70d2c4492d91"
   },
   "surface/help/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence",
-    "now": "825661623d107da4"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step An unchanged frame is flagged only when its pixels match the step before's too. evidence takes --jobs (with --on or --host), forwarded to case run, and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence; jobs says how many filmed hosts a machine takes",
+    "now": "2838430ae627b74e"
   },
   "surface/mcp/tool/evidence": {
-    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence",
-    "now": "419ecb46f608c795"
+    "why": "evidence also lists an action whose frame was taken while the app's screen still read as before the step A frame looks wrong only when its screen and picture both stayed as before. evidence takes jobs (with on or host) and says that filming loads the host.; the touches of a film can be asked for over MCP and in evidence; jobs says how many filmed hosts a machine takes",
+    "now": "ec9d1deba0e6a440"
   },
   "surface/help/map show": {
     "why": "map show says a screen crawl stood on counts as read Map show takes several routes and lists testIDs compactly; it says what each control waits for and what opens the screen",
     "now": "24da95b2aa244dbe"
   },
   "surface/mcp/tool/map_show": {
-    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source; it says what each control waits for and what opens the screen",
-    "now": "b579649c581927df"
+    "why": "map show says a screen crawl stood on counts as read Map_show takes several routes, lists testIDs compactly and says to be asked before the source; it says what each control waits for and what opens the screen; testIDs of the files a screen imports are listed apart",
+    "now": "559fa09435650393"
   },
   "wire/screenshots-each-step": {
     "why": "an acting step's frame reads the screen before the step and after it, to wait for the action's effect (a tap reaches JavaScript late) before the picture, and reads it once more when only a text changed, to tell a text that changes by itself (a ticking balance) from one the action changed A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own. A step with a frame says the screen it ended on (`route`).",
@@ -184,20 +184,20 @@
     "now": "86d2d8daac373e1f"
   },
   "surface/help/ci": {
-    "why": "a declared FastSim target with no bundle yet gets one made first instead of failing the job",
-    "now": "4c8f63a8011df59e"
+    "why": "a declared FastSim target with no bundle yet gets one made first instead of failing the job; the backend commands are read from `backend`, and `ci.backend` replaces them for CI alone",
+    "now": "6fd92c55dd5f0251"
   },
   "surface/help/fastsim start": {
-    "why": "fastsim start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes --platform; a bundle made with another environment than lynkeus.config.json's build.env (and apiUrl) is bundled again, with that environment, before the host starts",
-    "now": "7ad47c91ffb65218"
+    "why": "fastsim start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes --platform; a bundle made with another environment than lynkeus.config.json's build.env (and apiUrl) is bundled again, with that environment, before the host starts; --window shows the app to a person, and the backend `backend` declares is started when it does not answer",
+    "now": "4fe6b1c943751310"
   },
   "surface/help/headless start": {
     "why": "the headless host sets build.env over the environment, as the device build and FastSim bundles get it",
     "now": "669fbb5e75ccd634"
   },
   "surface/mcp/tool/fastsim_start": {
-    "why": "fastsim_start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes platform; it says a bundle made without the config's build.env is bundled again with it",
-    "now": "be535e5caa001a2e"
+    "why": "fastsim_start makes a bundle folder that holds none yet, takes the last bundle under .lynkeus when given none, and takes platform; it says a bundle made without the config's build.env is bundled again with it; window shows the app to a person, and the backend `backend` declares is started when it does not answer",
+    "now": "982a22c8d3038639"
   },
   "surface/help/mock": {
     "why": "the mock route's help says a route is a path and query, never a full URL, which is refused up front: a full URL matched no request; --times says it is 1 or more, and to leave it out for no limit (0 matched nothing); --patch lets the request reach the server and merges a JSON object into its real answer, a new flag. mock and app.mock take remove: dotted paths deleted from the server's real answer, since a null in a patch sets null and nothing could take a field away. The route takes * (one path segment or part of one), ** (any number) and a leading ^ (a regular expression), as a request wait does. --socket, with --message and one of --drop, --hold, --release, --patch or --remove, acts on the messages a WebSocket brings the app: a server's push undid a mocked answer, and no flag reached it.",
@@ -252,16 +252,16 @@
     "now": "937cf4ad5fd083e0"
   },
   "surface/commands": {
-    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it; setup guide is listed",
-    "now": "baff68e984728ef4"
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it; setup guide is listed; steps and case close are listed",
+    "now": "8db73bfc17677055"
   },
   "surface/help/os notification": {
     "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
     "now": "9c67ea0068b67428"
   },
   "surface/mcp/full": {
-    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it; setup guide is listed",
-    "now": "36d527dcab465a8d"
+    "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it; setup guide is listed; steps and case close are listed",
+    "now": "b8e1341a810de4a5"
   },
   "surface/mcp/tool/os_notification": {
     "why": "os notification (app.notification): a push notification the person taps reaches the app's notification libraries, warm or launching it",
@@ -269,67 +269,67 @@
   },
   "detect/empty/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "c6522c2aaa50a06d"
+    "now": "c6b84f7ded231178"
   },
   "detect/expo app/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "b2e45171929a0905"
+    "now": "a2273d70326191b6"
   },
   "detect/node package, no react-native/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "52b084ddb7cfa8c8"
+    "now": "1be42b2a32a42bda"
   },
   "detect/pubspec.yaml app beside a broken package.json/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "8d45ff8ebe98d605"
+    "now": "857af7b13ee8d013"
   },
   "detect/pubspec.yaml app beside a package.json without react-native/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "8d45ff8ebe98d605"
+    "now": "857af7b13ee8d013"
   },
   "detect/pubspec.yaml app with a tsconfig/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "5e8dda133bdd3614"
+    "now": "f0376ff6b209f91f"
   },
   "detect/pubspec.yaml app, inline sdk/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "1cb5fec32143dbdb"
+    "now": "e380ca4728c190c1"
   },
   "detect/pubspec.yaml app/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "1cb5fec32143dbdb"
+    "now": "e380ca4728c190c1"
   },
   "detect/pubspec.yaml package without an sdk/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "1cb5fec32143dbdb"
+    "now": "e380ca4728c190c1"
   },
   "detect/pubspec.yaml with an sdk only under dev_dependencies/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "1cb5fec32143dbdb"
+    "now": "e380ca4728c190c1"
   },
   "detect/react-native beside a pubspec.yaml app, inline sdk/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "8d45ff8ebe98d605"
+    "now": "857af7b13ee8d013"
   },
   "detect/react-native beside a pubspec.yaml app/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "8d45ff8ebe98d605"
+    "now": "857af7b13ee8d013"
   },
   "detect/react-native dependency/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "52b084ddb7cfa8c8"
+    "now": "1be42b2a32a42bda"
   },
   "detect/react-native dev dependency/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "52b084ddb7cfa8c8"
+    "now": "1be42b2a32a42bda"
   },
   "detect/react-native peer dependency/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "52b084ddb7cfa8c8"
+    "now": "1be42b2a32a42bda"
   },
   "detect/react-native with tsconfig/init": {
     "why": "init installs the Lynkeus skill, which gains the cases/notifications section for app.notification The skill gains evidence/checks.md and evidence/earlier-runs.md. The skill gains the coverage section (how to cover a whole app). The skill gains troubleshooting/app-clock.md and troubleshooting/host-gaps.md. The case format's README says knownBug takes its reason and where it fails",
-    "now": "4f561681ae108d4b"
+    "now": "08dbbd30cf546ed1"
   },
   "wire/compare-run-frames": {
     "why": "A press reads the request log first, and the screen only when requests are in flight, to wait for a loading screen to land them before it taps (one more requests call per press, a millisecond in its target phase). A step's phases add up to its ms: what the runner's own reads take between them is `other`. A press reads the screen once right before it touches, to tell later whether the app dropped it: what changed is only what the screen changes on its own. A step with a frame says the screen it ended on (`route`).",
@@ -380,12 +380,12 @@
     "now": "7ca09dda80bcdce4"
   },
   "surface/help/swipe": {
-    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does",
-    "now": "378580971c64c494"
+    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does; the direction is said to be the way the finger goes",
+    "now": "eb6c1f5b50083196"
   },
   "surface/mcp/tool/swipe": {
-    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does",
-    "now": "bce0da57f40f5034"
+    "why": "swipe takes a target as an end of the drag, and its help says that a drag on a target starts at the target's edge, as it does; the direction is said to be the way the finger goes",
+    "now": "a7d283fff4cdf22b"
   },
   "surface/help/screen": {
     "why": "screen writes ~disabled, like its other states: !disabled read as not disabled",
@@ -396,75 +396,91 @@
     "now": "1137cd566ab119fd"
   },
   "detect/expo app/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "dd63757d7e2139a8"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "711182542869f4b5"
   },
   "detect/node package, no react-native/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "detect/pubspec.yaml app beside a broken package.json/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/pubspec.yaml app beside a package.json without react-native/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "detect/pubspec.yaml app with a tsconfig/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/pubspec.yaml app, inline sdk/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/pubspec.yaml app/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/pubspec.yaml package without an sdk/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/pubspec.yaml with an sdk only under dev_dependencies/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/react-native beside a pubspec.yaml app, inline sdk/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "detect/react-native beside a pubspec.yaml app/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "detect/react-native dependency/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "detect/react-native dev dependency/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "detect/react-native peer dependency/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "4b0515201abca487"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "651cce82fd79d3ff"
   },
   "detect/react-native with tsconfig/status": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "surface/fails/status offline": {
-    "why": "status names the next step of setup guide until a case can run on its own",
-    "now": "8d44eb94f1422330"
+    "why": "status names the next step of setup guide until a case can run on its own; the line says the first steps are a one-time job for whoever can run the backend",
+    "now": "1c35228c4fc4c859"
   },
   "surface/help/setup guide": {
-    "why": "new command: what is left to set up, one step at a time",
-    "now": "97fa7e513bcb705e"
+    "why": "new command: what is left to set up, one step at a time; it says a local backend needs its start command and fixtures their descriptions, and whether the project is prepared",
+    "now": "b881d2355038a760"
   },
   "surface/mcp/tool/setup_guide": {
     "why": "new command: what is left to set up, one step at a time",
     "now": "75c4dbdf6210be6d"
+  },
+  "surface/help/case close": {
+    "why": "new command: closes the app a case run left open with --leave-open",
+    "now": "adc689cb21295fbb"
+  },
+  "surface/help/steps": {
+    "why": "new command: steps run on the attached app without a case, for an app a person asked to see in a state",
+    "now": "a006b7da80aee32a"
+  },
+  "surface/mcp/tool/case_close": {
+    "why": "new tool: closes the app a case run left open with leave_open",
+    "now": "b22145e353e296bc"
+  },
+  "surface/mcp/tool/steps": {
+    "why": "new tool: steps run on the attached app without a case, for an app a person asked to see in a state",
+    "now": "97cefadd4037d35e"
   }
 }

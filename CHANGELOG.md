@@ -4,12 +4,29 @@
 
 ### Added
 
+- `steps` (`steps` over MCP): runs a YAML list of steps on the attached app the way a case would, without a case: fixtures commands, macros and app steps. The app stays as they leave it, and a name given with `as` lasts for the session. With `fastsim start --window` it is how an agent puts the app in a state a person asked to see, such as signed in as a user with a balance.
+- `fastsim start --window` shows the app in a window, on a Mac.
+- `backend` in `lynkeus.config.json` (`up`, `down`, `ready`, `timeoutMs`): how the project's backend starts on this machine. `case run` and `fastsim start` start it when `ready` does not answer and leave it up (`--no-backend` skips it). `lynkeus ci` reads the same keys; `ci.backend` still replaces them for CI alone.
+- `case run --leave-open` leaves the app of one case open where it ends, in a window on a Mac, and `case close` closes it. `--shot` keeps a picture of the screen each case ends on. `--pace` waits after each step of the app so a person can follow it; without it nothing waits.
+- `setup guide` says whether the project is prepared for whoever opens it next, and that the app, backend, data and sign-in steps are a one-time job for someone who can run the backend. A local backend counts as done only with its start command in `backend`, and test data only when every fixtures command says what it makes.
 - `lynkeus setup guide` (`setup_guide` over MCP): everything a case needs, one step at a time: the app, its backend, test data, sign-in, targets, a first case, reports and CI. Each step says what the project already shows, what to ask the person, the options with their cost and what proves it; the answers stay under `setup` in `lynkeus.config.json`. `status` and `setup` name the next step.
 - `network.allow` in `lynkeus.config.json`: the hosts beyond this machine FastSim may reach, for a test backend that runs elsewhere. Everything else still fails as offline. It takes a FastSim that has the list; an older one is refused with how to update it.
+- `app.swipe` takes `optional: true`: skipped when its `target` is not on screen within 3 s.
+- `app.dump` takes `all: true`, which lists what is hidden too, and says which requests a FastSim host never sent.
+- A run pushed with screenshots also sends `screens.json`: the visible texts, `testID`s and frames of each screen a passing case left, without what fields hold or what was moving. The hosted report says from it what changed on a screen since the case's earlier passes. A service that does not take it is not sent it.
 
 ### Fixed
 
+- `app.gallery` with neither a file nor `cancel: true` is refused before the run, saying what it takes. It used to fail at that step, inside the app.
+- `status` and the help of `evidence` say how many filmed hosts the machine takes at once, before a run is started with more.
 - Over MCP, `case_run` takes `video-touches`, and `evidence` takes it both there and from the command line: an agent could film a case but not ask for its touches.
+- `why` no longer puts a missing element down to a refusal (4xx) nobody mocked as if the screen depended on it: it says so only if the screen needs that answer. A request still waiting for a host a FastSim host does not reach is said to need a mock or `network.allow`, not a longer timeout.
+- `why` with no target, after runs that overlapped on one server, says the failure may be another run's and names the others; a run started beside another no longer makes it forget that one's failures.
+- `map show` keeps the testIDs of files a screen imports apart from its own, with the screen a run saw them on, and names the file of a control that leads on from there.
+- `case impact` puts a changed text down to the screen the case's last passing run was on at that step, not to the last screen its steps name.
+- `case run --left` (`left: true` over MCP) no longer takes the cases another agent's stopped run left: each stopped run is kept apart, the answer says which one it finishes, and with several (or one of another process still running) it lists them and runs nothing until the files are named.
+- `case run` says when a case was named twice (by file, or by file and id): it runs once, and used to say nothing.
+- One request the fixtures server never answers no longer holds a run. A step given up while it waited (an `assert` with a `timeoutMs`, a stopped run) left its request in flight, and the next cases on that connection waited behind it; it now lets go of the connection, and the failure names the fixtures command, not the app or its host. With several jobs, a request that others like it overtook fails in about 30 s rather than `cases.fixtures.timeoutMs`; and once the server answers nothing, the next steps ask it `lynkeus.describe` first and fail in seconds.
 - A step waits at most 20 s for the backend's own events (`cases.serverEvents`), and a case that got no answer once stops asking and warns. A fixtures server that went away held one step for all of `cases.fixtures.timeoutMs`, minutes for something only the report shows.
 
 ## 0.7.7

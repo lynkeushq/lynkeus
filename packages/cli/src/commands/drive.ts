@@ -23,6 +23,7 @@ import {
   failureBeforePass,
   keptCaseFailure,
   keptFailure,
+  overlappingRuns,
   laneLabel,
   onPhone,
   platformOf,
@@ -393,7 +394,7 @@ export const driveCommands = [
     details:
       'On a target the finger lands just inside the edge the drag moves away from (a slider dragged right, at its left end) and travels 60% of the screen, or `--distance`: the same command works on both platforms, with no coordinates. `--from`/`--to` place both ends instead, each a point (x,y) or a target, whose centre is used.',
     positionals: [
-      { name: 'direction', help: 'up | down | left | right (omit when giving --from/--to)' },
+      { name: 'direction', help: 'the way the finger goes, up | down | left | right: up shows what is further down (omit when giving --from/--to)' },
       { name: 'target', help: TARGET_HELP },
     ],
     flags: {
@@ -729,7 +730,11 @@ export const driveCommands = [
       const withLane = (text: string) => (on ? { text, lane: HOST_LANE_NAMES[on] ?? on } : text);
       // A FastSim or headless host a run started is gone: what the run read at its last failure is the answer.
       const kept = asked ? undefined : keptFailure(on);
-      if (kept && 'case' in kept) return { text: describeKept(kept, false, ctx.config.cases?.knownNoise), ...(kept.lane ? { lane: kept.lane } : {}) };
+      if (kept && 'case' in kept)
+        return {
+          text: [describeKept(kept, false, ctx.config.cases?.knownNoise), overlappingRuns(kept.case, on)].filter(Boolean).join('\n'),
+          ...(kept.lane ? { lane: kept.lane } : {}),
+        };
       if (kept) {
         const { cases, lanes, unrun } = kept.passed;
         const ran = `${cases} case(s)${lanes.length ? ` on ${lanes.join(', ')}` : ''}`;

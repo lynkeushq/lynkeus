@@ -9,7 +9,6 @@ import {
   impactOf,
   keepSeen,
   pruneSeen,
-  readSeen,
   readSeenRuns,
   routesNamed,
   UNRECORDED,
@@ -211,7 +210,7 @@ test('what case run kept for a case that no longer exists is removed, so its scr
   fs.writeFileSync(path.join(dir, 'sign-in.json'), JSON.stringify({ id: 'sign-in', routes: ['Login'] }));
   fs.writeFileSync(path.join(dir, 'old-checkout.json'), JSON.stringify({ id: 'old-checkout', routes: ['Checkout'] }));
   assert.deepEqual(pruneSeen(dir, new Set(['sign-in'])), ['old-checkout']);
-  assert.deepEqual(readSeen(dir), { 'sign-in': ['Login'] });
+  assert.deepEqual(Object.keys(readSeenRuns(dir)), ['sign-in']);
   assert.deepEqual(pruneSeen(path.join(dir, 'missing'), new Set()), []);
 });
 

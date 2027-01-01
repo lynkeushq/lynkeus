@@ -196,13 +196,26 @@ Aquí queda lo que la persona eligió en cada paso de [`lynkeus setup guide`](/e
 | `report.push.ci` | booleano | `false` | Sube lo que ejecuta `lynkeus ci`. Si está `ci.push`, gana ese. |
 | `report.afterPush` | `"keep"` o `"delete"` | `"keep"` | Qué pasa con la carpeta de una ejecución (`case run --out`) cuando se sube. Con `"delete"`, se borra en cuanto el servicio tiene todos sus archivos; si alguno no se subió, la carpeta se conserva y lo dice. Con `"keep"` queda en disco, y [`lynkeus report prune`](/es/reference/cli/#lynkeus-report-prune) libera las viejas. |
 
+## Backend (`backend`)
+
+Cómo se levanta en esta máquina el backend con el que habla la app. Lynkeus no conoce tu backend: solo ejecuta los comandos que declares aquí, desde la carpeta del proyecto.
+
+| Clave | Tipo | Por defecto | Qué hace |
+|---|---|---|---|
+| `backend.up` | texto | ninguno | El comando de shell que levanta el backend y vuelve. Si termina con un código distinto de 0, la ejecución se detiene. |
+| `backend.down` | texto | ninguno | El comando que lo baja. `lynkeus ci` lo ejecuta al terminar. `case run` nunca lo ejecuta: cuando levantó el backend, te dice con qué comando bajarlo. |
+| `backend.ready` | texto | ninguno | Una URL que responde con éxito cuando el backend ya puede servir. |
+| `backend.timeoutMs` | número (ms) | `300000` | Cuánto espera a esa URL. |
+
+Si están `up` y `ready`, `case run` y `fastsim start` consultan primero `ready`. Si no responde, ejecutan `up`, esperan a `ready` y dejan el backend levantado. Con `--no-backend` no hacen nada de esto. [`lynkeus setup guide`](/es/reference/cli/#lynkeus-setup-guide) da por listo un backend local solo cuando estas dos claves están, para que quien abra el proyecto después no tenga que saber cómo se levanta.
+
 ## CI (`ci`)
 
 Lo lee [`lynkeus ci`](/es/reference/cli/#lynkeus-ci), que levanta el backend y los hosts, ejecuta la suite y lo desmonta. Lynkeus no conoce tu backend: solo ejecuta los comandos que declares aquí, desde la carpeta de la app.
 
 | Clave | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
-| `ci.backend.up` | texto | ninguno | El comando de shell que levanta el backend. Si termina con un código distinto de 0, `lynkeus ci` se detiene. Sin `ci.backend`, no se levanta nada. |
+| `ci.backend.up` | texto | ninguno | El comando de shell que levanta el backend. Si termina con un código distinto de 0, `lynkeus ci` se detiene. Sin `ci.backend`, `lynkeus ci` usa [`backend`](#backend-backend); si tampoco está, no se levanta nada. |
 | `ci.backend.down` | texto | ninguno | El comando que lo baja al terminar, salvo con `--keep-up`. |
 | `ci.backend.ready` | texto | ninguno | Una URL que responde con éxito cuando el backend ya puede servir. `lynkeus ci` la consulta hasta que responde. |
 | `ci.backend.timeoutMs` | número (ms) | `300000` | Cuánto espera a esa URL. |

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { FIXTURES } from '../cases/templates.js';
-import { findings, guideLine, STEPS, setupGuideCommands, standing } from '../commands/setupGuide.js';
+import { findings, guideLine, STEPS, setupGuideCommands, standing, unprepared } from '../commands/setupGuide.js';
 import { type LynkeusConfig, loadConfig } from '../config.js';
 import { allowedHost } from '../knowledge/allowedHosts.js';
 import { INSTRUCTIONS } from '../mcp/server.js';
@@ -116,7 +116,11 @@ test('a backend is done when its address answers, not when it is chosen', async 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   assert.equal((await at(root, { setup: { backend: 'local' } })).backend.state, 'unproven');
-  const up = await at(root, { apiUrl }, { offline: false });
+  // One that answers is not prepared for the next person until the config says how to start it.
+  const byHand = await at(root, { apiUrl }, { offline: false });
+  assert.equal(byHand.backend.state, 'unproven');
+  assert.match(byHand.backend.note, /^local: 127\.0\.0\.1 answers, but the config does not say how to start it: put \{ up, ready \} in `backend`/);
+  const up = await at(root, { apiUrl, backend: { up: 'make backend', ready: apiUrl } }, { offline: false });
   assert.deepEqual(up.backend, { state: 'done', note: 'local: 127.0.0.1 answers' });
   await new Promise((resolve) => server.close(resolve));
   const down = await at(root, { apiUrl }, { offline: false });
@@ -146,6 +150,37 @@ test('data and sign-in are done once a case that uses them passed', async () => 
   passedCase(root, 'buy', 'steps:\n  - app.mock: { route: "GET /me", body: {} }\n');
   const mocked = await at(root, { setup: { data: 'mocked', backend: 'mocked' } });
   assert.deepEqual([mocked.data.state, mocked.backend.state], ['done', 'done']);
+});
+
+test('data is not done while a command does not say what it makes', async () => {
+  const { root } = shop();
+  const command = 'node fixtures.mjs';
+  const config: LynkeusConfig = { cases: { fixtures: { command } } };
+  const describe = (details: object[]) =>
+    write(root, { '.lynkeus/fixtures-described.json': { at: Date.now(), command, description: { commands: ['create_user', 'give_balance'], details } } });
+  describe([{ name: 'create_user', summary: 'a signed-up user' }, { name: 'give_balance' }]);
+  passedCase(root, 'buy', 'setup:\n  - create_user: { as: u }\nsteps:\n  - app.see: Home\n');
+  const bare = (await at(root, config)).data;
+  assert.equal(bare.state, 'unproven');
+  assert.match(bare.note, /1 of 2 commands do not say what they make \(give_balance\)/);
+  describe([
+    { name: 'create_user', summary: 'a signed-up user' },
+    { name: 'give_balance', summary: 'a balance for a user' },
+  ]);
+  assert.equal((await at(root, config)).data.state, 'done');
+});
+
+test('the guide says whether the project is prepared for whoever opens it, and whose job the rest is', async () => {
+  const { root } = shop();
+  const open = await guide(root);
+  assert.match(open.text, /Not prepared yet: app, backend, data, sign-in are left, a one-time job for someone who can run the project’s backend/);
+  assert.match(open.text, /do not walk them through it: tell them what is missing/);
+  assert.deepEqual((open.json as { prepared: boolean; engineering: string[] }).engineering, ['app', 'backend', 'data', 'sign-in']);
+  assert.equal((open.json as { prepared: boolean }).prepared, false);
+  const now = await at(root);
+  const done = { state: 'done' as const, note: '' };
+  assert.deepEqual(unprepared({ ...now, app: done, backend: done, data: done, 'sign-in': done }), []);
+  assert.deepEqual(unprepared({ ...now, app: done, backend: done, 'sign-in': done }), ['data']);
 });
 
 test('the example fixtures server is not this project’s data', async () => {

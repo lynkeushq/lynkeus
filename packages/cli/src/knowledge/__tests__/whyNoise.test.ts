@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { describeKept, failureBeforePass, keptCaseFailure, keptFailure, noteCaseEnd, noteEdited, noteRunStart } from '../../runtime.js';
+import { describeKept, failureBeforePass, keptCaseFailure, keptFailure, noteCaseEnd, noteEdited, noteRunStart, overlappingRuns } from '../../runtime.js';
 import { foldWhy, knownNoiseProblem, notePrinted, noisy, saidInSession } from '../whyNoise.js';
 
 const why = [
@@ -52,9 +52,9 @@ test('a reason counts as said only once an answer that reached the caller held i
   notePrinted('');
 });
 
-test('why with a case gives the step’s own cause and the screen, however often its reasons were said', () => {
+test('why with a case gives the step’s own cause and the screen, however often its reasons were said', (t) => {
   const reason = '  • GET /api/orders/latest answered 404 Not found';
-  noteRunStart();
+  t.after(noteRunStart());
   noteCaseEnd(
     { case: 'open-order', lane: 'FastSim iOS' },
     {
@@ -75,8 +75,8 @@ test('why with a case gives the step’s own cause and the screen, however often
   assert.match(text, /said earlier in this session/);
 });
 
-test('a case that passed on its second attempt keeps what the first failed at, until it passes again', () => {
-  noteRunStart();
+test('a case that passed on its second attempt keeps what the first failed at, until it passes again', (t) => {
+  t.after(noteRunStart());
   const c = { case: 'retried', target: 'fastsim:ios' };
   noteCaseEnd(c, { at: 1, failed: 'press #pay: nothing' });
   noteCaseEnd(c);
@@ -87,8 +87,8 @@ test('a case that passed on its second attempt keeps what the first failed at, u
   assert.equal(failureBeforePass('retried'), undefined);
 });
 
-test('why says first that the case was edited since it last passed, in its own session', () => {
-  noteRunStart();
+test('why says first that the case was edited since it last passed, in its own session', (t) => {
+  t.after(noteRunStart());
   const c = { case: 'edited', target: 'fastsim:ios' };
   noteCaseEnd(c, { at: Date.now() + 1000, failed: 'app.see Sent: not on screen', why: '  • "Sent" is not on screen' });
   noteEdited('edited', 'fastsim:ios', 'this case changed since it last passed here (…): step 2 was "a", now "b"');
@@ -97,4 +97,25 @@ test('why says first that the case was edited since it last passed, in its own s
     assert.ok(kept && kept !== 'passed' && !('passed' in kept));
     assert.match(describeKept(kept), /\n {2}• this case changed since it last passed here[^\n]*\n {2}• "Sent" is not on screen/);
   }
+});
+
+test('why with no target, after runs that overlapped, says so and names the other failures; one run alone says nothing', (t) => {
+  const alone = noteRunStart();
+  noteCaseEnd({ case: 'mine', target: 'headless' }, { at: 1, failed: 'press #pay: nothing' });
+  assert.equal(overlappingRuns('mine'), undefined);
+  // Another agent's run begins on the same server while the first goes on.
+  const other = noteRunStart();
+  t.after(other);
+  t.after(alone);
+  noteCaseEnd({ case: 'theirs', target: 'headless' }, { at: 2, failed: 'app.see Home: not on screen' });
+  const kept = keptFailure();
+  assert.ok(kept && 'case' in kept && kept.case === 'theirs');
+  assert.match(overlappingRuns('theirs') ?? '', /2 runs overlapped on this server, so this may be another run's; also failed: mine\. For yours, name it/);
+  // Once both have ended, the next run stands alone.
+  alone();
+  other();
+  const next = noteRunStart();
+  t.after(next);
+  assert.equal(overlappingRuns(), undefined);
+  assert.equal(keptFailure(), undefined);
 });

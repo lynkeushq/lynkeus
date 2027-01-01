@@ -341,6 +341,8 @@ A runner that starts `case run` once per case can use `case prepare` instead: st
 
 **`create_user: the fixtures command did not answer within 120000 ms`.** Your command received the line and wrote nothing back. Every line in needs exactly one line out, including on errors.
 
+Lynkeus does not always wait that long. With several jobs, a request that has waited 30 seconds or more while five others like it, sent later, were answered on other connections is taken as hung: its step fails, saying so, and the other cases go on. And after one request runs out of time with no answer on any connection since, Lynkeus asks `lynkeus.describe` before sending the next one. If that gets no answer either, the step fails with `when asked lynkeus.describe first`: the server as a whole has stopped answering, so look at it rather than at the case.
+
 **`create_user: the fixtures command ended: …`.** The command exited. The text after the colon is the end of its stderr.
 
 The two say different things: a timeout is a server still working (slow, or stuck), an end is a server gone. A server that answers `"ok": false` answered, so it is neither. When that answer gives no reason (no `error`, or one that ends at a colon, as a daemon's `no output from create_user: ` when its command died before it printed, which happens on a machine under load), Lynkeus asks once more and warns, saying whether the second answer came back.

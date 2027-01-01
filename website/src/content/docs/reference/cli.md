@@ -1265,8 +1265,12 @@ Without files, it runs every case in `cases.dir`. A directory stands for every c
 | `--brief` | | With `--on`: only the cases that did not pass (or passed on a retry), each target's count, and each target's notes cut to their first line, a long one to its first clause, and under each failure the first line of the screen it stopped on. For a suite on several targets, where thirty green lines say nothing. With or without it, a note that several targets give word for word (a library's warning) is said once, for all of them. |
 | `--verbose` | | Print a failed case whole: its full error, the whole screen at the failure and every request. Without it the screen is cut to what a check can name (rows of a list counted, testIDs and controls first), only requests that failed, never answered or were mocked are listed, and a notice the last run in the same process gave word for word is one line. `cases.jsonl`, `--report` and `--json` always keep everything. |
 | `--budget <s>` | | Stop the run after this many seconds, as `case stop` does: no case starts after it, and the answer names the cases it didn't reach. Over MCP it is 1500 unless the caller passes another value; `0` means no limit. |
-| `--left` | | Run only the cases that the last stopped run did not reach, each on the targets it was left out of. A run counts as stopped when its budget ran out, or after `case stop` or Ctrl-C. |
+| `--left` | | Run only the cases that the last stopped run did not reach, each on the targets it was left out of. A run counts as stopped when its budget ran out, or after `case stop` or Ctrl-C. When several stopped runs left cases, or the run belongs to another Lynkeus process still running, nothing runs until you name the files or folder to finish; the answer lists each run and what it left. |
 | `--progress <json\|none>` | | How the run says where it is, besides `progress.ndjson`. `json` prints one event per line on stdout, and the summary then goes to stderr. `none` leaves out the live status line. See [Progress](#progress). |
+| `--leave-open` | | Leave the app of the case open where the case ends, for a person to look at and use. One case, one job. No teardown runs and the case's mocks stay in force. On a Mac, Lynkeus FastSim shows the app in a window. `lynkeus case close` closes it, and so does the next `--leave-open`. |
+| `--shot <file\|dir>` | | Keep a picture of the screen each case ends on, taken before its teardown. A `.png` path for one case; a folder otherwise, with one `<id>.png` per case. The answer says where each picture is. |
+| `--pace <ms>` | none | Wait this long after each step of the app, so a person can follow the case. Without it nothing waits. |
+| `--no-backend` | | Do not start the backend that `backend` declares when it does not answer. |
 
 With `--on targets`, a case whose `targets:` leave out one of the run's targets is skipped there, not run. Skipped cases are not part of a target's count: its line reads `12/14 passed, 3 skipped (not among their targets, out of the count)`, and `run.json` keeps them apart under `totals.skipped` and `skipped`, each with the reason. The local `report.html` shows the number too.
 
@@ -1346,6 +1350,14 @@ Cases run one at a time unless `--jobs <n>` runs them side by side, as `case run
 | `--jobs <n>` | Cases at once, each on its own host. With `--on` or `--host`. |
 | `--budget <s>` | As `case run --budget`: stop after this many seconds and name the cases left out. Over MCP, 1500 unless given; `0` for no limit. |
 | `--fresh-hosts` | As `case run --fresh-hosts`: a headless host for every case. |
+
+### `lynkeus case close`
+
+```bash
+lynkeus case close
+```
+
+Closes the app that `case run --leave-open` left open. With nothing to close it says so and exits with 0.
 
 ### `lynkeus case status`
 
@@ -1829,6 +1841,30 @@ Starts a Lynkeus FastSim host on a bundle made with `fastsim-bundle` and attache
 | `--platform <ios\|android>` | the one the folder's name says, else the platform installed | The bundle to take or make. |
 | `--kit <dir>` | the newest one installed for the bundle's platform | The FastSim folder to use. |
 | `--timeout <ms>` | `60000` | How long to wait for the app to attach. |
+| `--window` | | Show the app in a window, for a person to look at and use. Lynkeus FastSim has a window on a Mac only. |
+| `--no-backend` | | Do not start the backend that `backend` declares when it does not answer. |
+
+### `lynkeus steps`
+
+```bash
+lynkeus steps <steps> [--fresh] [--pace <ms>]
+```
+
+Runs steps on the attached app the way a case would, without a case. `steps` is a YAML list, and each item is anything a case can hold: a fixtures command, a macro from `cases.macros`, or an app step. They run in order and the app stays where they leave it. No teardown runs, no mock is cleared, nothing is written and no report is made.
+
+This is for an app someone asked to see in a state, such as signed in as a user with a balance. Over MCP, after `fastsim_start` with `window`, the steps run on that FastSim app:
+
+```yaml
+- create_user: { as: u }
+- app.login: { as: u }
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--fresh` | | Forget the names earlier calls gave with `as`. Without it, a name lasts for the session. |
+| `--pace <ms>` | none | Wait this long after each step of the app. |
+
+It stops at the first step that fails, prints the screen and exits with 1. For something to keep and run again, write a case.
 
 ### `lynkeus fastsim stop`
 

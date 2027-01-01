@@ -2,7 +2,18 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { coverageOf, impactOf, readSeen, SEEN_DIR, unrecordedNote, withChangedCases, withIdCases, withTextCases, withUnrecorded } from '../cases/coverage.js';
+import {
+  coverageOf,
+  impactOf,
+  readSeenRuns,
+  SEEN_DIR,
+  unrecordedNote,
+  withChangedCases,
+  withIdCases,
+  withTextCases,
+  withUnrecorded,
+} from '../cases/coverage.js';
+import { walkedRoute } from '../cases/reuse.js';
 import { knownBugsNote, markOutOfDate, outcomeOf } from '../cases/knownBug.js';
 import type { RunCase } from 'lynkeus-protocol';
 import { BASE_FRAMES_DIR } from '../cases/baseFrames.js';
@@ -12,6 +23,7 @@ import { navigatorRoutes } from '../knowledge/nesting.js';
 import type { ScreenGraph } from '../knowledge/types.js';
 import { DEFAULT_PORT, portFromEnv } from '../config.js';
 import { define } from '../registry.js';
+import { ciBackend } from './backend.js';
 import { changedAppEntry, entryReason, headlessEntryOf } from './appEntry.js';
 import { caseFiles, fastsimHostCommand } from './cases.js';
 import { CI_TARGETS, DEVICE_TARGETS, declaredTargets, TARGETS, type TargetName, targetSlug } from '../cases/onTargets.js';
@@ -259,7 +271,7 @@ export const ciCommands = [
     group: 'runs',
     summary: 'Run the suite the way a CI job does: bring the backend and N hosts up, run the cases across them, report, tear down',
     details:
-      'Reads `ci` in lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed fails the job as an incomplete check, and one with no bundle yet gets one made first (in `.lynkeus/fastsim-<platform>`, in the job’s environment). --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.',
+      'Reads lynkeus.config.json: `backend.up` / `backend.down` (the project’s commands; Lynkeus knows no backend) and `backend.ready` (a URL to wait for), the same `backend` a case run starts for a person (`ci.backend` replaces it for CI alone); and in `ci`, `hosts.count` and `hosts.command` (default: a headless host; `{port}` is where it dials), `push` (or `report.push.ci`), and extra `run` flags. With `cases.targets` declared, each case runs on its declared targets CI can start (headless, fastsim:ios, fastsim:android; a case’s own `targets:` replaces the project’s), one target after another, each in `<out>/<target>` when there are several; `ios` and `android` need a device and are listed, not run; a declared FastSim target with no FastSim installed fails the job as an incomplete check, and one with no bundle yet gets one made first (in `.lynkeus/fastsim-<platform>`, in the job’s environment). --affected runs only the cases a branch’s changes reach (as `case impact` finds them). Writes the job summary to $GITHUB_STEP_SUMMARY when it is set, and a pull request comment to `<out>/comment.md`: the failed cases with their step, picture and report (`ci setup --write` posts and updates it). The exit code is the suite’s: an upload that fails is said there and changes nothing.',
     flags: {
       affected: { type: 'boolean', help: 'only the cases the changes against --base reach' },
       base: { type: 'string', help: 'git ref --affected diffs against', default: 'origin/main', value: 'ref' },
@@ -281,7 +293,7 @@ export const ciCommands = [
     session: false,
     mcp: false,
     run: async (ctx) => {
-      const ci = ctx.config.ci ?? {};
+      const ci = { ...ctx.config.ci, backend: ciBackend(ctx.config) };
       const config = ctx.config.cases ?? {};
       const home = config.base ?? ctx.root;
       const self = process.argv[1]!;
@@ -337,7 +349,8 @@ export const ciCommands = [
       if (changed !== undefined) {
         const cases = all.flatMap(readCases);
         const graph = ctx.graph();
-        const seen = readSeen(path.join(ctx.root, SEEN_DIR));
+        const runs = readSeenRuns(path.join(ctx.root, SEEN_DIR));
+        const seen = Object.fromEntries(Object.entries(runs).map(([id, s]) => [id, s.routes]));
         const coverage = coverageOf(cases, Object.keys(graph.screens).sort(), seen, {
           macros: config.macros,
           navigators: navigatorRoutes(graph),
@@ -345,7 +358,9 @@ export const ciCommands = [
         const runtime = await runtimeAt(ctx.root);
         const reach = await reachOfChanges(ctx.root, graph, changed, { base: String(ctx.flags.base), runtime, relative: runtime.sources.relative });
         const reached = withIdCases(
-          withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros, coverage),
+          withTextCases(impactOf(reach.code, coverage, entryReason(changedAppEntry(ctx.root, changed))), cases, reach.texts, config.macros, coverage, (c, at) =>
+            walkedRoute(c, at, runs[c.id]),
+          ),
           cases,
           reach.ids,
           config.macros,
@@ -435,7 +450,7 @@ export const ciCommands = [
       if (ctx.flags['dry-run']) {
         const plan = [
           picked,
-          ci.backend ? `backend: \`${ci.backend.up}\`${ci.backend.ready ? `, ready at ${ci.backend.ready}` : ''}` : 'backend: none declared (ci.backend)',
+          ci.backend ? `backend: \`${ci.backend.up}\`${ci.backend.ready ? `, ready at ${ci.backend.ready}` : ''}` : 'backend: none declared (backend)',
           ...lanes.flatMap((lane) => {
             const runArgs = argsOf(lane);
             return [

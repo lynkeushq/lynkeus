@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
-import { Fixtures } from '../cases/fixtures.js';
+import { Fixtures, FixturesHealth } from '../cases/fixtures.js';
+import { type LeftCase, noteRunEnd, pickLeft } from '../cases/left.js';
 import {
   askedByFlag,
   caseClock,
@@ -47,14 +48,15 @@ import {
 import { netMocksEnv } from '../cases/netPresets.js';
 import { nativeHttpClients, nativeHttpNote } from '../knowledge/nativeHttp.js';
 import { CONFIG, EXAMPLE_CASE, FIXTURES, formatFor } from '../cases/templates.js';
-import { claimPorts, freePorts, listenedPorts } from '../cases/portClaim.js';
-import { HostPids, hostsFileOf } from '../cases/hostPids.js';
-import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir, lynkeusDir } from '../config.js';
+import { claimPorts, freePorts, listenedPorts, lockDir } from '../cases/portClaim.js';
+import { closeLeftOpen, HostPids, hostsFileOf, keepLeftOpen, leftOpen } from '../cases/hostPids.js';
+import { configFile, DEFAULT_PORT, portFromEnv, readToken, runsDir } from '../config.js';
 import { type Device, nextHello } from '../device/driver.js';
 import { readJson, writeJson } from '../files.js';
 import { Ahead, InMemory, type Store } from '../cases/ahead.js';
 import { appStamp, caseVersion, Flakes, infrastructureNote, isEditedNote, runTargetOf, whereOf } from '../cases/flakes.js';
 import { appBuildEnv } from './appEnv.js';
+import { ensureBackend } from './backend.js';
 import { headlessEntryOf } from './appEntry.js';
 import { isAnotherFailure, knownBugOf, knownBugProblem, knownBugsNote, markOutOfDate, type Outcome, outcomeOf } from '../cases/knownBug.js';
 import { keepSeen, pruneSeen, SEEN_DIR } from '../cases/coverage.js';
@@ -485,7 +487,7 @@ export const devGates = (root: string): string[] => {
 
 /** What a run on FastSim is planned with, said before it: over MCP a run's own notes come back only with its result. */
 export const fastsimFacts = (cores: number, gates: string[] = []): string[] => [
-  `FastSim runs about one host per core at its best: on these ${cores} cores, \`jobs\` up to ${mostHosts(cores, false)} on one target, ${jobsThatFit([cores, cores], cores)} on two at once`,
+  `FastSim runs about one host per core at its best: on these ${cores} cores, \`jobs\` up to ${mostHosts(cores, false)} on one target, ${jobsThatFit([cores, cores], cores)} on two at once; a filmed run (evidence, --video) up to ${mostHosts(cores, true)}`,
   `FastSim runs the release bundle (\`__DEV__\` is false): what the app shows only in development needs the variable that also turns it on, in \`build.env\` of lynkeus.config.json${gates.length ? `. This app's source reads ${gates.slice(0, 4).join(', ')} beside \`__DEV__\`` : ''}`,
 ];
 
@@ -578,6 +580,20 @@ export const caseFiles = (args: string[], home: string, casesDir: string | undef
   return files.length > 0 ? files : `no cases under ${where || '.'}; \`lynkeus case init\` writes one`;
 };
 
+/** The files or ids named more than once: the case runs once, and a caller counting on two runs is told so. */
+export const namedTwice = (args: string[], home: string, casesDir: string | undefined): string | undefined => {
+  const seen = new Set<string>();
+  const again = new Set<string>();
+  for (const arg of args) {
+    const file = caseFiles([arg], home, casesDir);
+    // A folder beside a file in it is a way to name them all, not the same case asked for twice.
+    if (typeof file === 'string' || file.length !== 1) continue;
+    if (seen.has(file[0]!)) again.add(arg);
+    seen.add(file[0]!);
+  }
+  return again.size ? `⚠ named more than once, and run once: ${[...again].join(', ')}. To run a case several times, call the run again` : undefined;
+};
+
 type PrepareOptions = { base: Base; config: CasesConfig; store: Store; open: () => Fixtures; limit: number; idle: number; jobs: number };
 
 /**
@@ -628,18 +644,23 @@ export const spawnHost = (
   env: NodeJS.ProcessEnv,
   launch?: RunLaunch,
   logFile?: string,
+  /** A host that may outlive the run (`--leave-open`): its standard input is this FIFO, which never closes. */
+  stdin?: string,
 ): ChildProcess => {
   // The run's own headless hosts (`--host` with jobs) keep a log, as the single `--host` does; a project's command logs where it says.
   const out = logFile ? fs.openSync(logFile, 'w') : 'ignore';
+  const filled = fillLaunch(command.replaceAll('{port}', String(port)).replaceAll('{job}', String(job)).replaceAll('{lynkeus}', selfCli()), launch);
   const host = spawn(
     '/bin/sh',
-    ['-c', fillLaunch(command.replaceAll('{port}', String(port)).replaceAll('{job}', String(job)).replaceAll('{lynkeus}', selfCli()), launch)],
+    // Opened for reading and writing, the FIFO has a writer for as long as the host lives: no end of input ever comes,
+    // whoever started it is still there or not.
+    ['-c', stdin ? `rm -f "$LYNKEUS_OPEN_STDIN" && mkfifo "$LYNKEUS_OPEN_STDIN" && { ${filled}\n} 0<>"$LYNKEUS_OPEN_STDIN"` : filled],
     {
       cwd,
-      env: { ...env, ...launchEnv(launch) },
+      env: { ...env, ...launchEnv(launch), ...(stdin ? { LYNKEUS_OPEN_STDIN: stdin } : {}) },
       // stdin stays open for the host's life: a host that serves until its stdin closes stops with the case.
       // Without a log of its own, its errors are kept here, so an exit says more than its code.
-      stdio: ['pipe', out, typeof out === 'number' ? out : 'pipe'],
+      stdio: [stdin ? 'ignore' : 'pipe', out, typeof out === 'number' ? out : 'pipe'],
       detached: true,
     },
   );
@@ -902,25 +923,6 @@ const freshDeviceJs = async (base: Base, root: string, skip: string[]): Promise<
 };
 
 const STOP_POLL_MS = 500;
-const leftFile = (root: string) => path.join(lynkeusDir(root), 'last-run.left.json');
-type Left = { id: string; target?: TargetName }[];
-const NOTHING_LEFT = 'nothing left: no run here was stopped before it reached every case';
-/** What the last stopped run did not reach; null when there is none. */
-const readLeft = (root: string): Left | null => {
-  try {
-    const left = JSON.parse(fs.readFileSync(leftFile(root), 'utf8')) as Left;
-    return left.length ? left : null;
-  } catch {
-    return null;
-  }
-};
-const writeLeft = (root: string, left: Left): void => {
-  try {
-    fs.mkdirSync(path.dirname(leftFile(root)), { recursive: true });
-    fs.writeFileSync(leftFile(root), JSON.stringify(left));
-  } catch {}
-};
-
 // Timers do not fire while the machine sleeps: a tick this late means it did, however loaded it is.
 const SLEPT_MS = 30_000;
 /** Watches for the machine sleeping during a run; what it returns says so, or nothing, and ends the watch. */
@@ -1009,9 +1011,13 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   // Said in the answer, and counted: a case left out without a word reads as one that does not exist.
   const left: string[] = [];
   const skippedHere: { id: string; why: string }[] = [...(ctx.skippedHere ?? [])];
-  const pending = ctx.flags.left ? readLeft(ctx.root) : undefined;
-  if (pending === null) return { text: NOTHING_LEFT };
-  const read = files.flatMap(readCases).filter((c) => !pending || pending.some((l) => l.id === c.id));
+  const all = files.flatMap(readCases);
+  const picked = ctx.flags.left ? pickLeft(ctx.root, new Set(all.map((c) => c.id)), ctx.args.length > 0) : undefined;
+  if (picked && 'none' in picked) return { text: picked.none };
+  if (picked && 'refused' in picked) return { text: picked.refused, code: 2 };
+  const pending = picked?.left;
+  if (picked && !as.target) ctx.err(picked.note);
+  const read = all.filter((c) => !pending || pending.some((l) => l.id === c.id));
   const shared = duplicateIds(read.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const clockProblem = read.map((c) => caseClock(c.meta, path.relative(ctx.root, c.file))).find((x): x is string => typeof x === 'string');
@@ -1031,6 +1037,18 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
     return !skip;
   });
   const dry = !!ctx.flags['dry-run'];
+  // One app is left open, for a person: the one case's, on the one host the run starts for it.
+  const leaveOpen = !!ctx.flags['leave-open'] && !dry;
+  if (leaveOpen && (cases.length !== 1 || Number(ctx.flags.jobs ?? 1) > 1))
+    return { text: `--leave-open leaves one app open, as its case ends: give one case (this run has ${cases.length}) and one job`, code: 2 };
+  const shot = typeof ctx.flags.shot === 'string' && !dry ? path.resolve(ctx.root, ctx.flags.shot) : undefined;
+  if (shot && /\.png$/i.test(shot) && cases.length !== 1)
+    return {
+      text: `--shot ${ctx.flags.shot} names one picture, and this run has ${cases.length} cases: name a folder, and each case keeps <case id>.png in it`,
+      code: 2,
+    };
+  const shotOf = (id: string): string | undefined => (shot ? (/\.png$/i.test(shot) ? shot : path.join(shot, `${id}.png`)) : undefined);
+  const pace = Math.max(0, Number(ctx.flags.pace ?? 0)) || undefined;
   const verbose = !!ctx.flags.verbose;
   const launch = resolveLaunch(ctx.flags, ctx.config);
   if (typeof launch === 'string') return { text: launch, code: 2 };
@@ -1117,6 +1135,24 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   // A run file files each event under its step, so it needs them collected.
   const events = typeof ctx.flags.events === 'string' || (out !== undefined && !ctx.flags['no-app-events']);
   const jobsAsked = Math.max(1, Number(ctx.flags.jobs ?? 1));
+  // An app an earlier run left open still dials its port: a run on that port would be answered by it. Another
+  // --leave-open takes its place; a run given its port closes it; any other run gets other ports and leaves it be.
+  const stillOpen = dry ? undefined : leftOpen(ctx.root, lockDir());
+  const portsGiven = typeof ctx.flags.ports === 'string' ? ctx.flags.ports.split(',').map(Number) : [];
+  const onItsPort =
+    !!stillOpen &&
+    (portsGiven.includes(stillOpen.port) ||
+      (portsGiven.length === 0 &&
+        jobsAsked === 1 &&
+        typeof ctx.flags['host-command'] !== 'string' &&
+        !ctx.flags.host &&
+        (portFromEnv(ctx.config) ?? DEFAULT_PORT) === stillOpen.port));
+  let closedNote: string | undefined;
+  if (stillOpen && (leaveOpen || onItsPort)) {
+    await closeLeftOpen(ctx.root, lockDir());
+    closedNote = `closed the app left open by ${stillOpen.case} (port ${stillOpen.port}): ${leaveOpen ? 'this run leaves its own open' : 'this run drives that port'}`;
+    ctx.err(closedNote);
+  }
   // Hosts side by side need a port each; with none given, free ones are picked, past the one an attached app dials.
   const runPorts =
     typeof ctx.flags.ports === 'string'
@@ -1175,7 +1211,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   const hostPerJob = !!ctx.flags.host && typeof ctx.flags['host-command'] !== 'string' && !dry;
   // With --keep-hosts, each job's own long-lived host, by job.
   const kept: (ChildProcess | undefined)[] = [];
-  const fixtures = config.fixtures && !dry ? new Fixtures(config.fixtures, home) : undefined;
+  // One for every connection of the run: what one waits for, another may have been answered.
+  const health = new FixturesHealth();
+  const fixtures = config.fixtures && !dry ? new Fixtures(config.fixtures, home, health) : undefined;
   const traces = ctx.flags.traces && !dry ? new TraceSink(Number(ctx.flags['traces-port'] ?? 4318)) : undefined;
   if (traces) {
     try {
@@ -1244,6 +1282,12 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   };
   // The hosts started for one case (--host-command), so a stopped run stops them too.
   const perCase = new Set<ChildProcess>();
+  // The host of an app to leave open: a log of its own and a standard input that outlives this run.
+  const openLog = path.join(ctx.root, '.lynkeus', 'left-open.log');
+  const openHost: [string, string] | [] = leaveOpen ? [openLog, path.join(ctx.root, '.lynkeus', 'left-open.stdin')] : [];
+  let leftOpenAt: number | undefined;
+  let fastsimLeft = false;
+  let hostStarted = false;
   const stop = () => {
     live?.stop();
     traces?.close();
@@ -1278,7 +1322,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   const reports: SuiteReport[] = [];
   const unreached = () => cases.filter((c) => !reports.some((r) => r.id === c.id)).map((c) => ({ id: c.id }));
   keepLeft = () => {
-    if (!as.target && !dry) writeLeft(ctx.root, unreached());
+    if (!as.target && !dry) noteRunEnd(ctx.root, { ran: reports.map((r) => ({ id: r.id })), left: unreached(), asked: ctx.args, resumed: !!pending });
   };
   let localReport: ReturnType<typeof writeRunReport> | undefined;
   // Said again with the summary: over MCP the summary is all the caller reads.
@@ -1309,7 +1353,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
       ctx.err(
         '--keep-hosts: each case still gets a FastSim host of its own, as nothing would reset the app a kept one holds (storage, navigation, module scope); --keep-hosts is for headless hosts, which are reset between cases',
       );
-    const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts && !ctx.flags['fresh-hosts'];
+    const keepHosts = (!!ctx.flags['keep-hosts'] || hostPerJob) && hostCommand !== undefined && !fastsimHosts && !ctx.flags['fresh-hosts'] && !leaveOpen;
     const headlessHosts = startsHeadless(hostCommand);
     // Beside other targets the run over all of them says it, for all their hosts at once.
     loadNote = !as.target && hostCommand && !dry ? hostsLoadNote(hostsAtOnce(jobs, [cases.length]), 1, undefined, !!ctx.flags.video) : undefined;
@@ -1357,6 +1401,10 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
       const token = readToken(ctx.root);
       return {
         ...got.env,
+        // An app left open is for a person to look at and use: FastSim shows it in a window where it has one (a Mac).
+        ...(leaveOpen && fastsimHosts && process.platform === 'darwin' && !/(^|\s)--window(\s|$)/.test(got.env.FASTSIM_HOST_FLAGS ?? '')
+          ? { FASTSIM_HOST_FLAGS: `${got.env.FASTSIM_HOST_FLAGS ?? ''} --window`.trim() }
+          : {}),
         ...(token && !got.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
         ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
@@ -1564,7 +1612,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
     const clocked = new WeakSet<ChildProcess>();
     const job = async (index: number) => {
       // Each job keeps its own connection to the fixtures server, warm from one case to the next.
-      const own = index === 0 ? fixtures : declared && !dry ? new Fixtures(declared, home) : undefined;
+      const own = index === 0 ? fixtures : declared && !dry ? new Fixtures(declared, home, health) : undefined;
       const port = ports[index];
       try {
         for (let c = cases[next++]; c && !halt.signal.aborted; c = cases[next++]) {
@@ -1588,7 +1636,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               try {
                 return await attemptWith(n, prepared, storageDir ? path.join(storageDir, 'storage.json') : undefined);
               } finally {
-                if (storageDir) fs.rmSync(storageDir, { recursive: true, force: true });
+                // An app left open goes on keeping its storage there.
+                if (storageDir && leftOpenAt === undefined) fs.rmSync(storageDir, { recursive: true, force: true });
               }
             };
             const attemptWith = async (n: number, prepared: Prepared | undefined, storage: string | undefined) => {
@@ -1660,7 +1709,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 // The run may have been stopped while the environment was made (a FastSim grant renewed over the network): a
                 // host started then belongs to no case, stays up, and dials the driver of the next run on its port.
                 if (env && !halt.signal.aborted)
-                  host = spawnHost(hostCommand, port, index, ctx.root, { ...env, ...netMocksEnv(presets) }, caseLaunch(launch, c.id, n, { clock, locale }));
+                  host = spawnHost(
+                    hostCommand,
+                    port,
+                    index,
+                    ctx.root,
+                    { ...env, ...netMocksEnv(presets) },
+                    caseLaunch(launch, c.id, n, { clock, locale }),
+                    ...openHost,
+                  );
               }
               // A job whose host is down runs no case: each step would only wait out its time for an app that cannot come.
               if (halt.signal.aborted) {
@@ -1669,6 +1726,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 return undefined;
               }
               if (host) {
+                hostStarted = true;
                 perCase.add(host);
                 hostPids.add(host);
               }
@@ -1759,6 +1817,9 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                   },
                   // A failed step keeps a picture of the screen in the run folder, frames asked for or not.
                   ...(out ? { failureShot: out.evidenceDir(c.id, n) } : {}),
+                  ...(shotOf(c.id) ? { endShot: shotOf(c.id) } : {}),
+                  ...(pace ? { pace } : {}),
+                  leaveOpen,
                   keep: out !== undefined,
                   log,
                   prepared: prepared ?? before,
@@ -1812,7 +1873,7 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                                 perCase.delete(host);
                               }
                               if (over || halt.signal.aborted) throw new Error('the case ended before its host started again');
-                              host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n, { clock, locale }));
+                              host = spawnHost(hostCommand, port, index, ctx.root, env, caseLaunch(launch, c.id, n, { clock, locale }), ...openHost);
                               perCase.add(host);
                               hostPids.add(host);
                             }
@@ -1875,7 +1936,15 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
                 return { report, startedAt, hello: answered };
               } finally {
                 over = true;
-                if (host) {
+                if (host && leaveOpen && port !== undefined && host.pid && !exited(host) && !halt.signal.aborted) {
+                  // The person's from here: nothing of this run stops it, and the process may end without it.
+                  perCase.delete(host);
+                  hostPids.forget(host);
+                  keepLeftOpen(ctx.root, { pid: host.pid, port, case: c.id, at: new Date().toISOString(), log: openLog }, lockDir());
+                  host.unref();
+                  leftOpenAt = port;
+                  fastsimLeft = fastsimHosts;
+                } else if (host) {
                   await stopHost(host);
                   perCase.delete(host);
                 }
@@ -1904,7 +1973,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               firstTry;
             seen ??= hello;
             // A known bug is expected to fail: a second try would only take longer to say so.
-            const retry = report.result === 'failed' && !report.knownBug && !ctx.flags.once && !dry;
+            // An app left open stays where its case stopped: a second try would start another.
+            const retry = report.result === 'failed' && !report.knownBug && !ctx.flags.once && !dry && !leaveOpen;
             emit({
               type: 'case-end',
               at: now(),
@@ -2054,7 +2124,8 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
               liveRun ? { run: liveRun, manifest: out.current } : undefined,
             );
   // Beside other targets, `--on` keeps what is left for all of them.
-  if (!as.target && !dry && (stoppedBy || pending)) writeLeft(ctx.root, stoppedBy ? unreached() : []);
+  if (!as.target && !dry)
+    noteRunEnd(ctx.root, { ran: reports.map((r) => ({ id: r.id })), left: stoppedBy ? unreached() : [], asked: ctx.args, resumed: !!pending });
   emit({
     type: 'run-end',
     at: now(),
@@ -2098,8 +2169,21 @@ const runSuite = async (ctx: Ctx, as: { target?: TargetName; turns?: Turns; prog
   const changeLines = eventChanges.map((c) => ({ id: c.id, line: describeEventChanges([c])[0]! }));
   const freshChanges = verbose ? changeLines : changeLines.filter((c) => !saidBefore(ctx.root, changeKey(c.line)));
   const knownChanges = changeLines.filter((c) => !freshChanges.includes(c));
+  const shots = reports.flatMap((r) => (r.endShot ? [`picture of the last screen of ${r.id}: ${r.endShot}`] : []));
   const notes = [
+    ...(picked && !as.target ? [picked.note] : []),
     ...(loadNote ? [loadNote] : []),
+    ...(closedNote ? [closedNote] : []),
+    ...shots,
+    ...(leaveOpen
+      ? [
+          leftOpenAt !== undefined
+            ? `the app is left open${fastsimLeft ? (process.platform === 'darwin' ? ', in a window' : ' (no window on this machine)') : ''}, where ${reports[0]?.id ?? 'the case'} ${reports[0]?.result === 'passed' ? 'ended' : 'stopped'}: it dials port ${leftOpenAt} (LYNKEUS_PORT=${leftOpenAt} drives it). \`lynkeus case close\` (case_close) closes it, and so does the next --leave-open`
+            : hostStarted
+              ? 'the app was not left open: its host was gone when the case ended'
+              : 'the app was not started by this run, so it stays open as it is; only the teardown was left out',
+        ]
+      : []),
     ...(placeWaitMs >= 5000
       ? [
           `… the cases waited ${Math.round(placeWaitMs / 1000)} s in all for a place: the runs on this machine share one host per core (${os.availableParallelism()}), so more runs at once add no speed`,
@@ -2561,9 +2645,13 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   const config = ctx.config.cases ?? {};
   const files = caseFiles(ctx.args, config.base ?? ctx.root, config.dir);
   if (typeof files === 'string') return { text: files, code: 1 };
-  const pending = ctx.flags.left ? readLeft(ctx.root) : undefined;
-  if (pending === null) return { text: NOTHING_LEFT };
-  const cases = files.flatMap(readCases).filter((c) => !pending || pending.some((l) => l.id === c.id));
+  const all = files.flatMap(readCases);
+  const picked = ctx.flags.left ? pickLeft(ctx.root, new Set(all.map((c) => c.id)), ctx.args.length > 0) : undefined;
+  if (picked && 'none' in picked) return { text: picked.none };
+  if (picked && 'refused' in picked) return { text: picked.refused, code: 2 };
+  const pending = picked?.left;
+  if (picked) ctx.err(picked.note);
+  const cases = all.filter((c) => !pending || pending.some((l) => l.id === c.id));
   const shared = duplicateIds(cases.map((c) => ({ id: c.id, file: path.relative(ctx.root, c.file) })));
   if (shared) return { text: shared, code: 2 };
   const declared = on === 'declared' ? casesDeclared(cases, config.targets) : undefined;
@@ -2574,6 +2662,14 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   if (given && !bundlePlatform(given) && !platformInName(given) && targets.includes('fastsim:ios') && targets.includes('fastsim:android'))
     return {
       text: `--bundle ${ctx.flags.bundle} holds no bundle yet, and both FastSim targets would make theirs there: leave --bundle out (each target's is made under .lynkeus/fastsim-<platform>), or name a folder per platform (fastsim-ios)`,
+      code: 2,
+    };
+  if (ctx.flags['leave-open'] && targets.length !== 1)
+    return { text: `--leave-open leaves one app open: name one target (--on ${targets[0] ?? 'fastsim:ios'}), not ${targets.join(', ')}`, code: 2 };
+  const shot = typeof ctx.flags.shot === 'string' ? ctx.flags.shot : undefined;
+  if (shot && targets.length > 1 && /\.png$/i.test(shot))
+    return {
+      text: `--shot ${shot} names one picture and the run has ${targets.length} targets: name a folder, and each target keeps its pictures in one of its own`,
       code: 2,
     };
   const port = portFromEnv(ctx.config) ?? DEFAULT_PORT;
@@ -2596,6 +2692,7 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     ...Object.fromEntries(ONE_PLACE.map((f) => [f, undefined])),
     ...(out ? { out: path.join(out, targetSlug(t)) } : {}),
     ...(typeof ctx.flags.events === 'string' ? { events: path.join(ctx.flags.events, targetSlug(t)) } : {}),
+    ...(shot && targets.length > 1 ? { shot: path.join(shot, targetSlug(t)) } : {}),
     // A case may pass on one target and fail on another without being flaky, and runs side by side must not write one
     // file: the hosts keep their own ledger; the attached app keeps the one a plain run on it keeps.
     ...(t === 'simulator' ? {} : { flakes: ledger.replace(/(\.json)?$/, `.${targetSlug(t)}.json`) }),
@@ -2696,6 +2793,13 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
   );
   if (loadNote) ctx.err(loadNote);
   let stoppedShort = false;
+  // A target this machine lacks ran nothing: what a stopped run left there is still left.
+  const started = new Set<TargetName>();
+  const endedWith = (left: LeftCase[]) => {
+    const planned = cases.flatMap((c, i) => (targetsOf(i, c) ?? targets).filter((t) => started.has(t)).map((target) => ({ id: c.id, target })));
+    const ran = planned.filter((p) => !left.some((l) => l.id === p.id && l.target === p.target));
+    noteRunEnd(ctx.root, { ran, left, asked: ctx.args, resumed: !!pending });
+  };
   const progress = out ? path.join(path.resolve(out), PROGRESS_FILE) : freeProgressFile(ctx.root);
   const result = await runOnTargets(ctx, {
     targets,
@@ -2704,21 +2808,25 @@ const casesOnTargets = async (ctx: Ctx): Promise<Result> => {
     ...(declared ? { declared: true, ...(config.targets ? { project: config.targets as TargetName[] } : {}) } : {}),
     plan,
     // The targets share one backend: a case that changes what every case sees runs with no other case on any of them.
-    run: (sub, target) => runSuite(sub, { target, turns, progress }),
+    run: (sub, target) => {
+      started.add(target);
+      return runSuite(sub, { target, turns, progress });
+    },
     detail: (report) => describe(report, { verbose: true, headline: false }),
     verbose: !!ctx.flags.verbose,
     brief: !!ctx.flags.brief && !ctx.flags.verbose,
     onStopped: (left) => {
       stoppedShort = true;
-      writeLeft(ctx.root, left);
+      endedWith(left);
     },
     dumpsDir: dumpsDirOf(ctx),
     progressFile: progress,
     jsonProgress: ctx.flags.progress === 'json' && !ctx.attached,
     ...(Number(ctx.flags.budget ?? 0) > 0 ? { budget: { stop: budgetSpent(Number(ctx.flags.budget)), ms: Number(ctx.flags.budget) * 1000 } } : {}),
   });
-  if (pending && !stoppedShort) writeLeft(ctx.root, []);
-  return loadNote && result.text ? { ...result, text: `${result.text}\n${loadNote}` } : result;
+  if (!stoppedShort) endedWith([]);
+  const notes = [picked?.note, loadNote].filter(Boolean);
+  return notes.length && result.text ? { ...result, text: [result.text, ...notes].join('\n') } : result;
 };
 
 export const caseCommands = [
@@ -2727,7 +2835,7 @@ export const caseCommands = [
     group: 'runs',
     summary: 'Run cases: setup through fixtures, steps against the app, the evidence when one fails',
     details:
-      "A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached.",
+      "A case is a markdown file with `setup`, `steps` and `expected` (`lynkeus case init` writes an example and the reference). Without files, every case in `cases.dir`. A failed case runs once more before it counts as failed, unless `--once`. A step that runs past its own `timeoutMs` plus 30 s (one with none: 180 s, `cases.stepCeilingMs`) fails as stuck. `--host` hosts the app in Node for the run. `--on targets` runs each case on the targets the project declared (`cases.targets` in lynkeus.config.json, or the case's own `targets:`) at once and answers one line per case per target: that is how a case is checked done, and a declared target this machine lacks leaves the check incomplete (named with why, and the run fails). `--on all` runs them on every target this machine has (the app on the iOS Simulator, the app on the Android emulator, FastSim for each platform, headless); a target it lacks is named with why and fails nothing. Each case on FastSim gets a host of its own; headless keeps a host per job and resets it between cases. The iOS and Android apps both dial the driver's port and each is driven on its own connection, without a rebuild; the two take turns (ios, then android), since run at once a relaunch of one could come back on the other's connection, and the hosts run beside them; `simulator` is whichever device's app is attached. With `backend` ({ up, ready }) in lynkeus.config.json, a backend that does not answer at `ready` is started with `up` first and left up (`--no-backend`: not). A case is also how a person gets the app in a state: `--leave-open` leaves the app of one case open where it ends, `--shot` keeps a picture of the screen it ends on, and `--pace` slows the steps to follow them by eye.",
     positionals: [{ name: 'files', help: 'case files or ids (default: every .md under cases.dir)', rest: true }],
     flags: {
       on: {
@@ -2768,6 +2876,17 @@ export const caseCommands = [
         value: 'iso',
       },
       once: { type: 'boolean', help: 'no second chance for a case that fails' },
+      'leave-open': {
+        type: 'boolean',
+        help: 'one case: leave its app open where the case ends or stops, for a person to look at and use. The host the run started is not stopped (a FastSim host shows a window on a Mac), the teardown is not run, mocks stay, and there is no second try. `case close` closes it, and so does the next --leave-open',
+      },
+      pace: { type: 'number', help: 'wait this long after each step of the app, to follow a case by eye (default: no wait)', value: 'ms' },
+      shot: {
+        type: 'string',
+        help: 'keep a picture of the screen each case ends on, taken before its teardown: a .png for one case, else a folder that gets <case id>.png each',
+        value: 'file|dir',
+      },
+      'no-backend': { type: 'boolean', help: 'do not start the backend when `backend.ready` does not answer' },
       continue: { type: 'boolean', help: "keep running a case's steps after one fails (a failed setup still stops it)" },
       seen: {
         type: 'string',
@@ -2864,7 +2983,7 @@ export const caseCommands = [
       },
       left: {
         type: 'boolean',
-        help: 'only the cases the last stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of',
+        help: 'only the cases a stopped run (its budget ran out, or case stop) did not reach, on the targets it left them out of; when several stopped runs left some, name the files of the one to finish',
       },
       budget: {
         type: 'number',
@@ -2898,7 +3017,7 @@ export const caseCommands = [
       'project',
     ],
     mcpDetails:
-      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus of the target's platform; with none, the run makes one in .lynkeus/fastsim-<platform> first, about 1-2 min, and says so). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. With report.push.caseRun it uploads without `push` (`no_push` skips); a failed upload is said and changes no result. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `fresh_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json and warned about only when this run's own flags asked for them (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
+      "Runs case files (default: all in cases.dir) against the attached app, or with `host` in Node. A case that fails comes back with its screen and reason; a step stuck past its timeoutMs plus 30 s (else 180 s) fails. Progress reaches the caller at least every 20 s. For a person who wants the app in a state, not a test result: one case with `leave_open` leaves its app open where it ends (a FastSim window on a Mac; `case_close` closes it), `shot` keeps a picture of its last screen and answers its path, `pace` slows the steps to follow them; with `backend` in the config a backend that is down is started first. `on: targets` runs each case on the project's declared targets (cases.targets, or the case's own `targets:`) at once and answers one line per case per target (`brief`: only the cases that did not pass, and each target's count); a declared target not available here leaves the check incomplete and fails the run. `on: all` runs them on every target this machine has, and one not available is named and fails nothing; or name them: headless, fastsim:ios, fastsim:android, ios, android (`bundle`: the FastSim bundle, default the last under .lynkeus of the target's platform; with none, the run makes one in .lynkeus/fastsim-<platform> first, about 1-2 min, and says so). `out` + `screenshots` + `push` uploads the run and prints its address; the report fills case by case from the first. With report.push.caseRun it uploads without `push` (`no_push` skips); a failed upload is said and changes no result. For frames two runs are compared by pixel for pixel, add `frames: \"png\"`, `settle: 700` and, on a simulator or emulator, `still: 300`. `jobs` runs cases side by side, each on its own host (`ports`; `host` starts one headless host per job, `host_command` one per case); a case with `exclusive: true` in its frontmatter runs alone. With `host`, a host that dies or passes `host_heap` percent of its heap is started again before the next case. A headless host that serves several cases (`host`, or `keep_hosts` with a headless `host_command`) is reset before each case after its first and for each `app.relaunch` (mocked storage, network rules, clock, a new tree); what the app keeps at module scope survives, and such an app wants `fresh_hosts`, a host per case. On FastSim (`on: fastsim:ios`, `fastsim:android`, or a fastsim-run `host_command`) every case gets a host of its own, started in well under a second, `keep_hosts` or not: nothing carries over from the case before (storage, MMKV, navigation, module scope). `seed`, `locale`, `time_zone` and `epoch` pin the launch facts on a host the run starts (`host` or `host_command`); an attached simulator or emulator keeps its own, listed under `launch.unsupported` in run.json and warned about only when this run's own flags asked for them (guide determinism launch-facts). On FastSim and headless the answer names the native values the app read that the host does not know; `verbose` gives each a `nativeMocks` snippet to fill from the library's native code (guide troubleshooting native-values).",
     run: async (ctx) => {
       // What `why` explains next is this run's last failed case, on whichever lane.
       if (ctx.flags.push && ctx.flags['no-push']) return { text: '--push and --no-push together: pick one', code: 2 };
@@ -2907,20 +3026,45 @@ export const caseCommands = [
       const slept = sleepWatch();
       const withSleep = <T extends Result>(result: T): T => {
         const note = slept();
-        return note ? { ...result, text: [result.text, note].filter(Boolean).join('\n') } : result;
+        const config = ctx.config.cases ?? {};
+        const notes = [namedTwice(ctx.args, config.base ?? ctx.root, config.dir), note].filter(Boolean);
+        return notes.length ? { ...result, text: [result.text, ...notes].join('\n') } : result;
       };
       try {
+        let backendNote: string | undefined;
         if (!ctx.flags['dry-run']) {
           const refused = misshapen(ctx);
           if (refused) return refused;
+          if (!ctx.flags['no-backend']) {
+            const backend = await ensureBackend(ctx.config, ctx.root, { log: ctx.err, signal: ctx.signal });
+            if ('failed' in backend) return { text: backend.failed, code: 1 };
+            backendNote = backend.started;
+          }
         }
-        if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return withSleep(await casesOnTargets(ctx));
+        const withBackend = <T extends Result>(result: T): T =>
+          backendNote ? { ...result, text: [result.text, backendNote].filter(Boolean).join('\n') } : result;
+        if (typeof ctx.flags.on === 'string' && !ctx.flags['dry-run']) return withSleep(withBackend(await casesOnTargets(ctx)));
         const { reports: _reports, notes: _notes, ...result } = await runSuite(ctx);
-        return withSleep(result);
+        return withSleep(withBackend(result));
       } finally {
         slept();
         ended();
       }
+    },
+  }),
+  define({
+    name: 'case close',
+    group: 'runs',
+    summary: 'Close the app a case run left open with --leave-open',
+    details:
+      'Stops the host `case run --leave-open` left running for this project (its window closes) and lets its driver port go. Says so when nothing is open: an app whose window the person closed is already gone.',
+    needs: 'nothing',
+    session: false,
+    mcp: 'core',
+    mcpDetails: 'Closes the app case_run left open with leave_open. Nothing to close is not an error.',
+    run: async (ctx) => {
+      const was = await closeLeftOpen(ctx.root, lockDir());
+      return { text: was ? `closed the app left open by ${was.case} (port ${was.port})` : 'no app is left open here', json: { closed: was ?? null } };
     },
   }),
   define({

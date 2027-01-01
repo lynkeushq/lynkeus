@@ -43,7 +43,7 @@ const STEP: Record<StepId, Step> = {
         when: 'it can run on this machine (its own command, Docker, an emulator suite)',
         gives: 'repeatable runs, data nobody else touches, the same setup in CI, and every target reaches it',
         costs: 'someone must be able to start it',
-        do: 'Start it the way the project does. Put its address in `apiUrl` (and the variable the app reads it from in `apiEnv`), and the commands that start and stop it in `ci.backend` ({ up, down, ready }).',
+        do: 'Start it the way the project does. Put its address in `apiUrl` (and the variable the app reads it from in `apiEnv`), and how it starts in `backend`: { up, down, ready }, where `up` returns once it is started and `ready` is an address that answers once it can serve. `case run` then starts it for whoever runs a case while it is down, and CI starts it the same way. Ask the person for the command if the project does not show one; run it once and see `ready` answer.',
       },
       {
         id: 'staging',
@@ -60,7 +60,7 @@ const STEP: Record<StepId, Step> = {
         do: 'Answer the app’s requests with `app.mock` (guide cases mocks); the ones every case needs go in a macro.',
       },
     ],
-    prove: 'the address answers from here, or a case that used the backend passed',
+    prove: 'the address answers from here, and a local backend has its start command in `backend`',
   },
   data: {
     title: 'how a case gets the user and the data it needs',
@@ -71,14 +71,14 @@ const STEP: Record<StepId, Step> = {
         when: 'the team already has a tool, scripts or an internal API that creates users and states',
         gives: 'cases ask for any state in one line, and the team’s own tool stays the one that knows how',
         costs: 'a small bridge, if the tool does not speak JSON lines',
-        do: 'Name it in `cases.fixtures.command`. It reads one JSON object per line ({"command","params"}) and answers one; when the tool is something else, write a small script that translates. Have it answer `lynkeus.describe` with a line about each command, so whoever writes a case finds them.',
+        do: 'Name it in `cases.fixtures.command`. It reads one JSON object per line ({"command","params"}) and answers one; when the tool is something else, write a small script that translates. Have it answer `lynkeus.describe` with, for each command, what it makes (summary), its params and an example: that list is what a person, or their AI, asks a state from without knowing the backend.',
       },
       {
         id: 'build',
         when: 'there is a backend and nothing that prepares data in it',
         gives: 'the same, made from what is there: the sign-up API, seeds, factories, an admin endpoint',
         costs: 'writing it: start with one command that creates a user and one that puts it in a state the first case needs',
-        do: '`case init` writes a fixtures server to start from; replace its examples with calls to this backend. Use the project’s own way in (its API, seeds, factories) before writing to the database. Add `inspect`, which `assert` reads.',
+        do: '`case init` writes a fixtures server to start from; replace its examples with calls to this backend. Use the project’s own way in (its API, seeds, factories) before writing to the database. Add `inspect`, which `assert` reads. Describe each command as it is added (summary, params, an example).',
       },
       {
         id: 'accounts',
@@ -95,7 +95,7 @@ const STEP: Record<StepId, Step> = {
         do: 'One `app.mock` per answer that sets the state (guide coverage data).',
       },
     ],
-    prove: '`fixtures check` answers, and a case that asks for its own data passed',
+    prove: '`fixtures check` answers, every command says what it makes, and a case that asks for its own data passed',
   },
   'sign-in': {
     title: 'how a test user signs in',
@@ -338,6 +338,13 @@ export const standing = async (root: string, config: LynkeusConfig, o: { offline
   const described = fixtures ? (lastDescription(config.cases?.base ?? root, fixtures.command) ?? lastDescription(root, fixtures.command)) : undefined;
   const template = !!fixtures && isTemplateServer(fixtures.command, config.cases?.base ?? root);
   const commands = template ? [] : (described?.description.commands ?? []);
+  // A command that does not say what it makes can be called only by who wrote it.
+  const bare = commands.filter((name) => !described?.description.details.find((d) => d.name === name)?.summary);
+  const undescribed = bare.length
+    ? `${bare.length} of ${commands.length} commands do not say what they make (${bare.slice(0, 4).join(', ')}${bare.length > 4 ? '…' : ''}): have \`lynkeus.describe\` answer a summary, params and an example for each`
+    : undefined;
+  const startable = !!(config.backend?.up && config.backend.ready);
+  const noStart = 'the config does not say how to start it: put { up, ready } in `backend`, and a case starts it for whoever runs one';
   const ownData = usesStep(passed, commands);
   const mocks = usesStep(passed, ['app.mock']);
 
@@ -355,10 +362,13 @@ export const standing = async (root: string, config: LynkeusConfig, o: { offline
   };
 
   const backend = async (): Promise<Where> => {
-    if (ownData) return done('a case that prepares data in it passed');
     const address = backendAddress(root, config);
     const host = hostIn(address);
     const choice = chose.backend ?? (host && LOCAL.test(host) ? 'local' : undefined);
+    if (ownData)
+      return choice === 'local' && !startable
+        ? unproven(`a case that prepares data in it passed, but ${noStart}`)
+        : done('a case that prepares data in it passed');
     if (!choice) return host ? unproven(`the config points at ${host}: ask whether it is a test environment, then choose`) : open;
     if (choice === 'mocked') return mocks ? done('mocked; a case that mocks passed') : unproven('mocked; no case that mocks has passed');
     if (!address || !host) return unproven(`${choice}; \`apiUrl\` has no address yet`);
@@ -367,11 +377,13 @@ export const standing = async (root: string, config: LynkeusConfig, o: { offline
     const fastsim = (config.cases?.targets ?? []).some((t) => String(t).startsWith('fastsim'));
     if (fastsim && !LOCAL.test(host) && !allowedHost(config.network?.allow, host))
       return unproven(`${host} answers, but FastSim may not reach it: name it in \`network.allow\``);
+    if (choice === 'local' && !startable) return unproven(`local: ${host} answers, but ${noStart}`);
     return done(`${choice}: ${host} answers`);
   };
 
   const data = (): Where => {
-    if (ownData) return done(`${commands.length} commands; a case that uses them passed`);
+    if (ownData)
+      return undescribed ? unproven(`a case that uses them passed, but ${undescribed}`) : done(`${commands.length} commands; a case that uses them passed`);
     const choice = chose.data;
     if (choice === 'mocked') return mocks ? done('mocked; a case that mocks passed') : unproven('mocked; no case that mocks has passed');
     if (choice === 'accounts') return passed.ids.size ? done('existing accounts; a case passed') : unproven('existing accounts; no case has passed');
@@ -419,6 +431,19 @@ export const standing = async (root: string, config: LynkeusConfig, o: { offline
     reports: reports(),
     ci: ci(),
   };
+};
+
+/** The steps that take someone who can run the project's backend, once: with them done, anyone else only uses it. */
+export const ENGINEERING: StepId[] = ['app', 'backend', 'data', 'sign-in'];
+
+/** The engineering steps not done yet; none when the project is prepared for whoever opens it. */
+export const unprepared = (at: Record<StepId, Where>): StepId[] => ENGINEERING.filter((id) => at[id].state !== 'done');
+
+const preparedLine = (at: Record<StepId, Where>): string => {
+  const left = unprepared(at);
+  return left.length
+    ? `Not prepared yet: ${left.join(', ')} ${left.length === 1 ? 'is' : 'are'} left, a one-time job for someone who can run the project’s backend (an engineer of the project). If the person you are talking to is not that person, do not walk them through it: tell them what is missing, in a sentence, and who to ask.`
+    : 'Prepared: the app, its backend, its data and its sign-in are set up, so anyone who opens this project runs a case or asks for a state with nothing to set up.';
 };
 
 /** The first step still to do: those a person may leave out come last by their place in the list. */
@@ -477,7 +502,8 @@ export const guideLine = (at: Record<StepId, Where>): string | undefined => {
   const next = nextStep(at);
   if (!next || STEP[next].optional) return undefined;
   const { note } = at[next];
-  return `setup is not finished: next is ${next} (${STEP[next].title}${note ? `; ${note}` : ''}). \`lynkeus setup guide\` (setup_guide) says what to look at, what to ask the person and the options`;
+  const whose = ENGINEERING.includes(next) ? ' It is a one-time job for an engineer of the project: anyone else only needs to know it is missing.' : '';
+  return `setup is not finished: next is ${next} (${STEP[next].title}${note ? `; ${note}` : ''}). \`lynkeus setup guide\` (setup_guide) says what to look at, what to ask the person and the options.${whose}`;
 };
 
 /** Where setup stands, for a caller that already read the app's own checks. */
@@ -492,7 +518,7 @@ export const setupGuideCommands = [
     group: 'drive',
     summary: 'What is left to set up, one step at a time: what the project shows, what to ask the person, the options and what proves each',
     details:
-      'Eight steps: the app, the backend it talks to, test data, sign-in, where cases must pass, a first case, reports, CI (the last two are optional). Without a step, the list and the first one not done, in full. A step is done by what is there (an address that answers, a case that passed), never by being said. `--choose` keeps the person’s answer under `setup` in lynkeus.config.json, so a teammate goes on from there, and answers what to do for it. It reads the project’s files for what they already say (scripts, Docker files, the names in `.env` files and the hosts they point at, never a value) and changes nothing else.',
+      'Eight steps: the app, the backend it talks to, test data, sign-in, where cases must pass, a first case, reports, CI (the last two are optional). Without a step, the list and the first one not done, in full. A step is done by what is there (an address that answers, a case that passed), never by being said: a local backend with its start command in `backend`, fixtures whose every command says what it makes. The first four are a one-time job for someone who can run the backend; the list says whether the project is prepared for whoever opens it next, and what is missing when it is not. `--choose` keeps the person’s answer under `setup` in lynkeus.config.json, so a teammate goes on from there, and answers what to do for it. It reads the project’s files for what they already say (scripts, Docker files, the names in `.env` files and the hosts they point at, never a value) and changes nothing else.',
     positionals: [{ name: 'step', help: 'one step in full (default: the first not done)', choices: [...STEPS] }],
     flags: {
       choose: { type: 'string', help: "keep the person's answer for the step: one of its options", value: 'option' },
@@ -517,9 +543,14 @@ export const setupGuideCommands = [
       }
       const at = await guideStanding(ctx.root, config, { offline: !!ctx.flags.offline });
       const id = (asked as StepId | undefined) ?? nextStep(at);
-      const json = { steps: STEPS.map((s) => ({ id: s, ...at[s], ...(config.setup?.[s] ? { chosen: config.setup[s] } : {}) })), next: nextStep(at) };
+      const json = {
+        steps: STEPS.map((s) => ({ id: s, ...at[s], ...(config.setup?.[s] ? { chosen: config.setup[s] } : {}) })),
+        next: nextStep(at),
+        prepared: unprepared(at).length === 0,
+        engineering: unprepared(at),
+      };
       const step = id ? stepText(ctx.root, id, at[id], config.setup?.[id]) : ['Everything is set up. `case coverage` says what to test next.'];
-      return { text: asked ? step.join('\n') : [...listText(at), '', ...step, '', RULES].join('\n'), json };
+      return { text: asked ? step.join('\n') : [...listText(at), preparedLine(at), '', ...step, '', RULES].join('\n'), json };
     },
   }),
 ];

@@ -19,7 +19,7 @@ import { Fixtures, lastDescription } from '../cases/fixtures.js';
 import { describeNeed, fixturesFor, lastRequests, screenWords, type StateNeed, stateNeed, wordsOf } from '../cases/stateHints.js';
 import { FIXTURES } from '../cases/templates.js';
 import { readCases } from '../cases/format.js';
-import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, wayTo } from '../cases/reuse.js';
+import { macroCall, macroLanding, macroSnippet, macroWay, repeatedOpening, walkedRoute, wayTo } from '../cases/reuse.js';
 import { currentEdges, currentIds } from '../knowledge/currentIds.js';
 import { DEFAULT_PORT, edgesFile, type LynkeusConfig, lynkeusDir, portFromEnv } from '../config.js';
 import { markHeadlessRendered } from '../cases/flakes.js';
@@ -470,7 +470,7 @@ export const coverageCommands = [
         relative: runtime.sources.relative,
       });
       const byCode = impactOf(code, read.coverage, entryReason(changedAppEntry(ctx.root, changed)));
-      const byText = withTextCases(byCode, read.cases, texts, ctx.config.cases?.macros, read.coverage);
+      const byText = withTextCases(byCode, read.cases, texts, ctx.config.cases?.macros, read.coverage, (c, at) => walkedRoute(c, at, read.seen[c.id]));
       const impact = withIdCases(byText, read.cases, ids, ctx.config.cases?.macros);
       // A changed string no screen imports (a translations file the app loads at start) still reaches the screens
       // where the cases that name its text check it.
