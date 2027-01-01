@@ -13,7 +13,14 @@ overrides:
   fast-xml-parser: ^5.12.0
   # The globparts DoS reaches minimatch 7 to 11.0.0, and 11 keeps the named export those lines use. Line 3 is not
   # affected, and test-exclude (jest's coverage) calls its default export, which 11 dropped.
-  'minimatch@>=7': ^11.0.1
+  'minimatch@>=7': ^11.0.25
   '@hono/node-server': ^2.1.6
   hono: ^4.13.16
   astro: ^7.4.7
+  # Fixed versions their parents do not ask for yet; each goes once the lockfile has it without this.
+  'cross-spawn@7': ^7.1.2
+  'js-yaml@3': ^3.15.3
+  'js-yaml@4': ^4.3.3
+  'ws@6': ^6.2.9
+  'ws@7': ^7.5.16
+  'domutils@>=2.8': ^4.1.2
