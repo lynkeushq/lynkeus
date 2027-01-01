@@ -272,6 +272,8 @@ export type CaseReport = {
   nativeRequests?: string[];
   /** A GIF of the seconds before the failure, an absolute path, cut from the film. */
   gif?: string;
+  /** The picture of the screen the case ended on, an absolute path, when the run asked for one (`--shot`). */
+  endShot?: string;
   /** The case's film, an absolute path, where the host films. */
   video?: string;
   /** Parts of the film from before a relaunch, when they could not be joined into `video`. */
@@ -358,6 +360,17 @@ export type RunOptions = {
   ownHost?: boolean;
   /** Where a failed step keeps a picture of the screen when no frame was taken for it: the case's folder of the run. */
   failureShot?: string;
+  /** Where to keep a picture of the screen the case ends on (`--shot`), taken before its teardown changes it. */
+  endShot?: string;
+  /** How long to wait after each step of the app (`--pace`), for a person to follow the case; none unless given. */
+  pace?: number;
+  /** The app stays open for a person once the case ends (`--leave-open`): no teardown runs and its mocks stay in force. */
+  leaveOpen?: boolean;
+  /**
+   * Steps run by hand on an app that stays open (`steps`): the mocks an earlier call set stay in force, and what these
+   * steps named (`as: u`) is handed to `keep` for the next call, which gives it back as `prepared`.
+   */
+  goOn?: { keep: (left: Pick<Prepared, 'scope' | 'latest' | 'ran'>) => void };
   /** Makes a film smaller once the case ends; ffmpeg unless a test says otherwise. */
   shrinkFilm?: typeof shrinkFilm;
   /** Takes the still stretches out of a host's film (default: ffmpeg). */
@@ -5143,30 +5156,35 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
 
   // The picture of what was there when a step failed, taken before teardown changes the screen. The host's own frame
   // where it draws one, else the OS's of a Simulator or emulator (it shows a system view in front too).
-  const shootFailure = async (report: StepReport, index: number, dir: string) => {
+  // A picture of the screen as it is now, at `file`: the host's own frame where it draws one, else the OS's of a
+  // Simulator or emulator (it shows a system view in front too). Answers why there is none.
+  const shoot = async (file: string): Promise<string | undefined> => {
     const d = await device().catch(() => undefined);
-    const file = path.join(dir, `${String(index).padStart(2, '0')}-failed.png`);
-    const why = (reason: string) => {
-      report.noShot = reason;
-    };
     try {
-      if (!d) return why('the app was not attached');
-      fs.mkdirSync(dir, { recursive: true });
+      if (!d) return 'the app was not attached';
+      fs.mkdirSync(path.dirname(file), { recursive: true });
       const fromHost = d.server.connected && !unreachable(d.server) && (await offers('screenshot'));
       if (fromHost) {
         const answer = (await d.command('screenshot', { path: file, inline: true })) as { png?: unknown } | undefined;
         if (typeof answer?.png === 'string' && !fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(answer.png, 'base64'));
-      } else if (helloOf(d)?.app?.runtime === 'headless') return why('the headless host draws no screen');
-      else if (options.ownHost) return why(d.server.connected ? 'this host takes no screenshots' : 'the host was gone');
+      } else if (helloOf(d)?.app?.runtime === 'headless') return 'the headless host draws no screen';
+      else if (options.ownHost) return d.server.connected ? 'this host takes no screenshots' : 'the host was gone';
       else {
         const taken = await execute(['screenshot', file], base);
-        if (taken.code !== 0) return why((taken.error ?? taken.text ?? 'the screenshot failed').split('\n')[0]!);
+        if (taken.code !== 0) return (taken.error ?? taken.text ?? 'the screenshot failed').split('\n')[0]!;
       }
-      if (!fs.existsSync(file)) return why('the host wrote no picture');
-      report.screenshot = evidence?.frames === 'png' ? file : await compactFrame(file);
+      return fs.existsSync(file) ? undefined : 'the host wrote no picture';
     } catch (error) {
-      why((error instanceof Error ? error.message : String(error)).split('\n')[0]!);
+      return (error instanceof Error ? error.message : String(error)).split('\n')[0]!;
     }
+  };
+
+  // The picture of what was there when a step failed, taken before teardown changes the screen.
+  const shootFailure = async (report: StepReport, index: number, dir: string) => {
+    const file = path.join(dir, `${String(index).padStart(2, '0')}-failed.png`);
+    const why = await shoot(file);
+    if (why) report.noShot = why;
+    else report.screenshot = evidence?.frames === 'png' ? file : await compactFrame(file);
   };
 
   let failed = false;
@@ -5241,7 +5259,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       d.server.hello?.commands?.includes('socketmock') ? d.command('socketmock', { action: 'clear' }).catch(() => undefined) : undefined,
     ]);
   };
-  await clearMocks(!!options.presetMocks);
+  if (!options.goOn) await clearMocks(!!options.presetMocks);
   // The app's log from here on is this case's: why reads nothing an earlier case or run printed.
   if (!options.dry && !options.setupOnly && !away) {
     const d = await device().catch(() => undefined);
@@ -5534,17 +5552,32 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       if (keeping || capturing) await record(broke, steps.length, at, t0, commitBefore);
       if (options.failureShot && !options.dry && !broke.screenshot) await shootFailure(broke, steps.length, options.failureShot);
     }
+    // For a person watching the app: the step's effect stays on screen before the next one. Not counted in the step's time.
+    if (options.pace && !options.dry && !failed && !options.signal?.aborted && (step.verb.startsWith('app.') || config.macros?.[step.verb]))
+      await sleep(options.pace);
   }
 
   await flush();
   stepAt = -1;
+  let endShot: string | undefined;
+  if (options.endShot && !options.dry && !options.setupOnly) {
+    // A screen still drawing what the last step set off is not the one the person asked to see.
+    const d = await device().catch(() => undefined);
+    if (d?.server.connected && !away) await d.idle({ quietMs: 300, timeoutMs: 5000 }).catch(() => undefined);
+    fs.rmSync(options.endShot, { force: true });
+    const why = await shoot(options.endShot);
+    if (why) warn(`no picture of the last screen (--shot): ${why}`);
+    else endShot = options.endShot;
+  }
   if (waitedRoute && !failed && !away && !options.dry) {
     const d = await device().catch(() => undefined);
     if (d?.server.connected) await routeStayed(d);
   }
   // A case that changes what the next one runs on (a face enrolled on a shared Simulator) puts it back here, whether
   // its steps passed, failed or were skipped. A teardown step that fails is said and does not change the result.
-  if (!options.dry && !options.setupOnly && !options.signal?.aborted) {
+  if (options.leaveOpen && c.teardown.length && !options.dry && !options.setupOnly)
+    warn(`the teardown (${c.teardown.length} step(s)) was not run: the app was left open as the case ended, with what the case made`);
+  if (!options.dry && !options.setupOnly && !options.signal?.aborted && !options.leaveOpen) {
     for (const step of c.teardown) {
       try {
         const outcome = await perform(step);
@@ -5561,7 +5594,8 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
       const d = await device().catch(() => undefined);
       pushes = [...(await pushesOverMocks(d)), ...(await writesOverMocks(d))];
     }
-    await clearMocks();
+    // An app left open goes on getting the answers the case gave it.
+    if (!options.leaveOpen) await clearMocks();
   }
   if (requestsSeen !== undefined) {
     const d = await device().catch(() => undefined);
@@ -5600,6 +5634,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     fileRequestsByTrace(steps, tracing.steps);
   }
   if (options.setupOnly && (!failed || options.setupOnly.failed)) options.setupOnly.keep({ scope, latest, ran: [...ran], steps });
+  if (!options.dry) options.goOn?.keep({ scope, latest, ran: [...ran] });
   if (options.dry) failed = steps.some((s) => s.status === 'failed');
   const report: CaseReport = {
     id: c.id,
@@ -5613,6 +5648,7 @@ export const runCase = async (c: Case, options: RunOptions): Promise<CaseReport>
     ...(Object.keys(onSkipped).length ? { onSkipped } : {}),
     ...(onHeld.size ? { onHeld: [...onHeld] } : {}),
     ...(dumps.length ? { dumps } : {}),
+    ...(endShot ? { endShot } : {}),
   };
   if (options.events) report.events = recorded;
   if (routeTrace.cursor !== undefined) {

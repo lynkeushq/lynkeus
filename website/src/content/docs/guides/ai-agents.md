@@ -80,6 +80,14 @@ A case is done when it passes on your project's targets, the list in `cases.targ
 
 While the run goes on, `case_status` says where it is: cases done and failed, what each job runs and in which section, and the time left. Any client can call it, and so can a person, with `npx lynkeus case status` in another terminal. A client that sends a progress token with `case_run` or `evidence` also gets an MCP progress notification for everything the run does: each case starting (with its attempt) and ending (with its result, how long it took and the lane's count of cases done, such as `2/10 done`), and each step starting and ending (`step 3/6`, the step, its time). On a run with several targets, each line starts with its target, such as `[fastsim:ios] sign-in · step 4/6 ✅ app.press #login-submit · 117 ms`, so the lanes interleave readably. Clients show these notifications in their interface; they don't enter the model's context, and the tool's answer stays as short as before. While one step waits a long time, the run's status line repeats at least every 20 seconds, so the client doesn't give up on a call that is still working. `setup` reports each of its steps and build lines the same way. Over MCP, a run stops after `budget` seconds (1500 unless the agent passes another value, or `0` for none): the answer lists what ran and names the cases it didn't reach, for the agent to run in another call. Cancelling the call stops the run the same way `case_stop` does: no step starts after it, the hosts it started are stopped and a running `exec` command is killed. A step that runs past its own `timeoutMs` plus 30 seconds (180 seconds when it names none, or `cases.stepCeilingMs`) fails as stuck instead of holding the run.
 
+### Ask to see the app in a state
+
+Not every request is a test. "Open the app signed in as a user from Argentina with a balance" needs no case and no report. The agent starts Lynkeus FastSim with a window (`fastsim_start` with `window`), finds the project's data commands with `fixtures_describe`, and runs them with the project's sign-in macro through `steps`. The app stays open in that state, and you use it with the mouse or keep asking the agent to press and type.
+
+This works once the project is prepared: `backend` in `lynkeus.config.json` says how to start the backend, and the fixtures describe what each command makes. `setup_guide` says whether that is the case. If it is not, that part is a one-time job for an engineer of the project.
+
+To stop on the last screen of a case that already exists, ask for that case with `leave_open`. `shot` gives back a picture of that screen instead, and `pace` slows the steps so you can follow them.
+
 ## Step 4: Choose the tool set
 
 The server comes in two sizes. The size matters because tool definitions are sent to the model on every turn.

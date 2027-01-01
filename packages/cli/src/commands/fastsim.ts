@@ -13,6 +13,7 @@ import { nativeValuesEnv } from '../cases/nativeValues.js';
 import { nativeViewsEnv } from '../cases/nativeViews.js';
 import { runtimeAt } from '../runtimes/index.js';
 import { appBuildEnv } from './appEnv.js';
+import { ensureBackend } from './backend.js';
 import {
   cloudUrl,
   credentialsPath,
@@ -958,6 +959,8 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       },
       kit: { type: 'string', help: "the Lynkeus FastSim folder (default: the newest installed for the bundle's platform)", value: 'dir' },
       timeout: { type: 'number', help: 'how long to wait for the app to attach', default: 60000, value: 'ms' },
+      window: { type: 'boolean', help: 'show the app in a window, for a person to look at and use (a Mac)' },
+      'no-backend': { type: 'boolean', help: 'do not start the backend `backend` declares when it does not answer' },
     },
     needs: 'nothing',
     session: true,
@@ -999,6 +1002,11 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       if (!fresh.ok) return { text: fresh.text, code: 1 };
       const granted = await hostGrantEnv(ctx, command);
       if ('failed' in granted) return granted.failed;
+      // The app asks its backend as it starts: one that is down is started first, as a case run does.
+      const backend = ctx.flags['no-backend'] ? {} : await ensureBackend(ctx.config, ctx.root, { log: ctx.err, signal: ctx.signal });
+      if ('failed' in backend) return { text: backend.failed, code: 1 };
+      const windowed = !!ctx.flags.window && process.platform === 'darwin';
+      const hostFlags = granted.env.FASTSIM_HOST_FLAGS ?? process.env.FASTSIM_HOST_FLAGS ?? '';
       await stopExploring();
       // The host hands the agent the project's token when the bundle carries none.
       const token = readToken(ctx.root);
@@ -1012,6 +1020,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       const env = {
         ...granted.env,
         ...launched.env,
+        ...(windowed && !/(^|\s)--window(\s|$)/.test(hostFlags) ? { FASTSIM_HOST_FLAGS: `${hostFlags} --window`.trim() } : {}),
         ...(token && !granted.env.LYNKEUS_TOKEN ? { LYNKEUS_TOKEN: token } : {}),
         ...(nativeValues ? { LYNKEUS_NATIVE_VALUES: nativeValues } : {}),
         ...(nativeViews ? { LYNKEUS_NATIVE_VIEWS: nativeViews } : {}),
@@ -1071,6 +1080,12 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         ...nativeValueNotes(log, mark),
         fresh.note,
         launched.note,
+        backend.started,
+        ctx.flags.window
+          ? windowed
+            ? 'the app is in a window, open until fastsim stop or the end of this session'
+            : '⚠ --window: FastSim has a window only on a Mac'
+          : undefined,
         offered.includes('screenshot')
           ? undefined
           : "⚠ this bundle's app offers no screenshot, film or clock: bundle it again with a current fastsim-bundle and lynkeus-agent 0.7.6 or newer",

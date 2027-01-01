@@ -19,6 +19,7 @@ import type { ScreenGraph } from '../knowledge/types.js';
 import { define } from '../registry.js';
 import type { RuntimeAdapter } from '../runtimes/index.js';
 import { runtimeAt } from '../runtimes/index.js';
+import { ciBackend } from './backend.js';
 import { changedAppEntry } from './appEntry.js';
 import { projectBuildEnv } from './appEnv.js';
 import { pushes } from '../reportsConfig.js';
@@ -553,11 +554,11 @@ export const mapCommands = [
         ...(version.note ? [version.note] : []),
         ...(cases
           ? [
-              `the cases job runs \`lynkeus ci --affected\` on ${where}; it needs ${secrets(job)} in the repository's secrets${job.backend ? '' : ', and a backend the app reaches (ci.backend in lynkeus.config.json brings one up; none is declared)'}`,
+              `the cases job runs \`lynkeus ci --affected\` on ${where}; it needs ${secrets(job)} in the repository's secrets${job.backend ? '' : ', and a backend the app reaches (`backend` in lynkeus.config.json brings one up; none is declared)'}`,
             ]
           : job.targets.length > 0
             ? [
-                `--cases would also run the cases each pull request reaches on ${where} (\`lynkeus ci --affected\`); that job needs ${secrets(job)} in the repository's secrets${job.backend ? '' : ' and a backend (ci.backend)'}`,
+                `--cases would also run the cases each pull request reaches on ${where} (\`lynkeus ci --affected\`); that job needs ${secrets(job)} in the repository's secrets${job.backend ? '' : ' and a backend (`backend`)'}`,
               ]
             : []),
       ];
@@ -764,7 +765,7 @@ export type CasesJobPlan = {
   targets: TargetName[];
   /** The secrets the job reads, by name. */
   secrets: string[];
-  /** Whether ci.backend brings a backend up. */
+  /** Whether the config brings a backend up (`ci.backend`, else `backend`). */
   backend: boolean;
   /** What lynkeus.config.json adds to the environment the app is bundled in (`build.env`, `apiUrl`). */
   bundleEnv?: Record<string, string>;
@@ -782,7 +783,7 @@ export const casesJobPlan = (config: LynkeusConfig): CasesJobPlan | string => {
     targets,
     // The token is per machine and kept out of git: the job's hosts and driver need the same one.
     secrets: ['LYNKEUS_TOKEN', ...(fastsim ? ['LYNKEUS_CLOUD_KEY'] : []), ...(pushes(config, 'ci') ? ['LYNKEUS_REPORTS_KEY'] : [])],
-    backend: config.ci?.backend !== undefined,
+    backend: ciBackend(config) !== undefined,
     ...(Object.keys(bundleEnv).length ? { bundleEnv } : {}),
   };
 };

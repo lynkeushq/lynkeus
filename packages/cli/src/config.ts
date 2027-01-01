@@ -97,6 +97,11 @@ export type BuildConfig = {
  */
 export type LynkeusConfig = {
   cases?: CasesConfig;
+  /**
+   * How the project's backend is started, for a person as for CI: `case run` brings it up with `up` when `ready` does
+   * not answer, and leaves it up; `lynkeus ci` brings it up and takes it down (`ci.backend` wins there).
+   */
+  backend?: BackendConfig;
   /** What `lynkeus ci` brings up around a suite: the project's backend and the app's hosts. */
   ci?: CiConfig;
   /** The headless entry (default: `lynkeus.headless.tsx` at the app's root; one written earlier at `qa/headless.tsx` or in the cases folder is kept). */
@@ -249,9 +254,12 @@ export const configReader = (root?: string): (() => LynkeusConfig) => {
   };
 };
 
+/** Shell commands that bring the project's backend up and down, and a URL that answers once it can serve. `up` returns once it is started. */
+export type BackendConfig = { up: string; down?: string; ready?: string; timeoutMs?: number };
+
 export type CiConfig = {
-  /** Shell commands that bring the project's backend up and down, and a URL that answers once it can serve. */
-  backend?: { up: string; down?: string; ready?: string; timeoutMs?: number };
+  /** The backend of a CI job, when it is not started as `backend` at the top says. */
+  backend?: BackendConfig;
   /** How many hosts of the app, and the command that starts one (`{port}` is where it dials). Default: headless. */
   hosts?: { count?: number; command?: string; timeoutMs?: number };
   /** Upload the run (needs a reports key); wins over `report.push.ci`. */

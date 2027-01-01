@@ -245,13 +245,26 @@ The three `crawl` lists are regular expressions matched, without regard to case,
 | `report.push.ci` | boolean | `false` | Upload what `lynkeus ci` runs. `ci.push`, when set, wins. |
 | `report.afterPush` | `"keep"` or `"delete"` | `"keep"` | What happens to the local run folder once `case run --push` or `report push` has uploaded it. `"delete"` removes it, but only when the service took every file; a folder with a film the plan does not keep stays. `lynkeus report prune` deletes old run folders either way. |
 
+## Backend
+
+How to start the backend the app talks to on this machine. Lynkeus knows nothing about your backend, so it only runs the commands you give it, from the project folder.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `backend.up` | string | none | A shell command that starts the backend and returns. A non-zero exit stops the run. |
+| `backend.down` | string | none | A shell command that stops it. `lynkeus ci` runs it at the end; `case run` never does, and names it when it started the backend. |
+| `backend.ready` | string | none | A URL that answers with a 2xx status once the backend can serve. |
+| `backend.timeoutMs` | number (ms) | `300000` | How long to wait for `ready`. |
+
+With `up` and `ready` set, `case run` and `fastsim start` check `ready` first. When it does not answer they run `up`, wait for `ready` and leave the backend up. `--no-backend` skips this. [`lynkeus setup guide`](/reference/cli/#lynkeus-setup-guide) counts a local backend as done only when these two keys are there, so the next person does not need to know how to start it.
+
 ## CI
 
 Everything under `ci` configures [`lynkeus ci`](/reference/cli/#lynkeus-ci), which brings the backend and the hosts up around a suite, runs it and tears it all down. Lynkeus knows nothing about your backend, so it only runs the commands you give it.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `ci.backend.up` | string | none | A shell command that starts the backend. A non-zero exit stops the run. Without `ci.backend`, `lynkeus ci` assumes the backend is already up. |
+| `ci.backend.up` | string | none | A shell command that starts the backend. A non-zero exit stops the run. Without `ci.backend`, `lynkeus ci` uses [`backend`](#backend); with neither, it assumes the backend is already up. |
 | `ci.backend.down` | string | none | A shell command that stops it, run at the end unless `--keep-up`. |
 | `ci.backend.ready` | string | none | A URL to poll until it answers with a 2xx status, before the hosts start. |
 | `ci.backend.timeoutMs` | number (ms) | `300000` | How long to wait for `ready`. |
