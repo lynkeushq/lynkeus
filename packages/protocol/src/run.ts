@@ -237,6 +237,11 @@ export type RunManifest = {
    * `pushed`: what of it the remote has, as the clone knew when the run began (its remote-tracking refs, not a
    * request): the branch, and the commit on any remote branch. A report links only what is there. A branch only this
    * machine has is replaced by the remote branch that holds the commit, and `localBranch` keeps its name.
+   *
+   * `contains`, `tree`, `pr` and `base` tell a report which earlier runs are of code this one has, so that it is not
+   * compared with someone's open pull request: the newest commits up to this one (at most 300) with their trees and the
+   * pull requests their messages say were merged; this commit's tree; the pull request a GitHub run is for; and the
+   * branch pull requests merge into.
    */
   git?: {
     branch?: string;
@@ -246,6 +251,10 @@ export type RunManifest = {
     changed?: string[];
     changedCount?: number;
     pushed?: { branch: boolean; commit: boolean };
+    tree?: string;
+    pr?: number;
+    base?: string;
+    contains?: { commits: string[]; trees: string[]; prs: number[] };
   };
   /** The seed, locale, time zone and epoch the run was asked to launch with; absent when it asked for none. */
   launch?: RunLaunch;

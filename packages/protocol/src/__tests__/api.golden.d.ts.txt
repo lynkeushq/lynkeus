@@ -649,6 +649,14 @@ export type RunManifest = {
             branch: boolean;
             commit: boolean;
         };
+        tree?: string;
+        pr?: number;
+        base?: string;
+        contains?: {
+            commits: string[];
+            trees: string[];
+            prs: number[];
+        };
     };
     launch?: RunLaunch;
     nativeValues?: RunNativeValue[];
