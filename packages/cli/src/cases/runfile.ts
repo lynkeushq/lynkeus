@@ -100,6 +100,25 @@ export const porcelainFiles = (status: string): string[] =>
     )
     .filter(Boolean);
 
+/** How far back a run says which commits its code has: weeks of a busy repository, in under 10 KB. */
+const CONTAINS_MOST = 300;
+
+/** The pull request a commit's subject says it merged: in the words GitHub writes for a squash or a merge commit. */
+const mergedBy = (subject: string): number | undefined => {
+  const pr = subject.match(/\(#(\d+)\)$/) ?? subject.match(/^Merge pull request #(\d+) /);
+  return pr ? Number(pr[1]) : undefined;
+};
+
+/** The repository's default branch, from the event that started a GitHub job: its checkout has no `origin/HEAD` to ask. */
+const defaultOnGithub = (): string | undefined => {
+  try {
+    const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8')) as { repository?: { default_branch?: unknown } };
+    return typeof event.repository?.default_branch === 'string' ? event.repository.default_branch : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 /** The branch and commit the run was made from, so a report can say which code it tested. */
 export const gitOf = (root: string): RunManifest['git'] => {
   const raw = (...args: string[]) => {
@@ -124,6 +143,12 @@ export const gitOf = (root: string): RunManifest['git'] => {
   const holding = remote && local && !onRemote(local) ? remoteBranchWith(ask, commit) : undefined;
   const shown = holding ?? local;
   const pushed = remote ? { branch: !!shown && (shown === holding || onRemote(shown)), commit: !!ask('branch', '--remotes', '--contains', commit) } : undefined;
+  const log = (ask('log', `--max-count=${CONTAINS_MOST}`, '--format=%h %t %s') ?? '')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => l.split(' '));
+  const pr = process.env.GITHUB_REF?.match(/^refs\/pull\/(\d+)\//)?.[1];
+  const base = process.env.GITHUB_BASE_REF || defaultOnGithub() || ask('symbolic-ref', '--short', 'refs/remotes/origin/HEAD')?.replace(/^origin\//, '');
   return {
     commit,
     ...(shown ? { branch: shown } : {}),
@@ -131,6 +156,18 @@ export const gitOf = (root: string): RunManifest['git'] => {
     ...(remote ? { remote } : {}),
     ...(pushed ? { pushed } : {}),
     ...(changed.length ? { changed: changed.slice(0, 20), changedCount: changed.length } : {}),
+    ...(log[0]?.[1] ? { tree: log[0][1] } : {}),
+    ...(pr ? { pr: Number(pr) } : {}),
+    ...(base ? { base } : {}),
+    ...(log.length
+      ? {
+          contains: {
+            commits: log.map(([c]) => c!),
+            trees: log.map(([, tree]) => tree!),
+            prs: log.flatMap(([, , ...subject]) => mergedBy(subject.join(' ')) ?? []),
+          },
+        }
+      : {}),
   };
 };
 

@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- The report no longer tells another open pull request's change as yours. A run now says which commits and merged pull requests its code has (their numbers and hashes, not their messages), so the hosted service compares it with its own branch and with code it already contains. In CI this needs the checkout's history (`fetch-depth: 0`, which `ci setup` writes).
 - `app.gallery` with neither a file nor `cancel: true` is refused before the run, saying what it takes. It used to fail at that step, inside the app.
 - `status` and the help of `evidence` say how many filmed hosts the machine takes at once, before a run is started with more.
 - Over MCP, `case_run` takes `video-touches`, and `evidence` takes it both there and from the command line: an agent could film a case but not ask for its touches.
