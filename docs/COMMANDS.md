@@ -1146,11 +1146,11 @@ Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, f
 | `--line <line>` | also the extra host line the app's react-native-worklets version needs, into that release |
 | `--no-browser` | when a sign-in is needed, print its address instead of opening it |
 
-### `lynkeus fastsim grant [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--print]`
+### `lynkeus fastsim grant [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--print] [--nonce <hex>]`
 
 Print the grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io
 
-Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is short-lived; it is kept where only you can read it and reused while it is still good. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (FastSim not enabled for the organization, a key or sign-in it does not accept) or cannot be reached.
+Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is short-lived; it is kept where only you can read it and reused while it is still good, except with --nonce: that grant is bound to one host start (fastsim-run asks for one before every host) and is never kept or reused. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (FastSim not enabled for the organization, a key or sign-in it does not accept) or cannot be reached.
 
 | Flag | |
 |---|---|
@@ -1158,6 +1158,7 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 | `--variant <name>` | a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android) |
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--print` | print the token even at a terminal (it is printed anyway when stdout is a pipe) |
+| `--nonce <hex>` | bind the grant to one host start: 32 hex characters, which the host reads from FASTSIM_GRANT_NONCE; not cached |
 
 ### `lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <dir>] [--timeout <ms>]`
 

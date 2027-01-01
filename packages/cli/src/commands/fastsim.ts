@@ -70,6 +70,9 @@ export const fastsimCacheNote = (dir: string = fastsimCacheDir()): string => {
  * would make them one install). It identifies an install, not a person.
  */
 export const machineId = (file: string = path.join(path.dirname(credentialsPath()), 'machine-id')): string => {
+  // The FastSim server hands its own install id to the commands it starts for a host, its sessions living in a home of their own.
+  const given = process.env.FASTSIM_MACHINE_ID?.trim();
+  if (given && /^[A-Za-z0-9-]{16,64}$/.test(given)) return given;
   try {
     const saved = fs.readFileSync(file, 'utf8').trim();
     if (/^[A-Za-z0-9-]{16,64}$/.test(saved)) return saved;
@@ -444,35 +447,47 @@ export type GrantOptions = {
   cloud: string;
   key: string;
   variant: string;
+  /** Binds the grant to one host start: the host takes the same nonce from FASTSIM_GRANT_NONCE. Never cached. */
+  nonce?: string;
   signedIn?: boolean;
   now?: number;
   fetchImpl?: typeof fetch;
 };
 
-/** The cached grant while it is still good, else a new one from the service. */
+export const GRANT_NONCE = /^[0-9a-f]{32}$/;
+
+/** A fresh nonce for one host start: 16 random bytes in lowercase hex. */
+export const grantNonce = (): string => crypto.randomBytes(16).toString('hex');
+
+/** The cached grant while it is still good, else a new one from the service. A grant for a nonce is never kept. */
 export const fetchGrant = async (o: GrantOptions): Promise<Grant & { cached: boolean }> => {
   if (!RELEASE_PART.test(o.variant)) throw new Error(`${o.variant} is not a Lynkeus FastSim build name`);
+  if (o.nonce !== undefined && !GRANT_NONCE.test(o.nonce)) throw new Error('a grant nonce is 32 lowercase hex characters');
   const file = grantCacheFile(o.cloud, o.variant);
-  const hit = readCachedGrant(file, o.now ?? Date.now());
-  if (hit) return { ...hit, cached: true };
+  if (o.nonce === undefined) {
+    const hit = readCachedGrant(file, o.now ?? Date.now());
+    if (hit) return { ...hit, cached: true };
+  }
   const response = await (o.fetchImpl ?? fetch)(`${serviceBase(o.cloud)}/v1/fastsim/grants`, {
     method: 'POST',
     redirect: 'manual',
     headers: { authorization: `Bearer ${o.key}`, 'content-type': 'application/json', accept: 'application/json', [MACHINE_HEADER]: machineId() },
-    body: JSON.stringify({ variant: o.variant }),
+    body: JSON.stringify({ variant: o.variant, ...(o.nonce === undefined ? {} : { nonce: o.nonce }) }),
   });
   if (!response.ok) throw await refusal(response, 'cannot get a Lynkeus FastSim grant', o.signedIn, o.cloud);
   const body = (await response.json().catch(() => undefined)) as (Partial<Grant> & { warning?: unknown }) | undefined;
   if (typeof body?.grant !== 'string' || !body.grant.startsWith('v1.') || typeof body.expiresAt !== 'string' || Number.isNaN(Date.parse(body.expiresAt)))
     throw new Error('cannot get a Lynkeus FastSim grant: the service answered a grant that is not well formed');
   const grant = { grant: body.grant, expiresAt: body.expiresAt };
-  const dir = path.dirname(file);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.chmodSync(dir, 0o700);
-  const staging = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(staging, `${JSON.stringify(grant)}\n`, { mode: 0o600 });
-  fs.chmodSync(staging, 0o600);
-  fs.renameSync(staging, file);
+  if (o.nonce === undefined) {
+    const dir = path.dirname(file);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dir, 0o700);
+    const staging = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(staging, `${JSON.stringify(grant)}\n`, { mode: 0o600 });
+    fs.chmodSync(staging, 0o600);
+    fs.renameSync(staging, file);
+  }
   return { ...grant, cached: false, ...(typeof body.warning === 'string' ? { warning: body.warning } : {}) };
 };
 
@@ -638,13 +653,15 @@ export const hostGrantEnv = async (
   if (!variant || base.FASTSIM_GRANT) return { env: base };
   try {
     const cloud = fastsimCloud(undefined);
+    // One nonce per host start: the host refuses a grant that is not for its own.
+    const nonce = grantNonce();
     const got = await withCredentials(ctx, o.deps ?? {}, cloud, async (key, signedIn) => {
-      const grant = await fetchGrant({ cloud, key, variant, signedIn, fetchImpl: o.fetchImpl, ...(o.now ? { now: o.now() } : {}) });
+      const grant = await fetchGrant({ cloud, key, variant, nonce, signedIn, fetchImpl: o.fetchImpl, ...(o.now ? { now: o.now() } : {}) });
       if (grant.warning) ctx.err(`warning: ${grant.warning}`);
       return grant;
     });
     if (!got) return { failed: { text: NO_CREDENTIALS(cloud), code: 2 } };
-    return { env: { ...base, FASTSIM_GRANT: got.grant }, expiresAt: got.expiresAt };
+    return { env: { ...base, FASTSIM_GRANT: got.grant, FASTSIM_GRANT_NONCE: nonce }, expiresAt: got.expiresAt };
   } catch (error) {
     return { failed: { text: (error as Error).message, code: failedCode(error) } };
   }
@@ -659,13 +676,19 @@ export const runGrants = async (
   command: string,
   o: HostGrantOptions = {},
 ): Promise<{ env: () => Promise<{ env: NodeJS.ProcessEnv } | { failed: Result }> } | { failed: Result }> => {
-  const now = o.now ?? Date.now;
   const first = await hostGrantEnv(ctx, command, o);
   if ('failed' in first) return first;
   let held = first;
+  let used = false;
   return {
     env: async () => {
-      if (held.expiresAt === undefined || Date.parse(held.expiresAt) - now() > GRANT_MIN_LEFT_MS) return { env: held.env };
+      // A grant carries the nonce of one host start: the first host takes the one fetched above, each later host asks
+      // for its own. A grant the person set has no expiry and serves the whole run.
+      if (held.expiresAt === undefined) return { env: held.env };
+      if (!used) {
+        used = true;
+        return { env: held.env };
+      }
       const again = await hostGrantEnv(ctx, command, o);
       if ('failed' in again) return again;
       held = again;
@@ -906,12 +929,13 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
     group: 'runs',
     summary: 'Print the grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io',
     details:
-      "Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is short-lived; it is kept where only you can read it and reused while it is still good. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (FastSim not enabled for the organization, a key or sign-in it does not accept) or cannot be reached.",
+      "Asks lynkeus.io for a grant for the build this machine runs (--platform ios unless told, or --variant by name) with LYNKEUS_CLOUD_KEY or else the sign-in `lynkeus login` saved, and prints only the grant on stdout when a script reads it (stdout not a terminal, or --print): FastSim's bin/fastsim-run runs `npx --no-install lynkeus fastsim grant --variant <variant>` before each host. At a terminal it prints a summary instead (the variant and until when it is valid), so the token does not sit on screen; --json always carries it. A grant is short-lived; it is kept where only you can read it and reused while it is still good, except with --nonce: that grant is bound to one host start (fastsim-run asks for one before every host) and is never kept or reused. Messages go to stderr. It opens a browser to sign in only when stdin and stderr are TTYs and CI is unset; otherwise it exits 2 without a key or a sign-in. Exit code 2 without a key or a sign-in and nobody to ask, 1 when the service refuses (FastSim not enabled for the organization, a key or sign-in it does not accept) or cannot be reached.",
     flags: {
       platform: { type: 'string', help: 'the platform it draws: ios or android', default: 'ios', value: 'ios|android' },
       variant: { type: 'string', help: "a build by name instead of this machine's (darwin-arm64-ios, linux-x64-android)", value: 'name' },
       cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' },
       print: { type: 'boolean', help: 'print the token even at a terminal (it is printed anyway when stdout is a pipe)' },
+      nonce: { type: 'string', help: 'bind the grant to one host start: 32 hex characters, which the host reads from FASTSIM_GRANT_NONCE; not cached', value: 'hex' },
     },
     needs: 'nothing',
     session: false,
@@ -922,8 +946,9 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         const forPerson = ctx.flags.print !== true && !ctx.attached && (deps.stdoutTty ?? (() => process.stdout.isTTY === true))();
         const variant =
           typeof ctx.flags.variant === 'string' ? ctx.flags.variant : fastsimVariant((await runtimeAt(ctx.root)).fastsimBuild(String(ctx.flags.platform)));
+        const nonce = typeof ctx.flags.nonce === 'string' ? ctx.flags.nonce : undefined;
         const result = await withCredentials(ctx, deps, cloud, async (key, signedIn): Promise<Result> => {
-          const got = await fetchGrant({ cloud, key, variant, signedIn });
+          const got = await fetchGrant({ cloud, key, variant, ...(nonce === undefined ? {} : { nonce }), signedIn });
           const json = { grant: got.grant, expiresAt: got.expiresAt, variant };
           if (got.warning) ctx.err(`warning: ${got.warning}`);
           if (forPerson) return { text: grantSummary({ variant, expiresAt: got.expiresAt, cached: got.cached }), json };
