@@ -762,11 +762,25 @@ export const newerInstalled = (release: Pick<FastsimRelease, 'version' | 'varian
 };
 
 // The host `fastsim start` keeps for a session or an MCP server, on a driver port of its own. It reads its standard
-// input from this process, so it stops when this process does.
+// input from this process, so it stops when this process does; one with a window does not end at that, and is
+// stopped as this process exits (`stopWithUs`).
 // `spawn` starts it again on the same bundle and port; `mark` is how far its log reached when its app last attached.
 let exploring:
   | { child: ChildProcess; bundle: string; port: number; command: string; release: () => Promise<void>; spawn: () => ChildProcess; mark: number }
   | undefined;
+
+let stopsWithUs = false;
+const stopWithUs = () => {
+  if (stopsWithUs) return;
+  stopsWithUs = true;
+  process.once('exit', () => {
+    const pid = exploring?.child.pid;
+    if (!pid) return;
+    try {
+      process.kill(-pid, 'SIGTERM');
+    } catch {}
+  });
+};
 
 /**
  * What the FastSim on `port` says it supports: the one `fastsim start` keeps there, else the newest installed for
@@ -1029,6 +1043,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       const log = path.join(bundle, 'hosts', `${port}.err`);
       const mark = logSize(log);
       const child = start();
+      stopWithUs();
       const scoped = ctx.forPort(port, {
         ended: () => {
           const now = exploring?.port === port ? exploring.child : child;
