@@ -38,7 +38,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "lynkeus-client": "workspace:^",
     "lynkeus-protocol": "workspace:^",
     "pngjs": "^7.0.0",
