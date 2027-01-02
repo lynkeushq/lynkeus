@@ -14,7 +14,7 @@ import type { Ctx } from '../registry.js';
 
 type Seen = { method?: string; url?: string; auth?: string; body: string };
 
-const fakeCloud = async (opts: { expiresInMs?: number; redirectTo?: string; status?: number } = {}) => {
+const fakeCloud = async (opts: { expiresInMs?: number; redirectTo?: string; status?: number; ticket?: string } = {}) => {
   const seen: Seen[] = [];
   let issued = 0;
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -31,7 +31,7 @@ const fakeCloud = async (opts: { expiresInMs?: number; redirectTo?: string; stat
       issued++;
       res
         .writeHead(201, { 'content-type': 'application/json' })
-        .end(JSON.stringify({ grant: `v1.payload${issued}.sig${issued}`, expiresAt: new Date(Date.now() + (opts.expiresInMs ?? 3_600_000)).toISOString() }));
+        .end(JSON.stringify({ grant: `v1.payload${issued}.sig${issued}`, expiresAt: new Date(Date.now() + (opts.expiresInMs ?? 3_600_000)).toISOString(), ...(opts.ticket ? { ticket: opts.ticket } : {}) }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -117,6 +117,21 @@ test('fastsim grant --nonce asks for a grant bound to that nonce, keeps nothing 
   const bad = await run(cloud.url, { nonce: 'nope' });
   assert.equal(bad.code, 1);
   assert.match(bad.text, /32 lowercase hex/);
+  cloud.close();
+});
+
+test('fastsim grant --nonce --ticket-out writes the first check-in ticket to the file and keeps it out of stdout', async () => {
+  isolate();
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
+  const ticket = 'c1.dGlja2V0.c2ln';
+  const cloud = await fakeCloud({ ticket });
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lynkeus-ticket-')), 'ticket');
+  const nonce = '00112233445566778899aabbccddeeff';
+  const result = await run(cloud.url, { nonce, 'ticket-out': file });
+  assert.equal(result.code, undefined);
+  assert.equal(result.text, 'v1.payload1.sig1');
+  assert.equal(fs.readFileSync(file, 'utf8'), `${ticket}\n`);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   cloud.close();
 });
 
