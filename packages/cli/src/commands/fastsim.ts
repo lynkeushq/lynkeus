@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -69,10 +69,41 @@ export const fastsimCacheNote = (dir: string = fastsimCacheDir()): string => {
  * A random id for this install, kept next to the sign-in (not in the cache, which CI restores onto many runners and
  * would make them one install). It identifies an install, not a person.
  */
+// The hardware value the machine id comes from: the Mac's IOPlatformUUID, or Linux's DMI product UUID and machine-id.
+// The host (host/src/License.cpp) and the FastSim server (internal/remote/server.go) derive the same id the same way.
+const hardwareValue = (): string | undefined => {
+  try {
+    if (process.platform === 'darwin') {
+      const out = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 3000 });
+      return /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(out)?.[1];
+    }
+    if (process.platform === 'linux') {
+      for (const candidate of ['/sys/class/dmi/id/product_uuid', '/etc/machine-id']) {
+        try {
+          const value = fs.readFileSync(candidate, 'utf8');
+          if (value.trim()) return value;
+        } catch {
+          // not there or not readable: try the next
+        }
+      }
+    }
+  } catch {
+    // no hardware value to read: fall back to the file
+  }
+  return undefined;
+};
+
+/**
+ * This machine's install id: FASTSIM_MACHINE_ID when the FastSim server hands its own to the commands it starts for a
+ * host (its sessions live in a home of their own), else a hash of the hardware's UUID (so copying the install-id file
+ * does not move the license), else a random id kept next to the sign-in (not in the cache, which CI restores onto many
+ * runners and would make them one install). It identifies an install, not a person.
+ */
 export const machineId = (file: string = path.join(path.dirname(credentialsPath()), 'machine-id')): string => {
-  // The FastSim server hands its own install id to the commands it starts for a host, its sessions living in a home of their own.
   const given = process.env.FASTSIM_MACHINE_ID?.trim();
   if (given && /^[A-Za-z0-9-]{16,64}$/.test(given)) return given;
+  const hardware = hardwareValue()?.trim().toLowerCase();
+  if (hardware) return crypto.createHash('sha256').update(`fastsim-machine-v1:${hardware}`).digest('hex').slice(0, 32);
   try {
     const saved = fs.readFileSync(file, 'utf8').trim();
     if (/^[A-Za-z0-9-]{16,64}$/.test(saved)) return saved;
