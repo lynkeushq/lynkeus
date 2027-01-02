@@ -1,10 +1,10 @@
 # FastSim: install, bundle, run, refusals
 
-Optional, enabled per organization; only when the person asks or the organization has it. `fastsim install --platform ios|android` needs the sign-in a member saved with `lynkeus login` in a terminal (you cannot: ask) or, in CI, `LYNKEUS_CLOUD_KEY`. Then read the README in the folder it answers:
+Enabled per org; only when asked or the org has it. `fastsim install --platform ios|android` needs a member's saved `lynkeus login` (you cannot sign in: ask) or, in CI, `LYNKEUS_CLOUD_KEY`. Then its README:
 
-- `bin/fastsim-bundle` makes a release bundle (`__DEV__` false: no `qa.register` inside `if (__DEV__)`; what only a dev build shows, as a test sign-in, needs an env var too, in `build.env`).
-- `case run --on fastsim:ios` (or `fastsim:android`; that platform's last bundle) and `--host-command '<dir>/bin/fastsim-run <bundle> {port}'` give each case its own FastSim host: nothing carries over, `--keep-hosts` or not. No bundle yet: the run makes `.lynkeus/fastsim-<platform>`. Changed inputs, no token or `build.env`: bundled again first, or refused with the command: never report on old code.
-- `fastsim start [bundle] [--platform]` (makes it when missing) starts a host to look around (with the config's `launch`): until `fastsim stop` the session drives only it (`[FastSim iOS]`).
+- `bin/fastsim-bundle` makes a release bundle (`__DEV__` false: no `qa.register` in `if (__DEV__)`; dev-only things (test sign-in) need an env var, in `build.env`).
+- `case run --on fastsim:ios` (`fastsim:android`; its last bundle) and `--host-command '<dir>/bin/fastsim-run <bundle> {port}'` give each case its own host, `--keep-hosts` or not. No bundle yet: the run makes `.lynkeus/fastsim-<platform>`. Changed inputs, no token or `build.env`: bundled again first, or refused with the command: never report on old code.
+- `fastsim start [bundle] [--platform]` (makes it if missing) starts a host to explore (config's `launch`): until `fastsim stop` the session drives only it (`[FastSim iOS]`).
 - Reaches this machine and `network.allow` hosts (never production); mock the rest.
 
-When the service refuses (not enabled, a key without "May download Lynkeus FastSim"), tell the person (they ask at admin@lynkeus.io) and use headless or a device; never other credentials.
+Licensed online: hosts check in with lynkeus.io at start and while running; on revoke/expiry, lost key/seat or altered binary they stop with code 5. On a refusal (not enabled, key without "May download Lynkeus FastSim") or such a stop, tell the person (admin@lynkeus.io) and use headless or a device; never other credentials or a copied folder (org/machine-bound).
