@@ -16,6 +16,8 @@ Una vez habilitado, FastSim necesita saber quién eres y poder llegar a lynkeus.
 - En tu máquina, ejecuta `lynkeus login` una vez. Se abre el navegador, entras y eliges la organización.
 - En el CI, o donde no haya navegador, define `LYNKEUS_CLOUD_KEY` con una API key de la organización que tenga permiso para FastSim. Guárdala como secreto del CI o en tu entorno, nunca en el repo.
 
+La licencia se comprueba en línea todo el tiempo: cada host recibe un permiso atado a esta máquina para un solo arranque y se presenta en lynkeus.io al iniciar y luego cada pocas decenas de segundos. Si la licencia se revoca o vence, si desaparece la key o el asiento, o si el binario del host no es uno publicado por Lynkeus, el host se detiene con código de salida 5. No hay modo sin conexión.
+
 ## Instalarlo
 
 Ejecuta la instalación una vez por cada plataforma que pruebes:

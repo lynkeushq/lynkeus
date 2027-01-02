@@ -1816,10 +1816,10 @@ Installs Lynkeus FastSim, which runs the app without Xcode's simulator or an emu
 ### `lynkeus fastsim grant`
 
 ```bash
-lynkeus fastsim grant [--platform ios|android] [--variant <name>] [--print] [--cloud <url>]
+lynkeus fastsim grant [--platform ios|android] [--variant <name>] [--print] [--cloud <url>] [--nonce <hex>]
 ```
 
-Checks that this machine may start Lynkeus FastSim: it asks lynkeus.io with the same key or sign-in as [`lynkeus fastsim install`](#lynkeus-fastsim-install). [`lynkeus case run`](#lynkeus-case-run) does this by itself before it starts FastSim hosts, so you only need this command to check access. At a terminal it prints a summary without the token; `--print` and `--json` include it, and so does a pipe. Exits with `2` when there is neither a key nor a sign-in, and with `1` when the service refuses or cannot be reached. It is not an MCP tool.
+Checks that this machine may start Lynkeus FastSim: it asks lynkeus.io with the same key or sign-in as [`lynkeus fastsim install`](#lynkeus-fastsim-install). [`lynkeus case run`](#lynkeus-case-run) does this by itself before it starts FastSim hosts, so you only need this command to check access. The grant is bound to this machine's install id. With `--nonce <hex>` (32 hex characters) it is also bound to one host start, which is how `fastsim-run` asks for one before every host; such a grant is never cached or reused. At a terminal it prints a summary without the token; `--print` and `--json` include it, and so does a pipe. Exits with `2` when there is neither a key nor a sign-in, and with `1` when the service refuses or cannot be reached. It is not an MCP tool. Hosts check in with lynkeus.io while they run and stop with exit code 5 if the license is revoked or expired, the key or seat is gone, or the host binary is not one Lynkeus released.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -1827,6 +1827,7 @@ Checks that this machine may start Lynkeus FastSim: it asks lynkeus.io with the 
 | `--variant <name>` | this machine's build | A build by name. |
 | `--print` | | Print the token even at a terminal. |
 | `--cloud <url>` | the service you signed in to, else `https://lynkeus.io` | The service to ask. |
+| `--nonce <hex>` | | Bind the grant to one host start (32 hex characters); not cached. |
 
 ### `lynkeus fastsim start`
 

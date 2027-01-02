@@ -14,6 +14,8 @@
 - `app.swipe` takes `optional: true`: skipped when its `target` is not on screen within 3 s.
 - `app.dump` takes `all: true`, which lists what is hidden too, and says which requests a FastSim host never sent.
 - A run pushed with screenshots also sends `screens.json`: the visible texts, `testID`s and frames of each screen a passing case left, without what fields hold or what was moving. The hosted report says from it what changed on a screen since the case's earlier passes. A service that does not take it is not sent it.
+- `fastsim grant --nonce <hex>`: asks lynkeus.io for a grant bound to one host start (32 hex characters, never cached); grants are now bound to the machine's install id, and `fastsim-run` asks for a new one before every host.
+- FastSim hosts check in with lynkeus.io when they start and every few tens of seconds while they run, and stop with exit code `5` when the organization's license was revoked or expired, the key or seat is gone, or the host binary is not one Lynkeus released.
 
 ### Fixed
 

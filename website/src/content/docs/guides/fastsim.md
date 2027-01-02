@@ -11,6 +11,8 @@ Running FastSim on your own machines is not self-serve. Lynkeus enables it for s
 
 Once your organization has access, FastSim needs to reach lynkeus.io, with either an API key in `LYNKEUS_CLOUD_KEY` or a sign-in saved by [`lynkeus login`](/reference/cli/#lynkeus-login). A script, CI or the MCP server never opens a browser, so give them a key.
 
+FastSim is licensed online and stays connected while it runs: each host gets a grant bound to this machine for one start, and checks in with lynkeus.io when it starts and every few tens of seconds after. If the license is revoked or expires, the key or seat is removed, or the host binary is not one Lynkeus released, the host stops with exit code 5. There is no offline mode.
+
 ## Install it
 
 Install it once for each platform you test:
