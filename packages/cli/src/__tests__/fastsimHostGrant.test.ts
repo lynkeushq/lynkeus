@@ -31,14 +31,14 @@ const ctxFor = (root: string, config: Ctx['config'] = {}) => {
   return { ctx: { args: [], flags: {}, passthrough: [], root, config, attached: true, err: (l: string) => messages.push(l) } as unknown as Ctx, messages };
 };
 
-const grantFetch = (status = 201) => {
+const grantFetch = (status = 201, ticket?: string) => {
   const calls: { url: string; auth: string | null; body: string }[] = [];
   const fetchImpl = (async (url: string, init: RequestInit) => {
     calls.push({ url, auth: new Headers(init.headers).get('authorization'), body: String(init.body) });
     return new Response(
       JSON.stringify(
         status === 201
-          ? { grant: 'v1.payload.sig', expiresAt: new Date(Date.now() + 3_600_000).toISOString() }
+          ? { grant: 'v1.payload.sig', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), ...(ticket ? { ticket } : {}) }
           : { error: 'this organization has no Lynkeus FastSim entitlement' },
       ),
       { status, headers: { 'content-type': 'application/json' } },
@@ -70,6 +70,17 @@ test('a FastSim host command gets a grant bound to its own nonce, never cached',
   assert.deepEqual(JSON.parse(calls[1]!.body), { variant: 'darwin-arm64-ios', nonce: second.env.FASTSIM_GRANT_NONCE });
   const { grantCacheFile } = await import('../commands/fastsim.js');
   assert.equal(fs.existsSync(grantCacheFile('https://lynkeus.io', 'darwin-arm64-ios')), false);
+});
+
+test("a host start gets the grant's first check-in ticket as FASTSIM_TICKET when the service sends one", async () => {
+  const home = isolate();
+  process.env.LYNKEUS_CLOUD_KEY = 'lk_abc';
+  const { fetchImpl } = grantFetch(201, 'c1.dGlja2V0.c2ln');
+  const result = await hostGrantEnv(ctxFor(home).ctx, kit(home, 'darwin-arm64-ios'), { fetchImpl, env: {} });
+  assert.ok('env' in result);
+  assert.equal(result.env.FASTSIM_TICKET, 'c1.dGlja2V0.c2ln');
+  assert.equal(result.env.FASTSIM_GRANT, 'v1.payload.sig');
+  assert.match(result.env.FASTSIM_GRANT_NONCE ?? '', /^[0-9a-f]{32}$/);
 });
 
 test('an existing FASTSIM_GRANT is kept and nothing is fetched', async () => {

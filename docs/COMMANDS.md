@@ -1146,7 +1146,7 @@ Lynkeus FastSim runs the app without Xcode's Simulator or an Android emulator, f
 | `--line <line>` | also the extra host line the app's react-native-worklets version needs, into that release |
 | `--no-browser` | when a sign-in is needed, print its address instead of opening it |
 
-### `lynkeus fastsim grant [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--print] [--nonce <hex>]`
+### `lynkeus fastsim grant [--platform <ios|android>] [--variant <name>] [--cloud <url>] [--print] [--nonce <hex>] [--ticket-out <file>]`
 
 Print the grant a Lynkeus FastSim host needs to start, fetched from lynkeus.io
 
@@ -1159,6 +1159,7 @@ Asks lynkeus.io for a grant for the build this machine runs (--platform ios unle
 | `--cloud <url>` | service URL (default the one signed in to, else https://lynkeus.io) |
 | `--print` | print the token even at a terminal (it is printed anyway when stdout is a pipe) |
 | `--nonce <hex>` | bind the grant to one host start: 32 hex characters, which the host reads from FASTSIM_GRANT_NONCE; not cached |
+| `--ticket-out <file>` | with --nonce, write the host start's first check-in ticket to this file (fastsim-run reads it as FASTSIM_TICKET) |
 
 ### `lynkeus fastsim start [bundle] [--platform <ios|android>] [--kit <dir>] [--timeout <ms>]`
 

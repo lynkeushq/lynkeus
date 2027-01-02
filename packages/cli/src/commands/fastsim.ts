@@ -420,7 +420,7 @@ export const ensureHostLine = async (
 
 const GRANT_MIN_LEFT_MS = 5 * 60_000;
 
-export type Grant = { grant: string; expiresAt: string; warning?: string };
+export type Grant = { grant: string; expiresAt: string; warning?: string; ticket?: string };
 
 export const grantCacheFile = (cloud: string, variant: string): string =>
   path.join(
@@ -479,6 +479,8 @@ export const fetchGrant = async (o: GrantOptions): Promise<Grant & { cached: boo
   if (typeof body?.grant !== 'string' || !body.grant.startsWith('v1.') || typeof body.expiresAt !== 'string' || Number.isNaN(Date.parse(body.expiresAt)))
     throw new Error('cannot get a Lynkeus FastSim grant: the service answered a grant that is not well formed');
   const grant = { grant: body.grant, expiresAt: body.expiresAt };
+  // A grant for one host start comes with that start's first check-in ticket: the host skips its first HTTPS round trip.
+  const ticket = typeof body.ticket === 'string' && body.ticket.startsWith('c1.') ? body.ticket : undefined;
   if (o.nonce === undefined) {
     const dir = path.dirname(file);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -488,7 +490,12 @@ export const fetchGrant = async (o: GrantOptions): Promise<Grant & { cached: boo
     fs.chmodSync(staging, 0o600);
     fs.renameSync(staging, file);
   }
-  return { ...grant, cached: false, ...(typeof body.warning === 'string' ? { warning: body.warning } : {}) };
+  return {
+    ...grant,
+    cached: false,
+    ...(ticket === undefined ? {} : { ticket }),
+    ...(typeof body.warning === 'string' ? { warning: body.warning } : {}),
+  };
 };
 
 // An agent reads the first line and decides from it whether to retry: it must say this step is the person's.
@@ -661,7 +668,10 @@ export const hostGrantEnv = async (
       return grant;
     });
     if (!got) return { failed: { text: NO_CREDENTIALS(cloud), code: 2 } };
-    return { env: { ...base, FASTSIM_GRANT: got.grant, FASTSIM_GRANT_NONCE: nonce }, expiresAt: got.expiresAt };
+    return {
+      env: { ...base, FASTSIM_GRANT: got.grant, FASTSIM_GRANT_NONCE: nonce, ...(got.ticket ? { FASTSIM_TICKET: got.ticket } : {}) },
+      expiresAt: got.expiresAt,
+    };
   } catch (error) {
     return { failed: { text: (error as Error).message, code: failedCode(error) } };
   }
@@ -936,6 +946,7 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
       cloud: { type: 'string', help: 'service URL (default the one signed in to, else https://lynkeus.io)', value: 'url' },
       print: { type: 'boolean', help: 'print the token even at a terminal (it is printed anyway when stdout is a pipe)' },
       nonce: { type: 'string', help: 'bind the grant to one host start: 32 hex characters, which the host reads from FASTSIM_GRANT_NONCE; not cached', value: 'hex' },
+      'ticket-out': { type: 'string', help: "with --nonce, write the host start's first check-in ticket to this file (fastsim-run reads it as FASTSIM_TICKET)", value: 'file' },
     },
     needs: 'nothing',
     session: false,
@@ -949,6 +960,9 @@ export const makeFastsimCommands = (releaseKey: crypto.KeyObject = RELEASE_KEY, 
         const nonce = typeof ctx.flags.nonce === 'string' ? ctx.flags.nonce : undefined;
         const result = await withCredentials(ctx, deps, cloud, async (key, signedIn): Promise<Result> => {
           const got = await fetchGrant({ cloud, key, variant, ...(nonce === undefined ? {} : { nonce }), signedIn });
+          if (typeof ctx.flags['ticket-out'] === 'string' && got.ticket !== undefined) {
+            fs.writeFileSync(ctx.flags['ticket-out'], `${got.ticket}\n`, { mode: 0o600 });
+          }
           const json = { grant: got.grant, expiresAt: got.expiresAt, variant };
           if (got.warning) ctx.err(`warning: ${got.warning}`);
           if (forPerson) return { text: grantSummary({ variant, expiresAt: got.expiresAt, cached: got.cached }), json };
