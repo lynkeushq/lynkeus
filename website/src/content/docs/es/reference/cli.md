@@ -1847,10 +1847,10 @@ Sale con `2` si no hay ni una key ni una sesión, y con `1` si tu organización 
 ### `lynkeus fastsim grant`
 
 ```bash
-lynkeus fastsim grant [--platform ios|android] [--variant <nombre>] [--print] [--cloud <url>]
+lynkeus fastsim grant [--platform ios|android] [--variant <nombre>] [--print] [--cloud <url>] [--nonce <hex>]
 ```
 
-Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSim necesita el permiso de lynkeus.io, y [`lynkeus case run`](#lynkeus-case-run) lo pide por su cuenta con la misma key o sesión que `fastsim install`. Este comando sirve para comprobarlo a mano. En una terminal muestra un resumen sin el token; con `--print` o `--json` lo incluye, y también si la salida va a un pipe. Sale con `2` si no hay ni una key ni una sesión, y con `1` si el servicio lo rechaza o no responde. No es una herramienta de MCP.
+Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSim necesita el permiso de lynkeus.io, y [`lynkeus case run`](#lynkeus-case-run) lo pide por su cuenta con la misma key o sesión que `fastsim install`. Este comando sirve para comprobarlo a mano. El permiso queda atado al identificador de esta instalación. Con `--nonce <hex>` (32 caracteres hexadecimales) queda además atado a un solo arranque de host, que es como `fastsim-run` lo pide antes de cada host: ese permiso no se guarda en caché ni se reutiliza. En una terminal muestra un resumen sin el token; con `--print` o `--json` lo incluye, y también si la salida va a un pipe. Sale con `2` si no hay ni una key ni una sesión, y con `1` si el servicio lo rechaza o no responde. No es una herramienta de MCP. Los hosts se presentan en lynkeus.io mientras corren y se detienen con código de salida 5 si la licencia se revoca o vence, si desaparece la key o el asiento, o si el binario del host no es uno publicado por Lynkeus.
 
 | Flag | Por defecto | Para qué |
 |---|---|---|
@@ -1858,6 +1858,7 @@ Comprueba que esta máquina puede arrancar FastSim: cada vez que arranca, FastSi
 | `--variant <nombre>` | el build de esta máquina | Un build por su nombre. |
 | `--print` | no | Muestra el token también en una terminal. |
 | `--cloud <url>` | el servicio donde iniciaste sesión; si no, `https://lynkeus.io` | El servicio. |
+| `--nonce <hex>` | no | Ata el permiso a un solo arranque (32 caracteres hexadecimales); no se guarda en caché. |
 
 ### `lynkeus fastsim start`
 
