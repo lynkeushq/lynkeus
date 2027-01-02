@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -572,6 +573,29 @@ test('a bundle lock left by a process that is gone is taken over, and the wait s
   assert.equal(value, 'ran');
   assert.ok(waitedMs < 1000);
   assert.equal(fs.existsSync(lock), false);
+});
+
+test('a kit that ships bytecode is matched by the digest fastsim-bundle wrote in bundle.json', async () => {
+  const root = project();
+  const k = kit();
+  const dir = path.join(root, '.lynkeus', 'fastsim-ios');
+  const command = `${k}/bin/fastsim-run .lynkeus/fastsim-ios {port}`;
+  const bytecode = path.join(k, 'share', 'lynkeus-controls.hbc');
+  fs.mkdirSync(path.dirname(bytecode), { recursive: true });
+  fs.writeFileSync(bytecode, Buffer.from([0, 1, 2, 3]));
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(bytecode)).digest('hex');
+  fs.writeFileSync(path.join(dir, 'bundle.json'), JSON.stringify({ app: path.join(root, 'app'), platform: 'ios', kit: digest }));
+  let made = 0;
+  const bundle: Bundle = async () => {
+    made += 1;
+    return { code: 0, output: '' };
+  };
+  const run = () => freshBundle(command, root, { bundle });
+  assert.deepEqual(await run(), { ok: true }, 'the same kit: left alone');
+  fs.writeFileSync(bytecode, Buffer.from([9, 9, 9]));
+  const fresh = await run();
+  assert.match(fresh.ok ? (fresh.note ?? '') : fresh.text, /bundled .*fastsim-ios again in .* s: another FastSim had made it/);
+  assert.equal(made, 1);
 });
 
 test('a bundle another FastSim made is bundled again once, by its shims or by what Lynkeus recorded', async () => {

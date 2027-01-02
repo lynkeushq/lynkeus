@@ -237,28 +237,48 @@ const recordedEnv = (bundle: string): string | undefined => {
   }
 };
 
-// The part of a FastSim's own JavaScript that goes into every bundle it makes.
+// The part of a FastSim's own JavaScript that goes into every bundle it makes: Hermes bytecode in a packaged kit,
+// its source in a checkout (and in kits older than bytecode).
 const KIT_SCRIPT = 'lynkeus-controls.js';
+const KIT_SCRIPT_BYTECODE = 'lynkeus-controls.hbc';
 
 const kitDigest = (command: string, cwd: string): string | undefined => {
-  const script = kitShare(command, cwd, KIT_SCRIPT);
-  return script === undefined ? undefined : createHash('sha256').update(script).digest('hex');
+  const run = command ? RUN.exec(command)?.[1] : undefined;
+  if (!run) return undefined;
+  const share = path.join(path.dirname(path.dirname(path.resolve(cwd, unquote(run)))), 'share');
+  for (const name of [KIT_SCRIPT_BYTECODE, KIT_SCRIPT]) {
+    try {
+      return createHash('sha256').update(fs.readFileSync(path.join(share, name))).digest('hex');
+    } catch {
+      // Try the next name.
+    }
+  }
+  return undefined;
 };
 
 /**
  * Whether another FastSim made the bundle than the one the host command runs: a bundle carries its maker's native
  * module stand-ins, and an app on another's can crash as it starts, on a value only one of them provides. What Lynkeus
- * recorded when it bundled decides; else whether the bundle's shims hold this FastSim's script. Undefined when neither tells.
+ * recorded when it bundled decides, then the digest fastsim-bundle wrote in bundle.json; else whether the bundle's
+ * shims hold this FastSim's script. Undefined when none tells.
  */
 const madeByAnotherKit = (bundle: string, command: string, cwd: string): boolean | undefined => {
   const script = kitShare(command, cwd, KIT_SCRIPT);
-  if (script === undefined) return undefined;
+  const digest = kitDigest(command, cwd);
+  if (digest === undefined) return undefined;
   try {
     const { kit } = JSON.parse(fs.readFileSync(path.join(bundle, ENV_RECORD), 'utf8')) as { kit?: unknown };
-    if (typeof kit === 'string') return kit !== kitDigest(command, cwd);
+    if (typeof kit === 'string') return kit !== digest;
   } catch {
-    // Not bundled by Lynkeus: its shims tell.
+    // Not bundled by Lynkeus: bundle.json or its shims tell.
   }
+  try {
+    const { kit } = JSON.parse(fs.readFileSync(path.join(bundle, 'bundle.json'), 'utf8')) as { kit?: unknown };
+    if (typeof kit === 'string') return kit !== digest;
+  } catch {
+    // An older fastsim-bundle wrote no kit digest.
+  }
+  if (script === undefined) return undefined;
   try {
     return !fs.readFileSync(path.join(bundle, 'shims.js'), 'utf8').includes(script.trim());
   } catch {
